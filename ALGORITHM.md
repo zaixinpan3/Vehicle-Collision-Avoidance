@@ -80,9 +80,9 @@ $$
 $$
 Conversely, for $V=\|q\|>0$ recover $A=d_B^\top s_B$, $N=(Jd_B)^\top s_B$, $\Omega=N/V$ and $\kappa=N/V^2$. Along (2), $\dot V=A$, $\dot A=\Omega N-\Omega^2 V=0$ and $\dot N=-A\Omega+3A\Omega=2A\Omega$, hence $\dot\kappa=0$. The physical body yaw is $\psi_T=\psi+\arg q-\arcsin(l_T\kappa)$ modulo $2\pi$. Substitution recovers (1), the same relative-position output and the same four body corners for every admissible ego input. These maps give a bijection of moving trajectories on $|l_T\kappa|<1$. At an absorbing stop (1) carries the last orientation. The inverse map at $q=0$ is outside the identification domain. The estimation guarantee in Section 2 follows from containment under the measurement update.
 
-## 2. One joint observer, from positions to occupied footprints
+## 2. High-gain observation and joint uncertainty
 
-The joint observer estimates a family of target motions from the positions observed so far. Its current state estimate and its forecast are evaluations of this family at different times. Equation (3) specifies how observations constrain the family, and (7) retains their joint linear consequences in a polytope.
+The target point estimate follows the NRMM with position feedback. Its error bound restricts the joint physical states on which the controller evaluates clearance.
 
 At the epoch $a$, let $z=(x(a),\vartheta,\eta,b_T,d,V_a,A,\kappa)$ belong to a declared compact joint prior $\Theta_a^-$, with $|d|=1$, $|l_T\kappa|<1$ and $\beta=\arcsin(l_T\kappa)$. The constant vector $\eta$ contains declared sensor biases. Any actuator initial state is included in $x(a)$. Denote the ego flow under the **actually applied** input by $x_z$. Relative position, ego position, yaw rate and body-frame inertial acceleration obey
 $$
@@ -95,21 +95,79 @@ $$
 $$
 The joint residual history $n$ must satisfy its declared error contract. It can be exactly zero. If a contract has memory, carry its latent state or the compatible histories as part of $z$ so that every future extension respects the same contract. Measurements use the physical input that generated them. The relative position is available throughout the in-range encounter.
 
-Let $\Theta_t$ consist of the members of $\Theta_a^-$ for which the physical and observation equations hold through $t$ with the received outputs and an admissible residual history. For fixed epoch coordinates and a memoryless residual bound,
+### A position innovation for the NRMM
+
+Let $X=(\rho,q,s_B)$ in ego axes as in (2), and write $\phi(q,s_B)=-\Omega^2q+3A\Omega Jq/\|q\|$. Let $\hat v,\hat r$ be available ego body-velocity and yaw-rate estimates. With $d=y_\rho-\hat\eta_\rho-\hat\rho$ and $\nabla_{\hat r}=\tfrac{d}{dt}+\hat rJ$, choose a bandwidth $\omega>0$ and a shape $\ell$ such that $s^3+\ell_1s^2+\ell_2s+\ell_3$ is Hurwitz. The point observer is
 $$
- \Theta_{t+h}=\Theta_t\cap
- \{z:\text{the additional outputs on }(t,t+h]\text{ agree with }z\}.
+\begin{aligned}
+\nabla_{\hat r}\hat\rho&=\hat q-\hat v+\omega\ell_1d,\\
+\nabla_{\hat r}\hat q&=\hat s_B+\omega^2\ell_2d,\\
+\nabla_{\hat r}\hat s_B&=\phi(\hat q,\hat s_B)+\omega^3\ell_3d .
+\end{aligned}\tag{2a}
+$$
+On a moving arc, $\hat V=\|\hat q\|$, $\hat A=\hat q^\top\hat s_B/\hat V$, and $\hat\kappa=\det(\hat q,\hat s_B)/\hat V^3$. For a physically admissible estimate, $\hat\beta=\arcsin(l_T\hat\kappa)$. Starting (1) at the current estimate gives the nominal target forecast. The feedback in (2a) uses only observations received to date. Relative and inertial NRMMs in high-gain observer coordinates have also been studied by [Sharma, Alai and Rajamani](https://doi.org/10.1016/j.trc.2025.105411).
+
+For a fixed kinematically consistent ego history, $\dot p=R\hat v$ and $\dot R=R\hat rJ$. Differentiating $(p+R\hat\rho,R\hat q,R\hat s_B)$ transforms (2a) into the inertial chain with the same gains and innovation $Rd$. This follows from $\phi(Rq,Rs_B)=R\phi(q,s_B)$. Conditioning on uncertain ego motion keeps the transformed radar position and target on the same joint member.
+
+### A bound during the encounter
+
+Use a compact moving region with speed bounded away from zero. Assume the true and estimated arguments of $\phi$ admit incremental slopes $(D_q,D_s)$ from a bounded family on that region, so $\Delta\phi=D_q(q-\hat q)+D_s(s_B-\hat s_B)$. A differentiable extension agreeing with the physical field on the region and bounded in derivative on the connecting segments suffices. The bound below applies while these premises hold. Let $e=X-\hat X$, $S=\operatorname{diag}(1,\omega^{-1},\omega^{-2})$, $z_e=(S\otimes I_2)e$, and let $e_i$ be the coordinate columns of $\mathbb R^3$. Write $C=e_1^\top$ and $A_0=e_1e_2^\top+e_2e_3^\top$. Subtracting (2a) from (2) yields
+$$
+\begin{aligned}
+\dot z_e&=[F_\omega-I_3\otimes\hat rJ]z_e+d_e,\\
+F_\omega&=\omega(A_0-\ell C)\otimes I_2
+ +(e_3\otimes I_2)[\,0,\ \omega^{-1}D_q,\ D_s\,],\\
+d_e&=e_1\otimes(\hat v-v)+(\hat r-r)(S\otimes J)X
+       -\omega\,\ell\otimes(n_\rho+\eta_\rho-\hat\eta_\rho).
+\end{aligned}\tag{2b}
+$$
+Choose $P=P^\top\succ0$, $M=P\otimes I_2$ and $\lambda>0$ such that $F_\omega^\top M+MF_\omega\preceq-2\lambda M$ for all admissible slopes. Such a design exists for sufficiently large $\omega$ on a fixed bounded slope family: solve $(A_0-\ell C)^\top P+P(A_0-\ell C)=-I_3$. The nominal dissipation is then $-\omega I_6$, while the slope term is bounded independently of $\omega\ge1$. Increasing bandwidth also increases noise injection.
+
+Let $\|x\|_M=\sqrt{x^\top Mx}$. Since $J^\top=-J$, the common rotation contributes exactly zero to $\tfrac{d}{dt}\|z_e\|_M^2$. If $\bar v_e,\bar r_e,\bar n$ bound respectively the ego-velocity error, yaw-rate error and effective radar residual, one may take
+$$
+b(t)=\sqrt{P_{11}}\,\bar v_e+
+\bar r_e\sup_{X\ {\rm admissible}}\|(S\otimes J)X\|_M+
+\omega\sqrt{\ell^\top P\ell}\,\bar n .
+$$
+Cauchy--Schwarz gives $D^+\|z_e\|_M\le-\lambda\|z_e\|_M+b(t)$, including at zero by the upper right derivative. With $R_a$ enclosing the initial scaled error, comparison and projection give
+$$
+\begin{aligned}
+R(t)&=e^{-\lambda(t-a)}R_a+\int_a^t e^{-\lambda(t-s)}b(s)\,ds,\\
+\mathcal E(t)&=\{e:\|(S\otimes I_2)e\|_M\le R(t)\},\\
+\|e^{(i)}(t)\|&\le \omega^{i-1}\sqrt{(P^{-1})_{ii}}\,R(t),\quad i=1,2,3 .
+\end{aligned}\tag{2c}
+$$
+The last line is the support of the ellipsoid projected on each planar block. For bounded forcing its ultimate scaled radius is at most $\sup b/\lambda$; the initial transient matters from the instant of admission. This is a conditional target error bound. The ego errors must have their own valid bounds. If an orbit reaches its absorbing stop, (1) preserves its pose. A moving-arc error bound cannot be carried across the acceleration reset without enclosing the stopped image.
+
+### From the observer error to the safety information set
+
+At each observed time $s$ let $C_s$ constrain the same physical label by $X_z(s)-\hat X(s)\in\mathcal E(s)$ whenever (2c) applies, together with the retained physical and measurement constraints. Let $\Theta_a^-$ contain the truth at entry. In fixed epoch coordinates the safety update is
+$$
+ \Theta_t=\Theta_a^-\cap\bigcap_{a\le s\le t}C_s,\qquad
+ \Theta_{t+h}=\Theta_t\cap\bigcap_{t<s\le t+h}C_s .
  \tag{3}
 $$
-For a history contract the intersection is on histories with a common prefix, followed by projection if desired. The image of the surviving histories under the joint flow is the current state estimate. The true member survives if the prior and model contain it. Every predicted ego pose, target corner and future clearance for a member uses that same member. The applied control determines the ego motion in the next observation constraint. Recursive set-membership estimation provides the general conditioning principle. [Bertsekas and Rhodes](https://doi.org/10.1109/TAC.1971.1099674)
+Equivalently, in current physical coordinates, propagate the inherited joint set under the applied input and intersect its image with the new constraints on the corresponding histories. If all raw constraints are retained, (2c) is already implied by them. With outer enclosures the observer supplies explicit constraints on unmeasured velocity and acceleration. In both cases the true member survives, and the new labels form a subset of the old ones. A fresh ellipsoid centered at $\hat X(t+h)$ alone need not have this property. For temporally correlated errors take the intersection on compatible histories before projection. [Bertsekas and Rhodes](https://doi.org/10.1109/TAC.1971.1099674)
 
-**One flow for estimation and prediction.** Let $\Phi_h$ denote the target flow above for elapsed time $h$, including the stipulated stop. For a joint member $z$, write $x_{C,z}(t)=\Phi_{t-a}(x_{C,z}(a))$. Use fixed-epoch labels throughout, indexing full admissible histories when errors have memory. Conditional on the observations through $t$, the observer defines the family of continuations and its time sections by
+For example, let $w_T=Rq$ be inertial target velocity and $r_q$ the velocity radius in (2c). Its speed lies in $[(\|\hat w_T\|-r_q)_+,\,\|\hat w_T\|+r_q]$ in a fixed ego member. When $r_q<\|\hat w_T\|$, the tangents from the origin to this velocity disk give course half-angle $\arcsin(r_q/\|\hat w_T\|)$. Otherwise the full circle is admissible as an outer bound. The body angle follows from $\psi_T=\gamma-\beta$ on that same member. For elapsed time $h$ and an acceleration norm bound $\bar a$, any preceding velocity set $U_t$ also gives $w_T(t+h)\in U_t\oplus\mathbb B(0,\bar a h)$ by integration. Its intersection with the current HGO disk remains valid after recentering. The resulting initial speed and heading ranges enter both the finite-horizon footprint and the terminal continuation.
+
+When $V>0$ and $\|\hat q\|>0$, let $r_s$ bound the acceleration block error, $\hat d=\hat q/\|\hat q\|$, and $\alpha$ bound the angle between $d=q/V$ and $\hat d$. Since $\|d-\hat d\|\le2\sin(\alpha/2)$, both the tangential and normal components satisfy
+$$
+\begin{aligned}
+ |A-\hat d^\top\hat s_B|&\le b_s,\qquad
+ |N-(J\hat d)^\top\hat s_B|\le b_s,\\
+ b_s&=r_s+2\|\hat s_B\|\sin(\alpha/2).
+\end{aligned}
+$$
+If $V\in[v_-,v_+]$ with $v_->0$, divide the resulting normal-acceleration interval by $[v_-^2,v_+^2]$ to bound $\kappa=N/V^2$. Intersect with the admissible curvature range before applying $\beta=\arcsin(l_T\kappa)$. When $v_-=0$, the known physical parameter bounds and previous valid cuts still apply. Because $(A,\beta)$ are persistent, intersect their new and inherited bounds in the same coordinates. No independence of the two estimates is required.
+
+**One flow for estimation and prediction.** Let $\Phi_h$ denote the target flow above for elapsed time $h$, including the stipulated stop. For a joint member $z$, write $x_{C,z}(t)=\Phi_{t-a}(x_{C,z}(a))$. Use fixed-epoch labels throughout, indexing full admissible histories when errors have memory. Conditional on the observations through $t$, the family of continuations and its time sections are
 $$
  \mathcal P_t=\{\,(z,\,h\mapsto\Phi_h(x_{C,z}(t))):z\in\Theta_t\,\},\qquad
  \mathcal C_{t+h\mid t}=\{\,\omega(h):(z,\omega)\in\mathcal P_t\,\},
  \qquad h\ge0 .
 $$
-At $h=0$ this is the current target state set. At $h>0$ it gives the future states consistent with precisely the same observations. Each curve carries its original joint member $z$ into the rectangle constraint (9). In particular $A$ and $\kappa$ stay constant along each curve, even though later observations can narrow their estimated ranges.
+At $h=0$ this is the current target state set. At $h>0$ it gives the future states admitted by the same retained constraints. Each curve carries its original joint member $z$ into the rectangle constraint (9). In particular $A$ and $\kappa$ stay constant along each curve, even though later observations can narrow their estimated ranges.
 
 For a continuing encounter and $\delta>0$, (3) and the flow identity $\Phi_h\circ\Phi_\delta=\Phi_{h+\delta}$ give
 $$
@@ -143,7 +201,7 @@ Indeed $\dot Y=Vd_t$ and $\ddot Y=A d_t+\kappa V^2 Jd_t$ for unit course $d_t$. 
 
 A useful symmetry limits the role of active sensing. With exactly known ego pose, continuous exact relative position determines the inertial target trace by a rigid change of coordinates. Under isotropic position errors the same transformation preserves the error disks. While the target stays in view, an ego maneuver alone cannot improve the ideal identifiability in (6) at the same observation times. Actual coupling remains through visibility, uncertain ego motion and the relative geometry on which safety depends.
 
-**Geometric constraints on the same observer.** Conditional on the ego pose history, let $Y_i$ be three exact inertial target positions at increasing times on a forward moving arc. Write $D_{ij}=Y_j-Y_i$. For distinct positions with total turn less than one revolution, the signed circumcircle curvature is
+**Geometric cuts for the same information set.** Conditional on the ego pose history, let $Y_i$ be three exact inertial target positions at increasing times on a forward moving arc. Write $D_{ij}=Y_j-Y_i$. For distinct positions with total turn less than one revolution, the signed circumcircle curvature is
 $$
  \kappa=\frac{2\det(D_{01},D_{02})}{\|D_{01}\|\,\|D_{12}\|\,\|D_{02}\|}.
 $$
@@ -160,7 +218,7 @@ The strip can also contract a chart with uncertain curvature without enumerating
 
 ### A joint polytope for measurement correction
 
-Fix encounter coordinates $z=z_*+S\lambda$ in a chart with an unwrapped course angle. The columns of $S$ can affect both vehicles. Let $B_t=\prod_k I_{k,t}$ be a bounded coordinate box. At each query the observer supplies the controller with the polytope $P_t$ defined by its finite family of retained strips below. Its rows are necessary consequences of the available observations, so its image in physical coordinates encloses the exact consistent family (3). Any persistent measurement errors modeled in this finite chart must have a finite-dimensional representation.
+Fix encounter coordinates $z=z_*+S\lambda$ in a chart with an unwrapped course angle. The columns of $S$ can affect both vehicles. Let $B_t=\prod_k I_{k,t}$ be a bounded coordinate box. The controller retains the polytope $P_t$ of valid strips below. The image of the chart encloses the physical labels in (3) whenever the coordinate box and every strip enclose those labels. Any persistent measurement errors modeled in this finite chart must have a finite-dimensional representation.
 
 For a scalar observation $y$, let $\bar y+a^\top\lambda$ approximate its noise-free value under the applied input. If the measurement error is bounded by $\epsilon$ and the expansion residual by $r_y$ for every compatible member, then $a^\top\lambda\in J_y=[y-\bar y-\epsilon-r_y,y-\bar y+\epsilon+r_y]$. The raw observation and the orbit-clock inequalities above contribute strips in the **same** $\lambda$. A strip derived under a conditional curvature or ego pose is valid only on the family used in its derivation. With $\mathcal S$ denoting the new valid strips, the correction is
 $$
@@ -418,6 +476,12 @@ $$
 In particular for an attained old primary optimum, $\mathcal V_{t+\delta}\le\mathcal V_t-\int_0^\delta c_t(h;u)\,dh$. For a stored feasible plan the right side of (17) is the acceptance budget. Induction gives strict physical separation on every executed prefix, for decision times covering the encounter without finite-time accumulation. With zero initial deficit, continuous physical clearance along each member also gives clearance at least $d_*$ everywhere: a strict shortfall would persist for an interval and contribute a positive integral. Feasible admission is an assumption about the information available when an encounter begins. Two individually avoidable states may admit no common safe input.
 
 **Shift of a finite certificate.** Keep the executed plan's reference chart on its suffix. At a given physical time the inherited $n,M_{ij},r_{ij}$ and direction $c_{ij}$ are unchanged. After appending $(H_{\rm new},b_{\rm new})$ in (7), each old multiplier extends as $(\mu_{ij},0)$. Its two aggregates are identical. A nested tightening of the box can only decrease its support at the same residual direction. Thus every inherited lower gap remains valid, including on a lower-dimensional posterior. Exact removal of redundant rows also preserves support. If a nonredundant row is discarded, containment of the truth alone does not certify an old gap on the enlarged polytope. Retain the original polytope certificate, or re-establish the gap and the terminal witness on the new enclosure before replacing it.
+
+A footprint certificate can also be restricted directly at matching physical times. Let $D$ be an inherited outer rectangle and $F$ a fresh footprint enclosure for the same member and time. In each inherited axis $n_i$ define $I_i(F)=[-h_F(-n_i),h_F(n_i)]$ and put
+$$
+ D'=\{x:n_i^\top x\in I_i(D)\cap I_i(F),\ i=1,2\}.
+$$
+Every point of $D\cap F$ satisfies both tests and $D'\subseteq D$. Hence a separating witness valid for $D$ is still valid for $D'$. These two axes retain a previously valid *uncertainty enclosure*. Rectangle clearance itself still uses the free unit normal in (8). This restriction establishes footprint nesting at the physical times covered by both certificates. Terminal membership and continuous-time safety retain their own hypotheses.
 
 Restrict the certified lower-gap function on each surviving interval, including an interval cut in its interior. Keep the remaining part of the terminal proof and its tail under $u_f$. By (17) this gives an admitted certificate with deficit at most $\widehat D_t-\int_0^\delta\widehat c_t(h)\,dh$. A replacement using a fresh reference and polytope must respect this budget. Once a certified plan exists, its executable suffix and terminal continuation maintain the safety claim under the same model and information assumptions. Feasible admission for a new encounter remains a separate requirement.
 

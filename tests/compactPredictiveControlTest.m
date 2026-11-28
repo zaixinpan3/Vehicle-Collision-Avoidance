@@ -43,6 +43,28 @@ classdef compactPredictiveControlTest < matlab.unittest.TestCase
         end
     end
     methods (Test)
+        function radarCorrectionIntersectsTheTransportedVelocitySet(testCase)
+            cfg=testCase.cfg;
+            design=onlineNrmmTrackingRuntime("prepareTarget",cfg);
+            dt=cfg.outputFeedback.sensorPeriod;track=[];prior=[];
+            v=[-5;.12];samples=0;
+            for k=0:20
+                position=[12;3]+k*dt*v;
+                if k==19,position=[];end
+                [track,~]=onlineNrmmTrackingRuntime("targetPoint",track,k*dt,position,0,cfg,NaN,.005);
+                if ~track.initialized,continue;end
+                box=track.velocityBounds;
+                testCase.verifyLessThanOrEqual(box(:,1),v+1e-10);
+                testCase.verifyGreaterThanOrEqual(box(:,2),v-1e-10);
+                if ~isempty(prior)
+                    grow=dt*design.domain.accelerationNormBound+1e-10;
+                    testCase.verifyGreaterThanOrEqual(box(:,1),prior(:,1)-grow);
+                    testCase.verifyLessThanOrEqual(box(:,2),prior(:,2)+grow);
+                end
+                prior=box;samples=samples+1;
+            end
+            testCase.verifyGreaterThan(samples,2);
+        end
         function theMainEntryRejectsStateEstimatesAndRetiredSolverRequests(testCase)
             block=testCase.block;cfg=testCase.cfg;
             testCase.verifyError(@()collisionAvoidanceController(struct('speed',8),[],[],cfg,[]), ...
@@ -1081,6 +1103,23 @@ classdef compactPredictiveControlTest < matlab.unittest.TestCase
             prior=solvePredictiveControl("outputFeedback",req);
             testCase.verifyEqual(prior.stage,cfg.outputFeedback.clearanceMeters-sqrt(2)*(margin-r),AbsTol=1e-9);
             testCase.verifyGreaterThan(prior.stage,0);
+        end
+
+        function theClearanceConstraintUsesTheUnobservedTargetHeading(testCase)
+            cfg=testCase.cfg;item=testCase.block.initialHypotheses;
+            item.ego=zeros(6,1);
+            % A transverse target fits beside the ego. The same measured
+            % position admits overlap when its body can also point forward.
+            x=cfg.vehicle.length/2+cfg.vehicle.rectangleOffset(1)+1.6;
+            item.target=[x;0;pi/2;6;0;0;1.6;2.4;.95;0;0];
+            request=struct('cfg',cfg,'hypotheses',item,'input',zeros(2,1),'inputs',zeros(2,1), ...
+                'holds',1,'operation',"evaluateControlSequence");
+            point=solvePredictiveControl("outputFeedback",request);
+            request.hypotheses.targetObserver=struct('state',[x;0;0;6;0;0],'speedUpper',10, ...
+                'positionBounds',[x,x;0,0],'errorBound',struct('targetComponents',[0;7;1]));
+            uncertain=solvePredictiveControl("outputFeedback",request);
+            testCase.verifyLessThan(point.stage,0);
+            testCase.verifyGreaterThan(uncertain.stage,0);
         end
 
         function theCurrentFootprintUsesTheObservedPositionBox(testCase)

@@ -92,11 +92,46 @@ end
 
 function obs=localFootprintObservation(track,root,limits,domain)
     speed=root(4);
-    obs=struct('speed',[speed;speed],'current',[],'radius',0,'previous',[],'previousRadius',0,'span',0, ...
+    obs=struct('speed',[speed;speed],'headingRadius',0,'courseOffsets',limits(:,2),'current',[],'radius',0,'previous',[],'previousRadius',0,'span',0, ...
         'positionBounds',zeros(2,0),'chords',zeros(4,0));
-    if speed>0 && isfield(track,'errorBound') && ~isempty(track.errorBound)
+    if isfield(track,'errorBound') && ~isempty(track.errorBound)
         radius=track.errorBound(1).targetComponents(2);
-        obs.speed=[max(0,speed-radius);min(track.speedUpper,speed+radius)];
+        if isfield(track,'state')
+            velocity=track.state(3:4);speed=norm(velocity);
+            course=atan2(velocity(2),velocity(1));
+            halfWidth=pi;
+            if speed>radius,halfWidth=asin(min(1,radius/speed));end
+            referenceCourse=root(3)+mean(limits(:,2));
+            courseRadius=halfWidth+abs(angle(exp(1i*(course-referenceCourse))));
+            if isfield(track,'velocityBounds') && ~isempty(track.velocityBounds)
+                box=track.velocityBounds;
+                nearest=max(0,max(box(:,1),-box(:,2)));
+                corners=box([1,3,1,3])+1i*box([2,2,4,4]);
+                vRange=[norm(nearest);max(abs(corners))];
+                if vRange(1)>0
+                    % A convex box excluding zero subtends a single arc
+                    % about its center, including across the angle cut.
+                    middle=complex(mean(box(1,:)),mean(box(2,:)));
+                    offsets=angle(corners./middle);
+                    center=angle(middle)+(min(offsets)+max(offsets))/2;
+                    width=(max(offsets)-min(offsets))/2;
+                    courseRadius=min(courseRadius,width+abs(angle(exp(1i*(center-referenceCourse)))));
+                end
+            else
+                vRange=[0;Inf];
+            end
+            obs.speed=[max([0,speed-radius,vRange(1)]);min([track.speedUpper,speed+radius,vRange(2)])];
+            obs.headingRadius=min(pi,courseRadius+diff(limits(:,2))/2);
+            if isfield(track,'lastReturnHeading') && isfinite(track.lastReturnHeading) && track.lastReturn==track.time
+                obs.headingRadius=min(obs.headingRadius,abs(angle(exp(1i*(track.lastReturnHeading-root(3))))));
+            end
+            % Keep the direct course constraint when body heading and slip
+            % have been projected separately from the same velocity disk.
+            obs.courseOffsets=[max(limits(1,2)-obs.headingRadius,mean(limits(:,2))-courseRadius); ...
+                min(limits(2,2)+obs.headingRadius,mean(limits(:,2))+courseRadius)];
+        else
+            obs.speed=[max(0,speed-radius);min(track.speedUpper,speed+radius)];
+        end
     end
     if speed>0 && isfield(track,'arcClock') && all(isfinite(track.arcClock)) && track.time>=track.arcClock(1)
         % Absorption clips the affine clock at zero. The epoch stays fixed.

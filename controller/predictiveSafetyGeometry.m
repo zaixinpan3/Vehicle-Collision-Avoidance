@@ -641,22 +641,48 @@ classdef predictiveSafetyGeometry
                 observation.length/2;observation.width/2;offset];
         end
 
-        function [box,centers] = targetMotionEnvelope(root,limits,time,nominal,domain)
+        function [box,compatible]=restrictFootprints(previous,current)
+            % Intersect supports on both axes of each inherited rectangle.
+            % The result contains the physical intersection and lies in the
+            % old rectangle. Keep the current dynamics reference positions.
+            d=current(1:2,:)-previous(1:2,:);
+            c=cos(previous(3,:));s=sin(previous(3,:));
+            shift=[c.*d(1,:)+s.*d(2,:);-s.*d(1,:)+c.*d(2,:)];
+            angle=current(3,:)-previous(3,:);c=cos(angle);s=sin(angle);
+            offset=current(10:11,:);half=current(8:9,:);
+            center=shift+[c.*offset(1,:)-s.*offset(2,:);s.*offset(1,:)+c.*offset(2,:)];
+            extent=[abs(c).*half(1,:)+abs(s).*half(2,:);abs(s).*half(1,:)+abs(c).*half(2,:)];
+            pad=64*eps(max([ones(1,size(d,2));abs(previous(1:2,:));abs(current(1:2,:));abs(center)+extent],[],1));
+            lo=max(previous(10:11,:)-previous(8:9,:),center-extent-pad);
+            hi=min(previous(10:11,:)+previous(8:9,:),center+extent+pad);
+            compatible=all(lo<=hi,'all');
+            box=current;box(3,:)=previous(3,:);
+            box(8:9,:)=(hi-lo)/2;box(10:11,:)=(hi+lo)/2-shift;
+        end
+
+        function [box,centers] = targetMotionEnvelope(root,limits,time,nominal,domain,initialMotion)
             % Enclose the continuous constant-A, constant-beta footprint in
             % axes centered on the possible body headings at each node.
             time=reshape(time,1,[]);
-            if root(4)==0
+            pointForecast=isempty(limits) && nargin<6;
+            if isempty(limits),limits=repmat(root(5:6).',2,1);end
+            if nargin<6
+                initialMotion=struct('speed',[root(4);root(4)],'headingRadius',0,'courseOffsets',limits(:,2));
+            end
+            if initialMotion.speed(2)==0 && initialMotion.headingRadius==0
                 box=repmat(root,1,numel(time));centers=zeros(4,numel(time));return
             end
             if nargin<4 || isempty(nominal),nominal=predictiveSafetyGeometry.predictTarget(root,time);end
             box=nominal;
             centers=zeros(4,numel(time));
-            if isempty(limits),return;end
+            if pointForecast,return;end
             % Forward arc length is monotone in A, including absorption.
-            slow=root;slow(5)=limits(1,1);
-            fast=root;fast(5)=limits(2,1);
+            slow=root;slow(4:5)=[initialMotion.speed(1);limits(1,1)];
+            fast=root;fast(4:5)=[initialMotion.speed(2);limits(2,1)];
             arcLow=predictiveSafetyGeometry.targetArc(slow,time);
             arcHigh=predictiveSafetyGeometry.targetArc(fast,time);
+            if initialMotion.speed(1)==0,arcLow=zeros(size(time));end
+            if initialMotion.speed(2)==0,arcHigh=zeros(size(time));end
             curvature=sin(limits(:,2))/root(7);
             if nargin>=5 && isstruct(domain) && isfield(domain,'yawRateMaximum')
                 % On a persistent-curvature arc, |kappa|*V is the physical
@@ -696,8 +722,10 @@ classdef predictiveSafetyGeometry
             end
             midHeading=halfLow+halfHigh;
             box(3,:)=root(3)+midHeading;
-            courseLow=limits(1,2)+halfLow-midHeading;courseHigh=limits(2,2)+halfHigh-midHeading;
-            yawLow=2*halfLow-midHeading;yawHigh=2*halfHigh-midHeading;
+            headingRadius=initialMotion.headingRadius;
+            courseLo=initialMotion.courseOffsets(1);courseHi=initialMotion.courseOffsets(2);
+            courseLow=courseLo+halfLow-midHeading;courseHigh=courseHi+halfHigh-midHeading;
+            yawLow=2*halfLow-midHeading-headingRadius;yawHigh=2*halfHigh-midHeading+headingRadius;
             vertices=root(10:11)+root(8:9).*[-1,1,1,-1;-1,-1,1,1];
             vertexAngles=atan2(vertices(2,:),vertices(1,:)).';
             radii=vecnorm(vertices).';
@@ -716,9 +744,8 @@ classdef predictiveSafetyGeometry
                 % bounded even when the arc spans several revolutions.
                 if curvature(1)*curvature(2)>0
                     alpha=midHeading+phase;
-                    [sl,sh]=localCosRange(limits(1,2)+2*halfLow-alpha-pi/2, ...
-                        limits(2,2)+2*halfHigh-alpha-pi/2);
-                    [il,ih]=localCosRange(limits(1,2)-alpha-pi/2,limits(2,2)-alpha-pi/2);
+                    [sl,sh]=localCosRange(courseLo+2*halfLow-alpha-pi/2,courseHi+2*halfHigh-alpha-pi/2);
+                    [il,ih]=localCosRange(courseLo-alpha-pi/2,courseHi-alpha-pi/2);
                     q=[(sl-ih)/curvature(1);(sl-ih)/curvature(2); ...
                         (sh-il)/curvature(1);(sh-il)/curvature(2)]-sum(axes.*offset,1);
                     lo=max(lowerCenter,min(q,[],1));hi=min(upperCenter,max(q,[],1));

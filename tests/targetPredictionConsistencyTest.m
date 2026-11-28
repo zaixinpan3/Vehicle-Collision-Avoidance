@@ -10,6 +10,45 @@ classdef targetPredictionConsistencyTest < matlab.unittest.TestCase
         end
     end
     methods (Test)
+        function highGainSpeedAndBodyHeadingEncloseTheMovingCorners(testCase)
+            q=[4;-2;pi-.02;5;-1;.05;1.6;2.2;.9;.32;-.12];
+            t=[0,.1,1,3,8];limits=[-2,-.06;0,.09];
+            motion=struct('speed',[2;7],'headingRadius',.22,'courseOffsets',limits(:,2)+[-.22;.22]);
+            box=predictiveSafetyGeometry.targetMotionEnvelope(q,limits,t,[],struct,motion);
+            for speed=motion.speed.'
+                for yaw=q(3)+[-motion.headingRadius,0,motion.headingRadius]
+                    for beta=limits(:,2).'
+                        target=q;target(3:6)=[yaw;speed;-2;beta];
+                        truth=predictiveSafetyGeometry.predictTarget(target,t);
+                        localVerifyCornerContainment(testCase,truth,box,zeros(size(t)));
+                    end
+                end
+            end
+        end
+
+        function newFootprintSupportsStayInsideTheInheritedRectangle(testCase)
+            q=[8;-3;pi-.04;4;0;0;1.6;2;.8;.15;-.21];
+            old=q;old(8:9)=old(8:9)+.5;
+            fresh=q;fresh(1:3)=fresh(1:3)+[.1;-.15;.12];
+            fresh(8:9)=fresh(8:9)+.65;
+            [cut,compatible]=predictiveSafetyGeometry.restrictFootprints(old,fresh);
+            testCase.verifyTrue(compatible);
+            localVerifyCornerContainment(testCase,q,cut,0);
+            localVerifyCornerContainment(testCase,cut,old,0);
+            fresh(1)=100;
+            [~,compatible]=predictiveSafetyGeometry.restrictFootprints(old,fresh);
+            testCase.verifyFalse(compatible);
+        end
+
+        function movingVelocityBoxKeepsTheCourseAcrossTheAngleCut(testCase)
+            q=[2;0;pi-.01;5;0;0;1.6;2;.9;0;0];
+            track=struct('state',[2;0;-5;0;0;0],'speedUpper',8, ...
+                'errorBound',struct('targetComponents',[.5;3;1]),'velocityBounds',[-5.1,-4.9;-.1,.1]);
+            obs=nrmmControllerErrorBounds('footprintObservation',track,q,zeros(2),struct);
+            testCase.verifyEqual(obs.speed,[4.9;hypot(5.1,.1)],AbsTol=1e-12);
+            testCase.verifyGreaterThanOrEqual(obs.headingRadius,.01+atan(.1/4.9)-1e-12);
+            testCase.verifyLessThan(obs.headingRadius,.031);
+        end
         function declaredTurnRateEnclosesTheAdmissibleConstantCurvatureArc(testCase)
             q=[2;-5;.7;3;1;.015;1.6;2.4;.95;0;0];times=[0,1,2,4];
             bounds=[-2,-.05;3,.05];

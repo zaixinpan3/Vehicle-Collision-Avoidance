@@ -136,8 +136,15 @@ function [track,motion]=localTargetSample(track,time,position,egoHeading,cfg,rel
         design,kernelDesign,settings,boundDesign,integrator)
     dt=time-track.time;
     assert(dt>=0,'onlineNrmmTrackingRuntime:nonmonotonicTime','Target samples must be time ordered.');
+    % A Cartesian velocity set belongs to this particular ego/target history.
+    % Transport the old set before accepting a recentered high-gain error ball.
+    if ~isfield(track,'velocityBounds') || ~track.initialized
+        track.velocityBounds=zeros(2,0);
+    end
+    if ~isfield(track,'acquiredAt'),track.acquiredAt=NaN;end
     if time-track.lastReturn>settings.sensor.radar.maximumTrackCoastDuration
         track.initialized=false;track.restCompatible=false;track.times=zeros(1,0);track.positions=zeros(2,0);track.positionRadii=zeros(1,0);
+        track.velocityBounds=zeros(2,0);
     end
     if ~isfield(track,'arcAnchors') || isempty(track.times)
         track.arcAnchors=nan(4,3);
@@ -288,6 +295,7 @@ function [track,motion]=localTargetSample(track,time,position,egoHeading,cfg,rel
                 % target with its persistent-parameter bounds. A newly
                 % initialized track starts its own parameter intersection.
                 track.motionBounds=[];
+                track.acquiredAt=time;
                 velocityRadius=norm(track.state(3:4)-chord)+chordNoise+accelerationMax*span/2;
                 accelerationRadius=norm(track.state(5:6))+accelerationMax;
                 % The Taylor acceleration bound applies only if the whole
@@ -323,15 +331,30 @@ function [track,motion]=localTargetSample(track,time,position,egoHeading,cfg,rel
         packed=[zeros(6,1);track.state;position;0];
         track.errorBound=nrmmPositionErrorBound("inertialTarget",[],packed,[],true,positionErrorRadius,0,boundDesign,reshape(initialRadii,3,1));
     end
+    velocity=track.state(3:4);
+    velocityRadius=track.errorBound(1).targetComponents(2);
+    velocityBox=velocity+[-velocityRadius,velocityRadius];
     if ~isempty(position) && numel(track.times)>1
+        % Each secant encloses the final velocity in an inertial disk.
         spans=time-track.times(1:end-1);
         chords=(position-track.positions(:,1:end-1))./spans;
-        noiseRadii=(positionErrorRadius+track.positionRadii(1:end-1))./spans;
-        velocityRadius=min(vecnorm(track.state(3:4)-chords)+noiseRadii+accelerationMax*spans/2);
-        track.errorBound(1).targetComponents(2)=min(track.errorBound(1).targetComponents(2), ...
-            velocityRadius+64*eps(max(1,velocityRadius)));
+        widths=(positionErrorRadius+track.positionRadii(1:end-1))./spans+accelerationMax*spans/2;
+        diskRadius=min(vecnorm(velocity-chords)+widths);
+        track.errorBound(1).targetComponents(2)=min(velocityRadius,diskRadius+64*eps(max(1,diskRadius)));
+        velocityBox=[max(velocityBox(:,1),max(chords-widths,[],2)), ...
+            min(velocityBox(:,2),min(chords+widths,[],2))];
     end
     components=track.errorBound(1).targetComponents;
+    if ~isempty(track.velocityBounds)
+        travel=dt*design.domain.accelerationNormBound;
+        velocityBox=[max(velocityBox(:,1),track.velocityBounds(:,1)-travel), ...
+            min(velocityBox(:,2),track.velocityBounds(:,2)+travel)];
+    end
+    pad=64*eps(max([1;abs(velocityBox(:));abs(velocity)]));
+    track.velocityBounds=velocityBox+[-pad,pad];
+    if any(track.velocityBounds(:,1)>track.velocityBounds(:,2))
+        motion=[];return
+    end
     speed=norm(track.state(3:4));
     track.speedUpper=min(track.speedUpper,speed+components(2));
     track.positionBounds(:,1)=max(track.positionBounds(:,1),track.state(1:2)-components(1));

@@ -59,13 +59,14 @@ function localTarget(native,outputDirectory,cfg,build)
         'previousRadius',0,'positionRadii',0,'errorBound',boundTemplate,'times',0,'positions',zeros(2,1), ...
         'initialized',false,'heading',0,'detections',0,'restCompatible',false,'motionBounds',zeros(2), ...
         'arcAnchors',nan(4,3),'arcClock',nan(3,1),'speedAnchor',anchor,'positionBounds',zeros(2),'speedUpper',design.domain.speedMaximum, ...
-        'restBounds',zeros(2),'lastReturnHeading',NaN);
+        'restBounds',zeros(2),'velocityBounds',zeros(2),'acquiredAt',NaN,'lastReturnHeading',NaN);
     t=coder.typeof(track);
     t.Fields.previousPosition=coder.typeof(0,[2,1],[true,true]);
     t.Fields.positionRadii=coder.typeof(0,[1,Inf],[false,true]);t.Fields.times=t.Fields.positionRadii;
     t.Fields.positions=coder.typeof(0,[2,Inf],[false,true]);
     t.Fields.motionBounds=coder.typeof(0,[2,2],[true,true]);
     t.Fields.positionBounds=t.Fields.motionBounds;t.Fields.restBounds=t.Fields.motionBounds;
+    t.Fields.velocityBounds=t.Fields.motionBounds;
     t.Fields.errorBound=coder.typeof(boundTemplate,[1,1],[true,true]);
     t.Fields.speedAnchor=coder.typeof(anchor,[1,1],[true,true]);
     codegen('-config',build,fullfile(native,'nrmmTargetSample.m'),'-args', ...

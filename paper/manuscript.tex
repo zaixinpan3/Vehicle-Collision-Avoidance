@@ -335,7 +335,7 @@ ego motion, so each orbit estimate must retain the ego trajectory that
 produced it.
 
 \section{Observer Design}\label{sec:estimator}
-\subsection{Set-Membership Observer}
+\subsection{High-Gain Target Observer}
 During an in-range encounter the ego sensors and radar provide
 \begin{equation}\label{eq:outputs}
 \begin{aligned}
@@ -347,27 +347,117 @@ During an in-range encounter the ego sensors and radar provide
 \end{equation}
 where $\eta$ is persistent bias and $n$ belongs to the prescribed
 joint error family. Evaluate the acceleration under the applied input.
-Let $z$ specify the initial ego state, the physical parameters
-$\vct\vartheta$, the target tuple $(b_T,d,V_a,A,\kappa)$, the biases
-and any error memory needed to describe an admissible history. Take a
-compact prior $\Theta_a^-$ containing the true $z$.
+Write $\vct X=(\vct\rho,\vct w,\vct f)$ and denote the last right-hand
+side of \eqref{eq:nrmm} by $\phi(\vct w,\vct f)$. The radar measures
+the first block of this chain.
 
-\begin{definition}[Joint set-membership observer]\label{def:observer}
-Let $\mathcal Y_{[a,t]}(z)$ be the output histories admitted by
-\eqref{eq:ego}, \eqref{eq:target} and \eqref{eq:outputs} under the
-applied input. For the received history $y_{[a,t]}$, define the
-observer state and its target-position prediction by
+\begin{definition}[High-gain NRMM observer]\label{def:observer}
+Let $\hat{\vct v},\hat r$ be the available ego velocity and yaw rate,
+and let $\vct d=\vct y_\rho-\hat{\vct\eta}_\rho-\hat{\vct\rho}$.
+Choose $\omega>0$ and $\vct\ell$ such that
+$s^3+\ell_1s^2+\ell_2s+\ell_3$ is Hurwitz. We define
+\begin{equation}\label{eq:hgo}
+\begin{aligned}
+ \nabla_{\hat r}\hat{\vct\rho}&=\hat{\vct w}-\hat{\vct v}+\omega\ell_1\vct d,\\
+ \nabla_{\hat r}\hat{\vct w}&=\hat{\vct f}+\omega^2\ell_2\vct d,\\
+ \nabla_{\hat r}\hat{\vct f}&=\phi(\hat{\vct w},\hat{\vct f})+\omega^3\ell_3\vct d .
+\end{aligned}
+\end{equation}
+\end{definition}
+On the moving branch the estimate recovers the orbit parameters directly,
+\begin{equation*}
+ \hat V=\|\hat{\vct w}\|,\quad
+ \hat A=\hat{\vct w}^{\top}\hat{\vct f}/\hat V,\quad
+ \hat\kappa=\det(\hat{\vct w},\hat{\vct f})/\hat V^3 .
+\end{equation*}
+A physically admissible estimate initializes the nominal forecast
+\eqref{eq:orbit}. For a synchronized ego trajectory, rotating
+\eqref{eq:hgo} into inertial axes replaces $\vct d$ by $\mtx R_E\vct d$.
+The gains are unchanged since $\phi(\mtx R\vct w,\mtx R\vct f)
+=\mtx R\phi(\vct w,\vct f)$.
+
+\subsubsection{Error along a moving arc}
+Let $\mtx S=\operatorname{diag}(1,\omega^{-1},\omega^{-2})$,
+$\vct e=(\mtx S\otimes I_2)(\vct X-\hat{\vct X})$ and
+$\mtx M=\mtx P\otimes I_2$, $\mtx P\succ0$. Write
+$\|\vct e\|_{\mtx M}^2=\vct e^\top\mtx M\vct e$.
+Let $\vct b_i$ be the coordinate columns of $\mathbb R^3$,
+$\mtx A_0=\vct b_1\vct b_2^\top+\vct b_2\vct b_3^\top$.
+On a compact positive-speed region assume the jerk difference admits
+bounded incremental slopes $\mtx D_w,\mtx D_f$ in the velocity and
+acceleration errors. Subtracting \eqref{eq:hgo} from \eqref{eq:nrmm} gives
+\begin{equation}\label{eq:hgoerror}
+\begin{aligned}
+ \dot{\vct e}&=(\mtx F_\omega-I_3\otimes\hat r\mtx J)\vct e+\vct d_e,\\
+ \mtx F_\omega&=\omega(\mtx A_0-\vct\ell\vct b_1^\top)\otimes I_2\\
+ &\quad+(\vct b_3\otimes I_2)[\,0,\ \omega^{-1}\mtx D_w,\ \mtx D_f\,],\\
+ \vct d_e&=\vct b_1\otimes(\hat{\vct v}-\vct v)
+         +(\hat r-r)(\mtx S\otimes\mtx J)\vct X\\
+ &\quad-\omega\vct\ell\otimes(\vct n_\rho+\vct\eta_\rho-\hat{\vct\eta}_\rho).
+\end{aligned}
+\end{equation}
+\begin{lemma}[Target error bound]\label{lem:hgo}
+Suppose $\mtx F_\omega^\top\mtx M+\mtx M\mtx F_\omega\preceq-2\lambda\mtx M$
+for all admissible slopes, $\lambda>0$,
+$\|\vct d_e(t)\|_{\mtx M}\le b(t)$ and $\|\vct e(a)\|_{\mtx M}\le R_a$.
+While the moving-arc hypotheses hold,
+\begin{equation}\label{eq:hgoradius}
+ \|\vct e(t)\|_{\mtx M}\le R(t)
+ =e^{-\lambda(t-a)}R_a+\int_a^t e^{-\lambda(t-s)}b(s)\,ds .
+\end{equation}
+\end{lemma}
+\begin{proof}
+Put $\mtx K=I_3\otimes\mtx J$. The common rotation drops out of the
+energy derivative since
+$\mtx K^\top\mtx M+\mtx M\mtx K=\mtx P\otimes(\mtx J^\top+\mtx J)=0$.
+Equation~\eqref{eq:hgoerror} and Cauchy--Schwarz give
+$D^+\|\vct e\|_{\mtx M}\le-\lambda\|\vct e\|_{\mtx M}+b$, which integrates
+to \eqref{eq:hgoradius}. For bounded slopes the matrix inequality is
+feasible for sufficiently large $\omega$. A Lyapunov matrix for the
+Hurwitz companion matrix gives nominal dissipation $-\omega I_6$,
+whereas the slope term stays bounded for $\omega\ge1$.
+\end{proof}
+The velocity and acceleration projections have radii
+$r_w=\omega\sqrt{(\mtx P^{-1})_{22}}R(t)$ and
+$r_f=\omega^2\sqrt{(\mtx P^{-1})_{33}}R(t)$. In a fixed ego member,
+the speed lies in $[(\hat V-r_w)_+,\hat V+r_w]$. Tangents from the
+origin to the velocity disk bound the course error by
+\begin{equation*}
+ \alpha=\begin{cases}\arcsin(r_w/\hat V),&r_w<\hat V,\\
+ \pi,&r_w\ge\hat V.\end{cases}
+\end{equation*}
+For $r_w<\hat V$, let
+$\hat{\vct d}_B=\hat{\vct w}/\hat V$ and
+$\hat N=(\mtx J\hat{\vct d}_B)^\top\hat{\vct f}$. Since
+$\|\vct d_B-\hat{\vct d}_B\|\le2\sin(\alpha/2)$,
+\begin{equation*}
+ |A-\hat A|,\ |N-\hat N|
+ \ \le\ r_f+2\|\hat{\vct f}\|\sin(\alpha/2).
+\end{equation*}
+Dividing the interval for $N$ by the positive interval for $V^2$ bounds
+$\kappa$. The physical branch $\beta=\arcsin(l_T\kappa)$ then bounds
+the body heading $\gamma-\beta$. These ranges enter both the predicted
+footprints and the terminal flow. At an absorbing stop \eqref{eq:orbit}
+preserves the last pose.
+
+\subsection{Information for the Controller}
+Let $z$ label the initial ego and target states, persistent parameters
+and compatible error history in a compact prior $\Theta_a^-$ containing
+the truth. Under the applied input let $C_s$ impose the retained
+measurement constraints and, on the moving branch, the bound
+$\|(\mtx S\otimes I_2)(\vct X_z(s)-\hat{\vct X}(s))\|_{\mtx M}\le R(s)$.
+The set passed to the controller and its material-point forecast are
 \begin{equation}\label{eq:observer}
 \begin{aligned}
- \Theta_t&=\{z\in\Theta_a^-:y_{[a,t]}\in\mathcal Y_{[a,t]}(z)\},\\
+ \Theta_t&=\Theta_a^-\cap\bigcap_{a\le s\le t}C_s,\\
  \mathcal T_{q,t}(h)&=\{T_{q,z}(t+h):z\in\Theta_t\},\qquad h\ge0 ,
 \end{aligned}
 \end{equation}
-where $T_{q,z}$ is the material-point flow \eqref{eq:orbit}.
-\end{definition}
-At $h=0$ the second line gives the current position set. At $h>0$ it
-propagates the same members. Every member consistent with the longer
-measurement history also satisfies the shorter one \cite{BertsekasRhodes1971}.
+where $T_{q,z}$ is the material-point flow \eqref{eq:orbit}. Lemma~\ref{lem:hgo}
+retains the true member. With the full measurement history its bound
+is implied by the data and model. With outer enclosures it supplies a
+constraint on the unmeasured derivatives. Intersecting on fixed
+labels preserves every earlier constraint \cite{BertsekasRhodes1971}.
 Applying the same target flow at the same physical time gives
 \begin{equation}\label{eq:conditioning}
  \Theta_{t+\Delta}\subseteq\Theta_t,\qquad
@@ -775,6 +865,15 @@ $(\vct b')^\top\vct\mu'=\vct b^\top\vct\mu$. Tightening the box can
 only reduce its support, so the old clearance bound still certifies the
 same suffix budget. A change of chart requires certifying that budget
 and terminal membership again.
+For an inherited target rectangle $D$ and a fresh enclosure $F$ at
+the same physical time, let $I_i(F)$ denote the projection interval
+of $F$ on inherited axis $\vct n_i$. The tightened rectangle satisfies
+\begin{equation*}
+ D\cap F\ \subseteq\
+ \{\vct x:\vct n_i^\top\vct x\in I_i(D)\cap I_i(F),\ i=1,2\}
+ \ \subseteq D .
+\end{equation*}
+A separating witness for $D$ therefore remains valid for this footprint.
 Nominal control resumes once all compatible positions have left sensing
 range. Admission to a subsequent encounter requires feasibility for the
 new information set.

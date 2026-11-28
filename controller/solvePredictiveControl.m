@@ -495,13 +495,19 @@ function [result,info] = localCompactStep(request,cfg)
     if active && ~initial && ~prior.collisionTargetActive,inherited=0;end
     window=localOfWindow(planning,inherited,cfg);
     holds=diff(localCompactBoundaries(window.horizonSteps,cfg,window.avoidanceSteps));
+    [planning,consistent]=localCompactPlanningMembers(planning,cfg,sum(holds),prior,conditioning.retainedIndices);
+    assert(any(consistent),'collisionAvoidanceController:emptyJointInformation', ...
+        'No retained target history meets its inherited motion and footprint bounds.');
+    conditioning.maximumNoiseExcess(conditioning.retainedIndices(~consistent))=Inf;
+    conditioning.retainedIndices=conditioning.retainedIndices(consistent);
+    conditioning.posteriorCount=nnz(consistent);
+    planning=planning(consistent);hypotheses=hypotheses(consistent);
     % A representative retained member supplies the nominal dynamics. All
     % retained members are replayed before accepting a control sequence.
     values=[hypotheses.ego];[~,nominal]=min(sum((values-mean(values,2)).^2,1));item=hypotheses(nominal);
     x=item.ego;
     stub=struct('position',x(1:2),'yaw',x(3),'speed',x(4),'lateralVelocity',x(5),'yawRate',x(6));
     [~,lane]=readControllerInputs(stub,[],request.reference,cfg);
-    planning=localCompactPlanningMembers(planning,cfg,sum(holds));
     [result,info]=localCondensedSolve(request,cfg,planning,conditioning,window,holds,lane,nominal,timer,inferenceSeconds);
     info.conditioning=conditioning;result.state.conditioning=conditioning;
     info.hypothesisCount=numel(hypotheses);
@@ -517,24 +523,34 @@ function [result,info] = localCompactStep(request,cfg)
     result.state.collisionTargetActive=active;
 end
 
-function members=localCompactPlanningMembers(members,cfg,count)
+function [members,consistent]=localCompactPlanningMembers(members,cfg,count,prior,indices)
+    consistent=true(1,numel(members));
     for j=1:numel(members)
         members(j).motionLimits=[];members(j).cover=[];members(j).positionRadius=0;
         q=members(j).target;track=[];
         if isfield(members,'targetObserver'),track=members(j).targetObserver;end
         members(j).rootHalfSize=[];members(j).observedFootprint=[];members(j).sweepBounds=[];
+        members(j).acquiredAt=NaN;
         if isempty(q),continue;end
         physicalHalfSize=q(8:9);members(j).rootHalfSize=physicalHalfSize;
         if isempty(track),continue;end
+        if isfield(track,'acquiredAt'),members(j).acquiredAt=track.acquiredAt;end
+        bounds=repmat(q(5:6).',2,1);
+        if isfield(track,'motionBounds') && ~isempty(track.motionBounds),bounds=track.motionBounds;end
+        obs=nrmmControllerErrorBounds("footprintObservation",track,q,bounds,cfg.target.observerDomain);
+        if obs.speed(1)>obs.speed(2)
+            consistent(j)=false;continue
+        end
+        initialMotion=struct('speed',obs.speed,'headingRadius',obs.headingRadius,'courseOffsets',obs.courseOffsets);
         if isfield(track,'positionBounds') && ~isempty(track.positionBounds)
             box=track.positionBounds;
-            if q(4)==0 && isfield(track,'restBounds') && ~isempty(track.restBounds)
+            if initialMotion.speed(2)==0 && isfield(track,'restBounds') && ~isempty(track.restBounds)
                 box=track.restBounds;
             end
             q(1:2)=mean(box,2);
             half=max(0,(box(:,2)-box(:,1))/2);
             members(j).positionRadius=norm(half);
-            % At this node the body axes are known for this member.
+            % Bound translation in the nominal body axes; rotation is enclosed below.
             c=abs(cos(q(3)));s=abs(sin(q(3)));projection=[c,s;s,c]*half;
             members(j).rootHalfSize=q(8:9)+projection;
             if q(4)>0
@@ -544,35 +560,53 @@ function members=localCompactPlanningMembers(members,cfg,count)
             q(8:9)=q(8:9)+projection;
             members(j).target=q;
         end
-        bounds=repmat(q(5:6).',2,1);
-        if q(4)>0
-            bounds=track.motionBounds;
+        if initialMotion.speed(2)>0
             members(j).target(5:6)=min(bounds(2,:).',max(bounds(1,:).',q(5:6)));
-            if any(bounds(1,:)~=bounds(2,:))
-                members(j).motionLimits=bounds;
-            end
+        end
+        if (any(initialMotion.speed~=q(4)) || initialMotion.headingRadius>0) || (q(4)>0 && any(bounds(1,:)~=bounds(2,:)))
+            members(j).motionLimits=bounds;
+        end
+        if obs.headingRadius>0
+            materialRadius=norm(q(10:11))+norm(physicalHalfSize);
+            members(j).rootHalfSize=members(j).rootHalfSize+2*materialRadius*sin(obs.headingRadius/2);
         end
         physical=members(j).target;physical(8:9)=physicalHalfSize;
-        obs=nrmmControllerErrorBounds("footprintObservation",track,physical,bounds,cfg.target.observerDomain);
         chart=predictiveSafetyGeometry.observedPoseChart(physical,bounds,obs);
         if ~isempty(members(j).motionLimits)
             radius=predictiveSafetyGeometry.translationRadius(physical(1:2),members(j).positionRadius,obs,chart);
             coverRoot=physical;coverRoot(8:9)=physicalHalfSize+radius;
-            members(j).cover=localCompactCover(coverRoot,bounds,cfg,count+1);
+            cover=localCompactCover(coverRoot,bounds,cfg,count+1,initialMotion);
+            cover.boxes(:,1)=members(j).target;cover.boxes(8:9,1)=members(j).rootHalfSize;
+            if nargin>=5 && ~isempty(prior) && prior.collisionTargetActive && isfield(prior,'retainedTrajectories')
+                old=prior.retainedTrajectories{indices(j)};
+                if isfield(old,'footprints') && ~isempty(old.footprints) && isfield(old,'acquiredAt') && ...
+                        members(j).acquiredAt==old.acquiredAt
+                    overlap=min(size(cover.boxes,2),size(old.footprints,2)-1);
+                    [cover.boxes(:,1:overlap),consistent(j)]=predictiveSafetyGeometry.restrictFootprints( ...
+                        old.footprints(:,2:overlap+1),cover.boxes(:,1:overlap));
+                end
+            end
+            members(j).cover=cover;
+            if ~consistent(j),continue;end
         end
+        % A static footprint witness requires an established absorbing pose.
+        if physical(4)==0 && (initialMotion.speed(2)>0 || obs.headingRadius>0),continue;end
         if isempty(obs.current) || (physical(4)>0 && isempty(obs.previous)),continue;end
         times=(0:count+1)*cfg.controller.sampleTime;
-        if isempty(members(j).cover),prior=localCompactTargetNodes(members(j).target,times);
-        else,prior=members(j).cover.boxes;end
-        prior(:,1)=members(j).target;prior(8:9,1)=members(j).rootHalfSize;
+        if isempty(members(j).cover),baseBoxes=localCompactTargetNodes(members(j).target,times);
+        else,baseBoxes=members(j).cover.boxes;end
+        baseBoxes(:,1)=members(j).target;baseBoxes(8:9,1)=members(j).rootHalfSize;
         [measured,radius,relevant]=predictiveSafetyGeometry.observedFootprint( ...
-            physical,bounds,times,obs,cfg.target.observerDomain,prior,chart);
+            physical,bounds,times,obs,cfg.target.observerDomain,baseBoxes,chart);
         if any(relevant)
             members(j).observedFootprint=struct('boxes',measured,'radius',radius,'relevant',relevant);
         end
     end
     for j=1:numel(members)
-        if ~isempty(members(j).target),members(j).sweepBounds=localSweepBounds(members(j),cfg);end
+        if consistent(j) && ~isempty(members(j).target),members(j).sweepBounds=localSweepBounds(members(j),cfg);end
+    end
+    if nargout<2
+        assert(all(consistent),'collisionAvoidanceController:emptyJointInformation','The target motion bounds are disjoint.');
     end
     if isfield(members,'targetObserver'),members=rmfield(members,'targetObserver');end
 end
@@ -657,6 +691,7 @@ function [result,info] = localCondensedSolve(request,cfg,hypotheses,conditioning
         shape=[cfg.vehicle.length/2;cfg.vehicle.width/2;cfg.vehicle.rectangleOffset];
         rootGap=Inf;
         for j=1:numel(hypotheses)
+            if ~isempty(hypotheses(j).cover),targets(:,j)=hypotheses(j).cover.boxes(:,1);end
             rootGap=min(rootGap,localCompactNodeGap(hypotheses(j),roots(:,j),targets(:,j),1,shape));
         end
         lossFloor=max(0,cfg.outputFeedback.clearanceMeters-rootGap);
@@ -808,9 +843,12 @@ function [result,info] = localCondensedSolve(request,cfg,hypotheses,conditioning
     retainedTrajectories=cell(1,numel(hypotheses));
     for s=1:numel(hypotheses)
         trace=traces{s};
+        footprints=[];
+        if ~isempty(hypotheses(s).cover),footprints=hypotheses(s).cover.boxes;end
         retainedTrajectories{s}=struct('inputs',trace.inputs,'denseEgo',trace.denseEgo, ...
             'collisionEgo',trace.collisionEgo,'validationSubsteps',kernel.validationSubsteps, ...
             'parameters',hypotheses(s).parameters,'target',hypotheses(s).target, ...
+            'footprints',footprints,'acquiredAt',hypotheses(s).acquiredAt, ...
             'observedFootprint',~isempty(hypotheses(s).observedFootprint),'integrationRule',"tireDynamicsRefinedRK4");
     end
     input=best(:,1);state=struct('kind',"compactOutputFeedback-v2",'time',request.block.time,'memory',zeros(0,1), ...
@@ -1607,12 +1645,14 @@ function data=localSweepBounds(item,cfg)
     if isfield(domain,'yawRateMaximum'),data.yawLimit=domain.yawRateMaximum;end
     if isempty(item.target),return;end
     q=item.target;
-    if q(4)==0,return;end
+    speed=q(4);
+    if ~isempty(item.cover),speed=item.cover.initialSpeedMaximum;end
+    if speed==0,return;end
     A=abs(q(5));k=abs(sin(q(6))/q(7));
     if ~isempty(item.motionLimits)
         A=max(abs(item.motionLimits(:,1)));k=max(abs(sin(item.motionLimits(:,2))))/q(7);
     end
-    data.A=A;data.curvature=k;data.speed=q(4);data.targetRadius=norm(q(8:9))+norm(q(10:11));
+    data.A=A;data.curvature=k;data.speed=speed;data.targetRadius=norm(q(8:9))+norm(q(10:11));
 end
 
 function pad=localChordPad(states,times,d)
@@ -1648,7 +1688,7 @@ function [stages,side,detail]=localSweptStages(item,x,boxes,nodes,gap,shape,cfg,
     % A forward, straight roll against an absorbed target sweeps precisely
     % the segment between the two configurations, regardless of acceleration.
     % At rest, any steering angle with nonpositive drive preserves that pose.
-    straight=item.target(4)==0 & x(4,a)>=0 & x(5,a)==0 & x(6,a)==0 & ...
+    straight=~isfield(item.sweepBounds,'A') & x(4,a)>=0 & x(5,a)==0 & x(6,a)==0 & ...
         (inputs(1,a)==0 | (x(4,a)==0 & inputs(2,a)<=0));
     pad(straight)=0;
     % A center-direction separating normal is an inexpensive sufficient
@@ -1996,16 +2036,19 @@ function [dense,ends,inputs]=localCompactCruiseRollout(kernel,x,item,start,cfg,c
     dense=[x,points];
 end
 
-function cover=localCompactCover(target,bounds,cfg,count)
+function cover=localCompactCover(target,bounds,cfg,count,initialMotion)
     h=cfg.controller.sampleTime;
     times=(0:count)*h;
-    [boxes,centers]=predictiveSafetyGeometry.targetMotionEnvelope(target,bounds,times,[],cfg.target.observerDomain);
-    cover=struct('h',h,'boxes',boxes,'centers',centers);
+    [boxes,centers]=predictiveSafetyGeometry.targetMotionEnvelope(target,bounds,times,[],cfg.target.observerDomain,initialMotion);
+    cover=struct('h',h,'boxes',boxes,'centers',centers,'rangePose',boxes(1:3,:), ...
+        'initialSpeedMaximum',initialMotion.speed(2));
     % Keep the observer speed and course ranges through the handoff.
     t=times(end);slow=target;fast=slow;
-    slow(5)=bounds(1,1);fast(5)=bounds(2,1);
+    slow(4:5)=[initialMotion.speed(1);bounds(1,1)];fast(4:5)=[initialMotion.speed(2);bounds(2,1)];
     [sMin,vMin]=predictiveSafetyGeometry.targetArc(slow,t);
     [sMax,vMax]=predictiveSafetyGeometry.targetArc(fast,t);
+    if initialMotion.speed(1)==0,sMin=0;vMin=0;end
+    if initialMotion.speed(2)==0,sMax=0;vMax=0;end
     kMin=sin(bounds(1,2))/target(7);kMax=sin(bounds(2,2))/target(7);
     turns=[kMin*sMin,kMin*sMax,kMax*sMin,kMax*sMax];
     angLo=min(turns);angHi=max(turns);
@@ -2016,7 +2059,7 @@ function cover=localCompactCover(target,bounds,cfg,count)
     if isfield(cfg.target.observerDomain,'speedMaximum')
         vMax=min(vMax,cfg.target.observerDomain.speedMaximum);vMin=min(vMin,vMax);
     end
-    lo=angLo+bounds(1,2);hi=angHi+bounds(2,2);
+    lo=angLo+initialMotion.courseOffsets(1);hi=angHi+initialMotion.courseOffsets(2);
     angle=target(3)+(lo+hi)/2;halfAngle=min(pi,(hi-lo)/2);
     cover.velocitySector=terminalSafeSet.velocitySector(vMin,vMax,angle,halfAngle);
 end
@@ -2024,13 +2067,9 @@ end
 function [gap,boxes,remaining]=localCompactOccupied(item,states,times,shape,cfg,remaining)
     cover=item.cover;nodes=round(times/cover.h)+1;
     boxes=cover.boxes(:,nodes);gap=inf(1,numel(nodes));
-    if nodes(1)==1
-        boxes(:,1)=item.target;
-        boxes(8:9,1)=item.rootHalfSize;
-    end
     if nargin<6 || isempty(remaining),remaining=true;end
     if ~remaining,return;end
-    ranges=predictiveSafetyGeometry.targetEnvelopeRange(states,boxes,cover.centers(:,nodes));
+    ranges=predictiveSafetyGeometry.targetEnvelopeRange(states,cover.rangePose(:,nodes),cover.centers(:,nodes));
     last=find(ranges>cfg.collision.encounterRangeMeters+item.positionRadius,1);
     remaining=isempty(last);
     if remaining,last=numel(nodes);end
