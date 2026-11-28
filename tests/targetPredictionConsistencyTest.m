@@ -74,120 +74,6 @@ classdef targetPredictionConsistencyTest < matlab.unittest.TestCase
             testCase.verifyEqual(box,nominal,AbsTol=1e-8);
         end
 
-        function theArcChordRestrictsSpeedWithoutAssumingAnUnobservedHeading(testCase)
-            q=[0;0;.8;5.8;2;0;1.6;2.2;.9;0;0];limits=[2,0;2,0];
-            track=struct('times',[1,2],'time',2,'positions',[0,3;0,4], ...
-                'positionRadii',[0,0],'speedUpper',10,'errorBound',struct('targetComponents',[0;2;1]));
-            obs=nrmmControllerErrorBounds("footprintObservation",track,q,limits,struct);
-            testCase.verifyEqual(obs.speed,[6;6],AbsTol=1e-12);
-            track.time=2.1;
-            obs=nrmmControllerErrorBounds("footprintObservation",track,q,limits,struct);
-            testCase.verifyEmpty(obs.current);
-            testCase.verifyEqual(obs.speed,[3.8;7.8],AbsTol=1e-12);
-            % The same formula permits absorption before the last position.
-            track.time=2;track.positions=[0,.1;0,0];q(4)=.4;limits(:,1)=-4;
-            obs=nrmmControllerErrorBounds("footprintObservation",track,q,limits,struct);
-            testCase.verifyEqual(obs.speed,[0;0],AbsTol=1e-12);
-        end
-
-        function aNoiselessChordReconstructsAllFourFutureCornersThroughAStop(testCase)
-            truth=[3;-2;2.8;4;-1.5;.12;1.6;2.3;.88;.35;-.13];times=[0,.4,2,4];
-            past=predictiveSafetyGeometry.predictTarget(truth,-.3);
-            obs=struct('speed',[4;4],'current',truth(1:2),'radius',0, ...
-                'previous',past(1:2),'previousRadius',0,'span',.3);
-            root=truth;root(1:3)=[-18;14;-.9];limits=repmat(root(5:6).',2,1);
-            [box,r]=predictiveSafetyGeometry.observedFootprint(root,limits,times,obs,struct);
-            target=predictiveSafetyGeometry.predictTarget(truth,times);
-            testCase.verifyEqual(localCorners(box),localCorners(target),AbsTol=2e-12);
-            testCase.verifyLessThan(max(r),2e-12);
-            obs.previous=obs.current;
-            [box,r]=predictiveSafetyGeometry.observedFootprint(root,limits,times,obs,struct);
-            testCase.verifyEmpty(box);testCase.verifyEmpty(r);
-        end
-
-        function aRetainedRadarStripTightensFutureClearanceForTheSameMotion(testCase)
-            q=[70;-12;.61;6;0;0;1.6;2.4;.9;.32;-.18];
-            limits=[0,0;0,0];times=[0,.1,1,2,3];span=.12;
-            past=predictiveSafetyGeometry.predictTarget(q,[-1,-span]);
-            current=q(1:2)+[.02;-.01];previous=past(1:2,2)+[-.01;.02];
-            older=past(1:2,1)+[.005;.005];
-            track=struct('times',[2-span,2],'time',2,'positions',[previous,current], ...
-                'positionRadii',[.05,.05],'arcAnchors',[1,2-span,2;older,previous,current;.01,.05,.05]);
-            obs=nrmmControllerErrorBounds("footprintObservation",track,q,limits,struct);
-            testCase.verifyEqual(obs.chords,[1;older-current;.01],AbsTol=1e-14);
-            [box,r]=predictiveSafetyGeometry.observedFootprint(q,limits,times,obs,struct);
-            without=obs;without.chords=zeros(4,0);
-            [~,base]=predictiveSafetyGeometry.observedFootprint(q,limits,times,without,struct);
-            testCase.verifyLessThan(r(end),base(end)/2);
-            target=predictiveSafetyGeometry.predictTarget(q,times);
-            localVerifyCornerContainment(testCase,target,box,r);
-            % Only the middle prior protrudes. Swept checks on both sides
-            % must still get the full joint bound at their other endpoint.
-            prior=box;prior(8:9,:)=prior(8:9,:)/2;prior(8,3)=box(8,3)+10;
-            [~,screened,relevant]=predictiveSafetyGeometry.observedFootprint(q,limits,times,obs,struct,prior);
-            testCase.verifyEqual(relevant,[false,false,true,false,false]);
-            testCase.verifyEqual(screened(2:4),r(2:4),AbsTol=1e-12);
-        end
-
-        function correlatedNoisyChordsEncloseRotatingCornersAndAbsorption(testCase)
-            root=[3;-2;.7;4;-1.4;.04;1.6;2.2;.9;.3;-.2];
-            times=[0,.1,1,4,8];limits=[-2.1,-.035;-1.1,.12];
-            for beta=[-.035,.12]
-                for acceleration=limits(:,1).'
-                    q=root;q(3:6)=[-2.1;4.2;acceleration;beta];
-                    past=predictiveSafetyGeometry.predictTarget(q,[-.8,-.3,-.1]);
-                    current=q(1:2)+[.015;-.01];older=past(1:2,1:2)+[-.01;.01];
-                    obs=struct('speed',[3.8;4.3],'current',current,'radius',.02, ...
-                        'previous',past(1:2,3)+[.02;-.015],'previousRadius',.03,'span',.1, ...
-                        'positionBounds',current+[-.02,.02], ...
-                        'chords',[.8,.3;older-current;.02,.02]);
-                    [box,r]=predictiveSafetyGeometry.observedFootprint(root,limits,times,obs,struct);
-                    localVerifyCornerContainment(testCase,predictiveSafetyGeometry.predictTarget(q,times),box,r);
-                    [~,prior]=predictiveSafetyGeometry.observedFootprint(root,limits,times, ...
-                        rmfield(obs,{'positionBounds','chords'}),struct);
-                    testCase.verifyLessThanOrEqual(r,prior+1e-11);
-                end
-            end
-        end
-
-        function aJointChordReducesTheMainMotionEnvelopeTranslationRadius(testCase)
-            origin=[73;-8];prior=.5;obs=struct('current',origin+[.02;-.01]);
-            chart=struct('H',-2+1i,'offsets',.19-.11i,'radii',.025,'courseRadius',.005,'direction',1i);
-            radius=predictiveSafetyGeometry.translationRadius(origin,prior,obs,chart);
-            d=chart.radii+abs(chart.H)*chart.courseRadius;center=.21-.12i;
-            testCase.verifyEqual(radius,abs(center)+d,AbsTol=2e-12);
-            testCase.verifyLessThan(radius,prior);
-            testCase.verifyGreaterThanOrEqual(radius+1e-12,max(abs(center+d*exp(1i*linspace(-pi,pi,51)))));
-            chart.radii=2;
-            testCase.verifyEqual(predictiveSafetyGeometry.translationRadius(origin,prior,obs,chart),prior);
-        end
-
-        function oneRoundedRectangleCoversInteriorClocksAndNoisyPositionPairs(testCase)
-            root=[3;-2;.7;4;-1;.04;1.6;2.2;.9;.3;-.2];times=[0,.12,1,3,7];
-            limits=[-3,-.09;.5,.13];span=.25;shape=[2.1;.8;.25;-.1];
-            ego=[1,-1,5,3,22;2,1,-3,4,3;.7,-1,.05,.3,.8];
-            for speed=[2.8,4.9]
-                for a=[-2.6,.2]
-                    for beta=[-.075,.09]
-                        truth=root;truth(3:6)=[1.1;speed;a;beta];
-                        past=predictiveSafetyGeometry.predictTarget(truth,-span);
-                        obs=struct('speed',[2.6;5],'current',truth(1:2)+[.03;-.01],'radius',.04, ...
-                            'previous',past(1:2)+[-.02;.01],'previousRadius',.03,'span',span);
-                        [box,r]=predictiveSafetyGeometry.observedFootprint(root,limits,times,obs,struct);
-                        target=predictiveSafetyGeometry.predictTarget(truth,times);
-                        testCase.verifyLessThanOrEqual(max(abs(localCorners(target)-localCorners(box)),[],1),r+1e-11);
-                        gap=predictiveSafetyGeometry.rectangleClearance(ego,box,shape)-r;
-                        actual=predictiveSafetyGeometry.rectangleClearance(ego,target,shape);
-                        testCase.verifyLessThanOrEqual(gap,actual+1e-10);
-                    end
-                end
-            end
-            root(4)=0;obs.previous=[];obs.current=[-.5;.8];obs.radius=.04;
-            [box,r]=predictiveSafetyGeometry.observedFootprint(root,limits,times,obs,struct);
-            testCase.verifyEqual(box(1:2,:),repmat(obs.current,1,numel(times)));
-            testCase.verifyEqual(r,repmat(obs.radius,1,numel(times)));
-        end
-
         function valueOnlyDistanceAgreesWithTheDualWitnessEvaluation(testCase)
             rngStream=RandStream('mt19937ar',Seed=1523);
             n=300;ego=randn(rngStream,3,n);q=zeros(11,n);
@@ -239,7 +125,7 @@ classdef targetPredictionConsistencyTest < matlab.unittest.TestCase
             q=[3;-2;.4;8;-1;.02;1.6;2.4;.95;.2;-.1];
             kappa=sin(q(6))/q(7);course=q(3)+q(6);
             intervals=[7,-3,kappa-.025,course-.15;9,1,kappa+.025,course+.15];
-            family=nrmmTargetHistory("constantMotion", 'condition',[],0,intervals,[],zeros(2,0),zeros(2,0));
+            family=struct('epochTime',0,'lower',intervals(1,:).','upper',intervals(2,:).','available',true);
             uncertainty=struct('positionRadius',.04,'courseRadius',.15,'speedRadius',1, ...
                 'accelerationRadius',2,'curvatureRadius',.025,'sideslipRadius',.05, ...
                 'speedInterval',intervals(:,1),'accelerationInterval',intervals(:,2), ...
@@ -317,21 +203,6 @@ classdef targetPredictionConsistencyTest < matlab.unittest.TestCase
             testCase.verifyTrue(info.parameterIntersection);
             testCase.verifyEqual(info.observed,q);
             testCase.verifyEqual(next.accelerationInterval,[-.1;.1]);
-        end
-        function gyroTransportKeepsEarlierCourseInformationWhenANewSetWidens(testCase)
-            [q,prior,u,memory]=localFixture();
-            memory.relativeCourseInterval=[.01;.03];memory.curvatureInterval=[0;0];
-            u.predictionSet.courseRadius=.8;
-            records=struct('time',{0,.025,.05},'yawRate',{.2,.2,.2});
-            u.predictionSet.measurementHistory=struct('records',records, ...
-                'gyroscopeNoise',.001,'yawAccelerationMaximum',.1);
-            [selected,bound,next,info]=predictiveSafetyGeometry.reconcileTarget(q,prior,u,memory,.05);
-            testCase.verifyTrue(info.courseIntersection);
-            testCase.verifyLessThan(bound.target.courseRadius,.021);
-            expected=memory.relativeCourseInterval-.01+[-1;1]*(.001*.05+2*.1*.025^2/4);
-            testCase.verifyEqual(next.relativeCourseInterval,expected,AbsTol=1e-12);
-            testCase.verifyGreaterThanOrEqual(selected(3)+selected(6),expected(1));
-            testCase.verifyLessThanOrEqual(selected(3)+selected(6),expected(2));
         end
         function recenteringRetainsTheCurrentPositionAndCourseEnclosure(testCase)
             [q,prior,u,memory]=localFixture();

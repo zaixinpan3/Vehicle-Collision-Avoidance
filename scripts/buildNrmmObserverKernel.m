@@ -1,17 +1,12 @@
 function information = buildNrmmObserverKernel()
-%buildNrmmObserverKernel Compile shared observer and history-enclosure kernels.
-% Template numbers specify types only; all gains and domains remain runtime
-% inputs. Generated code and binaries stay outside the estimator directory.
-% Both kernels are thin generated wrappers around one action of an
-% action-dispatch estimator function: nrmmObserverVectorField("integrate")
-% and nrmmTargetHistory("encloseKernel").
+%buildNrmmObserverKernel Compile the NRMM observer integration kernel.
     root = fileparts(fileparts(mfilename("fullpath")));
     addpath(fullfile(root,"estimator"));
     output = fullfile(root,"solver","nrmm");
     if ~isfolder(output),mkdir(output);end
     addpath(output);
     addpath(fullfile(root,'scripts','native'));
-    [types,domain] = nrmmObserverIntervalTypes();
+    types = nrmmObserverIntervalTypes();
     settings = coder.config("mex");settings.GenerateReport = false;settings.EnableOpenMP = false;
     integrationWrapper = fullfile(output,"nrmmObserverIntegrationKernelV2.m");
     localWriteWrapper(integrationWrapper, ...
@@ -21,29 +16,10 @@ function information = buildNrmmObserverKernel()
     codegen("-config",settings,integrationWrapper, ...
         "-args",types,"-o",fullfile(output,"nrmmObserverIntegrationKernelV2Mex"), ...
         "-d",fullfile(output,"generated"));
-    history = nrmmTargetHistory("initialize",domain,0,2,0.6);
-    record = struct("time",0,"relativePosition",zeros(2,1),"egoPosition",zeros(2,1), ...
-        "yawRate",0,"heading",0,"headingRadius",0);
-    history.time = zeros(1,2);history.position = zeros(2,2);history.radius = zeros(2,2);
-    history.records = repmat(record,1,2);history.gyroscopeNoise = 0;history.positionNoise = 0;
-    historyType = coder.typeof(history);
-    historyType.Fields.time = coder.typeof(0,[1,Inf],[false,true]);
-    historyType.Fields.position = coder.typeof(0,[2,Inf],[false,true]);
-    historyType.Fields.radius = coder.typeof(0,[2,Inf],[false,true]);
-    historyType.Fields.records = coder.typeof(record,[1,Inf],[false,true]);
-    historyWrapper = fullfile(output,"nrmmTargetHistoryKernel.m");
-    localWriteWrapper(historyWrapper, ...
-        "function enclosure = nrmmTargetHistoryKernel(history,time)\n" ...
-        + "enclosure = nrmmTargetHistory('encloseKernel',history,time);\nend\n");
-    clear nrmmTargetHistoryKernelMex;
-    codegen("-config",settings,historyWrapper,"-args",{historyType,0}, ...
-        "-o",fullfile(output,"nrmmTargetHistoryKernelMex"), ...
-        "-d",fullfile(output,"generatedTargetHistory"));
     rehash;
     information = struct("binary",fullfile(output,"nrmmObserverIntegrationKernelV2Mex."+mexext), ...
-        "historyBinary",fullfile(output,"nrmmTargetHistoryKernelMex."+mexext), ...
-        "matlabVersion",string(version),"algorithmSource","estimator/nrmmObserverVectorField.m", ...
-        "historySource","estimator/nrmmTargetHistory.m");
+        "matlabVersion",string(version),"algorithmSource","estimator/nrmmObserverVectorField.m");
+
 end
 
 function localWriteWrapper(path, text)

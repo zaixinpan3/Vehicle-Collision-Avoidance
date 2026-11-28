@@ -316,7 +316,7 @@ function [posterior,info] = localOfCondition(hypotheses,block,cfg,initial)
                     excess=Inf;break
                 end
                 if item.targetObserver.initialized && isempty(motion)
-                    % Disjoint certified intervals exclude this track history.
+                    % The current parameter enclosure is empty.
                     excess=Inf;break
                 end
                 if measured.radarAvailable && ~isempty(motion)
@@ -329,6 +329,9 @@ function [posterior,info] = localOfCondition(hypotheses,block,cfg,initial)
                     center=measuredPosition+rotation*(min(1,room/max(norm(delta),realmin))*delta);
                     item.target=[center;motion;cfg.target.rearAxleDistance; ...
                         cfg.target.defaultLength/2;cfg.target.defaultWidth/2;0;0];
+                elseif measured.radarAvailable && ~item.targetObserver.initialized
+                    % Reacquisition invalidates the expired motion estimate.
+                    item.target=[];
                 elseif ~isempty(motion)
                     item.target=[item.targetObserver.state(1:2);motion;cfg.target.rearAxleDistance; ...
                         cfg.target.defaultLength/2;cfg.target.defaultWidth/2;0;0];
@@ -359,7 +362,7 @@ function [posterior,info] = localOfCondition(hypotheses,block,cfg,initial)
     posterior=next(keep);
     if observe && any(arrayfun(@(s)isempty(s.target),posterior))
         % The common planner starts when every surviving ego hypothesis has
-        % a full target estimate. Each observer keeps its own acquisition history.
+        % a full current target estimate.
         [posterior.target]=deal([]);
     end
     info=struct('priorCount',numel(hypotheses),'posteriorCount',nnz(keep), ...
@@ -489,7 +492,12 @@ function [result,info] = localCompactStep(request,cfg)
         if ~isempty(hit),firstRadarTime=block.samples(hit).time;end
     end
     targetReady=all(arrayfun(@(s)~isempty(s.target),hypotheses));
-    active=targetReady && ~isempty(firstRadarTime) && (block.samples(end).radarAvailable || inRange);
+    % A confirmed range exit ends the encounter. A new encounter starts
+    % on detection; coasting uncertainty alone cannot supply a new target.
+    detected=any([block.samples.radarAvailable]);
+    knownMotion=targetReady && (~isfield(hypotheses,'targetObserver') || all(cellfun(@isempty,{hypotheses.targetObserver})));
+    engaged=knownMotion || detected || (~initial && prior.collisionTargetActive);
+    active=targetReady && engaged && (block.samples(end).radarAvailable || inRange);
     if ~active,[planning.target]=deal([]);end
     % Acquisition adds collision obligations absent from a cruise-only suffix.
     if active && ~initial && ~prior.collisionTargetActive,inherited=0;end
@@ -497,7 +505,7 @@ function [result,info] = localCompactStep(request,cfg)
     holds=diff(localCompactBoundaries(window.horizonSteps,cfg,window.avoidanceSteps));
     [planning,consistent]=localCompactPlanningMembers(planning,cfg,sum(holds),prior,conditioning.retainedIndices);
     assert(any(consistent),'collisionAvoidanceController:emptyJointInformation', ...
-        'No retained target history meets its inherited motion and footprint bounds.');
+        'No current target enclosure meets its inherited motion and footprint bounds.');
     conditioning.maximumNoiseExcess(conditioning.retainedIndices(~consistent))=Inf;
     conditioning.retainedIndices=conditioning.retainedIndices(consistent);
     conditioning.posteriorCount=nnz(consistent);
@@ -537,6 +545,18 @@ function [members,consistent]=localCompactPlanningMembers(members,cfg,count,prio
         if isfield(track,'acquiredAt'),members(j).acquiredAt=track.acquiredAt;end
         bounds=repmat(q(5:6).',2,1);
         if isfield(track,'motionBounds') && ~isempty(track.motionBounds),bounds=track.motionBounds;end
+        if isfield(track,'center') && isfield(track,'generators')
+            velocity=track.center(:,2);
+            if norm(velocity)>sum(abs(track.generators(2,:)))
+                % Center the geometric enclosure on its current velocity disk.
+                % The high-gain point can lie near or beyond one edge.
+                if ~isfinite(track.lastReturnHeading) || track.lastReturn~=track.time
+                    q(3)=atan2(velocity(2),velocity(1))-mean(bounds(:,2));
+                end
+                q(4)=norm(velocity);
+                members(j).target=q;
+            end
+        end
         obs=nrmmControllerErrorBounds("footprintObservation",track,q,bounds,cfg.target.observerDomain);
         if obs.speed(1)>obs.speed(2)
             consistent(j)=false;continue
@@ -544,9 +564,6 @@ function [members,consistent]=localCompactPlanningMembers(members,cfg,count,prio
         initialMotion=struct('speed',obs.speed,'headingRadius',obs.headingRadius,'courseOffsets',obs.courseOffsets);
         if isfield(track,'positionBounds') && ~isempty(track.positionBounds)
             box=track.positionBounds;
-            if initialMotion.speed(2)==0 && isfield(track,'restBounds') && ~isempty(track.restBounds)
-                box=track.restBounds;
-            end
             q(1:2)=mean(box,2);
             half=max(0,(box(:,2)-box(:,1))/2);
             members(j).positionRadius=norm(half);
@@ -571,9 +588,9 @@ function [members,consistent]=localCompactPlanningMembers(members,cfg,count,prio
             members(j).rootHalfSize=members(j).rootHalfSize+2*materialRadius*sin(obs.headingRadius/2);
         end
         physical=members(j).target;physical(8:9)=physicalHalfSize;
-        chart=predictiveSafetyGeometry.observedPoseChart(physical,bounds,obs);
         if ~isempty(members(j).motionLimits)
-            radius=predictiveSafetyGeometry.translationRadius(physical(1:2),members(j).positionRadius,obs,chart);
+            radius=members(j).positionRadius;
+            if ~isempty(obs.current),radius=min(radius,norm(physical(1:2)-obs.current)+obs.radius);end
             coverRoot=physical;coverRoot(8:9)=physicalHalfSize+radius;
             cover=localCompactCover(coverRoot,bounds,cfg,count+1,initialMotion);
             cover.boxes(:,1)=members(j).target;cover.boxes(8:9,1)=members(j).rootHalfSize;
@@ -589,17 +606,14 @@ function [members,consistent]=localCompactPlanningMembers(members,cfg,count,prio
             members(j).cover=cover;
             if ~consistent(j),continue;end
         end
-        % A static footprint witness requires an established absorbing pose.
-        if physical(4)==0 && (initialMotion.speed(2)>0 || obs.headingRadius>0),continue;end
-        if isempty(obs.current) || (physical(4)>0 && isempty(obs.previous)),continue;end
-        times=(0:count+1)*cfg.controller.sampleTime;
-        if isempty(members(j).cover),baseBoxes=localCompactTargetNodes(members(j).target,times);
-        else,baseBoxes=members(j).cover.boxes;end
-        baseBoxes(:,1)=members(j).target;baseBoxes(8:9,1)=members(j).rootHalfSize;
-        [measured,radius,relevant]=predictiveSafetyGeometry.observedFootprint( ...
-            physical,bounds,times,obs,cfg.target.observerDomain,baseBoxes,chart);
-        if any(relevant)
-            members(j).observedFootprint=struct('boxes',measured,'radius',radius,'relevant',relevant);
+        if ~isempty(obs.current) && isempty(members(j).motionLimits)
+            % A current position disk translates all four corners equally.
+            % Translation invariance carries this disk through a known motion.
+            origin=physical;origin(1:2)=obs.current;
+            times=(0:count+1)*cfg.controller.sampleTime;
+            boxes=localCompactTargetNodes(origin,times);
+            members(j).observedFootprint=struct('boxes',boxes,'radius',obs.radius+zeros(size(times)), ...
+                'relevant',true(size(times)));
         end
     end
     for j=1:numel(members)

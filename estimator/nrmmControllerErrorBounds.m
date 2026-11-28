@@ -1,4 +1,4 @@
-function [value,clock] = nrmmControllerErrorBounds(action, varargin)
+function value = nrmmControllerErrorBounds(action, varargin)
 %nrmmControllerErrorBounds Publish state-time enclosures for control.
 %
 %   output = nrmmControllerErrorBounds("publish", output, bound, input, design)
@@ -6,8 +6,7 @@ function [value,clock] = nrmmControllerErrorBounds(action, varargin)
 %       position also uses the timestamped GNSS ball and the true speed domain.
 %       These are current estimation bounds, not a prediction-horizon certificate.
 %   observation = nrmmControllerErrorBounds("footprintObservation", track, root, limits, domain)
-%       Publish two position observations with their errors and the
-%       corresponding NRMM speed interval for the material-corner map.
+%       Publish current speed, course, body heading and position disk.
 %   bounds = nrmmControllerErrorBounds("targetParameters", velocity, acceleration, ...
 %       velocityRadius, accelerationRadius, frameRotationRadius)
 %       The true target velocity and acceleration lie within velocityRadius and
@@ -27,12 +26,9 @@ function [value,clock] = nrmmControllerErrorBounds(action, varargin)
 %       For vector error boxes, supply the Euclidean norms of their half-widths as
 %       velocityRadius and accelerationRadius; a component radius alone is insufficient.
 
-    clock=nan(3,1);
     switch string(action)
         case "publish"
             value = localPublish(varargin{1}, varargin{2}, varargin{3}, varargin{4});
-        case "circleParameters"
-            [value,clock] = localCircleParameters(varargin{:});
         case "footprintObservation"
             value = localFootprintObservation(varargin{:});
         case "targetParameters"
@@ -43,57 +39,12 @@ function [value,clock] = nrmmControllerErrorBounds(action, varargin)
     end
 end
 
-function [bounds,clock]=localCircleParameters(samples,domain,bounds,clock)
-    % Columns contain time, measured inertial x/y and Euclidean disk radius.
-    if nargin<4,clock=nan(3,1);end
-    dt=diff(samples(1,:));
-    if any(dt<=0) || sum(dt)*domain.yawRateMaximum>=pi,return;end
-    y=samples(2:3,:);r=samples(4,:)+32*eps(max(1,max(abs(y),[],'all')));
-    a=y(:,2)-y(:,1);b=y(:,3)-y(:,2);
-    lengths=[norm(a),norm(b),norm(a+b)];
-    noise=[r(1)+r(2),r(2)+r(3),r(1)+r(3)];
-    lower=lengths-noise;upper=lengths+noise;
-    if any(lower<=0),return;end
-    twiceArea=a(1)*b(2)-a(2)*b(1);
-    areaError=r*lengths([2,3,1]).'+r(1)*r(2)+r(2)*r(3)+r(3)*r(1);
-    inverse=2./[prod(lower),prod(upper)];
-    range=(twiceArea+[-areaError;areaError])*inverse;
-    axle=domain.rearAxleDistance;
-    beta=asin(max(-1,min(1,axle*[min(range,[],'all');max(range,[],'all')])));
-    bounds(:,2)=[max(bounds(1,2),beta(1));min(bounds(2,2),beta(2))];
-    if bounds(1,2)>bounds(2,2) || lower(2)/dt(2)<=domain.scalarAccelerationMaximum*dt(2)/2,return;end
-    % The final chord rules out absorption. Both mean arc speeds are
-    % therefore the speeds at the midpoints of their respective intervals.
-    k=sin(bounds(:,2))/axle;
-    lowK=max([0;k(1);-k(2)]);highK=max(abs(k));
-    arcLo=lower(1:2).*localArcRatio(lowK*lower(1:2)/2);
-    arcHi=upper(1:2).*localArcRatio(highK*upper(1:2)/2);
-    meanLo=arcLo./dt;meanHi=arcHi./dt;
-    acc=2*[meanLo(2)-meanHi(1);meanHi(2)-meanLo(1)]/sum(dt);
-    bounds(:,1)=[max(bounds(1,1),acc(1));min(bounds(2,1),acc(2))];
-    % The speed at a fixed observed midpoint and A specify one affine
-    % clock throughout the moving arc. A later chord cuts that same strip.
-    midpoint=(samples(1,2)+samples(1,3))/2;
-    if ~isfinite(clock(1))
-        clock=[midpoint;meanLo(2);meanHi(2)];
-    elseif midpoint>clock(1)
-        elapsed=midpoint-clock(1);
-        a=([meanLo(2);meanHi(2)]-clock([3;2]))/elapsed;
-        bounds(:,1)=[max(bounds(1,1),a(1));min(bounds(2,1),a(2))];
-        v=[meanLo(2);meanHi(2)]-elapsed*bounds([2,1],1);
-        clock(2:3)=[max(clock(2),v(1));min(clock(3),v(2))];
-    end
-end
-
-function ratio=localArcRatio(x)
-    x=min(1,x);ratio=ones(size(x));moving=x>0;
-    ratio(moving)=asin(x(moving))./x(moving);
-end
-
 function obs=localFootprintObservation(track,root,limits,domain)
     speed=root(4);
-    obs=struct('speed',[speed;speed],'headingRadius',0,'courseOffsets',limits(:,2),'current',[],'radius',0,'previous',[],'previousRadius',0,'span',0, ...
-        'positionBounds',zeros(2,0),'chords',zeros(4,0));
+    obs=struct('speed',[speed;speed],'headingRadius',0,'courseOffsets',limits(:,2),'current',[],'radius',0);
+    if isfield(track,'positionDisk') && numel(track.positionDisk)==3 && all(isfinite(track.positionDisk))
+        obs.current=track.positionDisk(1:2);obs.radius=track.positionDisk(3);
+    end
     if isfield(track,'errorBound') && ~isempty(track.errorBound)
         radius=track.errorBound(1).targetComponents(2);
         if isfield(track,'state')
@@ -103,6 +54,12 @@ function obs=localFootprintObservation(track,root,limits,domain)
             if speed>radius,halfWidth=asin(min(1,radius/speed));end
             referenceCourse=root(3)+mean(limits(:,2));
             courseRadius=halfWidth+abs(angle(exp(1i*(course-referenceCourse))));
+            if isfield(track,'generators') && isfield(track,'center')
+                v=track.center(:,2);r=sum(abs(track.generators(2,:)));
+                if norm(v)>r
+                    courseRadius=min(courseRadius,asin(r/norm(v))+abs(angle(exp(1i*(atan2(v(2),v(1))-referenceCourse)))));
+                end
+            end
             if isfield(track,'velocityBounds') && ~isempty(track.velocityBounds)
                 box=track.velocityBounds;
                 nearest=max(0,max(box(:,1),-box(:,2)));
@@ -133,52 +90,7 @@ function obs=localFootprintObservation(track,root,limits,domain)
             obs.speed=[max(0,speed-radius);min(track.speedUpper,speed+radius)];
         end
     end
-    if speed>0 && isfield(track,'arcClock') && all(isfinite(track.arcClock)) && track.time>=track.arcClock(1)
-        % Absorption clips the affine clock at zero. The epoch stays fixed.
-        elapsed=track.time-track.arcClock(1);
-        interval=max(0,track.arcClock(2:3)+elapsed*limits(:,1));
-        obs.speed=[max(obs.speed(1),interval(1));min(obs.speed(2),interval(2))];
-    end
-    if ~isfield(track,'times') || isempty(track.times) || track.times(end)~=track.time,return;end
-    obs.current=track.positions(:,end);obs.radius=track.positionRadii(end);
-    if numel(track.times)<2,return;end
-    obs.previous=track.positions(:,1);obs.previousRadius=track.positionRadii(1);
-    obs.span=track.time-track.times(1);
-    if obs.span<=0 || speed==0,return;end
-
-    % A chord of length S*sinc(kappa*S/2) spans S meters of arc.
-    % Before absorption V_end=S/T+A*T/2. Clipping also encloses zero
-    % when braking ends inside the measured interval.
-    t=obs.span;chordLength=norm(obs.current-obs.previous);
-    noise=obs.radius+obs.previousRadius+16*eps(max([1;abs(obs.current);abs(obs.previous)]));
-    yawRate=max(abs(sin(limits(:,2))))/root(7)*(obs.speed(2)+max(0,-limits(1,1))*t);
-    if isfield(domain,'yawRateMaximum'),yawRate=min(yawRate,domain.yawRateMaximum);end
-    turn=yawRate*t/2;
-    lower=max(0,(chordLength-noise)/t+limits(1,1)*t/2);
-    if turn<pi
-        chordRatio=1;if turn>0,chordRatio=sin(turn)/turn;end
-        upperArc=(chordLength+noise)/chordRatio;
-        upper=max(0,upperArc/t+limits(2,1)*t/2);
-        obs.speed(2)=min(obs.speed(2),upper);
-    end
-    obs.speed(1)=max(obs.speed(1),lower);
-    if obs.speed(1)>obs.speed(2)
-        % An empty auxiliary clock interval supplies no measurement witness.
-        obs.previous=[];
-        return
-    end
-    if isfield(track,'positionBounds'),obs.positionBounds=track.positionBounds;end
-    if isfield(track,'arcAnchors') && ~isempty(track.arcAnchors)
-        % Each column describes the same current position and unit course.
-        % Preserve the displacement and disk radius in this member's axes.
-        anchors=track.arcAnchors;
-        age=track.time-anchors(1,:);
-        use=isfinite(age) & age>0 & age~=obs.span & [true,diff(age)~=0];
-        obs.chords=[age(use);anchors(2:3,use)-obs.current;anchors(4,use)];
-    end
 end
-
-%% State-time enclosures published to the controller
 
 function output = localPublish(output, bound, input, design)
 
@@ -283,30 +195,7 @@ function output = localPublish(output, bound, input, design)
     yawRadius = min(pi, bound.yaw+courseRadius+sideslipRadius);
     values = [repmat(positionRadius, 2, 1); repmat(velocityRadius, 2, 1); ...
         repmat(accelerationRadius, 2, 1); yawRadius; yawRateRadius];
-    historyAvailable = true;
-    if isfield(bound,"targetHistory")
-        history = nrmmTargetHistory("enclose",bound.targetHistory,output.stateTime);
-        if history.samples > 0
-            historyAvailable = history.available;
-            center = [target.targetPositionInertial;target.targetVelocityInertial;target.targetAccelerationInertial];
-            historyRadius = max(abs([history.lower-center,history.upper-center]),[],2);
-            values(1:6) = min(values(1:6),historyRadius);
-            velocityBall = norm(values(3:4));
-            if velocityBall < norm(target.targetVelocityInertial)
-                values(7) = min(values(7),asin(velocityBall/norm(target.targetVelocityInertial)) ...
-                    +domain.sideslipMaximum+abs(target.targetSideslip));
-            end
-            if history.heading.available
-                difference = abs(atan2(sin(history.heading.center-target.targetHeadingInertial), ...
-                    cos(history.heading.center-target.targetHeadingInertial)));
-                historyAvailable = historyAvailable && difference<=values(7)+history.heading.radius;
-                values(7) = min(values(7),difference+history.heading.radius);
-            end
-            output.targetEstimate.measurementHistoryEnclosure = history;
-        end
-    end
     available = egoAvailable && bound.valid && all(isfinite(values));
-    available = available && historyAvailable;
     if ~available
         values(:) = inf;
     end
@@ -341,57 +230,8 @@ function output = localPublish(output, bound, input, design)
             + abs(rawAcceleration-target.targetScalarAcceleration);
         relativeCourseRadius = pi;
         if components(2)<speed,relativeCourseRadius=asin(components(2)/speed);end
-        if isfield(output.targetEstimate,'measurementHistoryEnclosure') && available
-            % The history and observer enclose the same current state. Use
-            % their intersection for prediction as well as publication.
-            historyParameters = localTargetParameterBounds( ...
-                target.targetVelocityInertial,target.targetAccelerationInertial, ...
-                norm(values(3:4)),norm(values(5:6)),0);
-            historyParameters.speedRateErrorBound = historyParameters.speedRateErrorBound ...
-                +abs(rawAcceleration-target.targetScalarAcceleration);
-            parameters.speedErrorBound = min(parameters.speedErrorBound,historyParameters.speedErrorBound);
-            parameters.speedRateErrorBound = min(parameters.speedRateErrorBound,historyParameters.speedRateErrorBound);
-            parameters.courseErrorBound = min(parameters.courseErrorBound,historyParameters.courseErrorBound);
-            parameters.curvatureInterval = [max(parameters.curvatureInterval(1),historyParameters.curvatureInterval(1)); ...
-                min(parameters.curvatureInterval(2),historyParameters.curvatureInterval(2))];
-            historyCourse = min(historyParameters.courseErrorBound,values(7)+sideslipRadius);
-            % Convert an inertial course enclosure to the uncertain ego
-            % frame. Omitting ego yaw here would understate relative error.
-            relativeCourseRadius = min(relativeCourseRadius,historyCourse+bound.yaw);
-        end
         output.targetEstimate.predictionErrorSet = localPredictionSet( ...
             output,target,components,parameters,domain,available,relativeCourseRadius);
-        if available && isfield(bound,'targetHistory')
-            family=output.targetEstimate.predictionErrorSet;
-            speedHistory=nrmmTargetHistory('speed',bound.targetHistory,output.stateTime,domain.scalarAccelerationMaximum);
-            family.speedInterval=[max(family.speedInterval(1),speedHistory(1)); ...
-                min(family.speedInterval(2),speedHistory(2))];
-            family.available=family.available && family.speedInterval(1)<=family.speedInterval(2);
-            family.historySpeedInterval=speedHistory;
-            course=atan2(target.targetVelocityInertial(2),target.targetVelocityInertial(1));
-            courseRadius=min(pi,family.courseRadius+bound.yaw);
-            intervals=[family.speedInterval,family.accelerationInterval,family.curvatureInterval, ...
-                course+[-1;1]*courseRadius];
-            if family.available
-                refined=nrmmTargetHistory('contractMotion',bound.targetHistory,output.stateTime,intervals);
-            else
-                refined=struct('intervals',intervals,'available',false,'checks',0,'usedSamples',0);
-            end
-            family.available=family.available && refined.available;
-            if refined.available
-                family.speedInterval=refined.intervals(:,1);
-                family.accelerationInterval=refined.intervals(:,2);
-                family.curvatureInterval=refined.intervals(:,3);
-                family.courseRadius=min(family.courseRadius, ...
-                    max(abs(refined.intervals(:,4)-course))+bound.yaw);
-            end
-            family.historyContraction=refined;
-            % A controller with a tighter joint ego-pose posterior may
-            % condition the same bounded radar/gyro history again. Retain
-            % sensor records, rather than only the standalone heading hull.
-            family.measurementHistory=bound.targetHistory;
-            output.targetEstimate.predictionErrorSet=family;
-        end
         if ~available
             parameters = struct("speedErrorBound", Inf, "courseErrorBound", Inf, ...
                 "speedRateErrorBound", Inf, "curvatureInterval", [-Inf; Inf]);

@@ -246,19 +246,10 @@ function startup=localWarmup(cfg,enabled,targetSpeedMaximum)
     initial=localInitialContract([0;0;0;cfg.referenceSpeed;0;0]);
     privateTarget=[cfg.collision.encounterRangeMeters/2;cfg.vehicle.width+cfg.target.defaultWidth; ...
         0;0;0;0;cfg.target.rearAxleDistance;cfg.target.defaultLength/2;cfg.target.defaultWidth/2;0;0];
-    observerCfg=estimatorControllerIntegrationConfig();
-    samplesPerHold=round(cfg.controller.sampleTime/cfg.outputFeedback.sensorPeriod);
-    windowSamples=observerCfg.sensor.radar.motionWindowSamples;
-    windowSeconds=(windowSamples-1)*cfg.outputFeedback.sensorPeriod;
-    probeSpeeds=0;
-    if targetSpeedMaximum*windowSeconds>3*cfg.outputFeedback.noiseBounds(4)
-        % Allow a resolvable displacement even at the two opposite noise
-        % extremes of the private radar generator (half the declared radius).
-        movingSpeed=min(targetSpeedMaximum,max(cfg.referenceSpeed, ...
-            4*cfg.outputFeedback.noiseBounds(4)/windowSeconds));
-        probeSpeeds=[0,movingSpeed];
-    end
-    count=2+ceil((windowSamples-1)/samplesPerHold);
+    probeSpeeds=unique([0,min(cfg.referenceSpeed,targetSpeedMaximum)]);
+    % Exercise one stopped and one moving private input before recording.
+    % This limit applies only to the disposable warm-up, never to admission.
+    count=2+ceil(cfg.collision.encounterRangeMeters/(cfg.referenceSpeed*cfg.controller.sampleTime));
     for targetSpeed=probeSpeeds
         state=[];input=zeros(2,1);truth=initial;truth.target=privateTarget;
         truth.target(4)=targetSpeed;
@@ -299,8 +290,7 @@ function startup=localWarmup(cfg,enabled,targetSpeedMaximum)
             startup.ipoptCalls=startup.ipoptCalls+info.nlpAttempts;
             startup.ipoptIterations=startup.ipoptIterations+info.nlpIterations;
             continued=prepared && info.collisionTargetActive && info.budgetPhase=="continuation";
-            observedMotion=info.collisionTargetActive && ((state.hypotheses(1).target(4)>0)==(targetSpeed>0));
-            prepared=prepared || (observedMotion && info.nlpAttempts>0 && ...
+            prepared=prepared || (info.collisionTargetActive && info.nlpAttempts>0 && ...
                 info.nonlinearDerivativeEvaluations>0 && info.nonlinearValidationPerformed);
             startup.holds=startup.holds+1;
             if continued,break;end
@@ -374,10 +364,8 @@ function y=localSensor(truth,input,cfg,time,stream,dropout)
     y.relativePosition=y.relativePosition+localNoise(stream,y.radarPositionErrorMeters);
     if dropout,y.radarAvailable=false;y.relativePosition=[NaN;NaN];end
     y.relativeHeading=NaN;
-    historySpan=(sensorSettings.sensor.radar.motionWindowSamples-1)*cfg.outputFeedback.sensorPeriod;
-    if y.radarAvailable && abs(truth.target(4))*historySpan<=2*sensorSettings.sensor.radar.positionNoiseMaximum
-        % Supply ideal yaw before rest when motion at the current speed
-        % over the motion window is within its two-return error bound.
+    if y.radarAvailable && abs(truth.target(4))<=sensorSettings.sensor.radar.perceivedHeadingSpeedMaximum
+        % The synthetic perception interface supplies body heading near rest.
         angle=truth.target(3)-truth.ego(3);
         y.relativeHeading=atan2(sin(angle),cos(angle));
     end

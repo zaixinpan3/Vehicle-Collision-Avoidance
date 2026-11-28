@@ -8,21 +8,17 @@ classdef nrmmPositionOnlyTest < matlab.unittest.TestCase
         end
     end
     methods (Test)
-        function knownActuatorAndImuHistoryTightenPositionOnlyInitialization(testCase)
-            [initialization,error,prior]=localHistoryFixture();
-            testCase.verifyLessThanOrEqual(error,initialization.inertialVelocityRadius);
-            testCase.verifyLessThan(initialization.inertialVelocityRadius,.5*prior);
-            testCase.verifyEqual(initialization.velocityInitializationEvidence.acceptedHolds, ...
-                initialization.velocityInitializationEvidence.totalHolds);
-        end
-        function shortRadarHistoryDoesNotInventCrossingMotion(testCase)
-            [target,initialization]=localShortRadarHistory();
-            course=atan2(target.targetVelocityInertial(2),target.targetVelocityInertial(1));
-            testCase.verifyLessThan(abs(atan2(sin(course-pi),cos(course-pi))),.1);
-            testCase.verifyLessThan(abs(target.targetVelocityInertial(2)),.5);
-            testCase.verifyTrue(target.predictionErrorSet.available);
-            testCase.verifyLessThan(initialization.targetAcquisition.consecutiveDetectionCount, ...
-                numel(initialization.historyTime));
+        function initializationQueriesOnlyTheCurrentTimeAndKeepsSpeedUncertainty(testCase)
+            setup=estimatorControllerIntegrationConfig();
+            ego=struct('position',[0;0],'yaw',0,'longitudinalVelocity',8,'lateralVelocity',0,'yawRate',0);
+            [~,initial]=nrmmEstimatorControllerAdapter('initialize',setup,ego,@currentTarget);
+            testCase.verifyEqual(initial.inertialVelocityRadius,setup.observer.ego.domain.speedMaximum);
+            testCase.verifyEqual(initial.targetInitialState(3:6),zeros(4,1));
+            testCase.verifyEqual(initial.targetInitialState(1:2),initial.sensorFrame.radarRelativePosition(:));
+            function out=currentTarget(t,~)
+                assert(t==0,'The simulator requested a fictitious pre-start observation.');
+                out=struct('targetPositionInertial',[25;0]);
+            end
         end
         function runtimeAcceptsPositionOnlyAndIgnoresFictitiousVelocityChannels(testCase)
             [runtime,frame]=localFixture();
@@ -47,7 +43,7 @@ classdef nrmmPositionOnlyTest < matlab.unittest.TestCase
                 [runtime,output]=onlineNrmmTrackingRuntime('sample',runtime,frame);
             end
             testCase.verifyEqual(output.inertialVelocityEstimate,[8;0],AbsTol=.001);
-            testCase.verifyEqual(output.velocitySource,"position-history-and-imu");
+            testCase.verifyEqual(output.velocitySource,"position-observer-and-imu");
             testCase.verifyGreaterThan(output.inertialVelocityEstimateErrorBound,0);
         end
         function continuousYawInnovationDoesNotUseTheInformativeSwitch(testCase)
@@ -87,7 +83,7 @@ classdef nrmmPositionOnlyTest < matlab.unittest.TestCase
             wide=nrmmObserverVectorField("positionVelocity", 'predict',f,[1;0],0,.5,d,h);
             testCase.verifyGreaterThan(sum(abs(wide.generator(2,:))),sum(abs(narrow.generator(2,:))));
         end
-        function positionSecantsRetainVelocityInformationWithALooseJerkBound(testCase)
+        function currentVelocitySetContainsMotionWithALooseJerkBound(testCase)
             [runtime,~]=localFixture();design=runtime.observerDesign;dt=.0125;
             filter=nrmmObserverVectorField("positionVelocity", 'initialize',[0;0],[8;0],.04,.2,dt,8);
             hold=struct('acceleration',10,'bodyAccelerationRate',Inf,'yawAcceleration',5);
@@ -95,38 +91,11 @@ classdef nrmmPositionOnlyTest < matlab.unittest.TestCase
                 time=k*dt;position=[8*time;0]+.04*[cos(1.7*k);sin(1.7*k)];
                 filter=nrmmObserverVectorField("positionVelocity", 'measure',filter,position,.04);
                 testCase.verifyLessThanOrEqual(norm(filter.point(3:4)-[8;0]),filter.velocityRadius+1e-12);
-                if k>40,testCase.verifyLessThan(filter.velocityRadius,2);end
+                testCase.verifyFalse(isfield(filter,'historyPosition'));
                 filter=nrmmObserverVectorField("positionVelocity", 'predict',filter,[0;0],0,.1,design,hold);
             end
         end
     end
-end
-
-function [target,initialization]=localShortRadarHistory()
-    cfg=collisionAvoidanceControllerConfig(struct('referenceSpeed',8, ...
-        'model',struct('speedMaximum',18),'collision',struct('encounterRangeMeters',30)));
-    setup=estimatorConfigurationFromController(estimatorControllerIntegrationConfig(),cfg, ...
-        collisionThreatContract(WindowSeconds=8));
-    setup.sensor.radar.rangeMaximum=30;
-    trim=nonlinearBicycleModel.cruise(cfg,0);
-    ego=struct('position',[0;0],'yaw',0,'longitudinalVelocity',8,'lateralVelocity',0, ...
-        'yawRate',0,'heldActuatorInput',trim.input);
-    motion=@(time,unused)struct('targetPositionInertial',[25.6-8*time;0]);
-    [context,initialization]=nrmmEstimatorControllerAdapter('initialize',setup,ego,motion);
-    target=context.currentOutput.targetEstimate;
-end
-
-function [initialization,error,prior]=localHistoryFixture()
-    cfg=collisionAvoidanceControllerConfig(struct('referenceSpeed',8));
-    setup=estimatorConfigurationFromController(estimatorControllerIntegrationConfig(),cfg);
-    trim=nonlinearBicycleModel.cruise(cfg,0);
-    ego=struct('position',[0;0],'yaw',0,'longitudinalVelocity',8,'lateralVelocity',0, ...
-        'yawRate',0,'heldActuatorInput',trim.input);
-    target=@(time,unused)struct('targetPositionInertial',[100;0]);
-    [context,initialization]=nrmmEstimatorControllerAdapter('initialize',setup,ego,target);
-    error=norm(context.runtime.positionVelocity.point(3:4)-[8;0]);
-    prior=2*setup.sensor.gnss.positionNoiseMaximum/setup.initialization.historyDuration ...
-        +setup.observer.ego.domain.accelerationNormMaximum*setup.initialization.historyDuration/2;
 end
 
 function [runtime,frame]=localFixture()

@@ -28,11 +28,11 @@ classdef jointPredictionReductionTest < matlab.unittest.TestCase
         function batchedFamilyImagesEqualScalarImagesAcrossStopping(testCase)
             family=struct('epochTime',0,'lower',[2,5;-3,-.2;-.03,.01;-.2,.4], ...
                 'upper',[3,6;-2,.1;-.01,.04;.1,.5]);
-            for start=[-.1,0,.3]
+            for start=[0,.1,.3]
                 times=[0,.1,.5,2,5]+max(0,start);
-                batch=nrmmTargetHistory('constantMotion','image',family,start,times,.02);
+                batch=nrmmMotionImage(family,start,times,.02);
                 for k=1:numel(times)
-                    scalar=nrmmTargetHistory('constantMotion','image',family,start,times(k),.02);
+                    scalar=nrmmMotionImage(family,start,times(k),.02);
                     testCase.verifyEqual(batch.lower(:,2*k-1:2*k),scalar.lower,AbsTol=1e-12);
                     testCase.verifyEqual(batch.upper(:,2*k-1:2*k),scalar.upper,AbsTol=1e-12);
                 end
@@ -42,7 +42,7 @@ classdef jointPredictionReductionTest < matlab.unittest.TestCase
             q=[3;-2;.4;8;-1;.02;1.6;2.4;.95;.2;-.1];
             curvature=sin(q(6))/q(7);course=q(3)+q(6);
             intervals=[7,-3,curvature-.025,course-.15;9,1,curvature+.025,course+.15];
-            family=nrmmTargetHistory('constantMotion','condition',[],0,intervals,[],zeros(2,0),zeros(2,0));
+            family=struct('epochTime',0,'lower',intervals(1,:).','upper',intervals(2,:).','available',true);
             uncertainty=struct('positionRadius',.04,'courseRadius',.15,'speedRadius',1, ...
                 'accelerationRadius',2,'curvatureRadius',.025,'sideslipRadius',.05, ...
                 'family',family,'familyTime',0,'familyYawRadius',0);

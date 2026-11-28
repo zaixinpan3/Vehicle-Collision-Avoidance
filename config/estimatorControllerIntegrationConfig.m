@@ -26,15 +26,8 @@ function cfg = estimatorControllerIntegrationConfig()
     % The synthetic IMU reports ego-body-frame acceleration at the vehicle
     % center of mass, gravity-compensated.
 
-    cfg.initialization.historyDuration = 0.50;        % s
-    % One radar position cannot observe target velocity. A target is
-    % acquired from a sequence of positions at the actual radar times.
-    cfg.initialization.minimumRadarSamples = 5;
-    cfg.sensor.radar.motionWindowSamples = 20; % Retained returns for motion bounds.
-    % A detection window spanning at least this duration also initializes
-    % the target acceleration (constant-acceleration least squares); a
-    % shorter window initializes it to zero.
-    cfg.initialization.accelerationFitMinimumDuration = 0.50; % s
+    % The low-speed heading channel in the reference synthetic perception model.
+    cfg.sensor.radar.perceivedHeadingSpeedMaximum = 0.08/0.2375; % m/s
     observer = nrmmTrackingConfig();
     % The scalar gain SDPs use sample time to bound the one-sample
     % correction, and the predictor-reset realization also depends on it.
@@ -49,8 +42,7 @@ function cfg = estimatorControllerIntegrationConfig()
     % the rear-axle distance and the sideslip cone by the controller's values
     % and add its vehicle model (estimatorConfigurationFromController); the
     % lateral velocity is then measured by the force balance, and the
-    % mismatch allowance below is used only where no held input exists (the
-    % initialization history). The 0.25 allowance is a declared premise of
+    % mismatch allowance below is used only where no held input exists. The 0.25 allowance is a declared premise of
     % the kinematic branch, not a proven vehicle-model bound: avoidance
     % maneuvers at 15 m/s exceed it (report/ESTIMATOR_DOMAIN_20261005.tex).
     observer.ego.domain.speedMaximum = 25.0;          % m/s

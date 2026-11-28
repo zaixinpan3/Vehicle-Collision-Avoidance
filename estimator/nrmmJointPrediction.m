@@ -341,7 +341,6 @@ function contract=localContract(runtime,input)
         'samplePeriod',runtime.samplePeriod,'integrationStep',runtime.integrationStep, ...
         'integrationSubstepCount',runtime.integrationSubstepCount, ...
         'design',design,'currentMeasurement',input, ...
-        'measurementHistory',runtime.measurementHistory, ...
         'positionVelocity',input.positionVelocity,'sensorContract',"position-only-GNSS", ...
         'heldInputAvailable',numel(input.heldInput)==2, ...
         'noiseRadius',[repmat(sensors.positionNoiseMaximum,2,1); ...
@@ -1000,7 +999,7 @@ function root=localCoupledRoot(state,generator,contract,target,errorSet)
         % it back into independent speed, acceleration and course balls.
         family=errorSet.family;age=contract.time-family.epochTime;
         padding=0;if isfield(errorSet,'familyYawRadius'),padding=errorSet.familyYawRadius;end
-        image=nrmmTargetHistory("constantMotion", 'image',family,contract.time,contract.time,padding);
+        image=nrmmMotionImage(family,contract.time,contract.time,padding);
         low=[max(0,family.lower(1,:)+age*family.lower(2,:));family.lower(2,:); ...
             asin(target(7)*family.lower(3,:));image.courseLower];
         high=[max(0,family.upper(1,:)+age*family.upper(2,:));family.upper(2,:); ...
@@ -1452,11 +1451,9 @@ end
 function result=localConditionCoupled(prior,current,contract,maximumColumns,moment)
     if nargin<4,maximumColumns=4096;end
     if nargin<5,moment=false;end
-    % Use the ENTIRE received sensor block. The generator reference retains
-    % its affine primitive intersection; moment mode uses block regression.
-    % Neither engineering update claims nonlinear containment or nesting.
-    diagnostic=struct('method',"completeSensorBlockAffineIntersection", ...
-        'accepted',false,'sampleCount',0,'usedAllSamples',false, ...
+    % Restrict the current predicted state by the synchronized current output.
+    diagnostic=struct('method',"currentMeasurementAffineIntersection", ...
+        'accepted',false,'sampleCount',0, ...
         'nonlinearCertificate',false,'reason',"missingPrior");
     result=struct('root',current,'diagnostics',diagnostic,'posterior',[]);
     if isempty(prior),return;end
@@ -1476,33 +1473,17 @@ function result=localConditionCoupled(prior,current,contract,maximumColumns,mome
             ~isequal(prior.appliedInput,contract.currentMeasurement.heldInput)
         result.diagnostics.reason="timeOrAppliedInputChanged";return;
     end
-    history=contract.measurementHistory;times=prior.sampleTimes(2:end);
-    observations=zeros(7,numel(times));
-    for k=1:numel(times)
-        index=find(abs(history.time-times(k))<1e-9,1,'last');
-        if isempty(index),result.diagnostics.reason="incompleteSensorBlock";return;end
-        observations(:,k)=history.value(:,index);
+    input=contract.currentMeasurement;
+    observation=[input.gnssPosition;input.bodyAcceleration;input.yawRate;input.radarRelativePosition];
+    if ~input.radarDetectionAvailable,observation(6:7)=NaN;end
+    expected=prior.measurementCenter(:,end);
+    if ~isequal(isfinite(expected),isfinite(observation))
+        result.diagnostics.reason="detectionBranchChanged";return
     end
-    result.diagnostics.sampleCount=numel(times);result.diagnostics.usedAllSamples=true;
-    expected=prior.measurementCenter(:,2:end);
-    if ~isequal(isfinite(expected),isfinite(observations))
-        result.diagnostics.reason="detectionBranchChanged";return;
-    end
-    take=isfinite(observations(:));rows=reshape(8:numel(prior.measurementCenter),[],1);rows=rows(take);
-    rhs=observations(take)-expected(take);
-    % Once the entire measured block is known, observer software is a
-    % deterministic NONLINEAR update, not an uncertain affine variable.
-    % Equating its tangent prediction to its exact update would reject valid
-    % histories because of the observer's Taylor remainder alone.
-    [knownObserver,knownFrontend]=localObservedBlock(prior,observations);
-    received=[contract.point;contract.targetObserver.state];
-    difference=knownObserver(1:11)-received;
-    difference(3)=atan2(sin(difference(3)),cos(difference(3)));
-    residual=max(abs([difference;knownFrontend-contract.positionVelocity.point]));
-    result.diagnostics.observerReplayResidual=residual;
-    if residual>1e-8
-        result.diagnostics.reason="observerHistoryInconsistent";return;
-    end
+    result.diagnostics.sampleCount=1;
+    take=isfinite(observation);
+    rows=(numel(prior.measurementCenter)-6:numel(prior.measurementCenter)).';rows=rows(take);
+    rhs=observation(take)-expected(take);
     if moment && isfield(prior,'jointShapeFactor')
         % Shared state/measurement factors give the full correlated block
         % regression without primitive-space feasibility optimization. This
@@ -1523,9 +1504,9 @@ function result=localConditionCoupled(prior,current,contract,maximumColumns,mome
         root.targetParameterColumns=find(any(root.generator(26:27,:),1));
         root.posteriorAvailable=true;root.momentApproximation=true;
         result.root=root;result.diagnostics.accepted=true;
-        result.diagnostics.method="completeSensorBlockJointShapeRegression";
+        result.diagnostics.method="currentMeasurementJointShapeRegression";
         result.diagnostics.reason="jointShapeUpdated";
-        result.diagnostics.affineHistoryFeasibilityChecked=false;
+        result.diagnostics.affineMeasurementFeasibilityChecked=false;
         return
     end
     equal=prior.measurementGenerator(rows,:);
@@ -1542,12 +1523,12 @@ function result=localConditionCoupled(prior,current,contract,maximumColumns,mome
                 [],[],lower,upper,options);
         catch exception
             if ~startsWith(string(exception.identifier),"optim:linprog:"),rethrow(exception);end
-            result.diagnostics.reason="affineHistorySolverFailure";
+            result.diagnostics.reason="affineMeasurementSolverFailure";
             result.diagnostics.solverFailure=string(exception.identifier);return;
         end
     end
     if flag<=0
-        result.diagnostics.reason="affineHistoryInconsistent";return;
+        result.diagnostics.reason="affineMeasurementInconsistent";return;
     end
     for pass=1:4
         for row=1:size(equal,1)
@@ -1565,7 +1546,7 @@ function result=localConditionCoupled(prior,current,contract,maximumColumns,mome
     end
     posterior=struct('baseCenter',prior.center,'baseGenerator',prior.generator, ...
         'measurementMatrix',equal,'measurementRhs',rhs,'arithmeticTolerance',tolerance*scaling, ...
-        'primitiveLower',lower,'primitiveUpper',upper,'scope',"affineJointHistoryOnly");
+        'primitiveLower',lower,'primitiveUpper',upper,'scope',"affineCurrentMeasurement");
     middle=(lower+upper)/2;radius=(upper-lower)/2;
     center=prior.center+prior.generator*middle;
     generator=prior.generator.*radius';
@@ -1578,7 +1559,7 @@ function result=localConditionCoupled(prior,current,contract,maximumColumns,mome
     center=center+gain*residual;
     generator=[generator-gain*conditionedMap,tolerance*gain];
     % Express the physical proposal about the controller's current nominal.
-    % Known software states are replaced after their deterministic history check.
+    % The observer and sensor frontend supply their current software states.
     indices=[1:11,16:35];shift=zeros(35,1);
     shift([1:6,22:27])=center([1:6,22:27])-current.center([1:6,22:27]);
     for j=[3,24],shift(j)=atan2(sin(shift(j)),cos(shift(j)));end
@@ -1597,7 +1578,7 @@ function result=localConditionCoupled(prior,current,contract,maximumColumns,mome
     root.targetParameterColumns=find(any(root.generator(26:27,:),1));
     root.posteriorAvailable=true;
     result.root=root;result.posterior=posterior;result.diagnostics.accepted=true;
-    result.diagnostics.reason="affineHistoryConditioned";
+    result.diagnostics.reason="affineMeasurementConditioned";
 end
 
 function factor=localMomentFactor(generator)
@@ -1611,27 +1592,4 @@ function factor=localMomentFactor(generator)
     gram=normalized*normalized';[basis,value]=eig((gram+gram')/2,'vector');
     square=(basis.*sqrt(max(0,value)).')*basis';
     factor(active,active)=scale(active).*square;
-end
-
-function [observer,frontend]=localObservedBlock(prior,observations)
-    contract=prior.contract;measurement=contract.currentMeasurement;
-    predictor=contract.targetObserver.predictor;
-    if measurement.radarDetectionAvailable,predictor=measurement.radarRelativePosition;end
-    observer=[contract.point;contract.targetObserver.state;predictor];
-    frontend=contract.positionVelocity.point;
-    for k=1:size(observations,2)
-        if k>1
-            sample=observations(:,k-1);
-            measurement.gnssPosition=sample(1:2);measurement.bodyAcceleration=sample(3:4);
-            measurement.yawRate=sample(5);measurement.radarRelativePosition=sample(6:7);
-            measurement.radarDetectionAvailable=all(isfinite(sample(6:7)));
-            measurement.heldInput=prior.appliedInput;
-            if isfield(measurement,'courseGeometry'),measurement=rmfield(measurement,'courseGeometry');end
-            frontend=nrmmObserverVectorField("positionVelocity", 'pointMeasure',frontend,measurement.gnssPosition,contract.positionVelocity.gain);
-            measurement.gnssVelocity=frontend(3:4);
-        end
-        frontend=nrmmObserverVectorField("positionVelocity", 'pointPredict',frontend,measurement.bodyAcceleration,observer(3),contract.samplePeriod);
-        observer=localObserverTangent(observer,zeros(13,1),measurement,zeros(11,1),contract);
-    end
-    frontend=nrmmObserverVectorField("positionVelocity", 'pointMeasure',frontend,observations(1:2,end),contract.positionVelocity.gain);
 end

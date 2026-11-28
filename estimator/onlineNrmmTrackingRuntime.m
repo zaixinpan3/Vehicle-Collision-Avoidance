@@ -18,7 +18,7 @@ function varargout = onlineNrmmTrackingRuntime(action, varargin)
 % enter separate conditional enclosures; no floating-point interval proof is
 % claimed. See ALGORITHM.md for the position-only observation model.
 % prepareTarget synthesizes and caches the target design from the operating bounds.
-% targetPoint returns empty motion until the acquisition history resolves the
+% targetPoint returns empty motion until the current velocity set or perceived heading resolves the
 % state. An optional relative perception heading can initialize a target at rest.
 % It advances the target point channel from timestamped radar
 % positions transformed by a synchronized ego hypothesis. It returns the
@@ -90,6 +90,7 @@ function [design,kernelDesign,settings,boundDesign,integrator]=localPointDesign(
         observer.measurement.radar.noiseMaximum=noise(4);
         synthesis=synthesizeNrmmObserverGains(observer);
         target=synthesis.target;
+        target.observerPoles=roots([1,reshape(target.innovationGains,1,3)]);
         bound=struct('target',target,'velocity',struct('gain',0),'coupling',struct('targetVelocityCoupling',0));
         domain=target.domain;
         if isfield(domain,'regularizationSpeedMinimum')
@@ -115,359 +116,216 @@ function [design,kernelDesign,settings,boundDesign,integrator]=localPointDesign(
 end
 
 function [track,motion]=localTargetPoint(track,time,position,egoHeading,cfg,relativeHeading,positionErrorRadius)
-% The existing sampled high-gain target chain in inertial axes. Transform
-% each relative radar position using this member's synchronized ego pose.
-% In these axes the ego transport terms vanish and the absolute Cartesian
-% target derivatives and inverse NRMM map are unchanged.
     if nargin<6 || isempty(relativeHeading),relativeHeading=NaN;end
     if nargin<7 || isempty(positionErrorRadius),positionErrorRadius=cfg.outputFeedback.noiseBounds(4);end
-    [design,kernelDesign,settings,boundDesign,integrator]=localPointDesign(cfg);
-    if isempty(track)
-        assert(~isempty(position),'onlineNrmmTrackingRuntime:missingFirstReturn','Radar must initialize a track.');
-        track=struct('state',[position;zeros(4,1)],'time',time,'lastReturn',time, ...
-            'previousPosition',[],'previousRadius',positionErrorRadius,'positionRadii',[],'errorBound',[],'times',[],'positions',zeros(2,0),'initialized',false, ...
-            'heading',egoHeading,'detections',0,'restCompatible',false,'motionBounds',[]);
-    end
-    [track,motion]=localTargetSample(track,time,position,egoHeading,cfg,relativeHeading,positionErrorRadius, ...
-        design,kernelDesign,settings,boundDesign,integrator);
+    [design,kernel,settings,bound,integrator]=localPointDesign(cfg);
+    [track,motion]=localTargetSample(track,time,position,egoHeading,cfg,relativeHeading, ...
+        positionErrorRadius,design,kernel,settings,bound,integrator);
 end
 
-function [track,motion]=localTargetSample(track,time,position,egoHeading,cfg,relativeHeading,positionErrorRadius, ...
-        design,kernelDesign,settings,boundDesign,integrator)
-    dt=time-track.time;
-    assert(dt>=0,'onlineNrmmTrackingRuntime:nonmonotonicTime','Target samples must be time ordered.');
-    % A Cartesian velocity set belongs to this particular ego/target history.
-    % Transport the old set before accepting a recentered high-gain error ball.
-    if ~isfield(track,'velocityBounds') || ~track.initialized
-        track.velocityBounds=zeros(2,0);
+function [track,motion]=localTargetSample(track,time,position,egoHeading,~,relativeHeading,radius, ...
+        design,kernel,settings,~,integrator)
+    domain=design.domain;
+    seen=~isempty(position);motion=[];
+    if isempty(track) || ~isfield(track,'generators') || track.detections==0 || ...
+            (seen && time-track.lastReturn>settings.sensor.radar.maximumTrackCoastDuration)
+        assert(seen,'onlineNrmmTrackingRuntime:missingFirstReturn','Radar must initialize a track.');
+        position=reshape(position,2,1);
+        limits=[domain.scalarAccelerationMaximum,domain.sideslipMaximum];
+        track=struct('state',[position;zeros(4,1)],'time',time,'lastReturn',time, ...
+            'errorBound',struct('targetComponents',[radius;domain.speedMaximum;domain.accelerationNormBound]), ...
+            'initialized',false,'observableOrder',0,'heading',egoHeading,'detections',0,'restCompatible',false, ...
+            'motionBounds',[-limits;limits],'positionBounds',position+[-radius,radius], ...
+            'speedUpper',domain.speedMaximum,'velocityBounds',repmat([-domain.speedMaximum,domain.speedMaximum],2,1),'positionDisk',[position;radius], ...
+            'acquiredAt',time,'lastReturnHeading',NaN,'center',[position,zeros(2)], ...
+            'generators',[diag([radius,domain.speedMaximum,domain.accelerationNormBound]),zeros(3,33)], ...
+            'clock',[[0,-limits(1);domain.speedMaximum,-limits(1);domain.speedMaximum,limits(1);0,limits(1)].',zeros(2,4)], ...
+            'clockSize',4);
     end
-    if ~isfield(track,'acquiredAt'),track.acquiredAt=NaN;end
-    if time-track.lastReturn>settings.sensor.radar.maximumTrackCoastDuration
-        track.initialized=false;track.restCompatible=false;track.times=zeros(1,0);track.positions=zeros(2,0);track.positionRadii=zeros(1,0);
-        track.velocityBounds=zeros(2,0);
-    end
-    if ~isfield(track,'arcAnchors') || isempty(track.times)
-        track.arcAnchors=nan(4,3);
-    end
-    if ~isfield(track,'arcClock') || isempty(track.times),track.arcClock=nan(3,1);end
-    triple=zeros(4,0);
-    if ~isempty(position)
-        sample=[time;position(:);positionErrorRadius];
-        [track.arcAnchors,triple]=localArcAnchors(track.arcAnchors,sample,design.domain.yawRateMaximum);
-    end
-    if ~isfield(track,'errorBound')
-        track.errorBound=[];
-    elseif ~track.initialized
-        track.errorBound=track.errorBound([]);
-    end
-    if ~isfield(track,'speedAnchor')
-        track.speedAnchor=[];
-    elseif ~track.initialized
-        track.speedAnchor=track.speedAnchor([]);
-    end
-    if ~isfield(track,'positionBounds') || time-track.lastReturn>settings.sensor.radar.maximumTrackCoastDuration
-        track.positionBounds=[];
-        track.speedUpper=design.domain.speedMaximum;track.restBounds=[];
-        if track.initialized && ~isempty(track.errorBound)
-            r=track.errorBound(1).targetComponents(1);
-            track.positionBounds=track.state(1:2)+[-r,r];
-        end
-    end
-    if ~isfield(track,'restBounds'),track.restBounds=[];end
-    if ~isempty(track.positionBounds) && dt>0
-        accelerationUpper=design.domain.scalarAccelerationMaximum;
-        if track.initialized && ~isempty(track.motionBounds),accelerationUpper=track.motionBounds(2,1);end
-        movingTime=dt;
-        if accelerationUpper<0,movingTime=min(dt,track.speedUpper/(-accelerationUpper));end
-        travel=track.speedUpper*movingTime+.5*accelerationUpper*movingTime^2;
-        displacement=travel*[-ones(2,1),ones(2,1)];
-        if ~isempty(track.errorBound)
-            deviation=dt*track.errorBound(1).targetComponents(2)+.5*design.domain.accelerationNormBound*dt^2;
-            step=dt*track.state(3:4);
-            displacement(:,1)=max(displacement(:,1),step-deviation);
-            displacement(:,2)=min(displacement(:,2),step+deviation);
-        end
-        track.positionBounds=track.positionBounds+displacement;
-        track.speedUpper=min(design.domain.speedMaximum,max(0,track.speedUpper+dt*accelerationUpper));
-    end
-    if ~isempty(position)
-        measuredBox=position+[-positionErrorRadius,positionErrorRadius];
-        if isempty(track.positionBounds)
-            track.positionBounds=measuredBox;
-        else
-            track.positionBounds(:,1)=max(track.positionBounds(:,1),measuredBox(:,1));
-            track.positionBounds(:,2)=min(track.positionBounds(:,2),measuredBox(:,2));
-        end
-    end
-    capacity=settings.sensor.radar.motionWindowSamples;
-    if dt>0 && track.initialized
-        reference=track.previousPosition;detected=~isempty(reference);
-        if ~detected,reference=track.state(1:2);end
+    h=time-track.time;
+    assert(h>=0,'onlineNrmmTrackingRuntime:nonmonotonicTime','Target samples must be time ordered.');
+    if h>0 && track.observableOrder==3
+        reference=track.state(1:2);
         measurement=struct('yawRate',0,'gnssVelocity',zeros(2,1),'bodyAcceleration',zeros(2,1), ...
-            'radarDetectionAvailable',detected,'correspondence',struct('rotationVector',[1;0]), ...
-            'lateralVelocity',0);
+            'radarDetectionAvailable',false,'correspondence',struct('rotationVector',[1;0]),'lateralVelocity',0);
         packed=[zeros(6,1);track.state;reference;0];
-        count=max(1,ceil(dt/settings.observer.runtime.integrationStepMaximum-1e-9));
-        if ~isempty(integrator)
-            [states,first]=integrator(packed,measurement,kernelDesign,dt/count,count);
+        count=max(1,ceil(h/settings.observer.runtime.integrationStepMaximum-1e-9));
+        if isempty(integrator)
+            [states,~]=nrmmObserverVectorField("integrate",packed,measurement,kernel,h/count,count);
         else
-            [states,first]=nrmmObserverVectorField("integrate",packed,measurement,kernelDesign,dt/count,count);
+            [states,~]=integrator(packed,measurement,kernel,h/count,count);
         end
-        track.errorBound=nrmmPositionErrorBound("inertialTarget",track.errorBound(1),states,first, ...
-            detected,track.previousRadius,dt/count,boundDesign);
         track.state=states(7:12,end);
-    elseif dt>0
-        track.state(1:2)=track.state(1:2)+dt*track.state(3:4);
+        if seen
+            % Place the sampled integrator-chain error poles at exp(h*p_i)
+            % for the synthesized continuous observer poles p_i.
+            d=-expm1(h*design.observerPoles);
+            pair=d(1)*d(2)+d(2)*d(3)+d(3)*d(1);triple=prod(d);
+            gain=real([sum(d)-pair+triple;(pair-1.5*triple)/h;triple/h^2]);
+            point=reshape(track.state,2,3);
+            point=point+(reshape(position,2,1)-point(:,1))*gain.';
+            track.state=point(:);
+        end
     end
-    initialRadii=[];
-    if ~coder.target('MATLAB')
-        % These temporaries have numeric types even before the second return.
-        chord=zeros(2,1);chordNoise=0;accelerationMax=design.domain.accelerationNormBound;
-        span=0;speedUpper=track.speedUpper;yawRate=design.domain.yawRateMaximum;
-        weights=zeros(3,0);
+    % A column g represents one planar unit disk shared by p, v and a.
+    % Only a bounded-dimensional enclosure of the present Cartesian jet is carried.
+    center=track.center;G=track.generators;
+    if h>0
+        F=[1,h,h*h/2;0,1,h;0,0,1];
+        speed=norm(center(:,2));velocityError=sum(abs(G(2,:)));
+        speedUpper=min(domain.speedMaximum,speed+velocityError+h*domain.scalarAccelerationMaximum);
+        turn=min(domain.yawRateMaximum,speedUpper*sin(domain.sideslipMaximum)/domain.rearAxleDistance);
+        jerk=hypot(speedUpper*turn^2,3*domain.scalarAccelerationMaximum*turn);
+        remainder=jerk*[h^3/6;h*h/2;h];
+        if speed<=velocityError+h*domain.scalarAccelerationMaximum
+            % An absorbing stop can reset acceleration once during this flow.
+            remainder=remainder+domain.scalarAccelerationMaximum*[h*h/2;h;1];
+        end
+        center=center*F.';G=[F*G,diag(remainder)];
     end
-    if ~isempty(position)
-        track.detections=track.detections+1;
-        track.lastReturn=time;
-        track.lastReturnHeading=atan2(sin(egoHeading+relativeHeading),cos(egoHeading+relativeHeading));
-        if ~isempty(track.times) && time==track.times(end)
-            track.positions(:,end)=position;track.positionRadii(end)=positionErrorRadius;
-        else
-            track.times=[track.times,time];track.positions=[track.positions,reshape(position,2,1)];
-            track.positionRadii=[track.positionRadii,positionErrorRadius];
-        end
-        minimum=settings.initialization.minimumRadarSamples;
-        keep=max(1,numel(track.times)-capacity+1):numel(track.times);
-        count=numel(keep);
-        track.times=track.times(keep);track.positions=track.positions(:,keep);track.positionRadii=track.positionRadii(keep);
-        center=mean(track.positions,2);
-        noise=cfg.outputFeedback.noiseBounds(4);
-        track.restCompatible=count>=minimum && max(vecnorm(track.positions-center))<=noise;
-        displacement=position-track.positions(:,1);
-        resolved=norm(displacement)>2*noise;
-
-        if count>=2
-            span=track.times(end)-track.times(1);
-            chord=displacement/span;
-            accelerationMax=design.domain.accelerationNormBound;
-            chordNoise=(track.positionRadii(1)+track.positionRadii(end))/span;
-            % At any time in this window, velocity differs from the true
-            % secant by at most accelerationMax*span/2 (integrate |t-s|).
-            speedUpper=min(design.domain.speedMaximum,norm(chord)+chordNoise+accelerationMax*span/2);
-            yawRate=min(design.domain.yawRateMaximum, ...
-                speedUpper*sin(design.domain.sideslipMaximum)/design.domain.rearAxleDistance);
-            accelerationMax=min(accelerationMax,hypot(design.domain.scalarAccelerationMaximum,speedUpper*yawRate));
-        end
-
-        if ~track.initialized
-            % Bootstrap on measured displacement. The first position alone
-            % leaves both Cartesian derivatives and body heading unresolved.
-            t=track.times-mean(track.times);velocity=zeros(2,1);
-            if resolved && numel(t)>1
-                velocity=track.positions*t.'/sum(t.^2);
-            end
-            track.state=[center+t(end)*velocity;velocity;zeros(2,1)];
-            if resolved && count>=minimum
-                % Fit position, velocity and acceleration at the last return.
-                % Scaling the sample times keeps the small LS system conditioned.
-                tau=(track.times(:)-track.times(end))/span;
-                basis=[ones(size(tau)),tau,tau.^2/2];
-                weights=basis\eye(count);
-                coefficients=weights*(track.positions-center).';
-                acceleration=coefficients(3,:).'/span^2;
-                if norm(acceleration)>design.domain.accelerationNormBound
-                    acceleration=acceleration*(design.domain.accelerationNormBound/norm(acceleration));
-                end
-                % Refit position and velocity for the projected acceleration.
-                % Centered times also cover irregular return spacing.
-                meanVelocity=velocity-.5*acceleration*sum(t.^3)/sum(t.^2);
-                endPosition=center+t(end)*meanVelocity+.5*acceleration*(t(end)^2-mean(t.^2));
-                track.state=reshape([endPosition;meanVelocity+t(end)*acceleration;acceleration],6,1);
-                track.heading=atan2(displacement(2),displacement(1));
-                track.initialized=true;
-            elseif track.restCompatible && isfinite(relativeHeading)
-                % A stationary position window cannot identify body heading.
-                track.state=[center;zeros(4,1)];
-                track.initialized=true;
-            end
-            if track.initialized
-                % Until reacquisition, the controller propagates the last
-                % target with its persistent-parameter bounds. A newly
-                % initialized track starts its own parameter intersection.
-                track.motionBounds=[];
-                track.acquiredAt=time;
-                velocityRadius=norm(track.state(3:4)-chord)+chordNoise+accelerationMax*span/2;
-                accelerationRadius=norm(track.state(5:6))+accelerationMax;
-                % The Taylor acceleration bound applies only if the whole
-                % window preceded absorption; the velocity bound includes rest.
-                if resolved && norm(track.state(3:4))-velocityRadius>accelerationMax*span
-                    jerk=hypot(speedUpper*yawRate^2,3*design.domain.scalarAccelerationMaximum*yawRate);
-                    midpointTime=track.times-(track.times(1)+span/2);
-                    remainder=track.positionRadii+jerk*abs(midpointTime).^3/6;
-                    accelerationRadius=min(accelerationRadius, ...
-                        abs(weights(3,:))*remainder.'/span^2+jerk*span/2);
-                end
-                initialRadii=[norm(track.state(1:2)-position)+positionErrorRadius;velocityRadius;accelerationRadius];
+    if seen
+        position=reshape(position,2,1);
+        if h>0
+            % Any gain gives an enclosure. This gain minimizes the sum of
+            % squared generator lengths after the current position correction.
+            row=G(1,:);denominator=row*row.'+radius^2;
+            if denominator>0
+                gain=G*row.'/denominator;
+                center=center+(position-center(:,1))*gain.';
+                G=[G-gain*row,gain*radius];
             end
         end
+        track.lastReturn=time;track.lastReturnHeading=egoHeading+relativeHeading;
+        track.detections=track.detections+(h>0 || track.detections==0);
+    end
+    % Physical acceleration at the current instant also bounds the reset image.
+    speedBound=min([domain.speedMaximum,track.speedUpper+h*domain.scalarAccelerationMaximum, ...
+        norm(center(:,2))+sum(abs(G(2,:)))]);
+    yawBound=min(domain.yawRateMaximum,speedBound*sin(domain.sideslipMaximum)/domain.rearAxleDistance);
+    accelerationBound=min(domain.accelerationNormBound,hypot(domain.scalarAccelerationMaximum,speedBound*yawBound));
+    if sum(abs(G(3,:)))>accelerationBound+norm(center(:,3))
+        center(:,3)=0;G(3,:)=0;G=[G,[0;0;accelerationBound]];
+    end
+    % Enclose discarded directions by their coordinate supports.
+    % Scale derivative rows by the integration interval when ordering columns.
+    if size(G,2)>36
+        dt=settings.observer.runtime.integrationStepMaximum;
+        scores=sum(abs(G).*[1;dt;dt^2],1)-max(abs(G).*[1;dt;dt^2],[],1);
+        [~,order]=sort(scores,'descend');
+        G=[G(:,order(1:33)),diag(sum(abs(G(:,order(34:end))),2))];
+    end
+    radii=sum(abs(G),2)+64*eps(max([1;abs(center(:));abs(G(:))]));
+    priorVelocity=track.velocityBounds;priorSpeed=track.speedUpper;
+    track.center=center;track.generators=reshape(G,3,36);track.time=time;
+    track.positionBounds=center(:,1)+[-radii(1),radii(1)];
+    track.positionDisk=[NaN;NaN;Inf];
+    if seen
+        track.positionDisk=[position;radius];
+        track.positionBounds=[max(track.positionBounds(:,1),position-radius),min(track.positionBounds(:,2),position+radius)];
+    end
+    growth=domain.accelerationNormBound*h;
+    track.velocityBounds=[max(center(:,2)-radii(2),priorVelocity(:,1)-growth), ...
+        min(center(:,2)+radii(2),priorVelocity(:,2)+growth)];
+    track.speedUpper=min([domain.speedMaximum,norm(center(:,2))+radii(2), ...
+        priorSpeed+domain.scalarAccelerationMaximum*h]);
+    % The moving NRMM has V'=A and A'=0. Maintain their joint enclosure
+    % in current coordinates, with the Cartesian velocity norm as output.
+    lo=max(0,norm(center(:,2))-radii(2));hi=track.speedUpper;
+    polygon=track.clock(:,1:track.clockSize);
+    if min(polygon(1,:))<=h*domain.scalarAccelerationMaximum
+        a=track.motionBounds(:,1);
+        polygon=[lo,hi,hi,lo;a(1),a(1),a(2),a(2)];
     else
-        resolved=false;
+        polygon(1,:)=polygon(1,:)+h*polygon(2,:);
+        polygon=localSpeedCut(localSpeedCut(polygon,lo,1),hi,-1);
     end
-    track.time=time;track.previousPosition=position;track.previousRadius=positionErrorRadius;
+    if isempty(polygon)
+        track.motionBounds(:,1)=[Inf;-Inf];return
+    end
+    if size(polygon,2)>8
+        % Enclose the current polygon by a parallelogram in its principal axes.
+        middle=mean(polygon,2);delta=polygon-middle;
+        [basis,~]=eig(delta*delta.');
+        local=basis.'*delta;left=min(local,[],2);right=max(local,[],2);
+        polygon=middle+basis*[left(1),right(1),right(1),left(1);left(2),left(2),right(2),right(2)];
+    end
+    count=size(polygon,2);track.clock(:)=0;track.clock(:,1:count)=polygon;
+    track.clockSize=count;
+    guard=64*eps(max([1;abs(polygon(:))]));
+    track.motionBounds(:,1)=[max(track.motionBounds(1,1),min(polygon(2,:))-guard); ...
+        min(track.motionBounds(2,1),max(polygon(2,:))+guard)];
+    if time-track.lastReturn>settings.sensor.radar.maximumTrackCoastDuration
+        track.initialized=false;return
+    end
+    moving=norm(center(:,2))>radii(2);
+    yawMeasured=seen && isfinite(relativeHeading);
+    track.restCompatible=~moving;
+    if yawMeasured,track.heading=atan2(sin(track.lastReturnHeading),cos(track.lastReturnHeading));end
+    if track.observableOrder<3
+        track.state=center(:);
+        % On a resolved moving arc the three Cartesian blocks are the
+        % position and its first two derivatives. Each distinct current
+        % output adds one independent row of the local quadratic jet.
+        if ~moving
+            track.observableOrder=0;
+        elseif seen && h>0
+            track.observableOrder=min(3,track.observableOrder+1);
+        end
+    end
     if ~track.initialized
-        motion=[];
-        return
+        if track.observableOrder<3 && ~(yawMeasured && track.speedUpper<domain.speedMaximum),return;end
+        track.initialized=true;
     end
-    domain=design.domain;domain.rearAxleDistance=cfg.target.rearAxleDistance;
+    % Express the same enclosure about the high-gain point estimate.
+    track.errorBound.targetComponents=radii+vecnorm(center-reshape(track.state,2,3)).';
+    if moving
+        parameters=nrmmControllerErrorBounds("targetParameters",center(:,2),center(:,3),radii(2),radii(3),0);
+        A=dot(center(:,2),center(:,3))/norm(center(:,2));
+        a=A+[-1;1]*parameters.speedRateErrorBound;
+        speedLower=norm(center(:,2))-radii(2);
+        curvatureLimit=domain.yawRateMaximum/speedLower;
+        curvature=[max(-curvatureLimit,parameters.curvatureInterval(1)); ...
+            min(curvatureLimit,parameters.curvatureInterval(2))];
+        b=asin(max(-1,min(1,domain.rearAxleDistance*curvature)));
+        track.motionBounds=[max(track.motionBounds(1,:),[a(1),b(1)]); ...
+            min(track.motionBounds(2,:),[a(2),b(2)])];
+    end
+    if any(track.motionBounds(1,:)>track.motionBounds(2,:)),return;end
     ego=struct('bodyVelocity',zeros(2,1),'yawRate',0);
-    [~,estimate]=nrmmObserverVectorField("targetDerivative",track.state,ego,domain);
-    if ~isempty(position) && isfinite(track.lastReturnHeading)
-        track.heading=track.lastReturnHeading;
-    elseif resolved && ~track.restCompatible && ~estimate.regularizationActive && estimate.targetSpeed>0
+    [~,estimate]=nrmmObserverVectorField("targetDerivative",track.state,ego,kernel.target.domain);
+    if yawMeasured
+        track.heading=atan2(sin(track.lastReturnHeading),cos(track.lastReturnHeading));
+    elseif moving && estimate.targetSpeed>0
         track.heading=estimate.targetRelativeHeading;
     end
-    if isempty(track.errorBound)
-        assert(numel(initialRadii)==3,'An initialized target needs its acquisition error radii.');
-        packed=[zeros(6,1);track.state;position;0];
-        track.errorBound=nrmmPositionErrorBound("inertialTarget",[],packed,[],true,positionErrorRadius,0,boundDesign,reshape(initialRadii,3,1));
-    end
-    velocity=track.state(3:4);
-    velocityRadius=track.errorBound(1).targetComponents(2);
-    velocityBox=velocity+[-velocityRadius,velocityRadius];
-    if ~isempty(position) && numel(track.times)>1
-        % Each secant encloses the final velocity in an inertial disk.
-        spans=time-track.times(1:end-1);
-        chords=(position-track.positions(:,1:end-1))./spans;
-        widths=(positionErrorRadius+track.positionRadii(1:end-1))./spans+accelerationMax*spans/2;
-        diskRadius=min(vecnorm(velocity-chords)+widths);
-        track.errorBound(1).targetComponents(2)=min(velocityRadius,diskRadius+64*eps(max(1,diskRadius)));
-        velocityBox=[max(velocityBox(:,1),max(chords-widths,[],2)), ...
-            min(velocityBox(:,2),min(chords+widths,[],2))];
-    end
-    components=track.errorBound(1).targetComponents;
-    if ~isempty(track.velocityBounds)
-        travel=dt*design.domain.accelerationNormBound;
-        velocityBox=[max(velocityBox(:,1),track.velocityBounds(:,1)-travel), ...
-            min(velocityBox(:,2),track.velocityBounds(:,2)+travel)];
-    end
-    pad=64*eps(max([1;abs(velocityBox(:));abs(velocity)]));
-    track.velocityBounds=velocityBox+[-pad,pad];
-    if any(track.velocityBounds(:,1)>track.velocityBounds(:,2))
-        motion=[];return
-    end
-    speed=norm(track.state(3:4));
-    track.speedUpper=min(track.speedUpper,speed+components(2));
-    track.positionBounds(:,1)=max(track.positionBounds(:,1),track.state(1:2)-components(1));
-    track.positionBounds(:,2)=min(track.positionBounds(:,2),track.state(1:2)+components(1));
-    % For constant sideslip, the yaw-rate premise applies at every speed
-    % attained on this track. The measured chord also lower-bounds the
-    % peak speed during its window, including windows ending at rest.
-    speedLower=max(0,speed-components(2));
-    if numel(track.times)>1
-        travelLower=norm(track.positions(:,end)-track.positions(:,1))-sum(track.positionRadii([1,end]));
-        speedLower=max(speedLower,travelLower/(track.times(end)-track.times(1)));
-    end
-    slipMaximum=domain.sideslipMaximum;
-    if speedLower>0
-        slipMaximum=min(slipMaximum,asin(min(1,domain.rearAxleDistance*domain.yawRateMaximum/speedLower)));
-    end
-    domainLimits=[domain.scalarAccelerationMaximum,slipMaximum];
-    bounds=[-domainLimits;domainLimits];
-    if ~isempty(position)
-        [track.speedAnchor,bounds(:,1)]=localChordAcceleration(track,domain,bounds(:,1),capacity);
-    end
-    % While motion is certain the Cartesian inverse bounds the persistent
-    % parameters. At possible absorption zero derivatives give no new
-    % information about their values before the stop.
-    if speed>components(2)
-        limits=nrmmControllerErrorBounds("targetParameters",track.state(3:4),track.state(5:6),components(2),components(3),0);
-        acceleration=sum(track.state(3:4).*track.state(5:6))/speed;
-        a=acceleration+[-1;1]*limits.speedRateErrorBound;
-        beta=asin(max(-1,min(1,domain.rearAxleDistance*limits.curvatureInterval)));
-        bounds(1,:)=max(bounds(1,:),[a(1),beta(1)]);
-        bounds(2,:)=min(bounds(2,:),[a(2),beta(2)]);
-    end
-    if ~isempty(triple)
-        [bounds,track.arcClock]=nrmmControllerErrorBounds("circleParameters",triple,domain,bounds,track.arcClock);
-    end
-    if ~isempty(track.motionBounds)
-        bounds(1,:)=max(bounds(1,:),track.motionBounds(1,:));
-        bounds(2,:)=min(bounds(2,:),track.motionBounds(2,:));
-    end
-    track.motionBounds=bounds;
-    if any(track.motionBounds(1,:)>track.motionBounds(2,:))
-        motion=[];
-        return
-    end
     motion=[track.heading;estimate.targetSpeed;estimate.targetScalarAcceleration;estimate.targetSideslip];
-    if track.restCompatible
-        % Conditional pose enclosure of the absorbing model. Its position
-        % transition is the identity. Keep the moving enclosure separately
-        % until the measurements actually rule out motion.
-        if isempty(track.restBounds)
-            track.restBounds=track.positionBounds;
-        elseif ~isempty(position)
-            track.restBounds=[max(track.restBounds(:,1),position-positionErrorRadius), ...
-                min(track.restBounds(:,2),position+positionErrorRadius)];
+    if ~moving && min(polygon(1,:))<=guard
+        % Rest is an admissible nominal member. The speed and parameter
+        % enclosures still carry compatible moving members to the PCBF.
+        motion(2:4)=0;
+    end
+end
+
+function result=localSpeedCut(polygon,limit,orientation)
+    % Clip a convex (speed, acceleration) polygon by one current speed bound.
+    if isempty(polygon),result=polygon;return;end
+    tolerance=64*eps(max([1;abs(limit);abs(polygon(:))]));
+    limit=limit-orientation*tolerance;
+    inside=orientation*(polygon(1,:)-limit)>=0;
+    if all(inside),result=polygon;return;end
+    result=zeros(2,2*size(polygon,2));count=0;previous=size(polygon,2);
+    for j=1:size(polygon,2)
+        if inside(j)~=inside(previous)
+            fraction=(limit-polygon(1,previous))/(polygon(1,j)-polygon(1,previous));
+            count=count+1;result(:,count)=polygon(:,previous)+fraction*(polygon(:,j)-polygon(:,previous));
         end
-        if any(track.restBounds(:,1)>track.restBounds(:,2))
-            track.restCompatible=false;
-        else
-            motion(2:4)=0;
-        end
+        if inside(j),count=count+1;result(:,count)=polygon(:,j);end
+        previous=j;
     end
-    if ~track.restCompatible,track.restBounds=[];end
+    result=result(:,1:count);
 end
 
-function [anchors,triple]=localArcAnchors(anchors,sample,yawRate)
-    % Keep the first position and two successively longer baselines. The
-    % middle return stays separated from both endpoints without a history fit.
-    triple=zeros(4,0);t=sample(1);
-    if any(~isfinite(anchors(1,:)))
-        anchors=repmat(sample,1,3);return
-    end
-    if yawRate*(t-anchors(1,1))>=pi
-        anchors=[anchors(:,2:3),sample];
-    end
-    if anchors(1,1)==anchors(1,2)
-        anchors(:,2:3)=[sample,sample];return
-    end
-    if t>anchors(1,2) && yawRate*(t-anchors(1,1))<pi
-        triple=[anchors(:,1:2),sample];
-    end
-    if t-anchors(1,1)>=2*(anchors(1,3)-anchors(1,1))
-        anchors(:,2:3)=[anchors(:,3),sample];
-    end
-end
-
-function [anchor,interval]=localChordAcceleration(track,domain,interval,capacity)
-    % On a moving constant-A track, mean speed is speed at the midpoint.
-    anchor=track.speedAnchor;
-    duration=track.times(end)-track.times(1);
-    halfTurn=domain.yawRateMaximum*duration/2;
-    if duration<=0 || halfTurn>=pi/2,return;end
-    chord=norm(track.positions(:,end)-track.positions(:,1));
-    allowance=sum(track.positionRadii([1,end]))+16*eps(max(1,max(abs(track.positions(:,[1,end])),[],'all')));
-    lower=(chord-allowance)/duration;
-    % If the target could have stopped, mean speed need not equal midpoint
-    % speed. The end speed is at least the mean minus max|A|*duration/2.
-    if lower<=domain.scalarAccelerationMaximum*duration/2,return;end
-    upper=(chord+allowance)/(duration*cos(halfTurn));
-    midpoint=track.times(1)+duration/2;
-    if ~isempty(anchor) && midpoint>anchor(1).time
-        elapsed=midpoint-anchor(1).time;
-        interval=[max(interval(1),(lower-anchor(1).upper)/elapsed); ...
-                  min(interval(2),(upper-anchor(1).lower)/elapsed)];
-    end
-    % A short acquisition chord can have a loose speed bound. Use the
-    % first full-window chord as the reference once it becomes available.
-    fullWindow=numel(track.times)==capacity;
-    if isempty(anchor) || (fullWindow && isfield(anchor,'fullWindow') && ~anchor(1).fullWindow)
-        anchor=struct('time',midpoint,'lower',lower,'upper',upper,'fullWindow',fullWindow);
-    end
-end
-
-function runtime = localResetTarget(runtime,physicalState,history)
+function runtime = localResetTarget(runtime,physicalState)
 % localResetTarget Reinitialize the acquired target without changing ego states.
     validateattributes(physicalState,{'double'},{'vector','numel',6,'finite','real'});
     physicalState = physicalState(:);
@@ -476,11 +334,6 @@ function runtime = localResetTarget(runtime,physicalState,history)
     runtime.lastRadarTime = NaN;
     runtime.positionErrorBound = nrmmPositionErrorBound("reset", ...
         runtime.positionErrorBound,localBoundState(localPackState(runtime)));
-    if nargin>2 && ~isempty(history)
-        assert(all(history.time<=runtime.currentTime), ...
-            'onlineNrmmTrackingRuntime:futureHistory','A target reset cannot use future observations.');
-        runtime.positionErrorBound.targetHistory=history;
-    end
     audit = localOperatingDomainAudit(localPackState(runtime),runtime,"track-reset");
     runtime.lastIntervalDomainAudit = audit;
     runtime.estimatedDomainAudit = localMergeDomainAudits( ...
@@ -580,17 +433,7 @@ function runtime = localInitialize(cfg, options, observerDesign)
     end
     runtime.positionErrorBound = nrmmPositionErrorBound("initialize", ...
         observerDesign,cfg,localBoundState(localPackState(runtime)),initialTime,prior);
-    if isfield(options,"targetMeasurementHistory")
-        for historyInput = options.targetMeasurementHistory(:).'
-            if historyInput.time > initialTime
-                error("onlineNrmmTrackingRuntime:futureHistory","Initialization cannot use future observations.");
-            end
-            if historyInput.radarDetectionAvailable
-                runtime.positionErrorBound.targetHistory = nrmmTargetHistory("sensor", ...
-                    runtime.positionErrorBound.targetHistory,historyInput,observerDesign);
-            end
-        end
-    end
+
 end
 
 function settings = localIntegrationSettings(samplePeriod,requestedStep,design)
@@ -1123,21 +966,6 @@ function estimate = localTargetEstimate(runtime, observerInput)
 end
 
 function runtime = localRecordMeasurementTimes(runtime, observerInput)
-    % Retain every received sensor sample, including between control decisions.
-    % These are measurements, not reconstructed GNSS velocity observations.
-    value=[observerInput.gnssPosition;observerInput.bodyAcceleration;observerInput.yawRate; ...
-        observerInput.radarRelativePosition];
-    if ~observerInput.radarDetectionAvailable,value(6:7)=NaN;end
-    if ~isfield(runtime,'measurementHistory')
-        runtime.measurementHistory=struct('time',zeros(1,0),'value',zeros(7,0));
-    end
-    history=runtime.measurementHistory;
-    if ~isempty(history.time) && abs(history.time(end)-observerInput.time)<1e-10
-        history.value(:,end)=value;
-    else
-        history.time(end+1)=observerInput.time;history.value(:,end+1)=value;
-    end
-    runtime.measurementHistory=history;
     runtime.lastInputSampleTime = observerInput.time;
     runtime.lastGnssTime = observerInput.time;
     runtime.lastImuTime = observerInput.time;
@@ -1181,7 +1009,7 @@ function observerInput = localSynchronizedInput(frame, runtime)
     observerInput.positionVelocity=posterior;
     observerInput.gnssVelocity=posterior.point(3:4); % Derived estimate, not a GNSS channel.
     observerInput.velocityErrorMaximum=posterior.velocityRadius;
-    observerInput.velocitySource="position-history-and-imu";
+    observerInput.velocitySource="position-observer-and-imu";
     observerInput.courseGeometry = nrmmEgoCourseGeometry("course",observerInput, design);
 end
 

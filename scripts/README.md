@@ -4,8 +4,8 @@ The controller and observer share one continuous-time derivation in
 [ALGORITHM.md](../ALGORITHM.md). Fiala forces belong to
 `nonlinearBicycleModel` and lane charts to `predictiveSafetyGeometry`.
 The observer’s target equations, Jacobian enclosure and position/IMU filter are actions
-of `nrmmObserverVectorField`; orientation sets use `nrmmSet.yaw`, and retained
-motion-parameter covers use `nrmmTargetHistory("constantMotion",...)`.
+of `nrmmObserverVectorField`. Orientation sets use `nrmmSet.yaw`, and
+`nrmmMotionImage` propagates a current target parameter set forward.
 
 ## Primary raw-sensor predictive controller
 

@@ -84,7 +84,7 @@ Conversely, for $V=\|q\|>0$ recover $A=d_B^\top s_B$, $N=(Jd_B)^\top s_B$, $\Ome
 
 The target point estimate follows the NRMM with position feedback. Its error bound restricts the joint physical states on which the controller evaluates clearance.
 
-At the epoch $a$, let $z=(x(a),\vartheta,\eta,b_T,d,V_a,A,\kappa)$ belong to a declared compact joint prior $\Theta_a^-$, with $|d|=1$, $|l_T\kappa|<1$ and $\beta=\arcsin(l_T\kappa)$. The constant vector $\eta$ contains declared sensor biases. Any actuator initial state is included in $x(a)$. Denote the ego flow under the **actually applied** input by $x_z$. Relative position, ego position, yaw rate and body-frame inertial acceleration obey
+At the current time $t$ let $z$ contain the ego and target states, persistent parameters, actuator state and any sensor bias $\eta$. The current joint physical domain imposes $V\ge0$, $|l_T\kappa|<1$ and $\beta=\arcsin(l_T\kappa)$. Relative position, ego position, yaw rate and body-frame inertial acceleration obey
 $$
  \begin{aligned}
  y_\rho&=R(\psi_z)^\top(p_{T,z}-p_z)+\eta_\rho+n_\rho,&
@@ -93,7 +93,7 @@ $$
  y_a&=\dot v_z+r_zJv_z+\eta_a+n_a .
  \end{aligned}
 $$
-The joint residual history $n$ must satisfy its declared error contract. It can be exactly zero. If a contract has memory, carry its latent state or the compatible histories as part of $z$ so that every future extension respects the same contract. Measurements use the physical input that generated them. The relative position is available throughout the in-range encounter.
+The current errors $n$ belong to the declared joint sensor error set. Use the physical input that generated each observation. Relative position is available throughout the in-range encounter.
 
 ### A position innovation for the NRMM
 
@@ -105,9 +105,9 @@ $$
 \nabla_{\hat r}\hat s_B&=\phi(\hat q,\hat s_B)+\omega^3\ell_3d .
 \end{aligned}\tag{2a}
 $$
-On a moving arc, $\hat V=\|\hat q\|$, $\hat A=\hat q^\top\hat s_B/\hat V$, and $\hat\kappa=\det(\hat q,\hat s_B)/\hat V^3$. For a physically admissible estimate, $\hat\beta=\arcsin(l_T\hat\kappa)$. Starting (1) at the current estimate gives the nominal target forecast. The feedback in (2a) uses only observations received to date. Relative and inertial NRMMs in high-gain observer coordinates have also been studied by [Sharma, Alai and Rajamani](https://doi.org/10.1016/j.trc.2025.105411).
+On a moving arc, $\hat V=\|\hat q\|$, $\hat A=\hat q^\top\hat s_B/\hat V$, and $\hat\kappa=\det(\hat q,\hat s_B)/\hat V^3$. For a physically admissible estimate, $\hat\beta=\arcsin(l_T\hat\kappa)$. Starting (1) at the current estimate gives the nominal target forecast. The feedback in (2a) uses the instantaneous position residual. Relative and inertial NRMMs in high-gain observer coordinates have also been studied by [Sharma, Alai and Rajamani](https://doi.org/10.1016/j.trc.2025.105411).
 
-For a fixed kinematically consistent ego history, $\dot p=R\hat v$ and $\dot R=R\hat rJ$. Differentiating $(p+R\hat\rho,R\hat q,R\hat s_B)$ transforms (2a) into the inertial chain with the same gains and innovation $Rd$. This follows from $\phi(Rq,Rs_B)=R\phi(q,s_B)$. Conditioning on uncertain ego motion keeps the transformed radar position and target on the same joint member.
+Along a kinematically consistent ego trajectory, $\dot p=R\hat v$ and $\dot R=R\hat rJ$. Differentiating $(p+R\hat\rho,R\hat q,R\hat s_B)$ transforms (2a) into the inertial chain with the same gains and innovation $Rd$. This follows from $\phi(Rq,Rs_B)=R\phi(q,s_B)$. Conditioning on uncertain ego motion keeps the transformed radar position and target on the same joint member.
 
 ### A bound during the encounter
 
@@ -132,7 +132,7 @@ $$
 Cauchy--Schwarz gives $D^+\|z_e\|_M\le-\lambda\|z_e\|_M+b(t)$, including at zero by the upper right derivative. With $R_a$ enclosing the initial scaled error, comparison and projection give
 $$
 \begin{aligned}
-R(t)&=e^{-\lambda(t-a)}R_a+\int_a^t e^{-\lambda(t-s)}b(s)\,ds,\\
+\dot R&=-\lambda R+b(t),\qquad R(a)=R_a,\\
 \mathcal E(t)&=\{e:\|(S\otimes I_2)e\|_M\le R(t)\},\\
 \|e^{(i)}(t)\|&\le \omega^{i-1}\sqrt{(P^{-1})_{ii}}\,R(t),\quad i=1,2,3 .
 \end{aligned}\tag{2c}
@@ -141,13 +141,23 @@ The last line is the support of the ellipsoid projected on each planar block. Fo
 
 ### From the observer error to the safety information set
 
-At each observed time $s$ let $C_s$ constrain the same physical label by $X_z(s)-\hat X(s)\in\mathcal E(s)$ whenever (2c) applies, together with the retained physical and measurement constraints. Let $\Theta_a^-$ contain the truth at entry. In fixed epoch coordinates the safety update is
+Let $\Theta_t$ be the current joint state enclosure and $\Phi^u_h$ the flow of both vehicles under a common input, with persistent quantities carried as states. For the current output $y$, define
 $$
- \Theta_t=\Theta_a^-\cap\bigcap_{a\le s\le t}C_s,\qquad
- \Theta_{t+h}=\Theta_t\cap\bigcap_{t<s\le t+h}C_s .
- \tag{3}
+ C(y,\hat X,R)=\left\{z:\ y-H(z,u^-)\in\mathcal N,\quad
+          \|(S\otimes I_2)(X_z-\hat X)\|_M\le R\right\}.
 $$
-Equivalently, in current physical coordinates, propagate the inherited joint set under the applied input and intersect its image with the new constraints on the corresponding histories. If all raw constraints are retained, (2c) is already implied by them. With outer enclosures the observer supplies explicit constraints on unmeasured velocity and acceleration. In both cases the true member survives, and the new labels form a subset of the old ones. A fresh ellipsoid centered at $\hat X(t+h)$ alone need not have this property. For temporally correlated errors take the intersection on compatible histories before projection. [Bertsekas and Rhodes](https://doi.org/10.1109/TAC.1971.1099674)
+Apply the observer inequality only on its moving domain. Include the absorbing image if a stop is possible. The correction acts in **current physical coordinates**:
+$$
+ \Theta_t=\Theta_t^-\cap C(y(t),\hat X(t),R(t)),\qquad
+ \mathcal X_t(h;u)=\Phi^u_h(\Theta_t),\quad 0\le h\le T. \tag{3}
+$$
+Between observation instants propagate the current set under the applied input. For continuous feedback the same relation means propagation subject to the contemporaneous output constraint. Every correction restricts the current predicted state. By composition of flows,
+$$
+ \Theta_{t+\delta}\subseteq\Phi^{u}_{\delta}(\Theta_t),\qquad
+ \mathcal X_{t+\delta}(h;u_{\rm tail})
+       \subseteq\mathcal X_t(h+\delta;u),\quad 0\le h\le T-\delta. \tag{4}
+$$
+The true state survives each operation when the initial set and bounds are valid. A single position fixes neither initial velocity nor acceleration: two moving targets can share position and have different tangents. Initialize their uncertainty from the physical domain. Each innovation updates the high-gain state and the current enclosure.
 
 For example, let $w_T=Rq$ be inertial target velocity and $r_q$ the velocity radius in (2c). Its speed lies in $[(\|\hat w_T\|-r_q)_+,\,\|\hat w_T\|+r_q]$ in a fixed ego member. When $r_q<\|\hat w_T\|$, the tangents from the origin to this velocity disk give course half-angle $\arcsin(r_q/\|\hat w_T\|)$. Otherwise the full circle is admissible as an outer bound. The body angle follows from $\psi_T=\gamma-\beta$ on that same member. For elapsed time $h$ and an acceleration norm bound $\bar a$, any preceding velocity set $U_t$ also gives $w_T(t+h)\in U_t\oplus\mathbb B(0,\bar a h)$ by integration. Its intersection with the current HGO disk remains valid after recentering. The resulting initial speed and heading ranges enter both the finite-horizon footprint and the terminal continuation.
 
@@ -159,80 +169,27 @@ $$
  b_s&=r_s+2\|\hat s_B\|\sin(\alpha/2).
 \end{aligned}
 $$
-If $V\in[v_-,v_+]$ with $v_->0$, divide the resulting normal-acceleration interval by $[v_-^2,v_+^2]$ to bound $\kappa=N/V^2$. Intersect with the admissible curvature range before applying $\beta=\arcsin(l_T\kappa)$. When $v_-=0$, the known physical parameter bounds and previous valid cuts still apply. Because $(A,\beta)$ are persistent, intersect their new and inherited bounds in the same coordinates. No independence of the two estimates is required.
+If $V\in[v_-,v_+]$ with $v_->0$, divide the resulting normal-acceleration interval by $[v_-^2,v_+^2]$ to bound $\kappa=N/V^2$. Intersect with the admissible curvature range before applying $\beta=\arcsin(l_T\kappa)$. When $v_-=0$, the known physical parameter bounds and propagated bounds on persistent parameters still apply. Because $(A,\beta)$ are persistent, intersect their new and inherited bounds in the same coordinates. No independence of the two estimates is required.
 
-**One flow for estimation and prediction.** Let $\Phi_h$ denote the target flow above for elapsed time $h$, including the stipulated stop. For a joint member $z$, write $x_{C,z}(t)=\Phi_{t-a}(x_{C,z}(a))$. Use fixed-epoch labels throughout, indexing full admissible histories when errors have memory. Conditional on the observations through $t$, the family of continuations and its time sections are
+The moving orbit gives a closed subsystem for the current pair $(V,A)$. If $K_t$ encloses this pair and a moving segment lasts $h$, its exact image is
 $$
- \mathcal P_t=\{\,(z,\,h\mapsto\Phi_h(x_{C,z}(t))):z\in\Theta_t\,\},\qquad
- \mathcal C_{t+h\mid t}=\{\,\omega(h):(z,\omega)\in\mathcal P_t\,\},
- \qquad h\ge0 .
+ K^-_{t+h} = \begin{bmatrix}1&h\\0&1\end{bmatrix}K_t,\qquad
+ K_{t+h}=K^-_{t+h}\cap\big([v_-,v_+]\times\mathbb R\big).
+ \tag{5}
 $$
-At $h=0$ this is the current target state set. At $h>0$ it gives the future states admitted by the same retained constraints. Each curve carries its original joint member $z$ into the rectangle constraint (9). In particular $A$ and $\kappa$ stay constant along each curve, even though later observations can narrow their estimated ranges.
+Here $[v_-,v_+]$ is the speed projection of the contemporaneous velocity enclosure. The shear preserves convexity and the same acceleration along the entire arc. At a possible stop take the union with the admissible absorbing images $(0,A)$, or an enclosure of that union. Projecting $K_{t+h}$ on its second coordinate bounds $A$ for prediction.
 
-For a continuing encounter and $\delta>0$, (3) and the flow identity $\Phi_h\circ\Phi_\delta=\Phi_{h+\delta}$ give
+The correction in (3) also has an affine form. Let $X=\bar X+G w$ with $w\in W$ and let the current output obey $y=CX+n$, $n\in\mathcal N$. Substituting the output equation gives, for any matrix $L$ of compatible size,
 $$
- \mathcal P_{t+\delta}\ \subseteq\
- \{\,(z,\,h\mapsto\omega(\delta+h)):(z,\omega)\in\mathcal P_t\,\}.
+ X=\bar X+L(y-C\bar X)+(I-LC)G w-Ln .\tag{6}
 $$
-Indeed, each member consistent through $t+\delta$ was already consistent through $t$ and follows the same target dynamics. A forecast at $t$ uses just the observations available at $t$. When the next observation arrives, it restricts the continuations themselves. For finite enclosures the inherited certificate in Section 6 preserves this reasoning on the retained plan.
+The same $w$ appears in the position, velocity and acceleration blocks. Taking the image over $W\times\mathcal N$ encloses the corrected current state. The equality $CGw+n=y-C\bar X$ can instead be imposed directly on the current coordinates when evaluating directional support.
 
-**Eliminating the target pose.** Conditional on one ego trajectory, let $Y(t)=p_z(t)+R(\psi_z(t))(y_\rho(t)-\eta_\rho)$. For an isotropic radar residual bound $\epsilon(t)$ the radar constraint is precisely
+For a present target state $z_T=(p_T,d,V,A,\kappa)$, (1) gives every target material point $T_{j,z}(t+h)$ directly for $h\ge0$. Every corner in a trial prediction uses the same $z$ as its ego trajectory. In a chart $z=z_*+S_z\lambda$, bound the present joint uncertainty by a box $B_t$ and linear inequalities valid at time $t$,
 $$
- b_T\in\bigcap_{a\le v\le t}
- \mathbb B\!\left(Y(v)-dF_\kappa(s(v-a)),\,\epsilon(v)\right).
- \tag{4}
+ P_t=\{\lambda\in B_t:H_t\lambda\le b_t\}. \tag{7}
 $$
-Other joint error constraints continue to apply. For exact observations write $F_j=F_\kappa(s(t_j-a))$, $Y_j=Y(t_j)$. Any two times with $F_1\ne F_0$ determine $d=(Y_1-Y_0)/(F_1-F_0)$ and $b_T=Y_0-dF_0$ for that candidate clock and curvature. Compatibility requires $|d|=1$ and $Y(v)-Y_0=d(F(v)-F_0)$ for the whole observed arc. Substitution in (1) gives the future corner directly:
-$$
- p_{T,q}(w)=Y_0+(Y_1-Y_0)
- \frac{F(w)-F_0+e^{i(\kappa s(w-a)-\beta)}q}{F_1-F_0},
- \qquad F(w)=F_\kappa(s(w-a)). \tag{5}
-$$
-With bounded errors the same identities apply to the latent exact positions allowed by (3). Choosing the same latent positions for every corner preserves a single rigid body. Coincident endpoints, including a complete revolution, furnish no pose through this particular chord. Equation (3) remains defined.
-
-**Identifiability.** Conditional on exact ego motion, an exact inertial target trace $Y$ on a smooth moving interval determines its intrinsic state:
-$$
- V=\|\dot Y\|,\qquad A=\frac{\dot Y^\top\ddot Y}{V},\qquad
- \kappa=\frac{\det(\dot Y,\ddot Y)}{V^3},\qquad
- \psi_T=\arg\dot Y-\arcsin(l_T\kappa).
- \tag{6}
-$$
-Indeed $\dot Y=Vd_t$ and $\ddot Y=A d_t+\kappa V^2 Jd_t$ for unit course $d_t$. A single position carries no such identification. Equation (6) characterizes distinguishability in ideal data. Bounded errors enter (3) directly. Projection onto a future time can enlarge position uncertainty even though the fixed-epoch information sets are nested. An unknown ego pose stays in the same inference problem.
-
-A useful symmetry limits the role of active sensing. With exactly known ego pose, continuous exact relative position determines the inertial target trace by a rigid change of coordinates. Under isotropic position errors the same transformation preserves the error disks. While the target stays in view, an ego maneuver alone cannot improve the ideal identifiability in (6) at the same observation times. Actual coupling remains through visibility, uncertain ego motion and the relative geometry on which safety depends.
-
-**Geometric cuts for the same information set.** Conditional on the ego pose history, let $Y_i$ be three exact inertial target positions at increasing times on a forward moving arc. Write $D_{ij}=Y_j-Y_i$. For distinct positions with total turn less than one revolution, the signed circumcircle curvature is
-$$
- \kappa=\frac{2\det(D_{01},D_{02})}{\|D_{01}\|\,\|D_{12}\|\,\|D_{02}\|}.
-$$
-The circumradius equals the product of the three side lengths divided by four times the triangle area. Forward order gives the sign. Three distinct collinear positions on this branch give zero curvature. For an arc between two positions with $|\kappa|\Delta s\le\pi$, its length as a function of chord length $l$ is $L_\kappa(l)=2\arcsin(|\kappa|l/2)/|\kappa|$, with $L_0(l)=l$. This follows by taking the modulus in (1).
-
-For observed positions $\tilde Y_i,\tilde Y_j$ in error disks of radii $\epsilon_i,\epsilon_j$, the triangle inequality gives a chord interval centered on $\|\tilde Y_j-\tilde Y_i\|$ with half-width $\epsilon_i+\epsilon_j$. Intersect it with $[0,2/|\kappa|]$ (with infinite upper endpoint at zero curvature). An empty interval excludes this conditional motion. Otherwise denote its endpoints by $l^-,l^+$. On the stated minor-arc branch before a stop the clock satisfies the linear strip
-$$
- L_\kappa(l^-)\le (t_j-t_i)V_a+
- \tfrac12\big[(t_j-a)^2-(t_i-a)^2\big]A\le L_\kappa(l^+).
-$$
-At fixed curvature the intersection of these strips is convex in $(V_a,A)$. For exact observations the two consecutive interval-average speeds $\Delta s_{ij}/(t_j-t_i)$ give the speeds at their time midpoints, so their difference divided by the midpoint time difference gives $A$. With bounded errors the strips are necessary consequences of (3). The original position constraints retain the shared measurement errors, turn sign and pose information. Use a strip only when its branch is established for the member in question. Feasible safety can be certified before curvature or clock parameters are uniquely identified.
-
-The strip can also contract a chart with uncertain curvature without enumerating curvature values. Let $[\ell^-,\ell^+]$ enclose the chord length over that whole chart, accounting for ego-pose uncertainty. If the minor-arc and moving conditions hold throughout, then $\ell^-\le\Delta s\le(\pi/2)\ell^+$. Indeed $\Delta s/l=x/\sin x$ for $x=|\kappa|\Delta s/2\in[0,\pi/2]$. A sharper upper bound is $L_{k^+}(\ell^+)$ when $|\kappa|\le k^+$ and $k^+\ell^+\le2$, since $L_\kappa(l)$ increases in $|\kappa|$ and $l$ on this branch. These interval endpoints constrain the same affine combination of $V_a,A$ and can be applied by (7). Each selected chord contributes one two-sided linear constraint in the common chart.
-
-### A joint polytope for measurement correction
-
-Fix encounter coordinates $z=z_*+S\lambda$ in a chart with an unwrapped course angle. The columns of $S$ can affect both vehicles. Let $B_t=\prod_k I_{k,t}$ be a bounded coordinate box. The controller retains the polytope $P_t$ of valid strips below. The image of the chart encloses the physical labels in (3) whenever the coordinate box and every strip enclose those labels. Any persistent measurement errors modeled in this finite chart must have a finite-dimensional representation.
-
-For a scalar observation $y$, let $\bar y+a^\top\lambda$ approximate its noise-free value under the applied input. If the measurement error is bounded by $\epsilon$ and the expansion residual by $r_y$ for every compatible member, then $a^\top\lambda\in J_y=[y-\bar y-\epsilon-r_y,y-\bar y+\epsilon+r_y]$. The raw observation and the orbit-clock inequalities above contribute strips in the **same** $\lambda$. A strip derived under a conditional curvature or ego pose is valid only on the family used in its derivation. With $\mathcal S$ denoting the new valid strips, the correction is
-$$
- \begin{aligned}
- P_t &= \{\lambda\in B_t:H_t\lambda\le b_t\},\\
- P_{t}^{+} &= P_t\cap\bigcap_{(a,J)\in\mathcal S}
-                            \{\lambda:a^\top\lambda\in J\}.
- \end{aligned} \tag{7}
-$$
-Here $t^+$ denotes incorporation of the additional information in the fixed encounter chart. For $J=[l,u]$, append the rows $(a^\top,u)$ and $(-a^\top,-l)$, including the case $l=u$. The coordinate bounds may also be tightened by intersecting $I_j$ with $(J-\sum_{k\ne j}a_k I_k)/a_j$ for $a_j\ne0$. This follows by isolating $a_j\lambda_j$ in the strip and leaves the corrected polytope intact. A nonredundant strip remains part of (7) even when all coordinate bounds are unchanged. Every new strip contains the true member under the declared error contract. Induction therefore gives containment and nesting. An empty intersection signals an inconsistent information contract for this update.
-
-For example, take a straight target with $V_a=(10+\lambda_1)\,\mathrm{m/s}$, $A=\lambda_2\,\mathrm{m/s^2}$ and $|\lambda_1|,|\lambda_2|\le1$. One exact observation of $20\,\mathrm m$ forward travel after $2\,\mathrm s$ gives $\lambda_1+\lambda_2=0$. Both coordinate ranges remain $[-1,1]$. At $3\,\mathrm s$ the displacement error from the same epoch is $(3\lambda_1+4.5\lambda_2)\,\mathrm m$. Its maximum is $1.5\,\mathrm m$ on the retained equality and $7.5\,\mathrm m$ on the box alone.
-
-Valid strips can be derived without replaying the encounter. Under the actual input propagate the reference ego flow and its parameter sensitivities, and use (1) for the target. On a smooth chart, let $L,M$ bound the first and second derivatives of the augmented physical field, including the persistent parameters. Comparison equations $\dot U=LU$ and $\dot W_2=LW_2+MU^2$, initialized with chart derivative bounds, enclose the first and second flow derivatives. The chain rule then supplies an output Hessian bound $M_y$. For an expansion at zero, $r_y=\tfrac12 M_y\sup_{\lambda\in B_t}\|\lambda\|^2$ suffices if the bound covers the line segments from zero. Across nonsmooth branches retain only inequalities with valid residual enclosures. The chart dimension is fixed. Storage for $q$ dense retained inequalities is $O(qd)$ for $d$ latent coordinates. A row implied by the remaining rows and the box can be removed without changing $P_t$.
+For example, if a current scalar output has expansion $\bar y+a^\top\lambda$ with combined model and sensor error at most $\epsilon$, impose $|y(t)-\bar y-a^\top\lambda|\le\epsilon$. A shared parameter enters each affected component through the same column of $S_z$.
 
 ## 3. Exact dual clearance on the joint information set
 
@@ -253,27 +210,6 @@ $$
  G_t(v;u)=\inf_{z\in\Theta_t} g(c_z(v;u),Q_z(v;u)). \tag{9}
 $$
 The quantifiers are one input, every consistent member, and a separating witness for each member and time. The separation margin and the infimum are interpreted on nonempty information sets. A single common normal would reject even two hypotheses placing a separated target on opposite sides of the ego. Taking separate support bounds for independently varied ego and target poses can likewise destroy a measured relative displacement. Equation (9) retains these correlations. Rotation of a witness changes neither the physical safety set nor the definition of the barrier.
-
-### When two position constraints suffice to certify a future gap
-
-Fix a future time, a common input, and a compatible ego trajectory, target course at the epoch, speed clock and curvature. Denote these fixed data and the sensor biases by $\gamma$. Eliminate admissible measurement residuals in the observation constraints, leaving the epoch translation $b_T$ free. By (1), changing $b_T$ translates every corner by the same vector. If the conditional translation constraints are closed convex sets (as in (4) with a convex conditional prior), the possible center displacements form a compact convex set $C_\gamma$ in ego axes. It is the rigid image of their intersection. $Q_\gamma$ and $Z_\gamma=Z(Q_\gamma)$ are now fixed. Whenever $C_\gamma$ and $Z_\gamma$ are disjoint, their positive robust gap is exactly
-$$
- \min_{c\in C_\gamma}g(c,Q_\gamma)=\operatorname{dist}(C_\gamma,Z_\gamma)
- =\max_{\|n\|=1}\{-h_{C_\gamma}(-n)-h_{Z_\gamma}(n)\}.
-$$
-Indeed the unit direction from a closest point of $Z_\gamma$ to a closest point of $C_\gamma$ supports both sets, and every other projected gap is bounded by their distance. This permits a common normal **within this translation family** without loss for positive clearance. The outer infimum in (9) still ranges over compatible $\gamma$. For a nonconvex conditional family or signed penetration one can always use (9).
-
-For a finite nonempty family of closed convex planar constraints $B_1,\ldots,B_m$ in the common displacement coordinates, assume $C=\bigcap_i B_i\ne\varnothing$. For the compact convex configuration obstacle $K=Z_\gamma$ one has the exact unsigned distance identity
-$$
- \boxed{\displaystyle
- \operatorname{dist}(C,K)=
- \max_{1\le i\le j\le m}\operatorname{dist}(B_i\cap B_j,K).}
-$$
-Inclusion gives the upper bound on each pair distance. If the left side is positive, enlarge $K$ by a closed disk of any radius strictly below it. The enlarged obstacle and the constraints have empty intersection. By planar Helly at most three sets suffice to witness emptiness. One must be the obstacle because the constraints are mutually consistent. The remaining pair therefore certifies that radius. Taking the supremum over radii proves equality. At zero distance equality follows from nonnegativity. With continuously indexed closed constraints, compactness of the enlarged obstacle first gives a finite witness for each strictly smaller radius. The corresponding expression uses a supremum over pairs. Positive unsigned distance equals positive signed clearance. The identity makes no claim about penetration depth.
-
-Each pair already gives a valid lower bound. For two intersecting observation disks, their support in a specified unit direction is attained at a disk's extreme point in that direction if it lies in the other disk, or at a circle intersection. These candidates follow from the two circular boundary arcs, including containment and tangency by their respective extreme or contact points. Thus a retained pair and direction $n$ give the lower gap $-h_{B_i\cap B_j}(-n)-h_K(n)$ for this conditional translation family. To use it for a family of clocks or ego poses it must hold across that entire family. An insufficient pair leaves the query undecided. Finding the best pair among $m$ constraints can involve up to $m(m+1)/2$ pairs. The active pair can change with motion and time. Convex set distance in support form is also derived by Boyd and Vandenberghe. [Convex Optimization, chapter 8](https://web.stanford.edu/~boyd/cvxbook/bv_cvxbook.pdf)
-
-For completeness, the planar theorem follows by taking a minimal finite family with empty intersection. If it had at least four sets, choose for each set a point common to all the others. Any four such points admit two disjoint nonempty groups with intersecting convex hulls. Take an affine dependence among the four planar points and normalize its positive and negative parts. A point in both hulls lies in every set, since at least one group omits each set's exceptional point. This contradicts emptiness. Thus three suffice. Here the theorem applies to the observation constraints and the actual rectangular collision geometry in the same two translation coordinates.
 
 ### A directional bound for the relative vertices
 
@@ -297,7 +233,7 @@ $$
                            \ \le\ G_t(t+h;u).
  \end{aligned} \tag{11}
 $$
-Indeed $n^\top M_{ij}\delta\ge-h_P(-M_{ij}^\top n)$ for every member. A common longitudinal displacement of the two vehicles cancels in $M_{ij}$. A measured relationship between *different* columns is retained by $h_P$, as in the clock example above. For identical reference, $M_{ij}$ and remainder bound, $P\subseteq B$ gives $h_P(c)\le h_B(c)$ in every direction, so the lower gap is at least as large as the box bound. The support is exact for the affine term on $P$. The nonlinear remainder, the outer approximation of (3), and the use of a common geometric witness within a family can still be conservative.
+Indeed $n^\top M_{ij}\delta\ge-h_P(-M_{ij}^\top n)$ for every member. A common longitudinal displacement of the two vehicles cancels in $M_{ij}$. A measured relationship between *different* columns is retained by $h_P$. For identical reference, $M_{ij}$ and remainder bound, $P\subseteq B$ gives $h_P(c)\le h_B(c)$ in every direction, so the lower gap is at least as large as the box bound. The support is exact for the affine term on $P$. The nonlinear remainder, the outer approximation of (3), and the use of a common geometric witness within a family can still be conservative.
 
 **Dual support certificate.** Write all inequalities of $P$, including the box, as $\widetilde H\delta\le\tilde b$. For a bounded nonempty polytope, linear programming duality gives $h_P(c)=\min_{\nu\ge0,\ \widetilde H^\top\nu=c}\tilde b^\top\nu$, also for a lower-dimensional polytope. To separate the observation rows from the box rows, group their multipliers as $\mu\ge0$ and the upper and lower box multipliers as $p^+,p^-\ge0$. For fixed $\mu$ the box multipliers must satisfy $p^+-p^-=c-H^\top\mu$. Their least contribution is $h_B(c-H^\top\mu)$, attained by taking the positive and negative parts. This gives
 $$
@@ -315,20 +251,6 @@ $$
 Each multiplier certifies a support bound. The normal serves all sixteen pairs, and the physical input remains common to all members. Geometrically, (11) is the signed separation of the origin from $\operatorname{conv}\bigcup_{ij}(\bar D_{ij}+M_{ij}P\oplus\mathbb B(0,r_{ij}))$. At zero uncertainty it reduces to the signed rectangle dual (8), using an exact expansion at the known member.
 
 For a fresh query it suffices to exhibit any witnesses meeting (12). In particular $U(c;0)=h_B(c)$. Taking the least $U$ over zero and any retained nonnegative multipliers always gives a valid bound at least as tight as the box support. When the input or $n$ changes, evaluate $U$ at the **new** $c$ and use a valid trial remainder. The same multipliers remain admissible for this calculation on the same polytope. A feasible primal point alone supplies a lower bound on the support, which has the wrong direction for certifying clearance.
-
-**Explicit witnesses from a radar chord.** Condition on a joint ego member and use complex inertial coordinates. At the present epoch let $Y$ be the observed target position, $d_0$ a reference course vector, $p=p_T-Y$ and $v=d-d_0$ the errors in position and unit course. For a past observation $Y_j$ with disk radius $\epsilon_j$, let $H_j$ be its signed nominal arc chord and $\eta_j$ bound its chord error. The observation gives the four real strip inequalities
-$$
- \|p+H_j v-z_j\|_\infty\le r_j,\qquad
- z_j=Y_j-Y-H_jd_0,\qquad r_j=\epsilon_j+\eta_j .
-$$
-Here the infinity norm acts on real and imaginary parts. The enclosure follows by writing the true displacement as $d H_j^{\rm true}$ and using $|d|=1$. In particular, for a signed nominal arc length $s$ one may use $\eta_j=\sup|s'-s|+\tfrac12s^2\sup|\kappa'-\kappa|$, since $F_\kappa(s)=\int_0^s e^{i\kappa l}\,dl$. The same estimate applies to a future corner coefficient $G=F_\kappa(s)+e^{i(\kappa s-\beta)}q$ after adding the bounded rotation error of $q$.
-
-The affine part of that corner's error is $p+Gv$. For $H_j\ne0$ put $w=G/H_j$, and write $C_w$ for the real matrix of complex multiplication by $w$. The identity $p+Gv=(1-w)p+w(p+H_jv)$ gives, for every unit direction $n$ and position box $B_p$,
-$$
- n^\top(p+Gv)\le h_{B_p}(C_{1-w}^\top n)
-       +(C_w^\top n)^\top z_j+r_j\|C_w^\top n\|_1 .
-$$
-These are witnesses of (12). The positive and negative parts of $C_w^\top n$ are multipliers for the two sides of the measurement rows, and their residual course coefficient vanishes. All rows refer to the same $(p,v)$. Taking the tightest bound for each signed projection, including the box witness, preserves containment. For any nominal rectangle, two orthogonal projection intervals enclose each affine corner in a box. Its farthest distance from the nominal rectangle in the rectangle's axes is the norm of the two maximum coordinate excesses. Adding the nonlinear corner remainder and maximizing over the four corners gives an enclosing rounded rectangle by convexity. Its separation from the ego footprint can use any normal in (8). For the translation alone the identity $p=(p+H_jv)-H_jv$ gives another explicit witness. If the original observation residual lies in a disk of radius $r_j$ and $|v|le r_v$, then $pinmathbb B(z_j,r_j+|H_j|r_v)$. The support of that disk in either signed direction can be intersected with the corresponding box support. Translation is common to all four corners. About an existing root $o$, the uniform support upper bound contributed by this witness is $|Y+z_j-o|+r_j+|H_j|r_v$. Its minimum with a prior ball radius bounds the translation of the entire body in every direction. This conditional certificate concerns target pose uncertainty within a joint member. Other uncertain ego variables still enter (10).
 
 **One ego variation for all corners.** For body $b\in\{E,T\}$ write $P_b=D_\lambda p_b$, $a_b=D_\lambda\psi_b$ (a row vector) at the reference. Then
 $$
@@ -452,7 +374,7 @@ A certified terminal continuation supplies $l\ge d_*$ on its entire suffix. Mini
 
 **Arithmetic structure.** For $N$ requested times and $d$ latent coordinates, the four target vertices and their sensitivities have $O(Nd)$ entries independent of the trial command. Each new input requires one six-state ego flow and its shared first variation. If the chart derivative of the initial ego state and parameters factors as $V_1 V_2$ of rank $d_E$, then $S_E=(D_{(x_E(0),\vartheta)}x_E\,V_1)V_2$. Only $d_E$ columns need dynamic propagation. The sixteen support queries at each time use the original joint coordinates.
 
-For a fixed certificate on a fixed polytope, the pair $(H^\top\mu,b^\top\mu)$ determines $U(c;\mu)$ for **all** directions $c$. Once these aggregates are known, evaluating that witness at a changed direction costs $O(d)$, independent of the retained row count $q$. Exact support with all multipliers free instead has $q$ observation multipliers per query. Lifting all sixteen queries at $N$ times gives $16Nq$ such multipliers, in addition to any variables used for box absolute values. Safety needs a sufficient lower gap and the inherited deficit budget. It does not require an optimal support witness at each query. These arithmetic counts exclude constructing new witnesses, obtaining valid remainder bounds and optimizing the control trajectory. The chart dimension alone gives no worst-case latency bound.
+For a fixed certificate on a fixed polytope, the pair $(H^\top\mu,b^\top\mu)$ determines $U(c;\mu)$ for **all** directions $c$. Once these aggregates are known, evaluating that witness at a changed direction costs $O(d)$, independent of the retained row count $q$. Exact support with all multipliers free instead has $q$ current constraint multipliers per query. Lifting all sixteen queries at $N$ times gives $16Nq$ such multipliers, in addition to any variables used for box absolute values. Safety needs a sufficient lower gap and the inherited deficit budget. It does not require an optimal support witness at each query. These arithmetic counts exclude constructing new witnesses, obtaining valid remainder bounds and optimizing the control trajectory. The chart dimension alone gives no worst-case latency bound.
 
 **Why one interval suffices.** A feasible common input reaching $\mathfrak Z_f$ at any $\sigma\in[0,T]$ extends by $u_f$ for the remaining duration at zero deficit. Conversely a feasible fixed-duration plan is a free-arrival plan with $\sigma=T$. The primary infima are equal, and secondary costs can be compared over the full extensions. There is no mathematical junction separating an avoidance maneuver from a return maneuver. The terminal condition supplies an extension wherever the plan ends. The earliest feasible arrival, if attained, is determined by the dynamics, current information and terminal set. The equivalence places no preset lower bound on maneuver duration.
 
@@ -469,13 +391,13 @@ Let $\bar u_t$ be the given causal nominal CLF forecast computed from available 
 
 Suppose the initial information contains the truth, a feasible common plan exists at admission, and the physical and measurement contracts hold. During a continuing encounter, follow a prefix of length $0<\delta\le T$. At the next decision let $T'\ge T-\delta$ and assume the admissible input class allows restriction and concatenation at the certified terminal handoff. This permits a decreasing time horizon. An even earlier cut is admissible when terminal membership is established at that cut, since truncating also removes nonnegative deficit. For a replacement plan use a feasible minimum-deficit plan when attained, or a feasible plan respecting the inherited remaining deficit.
 
-**Shift proof.** For each member surviving (3), uniqueness of flow under the old input suffix reproduces exactly the same two rectangles at the same physical time. Taking an infimum over the smaller set in (9) can only improve the gap. Thus the old witnesses remain valid even if a new maximizer in (8) is used. The terminal members form a subset of the old terminal set. Append $u_f$ for $T'-(T-\delta)$ using (13). This gives a feasible plan $u'$ and
+**Shift proof.** By (4), each current successor has a predecessor in the old predicted set at the matching time. Uniqueness under the same input suffix reproduces both rectangles. Taking an infimum over the smaller set in (9) can only improve the gap. Thus the old witnesses remain valid even if a new maximizer in (8) is used. The terminal members form a subset of the old terminal set. Append $u_f$ for $T'-(T-\delta)$ using (13). This gives a feasible plan $u'$ and
 $$
  D_{t+\delta}(u')\le D_t(u)-\int_0^\delta c_t(h;u)\,dh . \tag{17}
 $$
 In particular for an attained old primary optimum, $\mathcal V_{t+\delta}\le\mathcal V_t-\int_0^\delta c_t(h;u)\,dh$. For a stored feasible plan the right side of (17) is the acceptance budget. Induction gives strict physical separation on every executed prefix, for decision times covering the encounter without finite-time accumulation. With zero initial deficit, continuous physical clearance along each member also gives clearance at least $d_*$ everywhere: a strict shortfall would persist for an interval and contribute a positive integral. Feasible admission is an assumption about the information available when an encounter begins. Two individually avoidable states may admit no common safe input.
 
-**Shift of a finite certificate.** Keep the executed plan's reference chart on its suffix. At a given physical time the inherited $n,M_{ij},r_{ij}$ and direction $c_{ij}$ are unchanged. After appending $(H_{\rm new},b_{\rm new})$ in (7), each old multiplier extends as $(\mu_{ij},0)$. Its two aggregates are identical. A nested tightening of the box can only decrease its support at the same residual direction. Thus every inherited lower gap remains valid, including on a lower-dimensional posterior. Exact removal of redundant rows also preserves support. If a nonredundant row is discarded, containment of the truth alone does not certify an old gap on the enlarged polytope. Retain the original polytope certificate, or re-establish the gap and the terminal witness on the new enclosure before replacing it.
+**Shift of a finite certificate.** A finite outer approximation that contains the truth can still extend beyond the previously predicted set. To inherit a certificate, establish (4) on the overlapping future interval in the physical quantities used by the certificate, including the terminal handoff. Otherwise verify the suffix and its deficit on the current enclosure. The current high-gain error radius alone does not imply (4).
 
 A footprint certificate can also be restricted directly at matching physical times. Let $D$ be an inherited outer rectangle and $F$ a fresh footprint enclosure for the same member and time. In each inherited axis $n_i$ define $I_i(F)=[-h_F(-n_i),h_F(n_i)]$ and put
 $$

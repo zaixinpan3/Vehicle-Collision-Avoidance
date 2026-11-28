@@ -14,7 +14,7 @@ classdef perceptionRangeTest < matlab.unittest.TestCase
         end
     end
     methods (Test)
-        function delayedAcquisitionPublishesItsAlreadyMeasuredMotionHistory(testCase)
+        function firstInRangePositionPublishesTheCurrentPhysicalPrior(testCase)
             vehicle=collisionAvoidanceControllerConfig(struct('referenceSpeed',25, ...
                 'model',struct('speedMaximum',30)));
             cfg=estimatorConfigurationFromController(estimatorControllerIntegrationConfig(),vehicle, ...
@@ -33,19 +33,11 @@ classdef perceptionRangeTest < matlab.unittest.TestCase
             end
             testCase.assertNotEmpty(published);
             testCase.verifyGreaterThan(time,0);
-            testCase.verifyGreaterThanOrEqual(published.measurementHistoryEnclosure.samples, ...
-                cfg.initialization.minimumRadarSamples);
             testCase.verifyTrue(published.predictionErrorSet.available);
-            testCase.verifyEqual(published.predictionErrorSet.measurementHistory.time(end),time,AbsTol=1e-12);
-            testCase.verifyEqual(published.predictionErrorSet.speedInterval(1),0);
-            testCase.verifyLessThan(published.predictionErrorSet.speedInterval(2),cfg.observer.target.domain.speedMaximum);
-            testCase.verifyGreaterThanOrEqual(published.targetYawErrorBound,pi-1e-12);
-            for later=time+.05:.05:time+.25
-                ego.position=[25*later;0];
-                [context,~,published]=nrmmEstimatorControllerAdapter('sample',context,later,ego,target(later,ego));
-            end
-            testCase.verifyEqual(published.predictionErrorSet.speedInterval(1),0);
-            testCase.verifyLessThan(published.predictionErrorSet.speedInterval(2),6);
+            testCase.verifyFalse(isfield(published.predictionErrorSet,'measurementHistory'));
+            testCase.verifyLessThanOrEqual(published.predictionErrorSet.speedInterval(1),0);
+            testCase.verifyGreaterThan(published.predictionErrorSet.speedInterval(2),0);
+
         end
         function theFirstPublicationCarriesKnownActuatorHistory(testCase)
             vehicle=collisionAvoidanceControllerConfig(struct('referenceSpeed',8));

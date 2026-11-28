@@ -65,7 +65,7 @@ classdef onlineNrmmTrackingRuntimeTest < matlab.unittest.TestCase
             t=2+dt;p=predictiveSafetyGeometry.predictTarget(q,t);
             [track,motion]=onlineNrmmTrackingRuntime("targetPoint",track,t,p(1:2),0,cfg);
             testCase.verifyEmpty(motion);
-            testCase.verifyEmpty(track.errorBound);
+            testCase.verifyGreaterThan(track.errorBound.targetComponents(2),0);
         end
 
         function slowTurnPublishesTheNrmmInverseAndItsPropagatedUncertainty(testCase)
@@ -79,13 +79,12 @@ classdef onlineNrmmTrackingRuntimeTest < matlab.unittest.TestCase
             end
             [~,raw]=nrmmObserverVectorField("targetDerivative",track.state, ...
                 struct('bodyVelocity',zeros(2,1),'yawRate',0),domain);
-            testCase.verifyEqual(abs(raw.targetSideslip),domain.sideslipMaximum,AbsTol=1e-12);
+            testCase.assertNotEmpty(motion);
             testCase.verifyEqual(motion(4),raw.targetSideslip);
-            radii=track.errorBound.targetComponents;
-            limits=nrmmControllerErrorBounds("targetParameters",track.state(3:4),track.state(5:6),radii(2),radii(3),0);
-            maxSlip=domain.sideslipMaximum;
-            expected=asin(max(-1,min(1,cfg.target.rearAxleDistance*limits.curvatureInterval)));
-            testCase.verifyEqual(track.motionBounds(:,2),max(-maxSlip,min(maxSlip,expected)));
+            testCase.verifyLessThanOrEqual(track.motionBounds(1,2),q(6));
+            testCase.verifyGreaterThanOrEqual(track.motionBounds(2,2),q(6));
+            testCase.verifyLessThanOrEqual(max(abs(track.motionBounds(:,2))),domain.sideslipMaximum);
+
         end
 
         function yawRateBoundsPersistentSlipThroughBrakingAndReset(testCase)
@@ -160,7 +159,9 @@ classdef onlineNrmmTrackingRuntimeTest < matlab.unittest.TestCase
             % Declare an exact initial observer state for this propagation test.
             track.errorBound.targetComponents=zeros(3,1);
             track.errorBound.targetLyapunov=0;track.errorBound.radarPredictor=0;
-            track.previousRadius=0;
+            track.state=[12*t;0;12;0;0;0];
+            track.generators(:)=0;track.center=reshape(track.state,2,3);
+            track.clock(:,1)=[12;0];track.clockSize=1;track.motionBounds=zeros(2);
             track=onlineNrmmTrackingRuntime("targetPoint",track,t+dt,[],0,cfg);
             first=track.errorBound.targetComponents;
             track=onlineNrmmTrackingRuntime("targetPoint",track,t+2*dt,[],0,cfg);
@@ -206,51 +207,37 @@ classdef onlineNrmmTrackingRuntimeTest < matlab.unittest.TestCase
             end
             testCase.assertNotEmpty(motion);
             testCase.verifyLessThanOrEqual(norm(track.state(5:6)),domain.accelerationNormBound+1e-12);
-            testCase.verifyEqual(track.state(3),12,AbsTol=1e-9);
+            testCase.verifyLessThanOrEqual(norm(track.state(3:4)-[12;0]),track.errorBound.targetComponents(2));
             testCase.verifyLessThanOrEqual(norm(track.state(5:6)),track.errorBound.targetComponents(3));
         end
 
-        function firstFullOutputUsesPositionVelocityAndAccelerationAtTheLastReturn(testCase)
-            cfg=localPointTestConfiguration();track=[];
-            settings=estimatorControllerIntegrationConfig();
-            for j=1:settings.initialization.minimumRadarSamples
-                t=(j-1)*cfg.outputFeedback.sensorPeriod;
-                [track,motion]=onlineNrmmTrackingRuntime("targetPoint",track,t,[15+12*t-2*t^2;2],0,cfg);
-                if j<settings.initialization.minimumRadarSamples,testCase.verifyEmpty(motion);end
+        function theCurrentObserverIsSufficientToContinueAfterACheckpoint(testCase)
+            cfg=localPointTestConfiguration();dt=cfg.outputFeedback.sensorPeriod;track=[];
+            for k=0:100
+                t=k*dt;[track,~]=onlineNrmmTrackingRuntime("targetPoint",track,t,[12*t-2*t^2;2],0,cfg);
             end
-            testCase.verifyEqual(motion,[0;12-4*t;-4;0],AbsTol=1e-9);
+            testCase.verifyFalse(any(isfield(track,{'times','positions','arcAnchors','positionRadii'})));
+            testCase.verifySize(track.generators,[3,36]);
+            original=track;
+            [track,motion]=onlineNrmmTrackingRuntime("targetPoint",track,t+dt,[],0,cfg);
+            [resumed,same]=onlineNrmmTrackingRuntime("targetPoint",original,t+dt,[],0,cfg);
+            testCase.verifyEqual(resumed,track);testCase.verifyEqual(same,motion);
+            testCase.verifyTrue(isnan(track.positionDisk(1)));
         end
 
-        function repeatedReturnsAtRestTightenTheSameWorldPositionBox(testCase)
-            cfg=localPointTestConfiguration();dt=cfg.outputFeedback.sensorPeriod;
-            q=[12;3;0;0;0;0;1.6;2.4;.95;0;0];
-            track=localRunMotionTrack([],cfg,q,(0:12)*dt,0);
-            [track,~]=onlineNrmmTrackingRuntime("targetPoint",track,13*dt,q(1:2),0,cfg,0,.02);
-            previous=track.restBounds;
-            [track,motion]=onlineNrmmTrackingRuntime("targetPoint",track,14*dt,q(1:2)+[.015;-.01],0,cfg,0,.02);
-            testCase.assertNotEmpty(motion);
-            testCase.verifyEqual(motion(2),0);
-            testCase.verifyGreaterThanOrEqual(track.restBounds(:,1),previous(:,1));
-            testCase.verifyLessThanOrEqual(track.restBounds(:,2),previous(:,2));
-            testCase.verifyLessThanOrEqual(track.restBounds(:,1),q(1:2));
-            testCase.verifyGreaterThanOrEqual(track.restBounds(:,2),q(1:2));
-        end
-
-        function stationaryAcquisitionRequiresBothPositionHistoryAndPerceivedYaw(testCase)
-            cfg=localPointTestConfiguration();settings=estimatorControllerIntegrationConfig();track=[];
-            for j=1:settings.initialization.minimumRadarSamples
-                [track,motion]=onlineNrmmTrackingRuntime("targetPoint",track,0,[12;3],.4,cfg,-.8);
-                testCase.verifyEmpty(motion);
+        function aCurrentHeadingResolvesOrientationAtRest(testCase)
+            cfg=localPointTestConfiguration();dt=cfg.outputFeedback.sensorPeriod;track=[];
+            [track,motion]=onlineNrmmTrackingRuntime("targetPoint",track,0,[12;3],.4,cfg,-.8);
+            testCase.verifyEmpty(motion);
+            [track,~]=onlineNrmmTrackingRuntime("targetPoint",track,0,[12;3],.4,cfg,-.8);
+            testCase.verifyEqual(track.detections,1);
+            for k=1:12
+                [track,motion]=onlineNrmmTrackingRuntime("targetPoint",track,k*dt,[12;3],.4,cfg,-.8);
             end
-            for j=1:settings.initialization.minimumRadarSamples
-                t=(j-1)*cfg.outputFeedback.sensorPeriod;
-                [track,motion]=onlineNrmmTrackingRuntime("targetPoint",track,t,[12;3],.4,cfg);
-                testCase.verifyEmpty(motion);
-            end
-            testCase.verifyTrue(track.restCompatible);
-            [track,motion]=onlineNrmmTrackingRuntime("targetPoint",track,t+.0125,[12;3],.4,cfg,-.8);
-            testCase.verifyTrue(track.initialized);
+            testCase.verifyTrue(track.initialized);testCase.verifyTrue(track.restCompatible);
             testCase.verifyEqual(motion,[-.4;0;0;0],AbsTol=1e-12);
+            testCase.verifyLessThanOrEqual(track.positionBounds(:,1),[12;3]);
+            testCase.verifyGreaterThanOrEqual(track.positionBounds(:,2),[12;3]);
         end
 
         function boundedPositionJitterAtRestPreservesTheLastResolvedHeading(testCase)
@@ -530,7 +517,7 @@ classdef onlineNrmmTrackingRuntimeTest < matlab.unittest.TestCase
             runtime = localRuntime();
             frame = rmfield(localCruiseFrame(0.0), ["vxGps","vyGps"]);
             output=onlineNrmmTrackingRuntime("output",runtime,frame);
-            testCase.verifyEqual(output.velocitySource,"position-history-and-imu");
+            testCase.verifyEqual(output.velocitySource,"position-observer-and-imu");
         end
 
         function radarRowsMustMatchDetectionAvailability(testCase)

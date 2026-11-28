@@ -53,11 +53,6 @@ function bound = localInitialize(design,cfg,state,time,prior)
         "lastDefect",struct(),"lastComparison",struct([]), ...
         "integrationErrorIncluded",true,"floatingPointVerified",false, ...
         "scope","conditional deterministic containment; no sampled exponential stability claim");
-    duration = 2.0;
-    if isfield(cfg.runtime,"targetHistoryDuration"), duration = cfg.runtime.targetHistoryDuration; end
-    validateattributes(duration,{'double'},{'scalar','finite','positive'});
-    bound.targetHistory = nrmmTargetHistory("initialize", ...
-        design.target.domain,design.target.modelJerkMaximum,duration,holdBounds.yawAcceleration);
     bound = localReset(bound,state);
     if ~isempty(fieldnames(prior))
         validateattributes(prior.yaw,{'double'},{'real','scalar','finite','>=',0,'<=',pi});
@@ -95,11 +90,7 @@ function bound = localReset(bound,state)
         bound.reason = "ego-bound-invalid-reinitialize-runtime";
     end
     bound.lastRadarTime = NaN;
-    if isfield(bound,"targetHistory")
-        history = bound.targetHistory;
-        bound.targetHistory = nrmmTargetHistory("initialize",domain, ...
-            bound.design.target.modelJerkMaximum,history.duration,history.yawAccelerationMaximum);
-    end
+
 end
 
 function bound = localMeasure(bound,input,state)
@@ -161,10 +152,6 @@ function bound = localMeasure(bound,input,state)
     bound.bodyVelocity = min(bound.bodyVelocity,localGuard(residual+velocityNoise));
     if input.radarDetectionAvailable
         position = input.radarRelativePosition(:);
-        if isfield(input,"gnssPosition")
-            bound.targetHistory = nrmmTargetHistory("sensor", ...
-                bound.targetHistory,input,design);
-        end
         residual = norm(position-state.targetState(1:2));
         if residual > localGuard(bound.targetComponents(1)+sensors.radarNoiseMaximum) ...
                 || norm(position) > localGuard(bound.trueRangeMaximum+sensors.radarNoiseMaximum)

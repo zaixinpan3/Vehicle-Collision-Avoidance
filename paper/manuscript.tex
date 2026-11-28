@@ -402,8 +402,7 @@ for all admissible slopes, $\lambda>0$,
 $\|\vct d_e(t)\|_{\mtx M}\le b(t)$ and $\|\vct e(a)\|_{\mtx M}\le R_a$.
 While the moving-arc hypotheses hold,
 \begin{equation}\label{eq:hgoradius}
- \|\vct e(t)\|_{\mtx M}\le R(t)
- =e^{-\lambda(t-a)}R_a+\int_a^t e^{-\lambda(t-s)}b(s)\,ds .
+ \|\vct e(t)\|_{\mtx M}\le R(t),\quad \dot R=-\lambda R+b(t),\quad R(a)=R_a .
 \end{equation}
 \end{lemma}
 \begin{proof}
@@ -440,111 +439,63 @@ the body heading $\gamma-\beta$. These ranges enter both the predicted
 footprints and the terminal flow. At an absorbing stop \eqref{eq:orbit}
 preserves the last pose.
 
-\subsection{Information for the Controller}
-Let $z$ label the initial ego and target states, persistent parameters
-and compatible error history in a compact prior $\Theta_a^-$ containing
-the truth. Under the applied input let $C_s$ impose the retained
-measurement constraints and, on the moving branch, the bound
-$\|(\mtx S\otimes I_2)(\vct X_z(s)-\hat{\vct X}(s))\|_{\mtx M}\le R(s)$.
-The set passed to the controller and its material-point forecast are
+\subsection{Current Information and Prediction}
+Let $z$ contain the present vehicle states, actuator state and persistent
+parameters. Write $\Phi_h^u$ for their flow under the common input.
+At time $t$ the physical prediction $\Theta_t^-$ and the current
+innovation give
 \begin{equation}\label{eq:observer}
 \begin{aligned}
- \Theta_t&=\Theta_a^-\cap\bigcap_{a\le s\le t}C_s,\\
- \mathcal T_{q,t}(h)&=\{T_{q,z}(t+h):z\in\Theta_t\},\qquad h\ge0 ,
+ \Theta_t &= \Theta_t^-\cap C_t,\\
+  C_t &= \big\{z:\ \vct y(t)-H(z,\vct u^-)\in\mathcal N,\\
+     &\hspace{4em}\|\vct e_z(t)\|_{\mtx M}\le R(t)\big\},\\
+ X_t(h;\vct u)&=\Phi_h^u(\Theta_t),\quad 0\le h\le T .
 \end{aligned}
 \end{equation}
-where $T_{q,z}$ is the material-point flow \eqref{eq:orbit}. Lemma~\ref{lem:hgo}
-retains the true member. With the full measurement history its bound
-is implied by the data and model. With outer enclosures it supplies a
-constraint on the unmeasured derivatives. Intersecting on fixed
-labels preserves every earlier constraint \cite{BertsekasRhodes1971}.
-Applying the same target flow at the same physical time gives
+Here $\vct e_z$ is the scaled error about the current observer state.
+Apply Lemma~\ref{lem:hgo} on the moving branch and include the absorbing
+image at a stop. At first contact a position alone leaves the speed
+and direction undetermined. Their admissible physical ranges initialize
+the observer error. As the observer evolves its current velocity
+and acceleration bounds restrict the initial conditions of the
+same orbit used in prediction.
+
+In particular, let $K_t$ enclose $(V,A)$. On the moving arc,
+$\dot V=A$ and $\dot A=0$. If the contemporaneous velocity enclosure
+gives $V(t+h)\in[v_-,v_+]$, then
+\begin{equation*}
+ K_{t+h}=\begin{bmatrix}1&h\\0&1\end{bmatrix}K_t
+          \cap\big([v_-,v_+]\times\mathbb R\big).
+\end{equation*}
+Its second projection bounds the same acceleration throughout the
+forecast. At a possible stop include the absorbing image $(0,A)$.
+
+Propagate the present set under the applied command and restrict it
+by the current output at each correction. Composition of the flow gives
 \begin{equation}\label{eq:conditioning}
- \Theta_{t+\Delta}\subseteq\Theta_t,\qquad
- \mathcal T_{q,t+\Delta}(h)\subseteq\mathcal T_{q,t}(h+\Delta).
-\end{equation}
-
-\subsection{Geometric Measurement Constraints}
-\subsubsection{Curvature from Position}
-Fix an ego trajectory and radar bias in \eqref{eq:observer}.
-At any observed time $t_j$ transform the radar reading to inertial axes.
-With $F_j=F_\kappa(s(t_j-a))$, \eqref{eq:outputs} and \eqref{eq:orbit}
-give
-\begin{equation}\label{eq:disks}
 \begin{aligned}
- \vct Y_j &= \vct p_E(t_j)+\mtx R_E(t_j)(\vct y_\rho(t_j)-\vct\eta_\rho),\\
- Y_j &= b_T+dF_j+\varepsilon_j,\qquad |\varepsilon_j|\le\epsilon_j .
+ \Theta_{t+\Delta}&\subseteq\Phi_\Delta^u(\Theta_t),\\
+ X_{t+\Delta}(h;\vct u_{\rm tail})&\subseteq X_t(h+\Delta;\vct u),
+ \quad 0\le h\le T-\Delta .
 \end{aligned}
 \end{equation}
-Here $Y_j$ is the complex coordinate of $\vct Y_j$. First consider exact
-positions. Three distinct fixes in forward order on an arc of less than
-one revolution determine its signed curvature. With
-$\vct D_{ij}=\vct Y_j-\vct Y_i$, the signed triangle area and circumradius give
-\begin{equation*}
- \kappa=\frac{2\det(\vct D_{01},\vct D_{02})}
-              {\|\vct D_{01}\|\,\|\vct D_{02}\|\,\|\vct D_{12}\|}.
-\end{equation*}
-Distinct collinear fixes give $\kappa=0$. This relation uses positions
-alone. Their observation times now determine how far the target could
-have traveled on that orbit.
-
-\subsubsection{Speed and Acceleration}
-Fix a candidate $\kappa$ and a forward moving arc with
-$|\kappa|\Delta s\le\pi$. Write $l$ for its true chord length and
-$\hat l=|Y_j-Y_i|$ for the measured length. Subtracting the two
-equations in \eqref{eq:disks} and taking moduli gives
-\begin{equation*}
- |l-\hat l|\le\epsilon_i+\epsilon_j,\qquad
- l=\begin{cases}
- 2\sin(|\kappa|\Delta s/2)/|\kappa|,&\kappa\ne0,\\
- \Delta s,&\kappa=0 .
- \end{cases}
-\end{equation*}
-Intersect the measured interval with the range of this chord law and
-call its endpoints $l^-,l^+$. On a nonempty interval the inverse is
-$L_\kappa(l)=2\arcsin(|\kappa|l/2)/|\kappa|$ for $\kappa\ne0$
-and $L_0(l)=l$. The clock in \eqref{eq:clock} then gives
-\begin{equation}\label{eq:clockstrip}
- L_\kappa(l^-)\le\Delta[V_a+(\bar t-a)A]\le L_\kappa(l^+),
-\end{equation}
-where $\Delta=t_j-t_i>0$ and $\bar t=(t_j+t_i)/2$.
-Each pair therefore constrains the same two unknowns $(V_a,A)$.
-
-\subsubsection{From the Orbit to the Footprint}
-Given a clock and curvature, \eqref{eq:disks} leaves the initial course
-$d$ and translation $b_T$ constrained by
-\begin{equation*}
- |d|=1,\qquad b_T\in\bigcap_j\mathbb B(Y_j-dF_j,\epsilon_j),
-\end{equation*}
-where $\mathbb B$ is a closed disk. For two exact fixes with $F_1\ne F_0$,
-subtraction gives $d=(Y_1-Y_0)/(F_1-F_0)$ and $b_T=Y_0-dF_0$.
-Substitution into \eqref{eq:orbit} gives the position of each corner,
-\begin{equation}\label{eq:chord}
- T_q(a+\tau)=Y_0+(Y_1-Y_0)\frac{G_q(s(\tau))-F_0}{F_1-F_0}.
-\end{equation}
-Under bounded errors the observer retains every joint member satisfying
-the full output history. The chord inequalities constrain these members
-even when the measurements do not determine a unique orbit.
-
-\subsubsection{Joint Polytope}
-For example, an exact straight-line chord of length $l$ from $a$ to
-$a+\tau$ gives $V_a+\tau A/2=l/\tau$. Both $V_a$ and $A$ may still
-vary, but their measured combination is fixed. To retain such
-relations, let $\vct\lambda\in B$ be the displacement from a fixed reference in
-a joint parameter chart, with $B$ a bounded box. For a scalar output
-$y=\bar y+\vct a^\top\vct\lambda+e$, let $r_y$ bound the sum of
-measurement and expansion errors on the chart. The resulting strip is
-\begin{equation*}
- y-\bar y-r_y\le \vct a^\top\vct\lambda\le y-\bar y+r_y .
-\end{equation*}
-Collecting such rows, including valid clock strips in the same
-coordinates, gives the outer enclosure
+These inclusions compare physical states at the same absolute time.
+For a joint chart $z=z_*+\mtx S_z\vct\lambda$, let $B$ bound the
+current coordinates and let $\mtx H\vct\lambda\le\vct b$ be valid
+current constraints. Their polyhedral enclosure is
 \begin{equation}\label{eq:polytope}
  P_t=\{\vct\lambda\in B:\mtx H\vct\lambda\le\vct b\}.
 \end{equation}
-Each row holds for every compatible member of its chart. Appending
-observation rows thus preserves containment of the true member and
-restricts the same joint variables used in prediction.
+For instance, a current scalar output with affine part
+$\bar y+\vct a^\top\vct\lambda$ and total error at most $\epsilon$
+gives $|y(t)-\bar y-\vct a^\top\vct\lambda|\le\epsilon$.
+For a current linear output $y=CX+n$ and $X=\bar X+Gw$,
+substitution yields, for every $L$,
+\begin{equation*}
+ X=\bar X+L(y-C\bar X)+(I-LC)Gw-Ln .
+\end{equation*}
+Each admissible state uses one $w$ across all three derivative blocks.
+The common coordinates preserve correlations in the relative geometry.
 
 \section{Controller Design}\label{sec:control}
 \subsection{Rectangle Separation}
@@ -794,7 +745,7 @@ until the next control decision.
 \begin{theorem}[Feasibility and deficit decrease]\label{thm:shift}
 Suppose the prior contains the true member, the encounter and measurement
 models hold, and a feasible input exists at admission. Let the observer
-satisfy \eqref{eq:observer} and the admissible input class be closed
+satisfy \eqref{eq:conditioning} and the admissible input class be closed
 under restriction and terminal concatenation. If a prefix of length
 $0<\Delta\le T$ of $\vct u\in\mathcal U_t(T)$ is executed, then for
 every $T'>0$ with $T'\ge T-\Delta$ there exists
@@ -817,16 +768,11 @@ with the terminal law,
     \vct u_f,&S\le h\le T'.
  \end{cases}
 \end{equation*}
-On $[0,S]$, uniqueness gives identical footprints for each surviving
-member at matching physical times. Since
-$\Theta_{t+\Delta}\subseteq\Theta_t$ by \eqref{eq:conditioning},
+For $0\le h\le S$, the second inclusion in \eqref{eq:conditioning}
+compares the two physical reachable sets under the same suffix.
+Taking the infimum of signed clearance gives
 \begin{equation*}
-\begin{aligned}
- G_{t+\Delta}(h;\vct u')
- &=\inf_{z\in\Theta_{t+\Delta}}g_{t,z}(h+\Delta;\vct u)\\
- &\ge \inf_{z\in\Theta_t}g_{t,z}(h+\Delta;\vct u)
- =G_t(h+\Delta;\vct u).
-\end{aligned}
+ G_{t+\Delta}(h;\vct u')\ge G_t(h+\Delta;\vct u).
 \end{equation*}
 At $S$, $X_{t+\Delta}(S;\vct u')\subseteq X_t(T;\vct u)\subseteq
 \mathcal K_f$. Lemma~\ref{lem:terminal} preserves this membership
@@ -851,20 +797,10 @@ remains zero. A strict shortfall below $d_*$ on the true continuous
 footprint motion would give a positive integral in \eqref{eq:deficit}.
 \end{proof}
 
-For the enclosure \eqref{eq:polytope}, retain the same chart, normal
-and corner enclosures on the suffix. If new observations append rows
-$(\mtx H_{\rm new},\vct b_{\rm new})$, the old multiplier in
-\eqref{eq:dual} extends by zero,
-\begin{equation*}
- \mtx H'=\begin{bmatrix}\mtx H\\ \mtx H_{\rm new}\end{bmatrix},\quad
- \vct b'=\begin{bmatrix}\vct b\\ \vct b_{\rm new}\end{bmatrix},\quad
- \vct\mu'=\begin{bmatrix}\vct\mu\\0\end{bmatrix}.
-\end{equation*}
-Then $(\mtx H')^\top\vct\mu'=\mtx H^\top\vct\mu$ and
-$(\vct b')^\top\vct\mu'=\vct b^\top\vct\mu$. Tightening the box can
-only reduce its support, so the old clearance bound still certifies the
-same suffix budget. A change of chart requires certifying that budget
-and terminal membership again.
+For finite enclosures the same argument requires containment on the
+overlapping future interval, including the terminal handoff. A newly
+centered error ball alone does not establish this inclusion. The
+suffix may also be verified directly on the current enclosure.
 For an inherited target rectangle $D$ and a fresh enclosure $F$ at
 the same physical time, let $I_i(F)$ denote the projection interval
 of $F$ on inherited axis $\vct n_i$. The tightened rectangle satisfies
@@ -888,46 +824,6 @@ has a common supporting normal. In this case \eqref{eq:gap} reduces to
  \operatorname{dist}(C,Z)=
  \max_{\|\vct n\|=1}\{-h_C(-\vct n)-h_Z(\vct n)\}.
 \end{equation*}
-
-\subsubsection{Multipliers from a Radar Chord}
-Any nonnegative multiplier in \eqref{eq:dual} already yields an upper
-support bound. To obtain one from a radar chord, let $Y$ be the
-observed target position at the prediction epoch and
-$d_0$ a reference course vector in complex coordinates. Set $p'=p_T-Y$
-and $v'=e^{\mathrm i\gamma}-d_0$. For a past observation $Y_j$, let
-$H_j$ be its signed reference chord from the current epoch and $\eta_j$
-a bound on the chord error. For true arc parameters $(s',\kappa')$ and
-reference parameters $(s,\kappa)$, \eqref{eq:clock} gives
-\begin{equation*}
- |F_{\kappa'}(s')-F_\kappa(s)|
- \le |s'-s|+\tfrac12 s^2|\kappa'-\kappa|.
-\end{equation*}
-With $z_j=Y_j-Y-H_jd_0$ and $r_j=\epsilon_j+\eta_j$, the unit modulus
-of the true course and \eqref{eq:disks} give the four real strip rows
-$\|p'+H_jv'-z_j\|_\infty\le r_j$. For a future corner with reference
-coefficient $G$ in \eqref{eq:orbit}, its affine error is $p'+Gv'$.
-The remainder norm is bounded by the variation in $G$ over the chart.
-
-For $H_j\ne0$, choosing $\omega=G/H_j$ expresses the future error in
-terms of the past observation,
-\begin{equation*}
- p'+Gv'=(1-\omega)p'+\omega(p'+H_jv').
-\end{equation*}
-Let $\mtx C_\omega$ represent multiplication by $\omega$ in real
-coordinates. Taking the support of each term gives
-\begin{equation}\label{eq:chorddual}
-\begin{aligned}
- \vct n^\top(p'+Gv')&\le h_{B_p}(\mtx C_{1-\omega}^\top\vct n)
-                    +\vct\nu^\top z_j+r_j\|\vct\nu\|_1,\\
- \vct\nu&=\mtx C_\omega^\top\vct n ,
-\end{aligned}
-\end{equation}
-where $p'\in B_p$. The positive and negative parts of $\vct\nu$ are
-nonnegative multipliers in \eqref{eq:dual}. For a fixed ego trajectory,
-evaluating \eqref{eq:chorddual} at $-\vct n$ bounds the target
-contribution subtracted in \eqref{eq:certificate}. When the ego pose
-varies on the chart, \eqref{eq:cornererror} includes its variation
-in the same $\vct\lambda$.
 
 \subsubsection{Terminal Membership in Straight and Turning Encounters}
 For collinear straight motion, let the ego travel ahead at trim speed

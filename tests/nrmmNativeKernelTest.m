@@ -10,34 +10,6 @@ classdef nrmmNativeKernelTest < matlab.unittest.TestCase
         end
     end
     methods (Test)
-        function nativeHistoryPreservesCorrelatedSensorAndCoastingBounds(testCase)
-            domain = struct("speedMaximum",20,"accelerationNormBound",3, ...
-                "yawRateMaximum",0.1,"scalarAccelerationMaximum",2);
-            history = nrmmTargetHistory("initialize",domain,0,2,0.6);
-            design.sensors = struct("velocityNoiseMaximum",0.05,"positionNoiseMaximum",0.04, ...
-                "radarNoiseMaximum",0.04,"gyroscopeNoiseMaximum",0.0015);
-            design.yaw.courseModel = struct("rearAxleDistance",1.5, ...
-                "singleTrackYawRateMismatchMaximum",0.1,"sideslipDomainMaximum",0.12);
-            for time = 0:0.0125:1
-                input = struct("time",time,"gnssVelocity",[10;0],"yawRate",0, ...
-                    "gnssPosition",[10*time;0], ...
-                    "radarRelativePosition",[20-18*time,1]+0.04*[sin(13*time),cos(13*time)]);
-                history = nrmmTargetHistory("sensor",history,input,design);
-            end
-            for age = [0,0.3]
-                for acceleration = [0.6,Inf]
-                    history.yawAccelerationMaximum = acceleration;
-                    expected = nrmmTargetHistory("encloseKernel",history,1+age);
-                    actual = nrmmTargetHistoryKernelMex(history,1+age);
-                    testCase.verifyEqual(actual,expected,AbsTol=1e-10,RelTol=1e-12);
-                    testCase.verifyTrue(actual.available);
-                    truth = [12-8*age;1;-8;0;0;0];
-                    testCase.verifyLessThanOrEqual(actual.lower,truth);
-                    testCase.verifyGreaterThanOrEqual(actual.upper,truth);
-                end
-            end
-        end
-
         function nativeIntegrationPreservesEveryAcceptedSubstep(testCase,informative)
             testCase.assumeEqual(exist("nrmmObserverIntegrationKernelV2Mex","file"),3, ...
                 "Rebuild the optional observer kernel for the continuous vector yaw law.");
