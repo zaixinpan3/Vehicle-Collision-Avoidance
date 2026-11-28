@@ -393,8 +393,12 @@ and ego speed bound $V_E^+$, skew symmetry in \eqref{eq:ego-observer} gives
        +\epsilon_a+\epsilon_r V_E^++k_v d_m .
 \end{equation*}
 These bounds, the GNSS position disk, and the gyro interval define
-the current ego enclosure $E_t$. At initialization, heading and
-velocity require priors that cover the admissible motion. In the common
+the current ego enclosure $E_t$. Assume $x_E(t_0)=x_E^0$ is known.
+Set $E_{t_0}=\{x_E^0\}$, $\hat x_E(t_0)=x_E^0$,
+$\vct z(t_0)=\vct p_E(t_0)$, and
+$\hat{\vct w}_E(t_0)=\mtx R_E(t_0)\vct v(t_0)$.
+For $t>t_0$, the sensor errors drive the enclosure from this singleton
+and the gyro supplies $\hat r$. In the common
 axes $P^\sharp=\hat{\vct p}_E+\mtx R(\hat\psi_E-\psi_E)(P-\vct p_E)$,
 the radar disk is centered at $\hat{\vct p}_E+\hat{\mtx R}_E\vct y_\rho$
 after bias compensation. Common pose cancels. Transport to a new

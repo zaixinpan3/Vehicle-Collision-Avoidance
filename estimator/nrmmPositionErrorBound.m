@@ -57,17 +57,19 @@ function bound = localInitialize(design,cfg,state,time,prior)
     if ~isempty(fieldnames(prior))
         validateattributes(prior.yaw,{'double'},{'real','scalar','finite','>=',0,'<=',pi});
         validateattributes(prior.bodyVelocity,{'double'},{'real','scalar','finite','nonnegative'});
-        validateattributes(prior.targetComponents,{'double'}, ...
-            {'real','finite','nonnegative','size',[3,1]});
         bound.yaw = min(bound.yaw,prior.yaw);
         bound.bodyVelocity = min(bound.bodyVelocity,prior.bodyVelocity);
-        bound.targetComponents = min(bound.targetComponents,prior.targetComponents);
-        bound.targetLyapunov = localMetricBound( ...
-            bound.targetComponents,design);
-        bound.radarPredictor = bound.targetComponents(1) ...
-            + norm(state.radarPredictor-state.targetState(1:2));
-        bound.trueRangeMaximum = min(bound.trueRangeMaximum, ...
-            norm(state.targetState(1:2))+bound.targetComponents(1));
+        if isfield(prior,'targetComponents')
+            validateattributes(prior.targetComponents,{'double'}, ...
+                {'real','finite','nonnegative','size',[3,1]});
+            bound.targetComponents = min(bound.targetComponents,prior.targetComponents);
+            bound.targetLyapunov = localMetricBound( ...
+                bound.targetComponents,design);
+            bound.radarPredictor = bound.targetComponents(1) ...
+                + norm(state.radarPredictor-state.targetState(1:2));
+            bound.trueRangeMaximum = min(bound.trueRangeMaximum, ...
+                norm(state.targetState(1:2))+bound.targetComponents(1));
+        end
         bound.reason = "declared-initial-error-prior";
     end
     bound.orientationSet = nrmmSet.yaw("initialize",initialYaw,bound.yaw);

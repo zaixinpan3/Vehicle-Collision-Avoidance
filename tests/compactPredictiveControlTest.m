@@ -52,6 +52,27 @@ classdef compactPredictiveControlTest < matlab.unittest.TestCase
             testCase.verifyEqual(command.actuatorInput,testCase.command.actuatorInput,AbsTol=1e-10);
         end
 
+        function exactEgoPriorAppliesOnlyAtTheInitialBoundary(testCase)
+            cfg=testCase.cfg;block=testCase.block;truth=block.initialHypotheses;
+            truth.ego=[2;-1;.07;cfg.referenceSpeed-2;.02;.01];
+            block.initialEgoState=truth.ego;
+            block.samples=solvePredictiveControl("outputFeedback",struct('operation',"sensor", ...
+                'cfg',cfg,'hypothesis',truth,'input',block.heldInput,'time',block.time));
+            block.samples.position(1)=block.samples.position(1)+cfg.outputFeedback.noiseBounds(1)/2;
+            block.samples.yawRate=block.samples.yawRate+cfg.outputFeedback.noiseBounds(3)/2;
+            [~,~,prediction,state]=collisionAvoidanceController(block,[],[],cfg,[]);
+            testCase.verifyEqual(prediction.metadata.egoStateEstimate,truth.ego,AbsTol=1e-14);
+            testCase.verifyEqual(prediction.metadata.egoStateErrorBound,zeros(6,1));
+            testCase.verifyEqual(state.hypotheses.egoGenerator,zeros(size(state.hypotheses.egoGenerator)));
+            testCase.verifyEmpty(state.hypotheses.target);
+            next=localNextBlock(state,cfg);next.initialEgoState=truth.ego;
+            testCase.verifyError(@()collisionAvoidanceController(next,[],[],cfg,state), ...
+                'collisionAvoidanceController:informationReset');
+            block.initialEgoState(1)=block.initialEgoState(1)+1;
+            testCase.verifyError(@()collisionAvoidanceController(block,[],[],cfg,[]), ...
+                'collisionAvoidanceController:emptyJointInformation');
+        end
+
         function gnssAndImuCorrectAnUnknownInitialCruiseSpeed(testCase)
             cfg=testCase.cfg;dt=cfg.outputFeedback.sensorPeriod;
             block=rmfield(testCase.block,'initialHypotheses');
@@ -412,11 +433,13 @@ classdef compactPredictiveControlTest < matlab.unittest.TestCase
                 ControllerConfiguration=struct('outputFeedback',struct('maximumSolveSeconds',2)));
             testCase.assertEqual(run.results.outcome,"completed");
             data=jsondecode(fileread(run.results.source));
-            testCase.verifyFalse(isfield(data.initialInformationContract,'ego'));
-            firstState=data.trace(1).metadata.egoStateEstimate;
-            testCase.verifyEqual(firstState(1:2),data.initialSensorSample.position);
-            testCase.verifyGreaterThan(abs(firstState(3)-data.initialPlantState.ego(3)),.05);
-            testCase.verifyGreaterThan(abs(data.trace(end).metadata.egoStateEstimate(3)-firstState(3)),1e-4);
+            x0=data.initialPlantState.ego;
+            testCase.verifyEqual(data.initialInformationContract.initialEgoState,x0);
+            testCase.verifyEqual(data.trace(1).metadata.egoStateEstimate,x0,AbsTol=1e-14);
+            testCase.verifyEqual(data.trace(1).metadata.egoStateErrorBound,zeros(6,1));
+            testCase.verifyGreaterThan(norm(data.initialSensorSample.position-x0(1:2)),0);
+            testCase.verifyGreaterThan(norm(data.trace(2).metadata.egoStateErrorBound),0);
+            testCase.verifyGreaterThan(norm(data.trace(2).metadata.egoStateEstimate-data.trace(1).stateAfterHold),0);
             for j=1:numel(data.trace)
                 physical=data.initialPlantState.ego;
                 if j>1,physical=data.trace(j-1).stateAfterHold;end
@@ -663,8 +686,8 @@ classdef compactPredictiveControlTest < matlab.unittest.TestCase
             data=jsondecode(fileread(campaign.results.source));
             initial=data.initialInformationContract;
             testCase.assertNumElements(initial,1);
-            testCase.verifyFalse(isfield(initial,'ego'));
-            testCase.verifyGreaterThan(data.trace(1).metadata.egoStateErrorBound(4),0);
+            testCase.verifyEqual(initial.initialEgoState,data.initialPlantState.ego);
+            testCase.verifyEqual(data.trace(1).metadata.egoStateErrorBound,zeros(6,1));
             testCase.verifyEqual([data.trace.posteriorCount],ones(1,numel(data.trace)));
             active=find(arrayfun(@(step)step.metadata.collisionTargetActive,data.trace),1);
             testCase.assertNotEmpty(active);
@@ -688,7 +711,7 @@ classdef compactPredictiveControlTest < matlab.unittest.TestCase
             cfg.referenceSpeed=8;cfg.model.speedMaximum=data.configuration.model.speedMaximum;
             [~,~,reference,cfg]=collisionThreatScenario("crossing",cfg);
             block=struct('kind',"jointSensorBlock-v1",'time',0,'heldInput',[0;0], ...
-                'samples',data.initialSensorSample);
+                'samples',data.initialSensorSample,'initialEgoState',data.initialInformationContract.initialEgoState);
             [first,~,~,prior]=collisionAvoidanceController(block,[],reference,cfg,[]);
             block=struct('kind',"jointSensorBlock-v1",'time',data.trace(2).time, ...
                 'heldInput',first.actuatorInput,'samples',data.trace(1).rawSensorBlock);

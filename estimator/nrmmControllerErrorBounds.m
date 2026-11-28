@@ -117,6 +117,10 @@ function output = localPublish(output, bound, input, design)
                 max(abs([lateral.lower,lateral.upper]-output.egoBodyVelocity(2))));
         end
     end
+    exactInitial=age==0 && isfield(input,'exactInitialEgo') && input.exactInitialEgo;
+    if exactInitial
+        egoPosition=0;egoYawRate=0;bound.yaw=0;bound.bodyVelocity=0;velocityBounds(:)=0;
+    end
     egoBounds = [egoPosition; egoPosition; bound.yaw; velocityBounds; egoYawRate];
     egoAvailable = bound.egoValid && bound.orientationSet.valid && all(isfinite(egoBounds));
     if ~egoAvailable
@@ -147,6 +151,7 @@ function output = localPublish(output, bound, input, design)
             velocity=rotation*input.gnssVelocity(:);
             remainder=norm(velocity)*bound.yaw^2/2;
             offset=abs(velocity-output.egoBodyVelocity(:))+remainder;
+            if exactInitial,offset(:)=0;end
             generator=zeros(6,8);
             generator(1:3,1:3)=diag(egoBounds(1:3));
             % The same yaw error rotates the inferred body velocity in the

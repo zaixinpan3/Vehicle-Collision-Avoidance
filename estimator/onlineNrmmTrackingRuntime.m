@@ -66,8 +66,11 @@ function varargout = onlineNrmmTrackingRuntime(action, varargin)
     end
 end
 
-function [runtime,output]=localEgoSample(runtime,y,input,member,cfg)
+function [runtime,output]=localEgoSample(runtime,y,input,member,cfg,knownInitialEgo)
 % Update the same GNSS/IMU observer used by the standalone estimator.
+    if nargin<6,knownInitialEgo=[];end
+    assert(isempty(knownInitialEgo) || isempty(runtime),'onlineNrmmTrackingRuntime:initialEgoReset', ...
+        'An exact ego prior applies only at initialization.');
     bias=member.sensorBias;
     position=y.position-bias(1:2);
     if isempty(runtime)
@@ -89,6 +92,12 @@ function [runtime,output]=localEgoSample(runtime,y,input,member,cfg)
         options=struct('initialTime',y.time,'egoInitialPosition',position, ...
             'egoInitialYaw',member.ego(3),'egoInitialBodyVelocity',member.ego(4:5), ...
             'targetInitialState',zeros(6,1));
+        if ~isempty(knownInitialEgo)
+            options.egoInitialPosition=knownInitialEgo(1:2);
+            options.egoInitialYaw=knownInitialEgo(3);
+            options.egoInitialBodyVelocity=knownInitialEgo(4:5);
+            options.initialErrorBounds=struct('yaw',0,'bodyVelocity',0);
+        end
         runtime=localInitialize(settings,options,design);
     end
     frame=struct('time',y.time,'xGps',position(1),'yGps',position(2), ...
@@ -96,7 +105,7 @@ function [runtime,output]=localEgoSample(runtime,y,input,member,cfg)
         'lateralAcceleration',y.acceleration(2)-bias(4),'yawRateMeasured',y.yawRate-bias(5), ...
         'heldSteeringAngle',input(1),'heldBrakingRatio',input(2), ...
         'radarRelativePosition',[NaN;NaN],'radarDetectionAvailable',false);
-    [runtime,output]=localStep(runtime,frame,true);
+    [runtime,output]=localStep(runtime,frame,true,knownInitialEgo);
 end
 
 function [design,kernelDesign,settings,boundDesign,integrator]=localPointDesign(cfg,prepare)
@@ -506,9 +515,10 @@ function settings = localIntegrationSettings(samplePeriod,requestedStep,design)
         'scope',"Necessary nominal sampling check and gain-aware RK4 resolution; no nonlinear digital certificate");
 end
 
-function [runtime, output] = localStep(runtime, frame, publishCurrent)
+function [runtime, output] = localStep(runtime, frame, publishCurrent, knownInitialEgo)
     if nargin<3,publishCurrent = false;end
-    observerInput = localSynchronizedInput(frame, runtime);
+    if nargin<4,knownInitialEgo=[];end
+    observerInput = localSynchronizedInput(frame, runtime, knownInitialEgo);
 
     runtime.positionVelocity=observerInput.positionVelocity;
     runtime.gnssPositionPredictor = observerInput.gnssPosition;
@@ -1008,7 +1018,7 @@ function runtime = localRecordMeasurementTimes(runtime, observerInput)
     if observerInput.radarDetectionAvailable,runtime.lastRadarTime=observerInput.time;end
 end
 
-function observerInput = localSynchronizedInput(frame, runtime)
+function observerInput = localSynchronizedInput(frame, runtime, knownInitialEgo)
     [radarRelativePosition, radarDetectionAvailable] = ...
         localRadarPosition(frame, runtime);
     observerInput = struct( ...
@@ -1039,8 +1049,16 @@ function observerInput = localSynchronizedInput(frame, runtime)
     % These measurements are held over the interval. Reuse their geometry
     % in every RK4 stage, domain audit, and output reconstruction.
     design = runtime.observerDesign;
+    positionNoise=design.sensors.positionNoiseMaximum;
+    if nargin>=3 && ~isempty(knownInitialEgo)
+        % A consistent reading intersects a singleton in that same point.
+        observerInput.gnssPosition=knownInitialEgo(1:2);
+        observerInput.yawRate=knownInitialEgo(6);
+        observerInput.exactInitialEgo=true;
+        positionNoise=0;
+    end
     posterior=nrmmObserverVectorField("positionVelocity", "measure",runtime.positionVelocity, ...
-        observerInput.gnssPosition,design.sensors.positionNoiseMaximum);
+        observerInput.gnssPosition,positionNoise);
     observerInput.positionVelocity=posterior;
     observerInput.gnssVelocity=posterior.point(3:4); % Derived estimate, not a GNSS channel.
     observerInput.velocityErrorMaximum=posterior.velocityRadius;

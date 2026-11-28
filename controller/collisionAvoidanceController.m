@@ -2,6 +2,8 @@ function [command,predictedInput,prediction,controllerState] = ...
         collisionAvoidanceController(block,targetEstimate,reference,cfg,previousState)
 %collisionAvoidanceController Compute a command from a complete raw sensor block.
 % Pass [] as previousState to initialize. Omit it to use the retained state.
+% The initial block may supply initialEgoState = [pX;pY;yaw;vX;vY;yawRate]
+% as an exact prior. Subsequent blocks contain the current sensor readings.
     persistent lastState
     callTimer=tic;
     if nargin<2,targetEstimate=[];end

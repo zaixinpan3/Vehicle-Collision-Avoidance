@@ -2,7 +2,8 @@ function campaign = runJointOutputFeedbackScenario(options)
 %runJointOutputFeedbackScenario Raw-sensor predictive-control experiments.
 % Radar supplies relative position. Detected low-speed targets also supply
 % perceived relative body heading. The NRMM observer estimates target motion.
-% An independent ode45 plant generates position GNSS, body IMU, gyro and radar.
+% The experiment supplies the known ego state at initialization. An independent
+% ode45 plant generates GNSS position, body IMU, gyro and radar thereafter.
 % Physical qualification replays a separate truth-based maneuver before the
 % benchmark. RandomSeed governs sensor noise. Only diagnostic fixtures that
 % intentionally exercise invalid scenes should disable RequirePhysicalWitness.
@@ -85,7 +86,7 @@ function campaign = runJointOutputFeedbackScenario(options)
 
             stream=RandStream('mt19937ar','Seed',options.RandomSeed);
             sample=localSensor(truth,input,cfg,time,stream,false);
-            block=localSensorBlock(time,input,sample);
+            block=localSensorBlock(time,input,sample);block.initialEgoState=x;
             trace=struct([]);failure="";failurePhase="";minimumClearance=Inf;minimumNodeClearance=Inf;failureCallSeconds=0;
             callSeconds=zeros(1,options.Frames);callCount=0;
             if ~admitted
@@ -186,10 +187,10 @@ function campaign = runJointOutputFeedbackScenario(options)
                 'warmupIpoptIterations',startup.ipoptIterations, ...
                 'warmupAvoidanceContinuation',startup.avoidanceContinuation, ...
                 'failureCallSeconds',failureCallSeconds, ...
-                'initialSensorSample',sample,'initialInformationContract',struct('source',"GNSS/IMU ego observer with domain prior"), ...
+                'initialSensorSample',sample,'initialInformationContract',struct('source',"exact ego initial condition",'initialEgoState',x), ...
                 'initialPlantState',struct('ego',x,'target',q), ...
                 'physicalWitness',qualification,'physicalWitnessAtRefusal',refusalWitness, ...
-                'initialContractScope',"estimatedEgo;radarAcquisition;nrmmPointMotion", ...
+                'initialContractScope',"exactInitialEgo;radarAcquisition;nrmmPointMotion", ...
                 'actualInitialMemberIncluded',false, ...
                 'experimentOptions',options, ...
                 'robustSafetyCertified',false,'timing',localTiming(callSeconds(1:callCount),cfg.controller.sampleTime), ...
@@ -260,7 +261,7 @@ function startup=localWarmup(cfg,enabled,targetSpeedMaximum)
         end
         stream=RandStream('mt19937ar','Seed',0);
         sample=localSensor(truth,input,cfg,0,stream,false);
-        block=localSensorBlock(0,input,sample);
+        block=localSensorBlock(0,input,sample);block.initialEgoState=initial.ego;
         prepared=false;continued=false;
         for k=1:count
             if ~prepared

@@ -115,7 +115,13 @@ $$
  \dot{\hat v}=a_m-r_m J\hat v+k_v(v_m-\hat v),\qquad
  \dot{\hat p}=\hat w+k_p(p_m-\hat p).
 $$
-All three gains are positive. A single position supplies an initial position disk; velocity and heading retain their admissible initial sets.
+All three gains are positive. Assume a known ego initial condition $x_E^0=(p_0,\psi_0,v_0,r_0)$ at $t_0$. Initialize
+$$
+ E_{t_0}=\{x_E^0\},\quad z(t_0)=\hat p(t_0)=p_0,\quad
+ \hat w(t_0)=R(\psi_0)v_0,\quad
+ (\hat\psi,\hat v,\hat r)(t_0)=(\psi_0,v_0,r_0).
+$$
+The gyro output supplies $\hat r$ for $t>t_0$. The target retains its radar-conditioned prior.
 
 To enclose the uncertainty, let $d_\psi$ bound circular distance from $\hat\psi$ and let $e=(p-z,w-\hat w)$. Direct subtraction gives
 $$
@@ -124,7 +130,7 @@ $$
  F=\begin{bmatrix}-k_1&1\\-k_2&0\end{bmatrix},\qquad
  \|d_a\|\le \epsilon_a+2\|a_m\|\sin(d_\psi/2).
 $$
-Here $n_p=p_m-p$. The forced linear flow therefore encloses $e$ from any enclosing initial set. Its velocity projection gives a disk $W$ about $\hat w$. Let $B$ contain the forward body velocities with $v_y\in I_y$ and $\|v\|\in\{\|w\|:w\in W\}$. With $\mathbb B_\epsilon$ the closed disk of radius $\epsilon$ at zero, the current correction is
+Here $n_p=p_m-p$. Since $e(t_0)=0$, integrating the admissible forcing against $e^{F(t-s)}\otimes I_2$ from $t_0$ to $t$ gives an error set that can have positive width for $t>t_0$. Its velocity projection, translated by $\hat w$, is enclosed by a disk $W$. Let $B$ contain the forward body velocities with $v_y\in I_y$ and $\|v\|\in\{\|w\|:w\in W\}$. With $\mathbb B_\epsilon$ the closed disk of radius $\epsilon$ at zero, the current correction is
 $$
  \Psi^+=\Psi^-\cap\{\theta:(R(\theta)B)\cap W\ne\varnothing\},\qquad
  p\in p_m+\mathbb B_{\epsilon_p},\quad r\in[r_m-\epsilon_r,r_m+\epsilon_r].

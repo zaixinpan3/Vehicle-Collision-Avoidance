@@ -295,8 +295,16 @@ function [posterior,info,observers] = localOfCondition(hypotheses,block,cfg,init
             measured=block.samples(j);
             if useEgoObserver
                 previousEgo=item.ego;previousError=item.egoError;
+                knownInitialEgo=[];
+                if initial && isfield(block,'initialEgoState')
+                    knownInitialEgo=block.initialEgoState;
+                    innovation=[norm(measured.position-item.sensorBias(1:2)-knownInitialEgo(1:2)); ...
+                        abs(measured.yawRate-item.sensorBias(5)-knownInitialEgo(6))];
+                    excess=max(excess,max(innovation-bounds([1,3])));
+                    if excess>tolerance,break;end
+                end
                 [observers{s},ego]=onlineNrmmTrackingRuntime("egoSample",observers{s},measured, ...
-                    block.heldInput,item,physical);
+                    block.heldInput,item,physical,knownInitialEgo);
                 item.ego=[ego.egoPositionInertial;ego.egoYaw;ego.egoBodyVelocity;ego.egoYawRate];
                 item.egoError=ego.controllerStateErrorBound;
                 item.egoGenerator=diag(item.egoError);
@@ -505,17 +513,21 @@ function [result,info] = localCompactStep(request,cfg)
         assert(~isfield(block,'initialMemory') && ~isfield(block,'initialPolicies'), ...
             'collisionAvoidanceController:unsupportedCompactMemory','The compact controller has no optimized memory map.');
         p=block.samples.position;
-        stub=struct('position',p,'yaw',0,'speed',cfg.referenceSpeed,'lateralVelocity',0,'yawRate',0);
-        [~,path]=readControllerInputs(stub,[],request.reference,cfg);
         if ~isfield(block,'initialHypotheses')
             block.initialHypotheses=struct('ego',zeros(6,1),'target',[], ...
                 'parameters',ones(4,1),'sensorBias',zeros(7,1));
         end
         hypotheses=localOfInitialHypotheses(block,cfg);
-        for j=1:numel(hypotheses)
-            position=p-hypotheses(j).sensorBias(1:2);
-            projection=predictiveSafetyGeometry.project(position,path);
-            hypotheses(j).ego=[position;projection.heading;cfg.referenceSpeed;0;block.samples.yawRate-hypotheses(j).sensorBias(5)];
+        if isfield(block,'initialEgoState')
+            validateattributes(block.initialEgoState,{'double'},{'size',[6,1],'real','finite'});
+        else
+            stub=struct('position',p,'yaw',0,'speed',cfg.referenceSpeed,'lateralVelocity',0,'yawRate',0);
+            [~,path]=readControllerInputs(stub,[],request.reference,cfg);
+            for j=1:numel(hypotheses)
+                position=p-hypotheses(j).sensorBias(1:2);
+                projection=predictiveSafetyGeometry.project(position,path);
+                hypotheses(j).ego=[position;projection.heading;cfg.referenceSpeed;0;block.samples.yawRate-hypotheses(j).sensorBias(5)];
+            end
         end
         observers=cell(size(hypotheses));
         inherited=0;
@@ -531,7 +543,7 @@ function [result,info] = localCompactStep(request,cfg)
         previousCfg.outputFeedback.clearanceMeters=cfg.outputFeedback.clearanceMeters;
         assert(isequaln(previousCfg,cfg) && isequaln(prior.reference,request.reference), ...
             'collisionAvoidanceController:changedContinuationProblem','The continuation contract changed.');
-        assert(~isfield(block,'initialHypotheses') && ~isfield(block,'initialMemory') && ~isfield(block,'initialPolicies'), ...
+        assert(~isfield(block,'initialEgoState') && ~isfield(block,'initialHypotheses') && ~isfield(block,'initialMemory') && ~isfield(block,'initialPolicies'), ...
             'collisionAvoidanceController:informationReset','Continuation cannot reset its information.');
         sensorCount=round(cfg.controller.sampleTime/cfg.outputFeedback.sensorPeriod);
         times=prior.time+(1:sensorCount)*cfg.outputFeedback.sensorPeriod;
