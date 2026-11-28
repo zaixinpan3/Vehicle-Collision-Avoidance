@@ -262,16 +262,21 @@ function [relative,detected]=localOfRadar(hypothesis,cfg)
     if detected,relative=offset+hypothesis.sensorBias(6:7);end
 end
 
-function [posterior,info] = localOfCondition(hypotheses,block,cfg,initial)
+function [posterior,info,observers] = localOfCondition(hypotheses,block,cfg,initial,observers)
+    useEgoObserver=nargin>=5;
+    if useEgoObserver
+        if ~isfield(hypotheses,'egoError'),[hypotheses.egoError]=deal([]);end
+        if ~isfield(hypotheses,'egoGenerator'),[hypotheses.egoGenerator]=deal([]);end
+    end
     hypotheses=localOfValidateHypotheses(hypotheses,cfg);
     observe=isempty(hypotheses(1).target) || ...
         (isfield(hypotheses,'targetObserver') && ~isempty(hypotheses(1).targetObserver));
     if observe && ~isfield(hypotheses,'targetObserver'),[hypotheses.targetObserver]=deal([]);end
     persistent updateTarget
+    if (useEgoObserver || observe) && exist('onlineNrmmTrackingRuntime','file')~=2
+        addpath(fullfile(fileparts(fileparts(mfilename('fullpath'))),'estimator'));
+    end
     if isempty(updateTarget) && observe && (any([block.samples.radarAvailable]) || any(~cellfun(@isempty,{hypotheses.targetObserver})))
-        if exist('onlineNrmmTrackingRuntime','file')~=2
-            addpath(fullfile(fileparts(fileparts(mfilename('fullpath'))),'estimator'));
-        end
         updateTarget=@onlineNrmmTrackingRuntime;
     end
     keep=false(1,numel(hypotheses));residual=Inf(numel(hypotheses),1);
@@ -280,17 +285,34 @@ function [posterior,info] = localOfCondition(hypotheses,block,cfg,initial)
     % The sensor mesh and model are shared; the persistent physical
     % parameters remain separate arguments for each hypothesis.
     sampleCount=numel(block.samples);
-    if ~initial,flow=localOfInferenceKernel(cfg,cfg.outputFeedback.sensorPeriod,sampleCount);end
+    if ~initial && ~useEgoObserver,flow=localOfInferenceKernel(cfg,cfg.outputFeedback.sensorPeriod,sampleCount);end
     for s=1:numel(hypotheses)
         item=hypotheses(s);excess=-Inf;
         physical=localOfPhysicalConfiguration(item,cfg);
-        % Only the target is corrected between readings of a held command.
-        if ~initial,egoSamples=full(flow(item.ego,block.heldInput,item.parameters));end
+        % Offline conditioning may instead compare exact physical members.
+        if ~initial && ~useEgoObserver,egoSamples=full(flow(item.ego,block.heldInput,item.parameters));end
         for j=1:sampleCount
-            if ~initial
+            measured=block.samples(j);
+            if useEgoObserver
+                previousEgo=item.ego;previousError=item.egoError;
+                [observers{s},ego]=onlineNrmmTrackingRuntime("egoSample",observers{s},measured, ...
+                    block.heldInput,item,physical);
+                item.ego=[ego.egoPositionInertial;ego.egoYaw;ego.egoBodyVelocity;ego.egoYawRate];
+                item.egoError=ego.controllerStateErrorBound;
+                item.egoGenerator=diag(item.egoError);
+                if isfield(ego.controllerErrorBound,'generator'),item.egoGenerator=ego.controllerErrorBound.generator;end
+                assert(all(isfinite(item.egoError)),'collisionAvoidanceController:egoBoundUnavailable', ...
+                    'The ego observer could not enclose its current state.');
+                if observe && ~isempty(item.targetObserver)
+                    item.targetObserver=localTransportTarget(item.targetObserver,previousEgo,previousError, ...
+                        item.ego,measured.time,observers{s}.positionErrorBound.holdBounds,bounds(3));
+                end
+                if ~initial && ~observe && ~isempty(item.target)
+                    item.target=localCompactTargetNodes(item.target,cfg.outputFeedback.sensorPeriod);
+                end
+            elseif ~initial
                 item=localOfAdvance(item,block.heldInput,cfg,cfg.outputFeedback.sensorPeriod,j==sampleCount,egoSamples(:,j));
             end
-            measured=block.samples(j);
             if observe && (measured.radarAvailable || ~isempty(item.targetObserver))
                 measuredPosition=[];
                 if measured.radarAvailable
@@ -337,19 +359,30 @@ function [posterior,info] = localOfCondition(hypotheses,block,cfg,initial)
                         cfg.target.defaultLength/2;cfg.target.defaultWidth/2;0;0];
                 end
             end
-            [position,acceleration,yawRate]=localOfEgoSensor(item,block.heldInput,physical);
-            errors=[norm(measured.position-position); ...
-                norm(measured.acceleration-acceleration);abs(measured.yawRate-yawRate)];
-            excess=max(excess,max(errors-bounds(1:3)));
+            if ~useEgoObserver
+                [position,acceleration,yawRate]=localOfEgoSensor(item,block.heldInput,physical);
+                errors=[norm(measured.position-position); ...
+                    norm(measured.acceleration-acceleration);abs(measured.yawRate-yawRate)];
+                excess=max(excess,max(errors-bounds(1:3)));
+            end
             if measured.radarAvailable && ~observe
                 [relative,detected]=localOfRadar(item,cfg);
+                radarRadius=bounds(4);headingRadius=0;
+                if useEgoObserver
+                    headingRadius=item.egoError(3);
+                    offset=item.target(1:2)-item.ego(1:2);
+                    Q=predictiveSafetyGeometry.direction(item.ego(3));
+                    relative=[Q,[-Q(2);Q(1)]].'*offset+item.sensorBias(6:7);
+                    detected=norm(offset)<=cfg.collision.encounterRangeMeters+item.egoError(1);
+                    radarRadius=radarRadius+item.egoError(1)+2*norm(offset)*sin(headingRadius/2);
+                end
                 if ~detected
                     excess=Inf;
                 else
-                    excess=max(excess,norm(measured.relativePosition-relative)-bounds(4));
+                    excess=max(excess,norm(measured.relativePosition-relative)-radarRadius);
                     if isfield(measured,'relativeHeading') && ~isempty(measured.relativeHeading) && isfinite(measured.relativeHeading)
                         angle=item.target(3)-item.ego(3)-measured.relativeHeading;
-                        excess=max(excess,abs(atan2(sin(angle),cos(angle))));
+                        excess=max(excess,abs(atan2(sin(angle),cos(angle)))-headingRadius);
                     end
                 end
             end
@@ -369,6 +402,35 @@ function [posterior,info] = localOfCondition(hypotheses,block,cfg,initial)
         'retainedIndices',find(keep),'maximumNoiseExcess',residual, ...
         'rawReadingsConditioned',numel(block.samples),'representation',"finiteConsistentHypotheses");
     if observe,info.representation="finiteEgoHypothesesWithNrmmTargetPoint";end
+    if useEgoObserver
+        observers=observers(keep);
+        info.representation="egoObserverAndNrmmTarget";
+    end
+end
+
+function track=localTransportTarget(track,old,errors,current,time,limits,gyroNoise)
+% Both bodies share the same arbitrary world pose at the current decision.
+% Express the previous NRMM jet in the new ego-anchored axes before the
+% autonomous flow. Only errors in motion BETWEEN the two readings enter.
+    dt=time-track.time;
+    angle=current(3)-old(3)-dt*current(6);
+    R=[cos(angle),-sin(angle);sin(angle),cos(angle)];
+    Q=[cos(old(3)),-sin(old(3));sin(old(3)),cos(old(3))];
+    origin=old(1:2)+dt*Q*old(4:5);
+    shift=current(1:2)-R*origin;
+    chord=2*sin(min(pi,dt*gyroNoise+dt^2*limits.yawAcceleration/2)/2);
+    travel=dt*norm(errors(4:5))+dt^2*limits.acceleration/2;
+    noise=chord*vecnorm([track.center(:,1)-origin,track.center(:,2:3)]).';
+    noise(1)=noise(1)+travel;
+    track.center=R*track.center;
+    track.center(:,1)=track.center(:,1)+shift;
+    point=R*reshape(track.state,2,3);point(:,1)=point(:,1)+shift;track.state=point(:);
+    track.generators=[track.generators,diag(noise)];
+    box=track.velocityBounds;middle=mean(box,2);half=diff(box,1,2)/2;
+    % Re-express the inherited componentwise velocity enclosure as well.
+    radius=abs(R)*half+chord*(norm(middle)+norm(half));
+    track.velocityBounds=R*middle+[-radius,radius];
+    track.heading=track.heading+angle;
 end
 
 function window = localOfWindow(hypotheses,inheritedCount,cfg)
@@ -438,16 +500,27 @@ function [result,info] = localCompactStep(request,cfg)
         'Hard road-boundary constraints are not implemented by this transcription.');
     if isempty(request.reference),request.reference=[-1000,0;1000,0];end
     if initial
-        assert(isfield(block,'initialHypotheses'), ...
-            'collisionAvoidanceController:missingInitialInformation','Supply an explicit initial information contract.');
-        assert(~isfield(block,'initialMemory') && ~isfield(block,'initialPolicies'), ...
-            'collisionAvoidanceController:unsupportedCompactMemory','The compact controller has no optimized memory map.');
-        hypotheses=localOfInitialHypotheses(block,cfg);
         assert(numel(block.samples)==1 && abs(block.samples.time-block.time)<1e-9, ...
             'collisionAvoidanceController:invalidInitialBlock','Initialization uses the current reading.');
+        assert(~isfield(block,'initialMemory') && ~isfield(block,'initialPolicies'), ...
+            'collisionAvoidanceController:unsupportedCompactMemory','The compact controller has no optimized memory map.');
+        p=block.samples.position;
+        stub=struct('position',p,'yaw',0,'speed',cfg.referenceSpeed,'lateralVelocity',0,'yawRate',0);
+        [~,path]=readControllerInputs(stub,[],request.reference,cfg);
+        if ~isfield(block,'initialHypotheses')
+            block.initialHypotheses=struct('ego',zeros(6,1),'target',[], ...
+                'parameters',ones(4,1),'sensorBias',zeros(7,1));
+        end
+        hypotheses=localOfInitialHypotheses(block,cfg);
+        for j=1:numel(hypotheses)
+            position=p-hypotheses(j).sensorBias(1:2);
+            projection=predictiveSafetyGeometry.project(position,path);
+            hypotheses(j).ego=[position;projection.heading;cfg.referenceSpeed;0;block.samples.yawRate-hypotheses(j).sensorBias(5)];
+        end
+        observers=cell(size(hypotheses));
         inherited=0;
     else
-        assert(isfield(prior,'kind') && prior.kind=="compactOutputFeedback-v2", ...
+        assert(isfield(prior,'kind') && prior.kind=="compactOutputFeedback-v3", ...
             'collisionAvoidanceController:incompatibleContinuation','Expected a compact controller continuation.');
         previousCfg=prior.configuration;
         % A search deadline does not enter the dynamics or plan certificate.
@@ -467,9 +540,9 @@ function [result,info] = localCompactStep(request,cfg)
             'collisionAvoidanceController:invalidSensorGrid','Receive the complete consecutive block.');
         assert(norm(block.heldInput-prior.appliedInput,Inf)<1e-12, ...
             'collisionAvoidanceController:actuationMismatch','Measurements must use the committed input.');
-        hypotheses=prior.hypotheses;inherited=size(prior.fineControls,2)-1;
+        hypotheses=prior.hypotheses;observers=prior.egoObservers;inherited=size(prior.fineControls,2)-1;
     end
-    clock=tic;[hypotheses,conditioning]=localOfCondition(hypotheses,block,cfg,initial);
+    clock=tic;[hypotheses,conditioning,observers]=localOfCondition(hypotheses,block,cfg,initial,observers);
     inferenceSeconds=toc(clock);
     % A dropout alone gives no range information. Keep the physical target
     % in the posterior even when all surviving members place it outside.
@@ -483,7 +556,9 @@ function [result,info] = localCompactStep(request,cfg)
             box=member.targetObserver.positionBounds;
             nearest=min(box(:,2),max(box(:,1),member.ego(1:2)));
         end
-        if norm(nearest-member.ego(1:2))<=cfg.collision.encounterRangeMeters,inRange=true;break;end
+        range=cfg.collision.encounterRangeMeters;
+        if ~isfield(member,'targetObserver') || isempty(member.targetObserver),range=range+member.egoError(1);end
+        if norm(nearest-member.ego(1:2))<=range,inRange=true;break;end
     end
     firstRadarTime=[];
     if ~initial,firstRadarTime=prior.firstRadarTime;end
@@ -517,6 +592,10 @@ function [result,info] = localCompactStep(request,cfg)
     stub=struct('position',x(1:2),'yaw',x(3),'speed',x(4),'lateralVelocity',x(5),'yawRate',x(6));
     [~,lane]=readControllerInputs(stub,[],request.reference,cfg);
     [result,info]=localCondensedSolve(request,cfg,planning,conditioning,window,holds,lane,nominal,timer,inferenceSeconds);
+    result.state.egoObservers=observers(consistent);
+    info.egoStateEstimate=item.ego;
+    info.egoStateErrorBound=item.egoError;
+    info.egoPredictionScope="initial-state first variation along the trial controls";
     info.conditioning=conditioning;result.state.conditioning=conditioning;
     info.hypothesisCount=numel(hypotheses);
     info.collisionTargetActive=active;
@@ -535,6 +614,22 @@ function [members,consistent]=localCompactPlanningMembers(members,cfg,count,prio
     consistent=true(1,numel(members));
     for j=1:numel(members)
         members(j).motionLimits=[];members(j).cover=[];members(j).positionRadius=0;
+        members(j).egoTube=[];
+        if isfield(members,'egoError') && any(members(j).egoError)
+            radius=norm(cfg.vehicle.rectangleOffset)+hypot(cfg.vehicle.length,cfg.vehicle.width)/2;
+            e=members(j).egoError;G=diag(e);
+            if isfield(members,'egoGenerator') && ~isempty(members(j).egoGenerator),G=members(j).egoGenerator;end
+            if isfield(members,'targetObserver') && ~isempty(members(j).targetObserver)
+                % The measured target and ego share this exact rigid gauge.
+                e(1:3)=0;G(1:3,:)=0;
+                % Both current enclosures bound the same body-velocity error.
+                if any(sum(abs(G(4:6,:)),2)>e(4:6)),G=diag(e);end
+            end
+            members(j).egoTube=struct('generator',G,'arm',radius, ...
+                'yaw',e(3),'speed',e(4),'position',e(1),'poseDisk',e(1)+2*radius*sin(e(3)/2), ...
+                'translation',{{zeros(2,0)}}, ...
+                'velocity',e(4)+2*abs(members(j).ego(4))*sin(e(3)/2));
+        end
         q=members(j).target;track=[];
         if isfield(members,'targetObserver'),track=members(j).targetObserver;end
         members(j).rootHalfSize=[];members(j).observedFootprint=[];members(j).sweepBounds=[];
@@ -594,7 +689,7 @@ function [members,consistent]=localCompactPlanningMembers(members,cfg,count,prio
             coverRoot=physical;coverRoot(8:9)=physicalHalfSize+radius;
             cover=localCompactCover(coverRoot,bounds,cfg,count+1,initialMotion);
             cover.boxes(:,1)=members(j).target;cover.boxes(8:9,1)=members(j).rootHalfSize;
-            if nargin>=5 && ~isempty(prior) && prior.collisionTargetActive && isfield(prior,'retainedTrajectories')
+            if nargin>=5 && ~isempty(prior) && isempty(members(j).egoTube) && prior.collisionTargetActive && isfield(prior,'retainedTrajectories')
                 old=prior.retainedTrajectories{indices(j)};
                 if isfield(old,'footprints') && ~isempty(old.footprints) && isfield(old,'acquiredAt') && ...
                         members(j).acquiredAt==old.acquiredAt
@@ -630,7 +725,7 @@ function contained=localCompactShiftContained(prior,members,indices,h)
     if ~contained,return;end
     for j=1:numel(members)
         old=prior.retainedTrajectories{indices(j)};item=members(j);
-        if ~isequal(old.collisionEgo(:,2),item.ego) || ~isequal(old.parameters,item.parameters)
+        if (isfield(item,'egoError') && any(item.egoError)) || ~isequal(old.collisionEgo(:,2),item.ego) || ~isequal(old.parameters,item.parameters)
             contained=false;return
         end
         if ~isempty(item.observedFootprint) || (isfield(old,'observedFootprint') && old.observedFootprint)
@@ -851,7 +946,8 @@ function [result,info] = localCondensedSolve(request,cfg,hypotheses,conditioning
     end
     if isempty(best)
         error('collisionAvoidanceController:compactNoFeasiblePlan', ...
-            'No validated PCBF plan within the %s search. No command was committed.',budgetPhase);
+            'No validated PCBF plan within the %s search (initial peak deficit %.3g m, terminal residual %.3g, best residual %.3g).', ...
+            budgetPhase,initialPeakDeficit,initialTerminal,bestResidual);
     end
     solveSeconds=toc(solveClock);
     retainedTrajectories=cell(1,numel(hypotheses));
@@ -865,7 +961,7 @@ function [result,info] = localCondensedSolve(request,cfg,hypotheses,conditioning
             'footprints',footprints,'acquiredAt',hypotheses(s).acquiredAt, ...
             'observedFootprint',~isempty(hypotheses(s).observedFootprint),'integrationRule',"tireDynamicsRefinedRK4");
     end
-    input=best(:,1);state=struct('kind',"compactOutputFeedback-v2",'time',request.block.time,'memory',zeros(0,1), ...
+    input=best(:,1);state=struct('kind',"compactOutputFeedback-v3",'time',request.block.time,'memory',zeros(0,1), ...
         'hypotheses',hypotheses,'appliedInput',input,'controls',best(:,boundaries(2:end)), ...
         'fineControls',best,'firstFeasibleDrivingPlan',preferenceSteps==0,'boundaries',boundaries,'horizonSteps',count,'configuration',cfg, ...
         'reference',request.reference,'conditioning',conditioning,'terminal',traces{nominal}.terminal, ...
@@ -1363,7 +1459,10 @@ function [kernel,hit] = localCompactKernel(cfg,holds,hasTarget,tangentSteps)
     inputs=MX.sym('inputs',2,capacity);enabled=MX.sym('enabled',1,capacity);
     [ends,points]=mapped(root,inputs,repmat(scale,1,capacity),enabled);
     rollout=Function('pcbf_rollout',{root,inputs,scale,enabled},{points,ends},options);
-    kernel=struct('hold',hold,'refinedRollout',rollout,'sensitivity',derivative,'capacity',capacity, ...
+    finish=hold(root,command,parameters);
+    stateJacobian=Function('ego_initial_state_derivative',{root,command,parameters}, ...
+        {densify(jacobian(finish,root))},options);
+    kernel=struct('stateJacobian',stateJacobian,'hold',hold,'refinedRollout',rollout,'sensitivity',derivative,'capacity',capacity, ...
         'mappedSensitivity',containers.Map('KeyType','double','ValueType','any'), ...
         'holds',holds,'validationSubsteps',K,'integrationSubsteps',K,'sensitivitySubsteps',M,'hasTarget',hasTarget);
     keys{end+1}=key;kernels{end+1}=kernel;
@@ -1403,7 +1502,7 @@ function [e,rollouts]=localCondensedOracle(u,model,derivatives,rollouts,checkBud
         if ~isempty(checkBudget),checkBudget();end
         item=model.hypotheses(s);
         if ~isempty(rollouts.trajectories{s}) && isfield(rollouts.trajectories{s},'oracle')
-            flow=rollouts.trajectories{s}.oracle;
+            flow=rollouts.trajectories{s}.oracle;item.egoTube=rollouts.trajectories{s}.egoTube;
             dense=flow.dense;
             ends=flow.ends;
             allInputs=flow.allInputs;
@@ -1422,6 +1521,7 @@ function [e,rollouts]=localCondensedOracle(u,model,derivatives,rollouts,checkBud
                 [dense,ends]=localCompactHeldFlow(kernel,item.ego,inputs,item.parameters,checkBudget);
                 dense=[item.ego,dense];
             end
+            item=localEgoForecast(item,[item.ego,ends],inputs,kernel);
             remaining=[];
             if ~isempty(item.cover)
                 [drivingGap,drivingBoxes,remaining]=localCompactOccupied(item,[item.ego,ends],(0:N)*h,shape,cfg);
@@ -1431,6 +1531,8 @@ function [e,rollouts]=localCondensedOracle(u,model,derivatives,rollouts,checkBud
             rollouts.trajectories{s}=struct('dense',dense,'states',ends(:,cumsum(kernel.holds)), ...
                     'collisionStates',[item.ego,ends], ...
                     'backup',struct('dense',backupDense,'states',backupEnds,'inputs',backupInputs));
+            item=localEgoForecast(item,[ends(:,end),backupEnds],backupInputs,kernel);
+            rollouts.trajectories{s}.egoTube=item.egoTube;
             ends=[ends,backupEnds];dense=[dense,backupDense(:,2:end)];
             allInputs=[inputs,backupInputs];total=size(allInputs,2);times=(0:total)*h;
             nodes=[item.ego,ends];q=[];boxes=[];gap=[];localStage=-ones(1,total);nodeIndices=1:total;
@@ -1457,7 +1559,7 @@ function [e,rollouts]=localCondensedOracle(u,model,derivatives,rollouts,checkBud
             [forward,fi,domainState,domainInput]=localCompactModelDomain(dense,allInputs,cfg,K);
             target=[];if ~isempty(q),target=q(:,end);end
             [terminal,~,g]=localCompactMovingValue(ends(:,end),target,item,total*h,cfg,remaining);
-            rollouts.trajectories{s}.oracle=struct('dense',dense,'ends',ends,'allInputs',allInputs,'total',total, ...
+            rollouts.trajectories{s}.oracle=struct('egoTube',item.egoTube,'dense',dense,'ends',ends,'allInputs',allInputs,'total',total, ...
                 'q',q,'boxes',boxes,'terminal',terminal,'terminalGradient',g,'activeStages',activeStages,'localStage',localStage,'nodeIndices',nodeIndices,'swept',swept, ...
                 'forward',forward,'fi',fi,'domainState',domainState, ...
                 'domainInput',domainInput);
@@ -1554,7 +1656,7 @@ function e=localClearanceMeritDerivatives(e,flow,model)
     % contributing node; later controls cannot affect its clearance.
     lastHold=max([1;nodes(:);flow.swept(1,:).'+1])-1;
     if lastHold==0,return;end
-    item=model.hypotheses(1);
+    item=model.hypotheses(1);item.egoTube=flow.egoTube;
     states=[item.ego,flow.ends(:,1:lastHold)];
     model.controlMap=model.controlMap(1:2*lastHold,:);
     [~,sensitivity]=localCondensedSensitivities(states(:,1:lastHold),flow.allInputs(:,1:lastHold), ...
@@ -1705,6 +1807,7 @@ function [stages,side,detail]=localSweptStages(item,x,boxes,nodes,gap,shape,cfg,
     straight=~isfield(item.sweepBounds,'A') & x(4,a)>=0 & x(5,a)==0 & x(6,a)==0 & ...
         (inputs(1,a)==0 | (x(4,a)==0 & inputs(2,a)<=0));
     pad(straight)=0;
+    boxes=localEgoPaddedBoxes(boxes,nodes,item.egoTube);
     % A center-direction separating normal is an inexpensive sufficient
     % certificate. Its failure triggers the continuous-direction hull dual.
     egoAxis=[cos(x(3,:));sin(x(3,:))];targetAxis=[cos(boxes(3,:));sin(boxes(3,:))];
@@ -1728,7 +1831,8 @@ function [stages,side,detail]=localSweptStages(item,x,boxes,nodes,gap,shape,cfg,
         k=check(j);ends=k:k+1;idx=nodes(ends);
         [d,g0,g1]=predictiveSafetyGeometry.sweptRectangleDual(x(:,ends),boxes(:,ends),shape);
         if ~isempty(obs) && all(isfinite(obs.radius(idx))) && any(obs.relevant(idx))
-            [measured,m0,m1]=predictiveSafetyGeometry.sweptRectangleDual(x(:,ends),obs.boxes(:,idx),shape);
+            measuredBoxes=localEgoPaddedBoxes(obs.boxes(:,idx),idx,item.egoTube);
+            [measured,m0,m1]=predictiveSafetyGeometry.sweptRectangleDual(x(:,ends),measuredBoxes,shape);
             measured=measured-max(obs.radius(idx));
             if measured>d,d=measured;g0=m0;g1=m1;end
         end
@@ -1756,14 +1860,50 @@ function gradient=localSweepGradient(data,j,states,SE,member,start)
     gradient=SE(:,:,k).'*[-data(2:4,j);extra]-SE(1:3,:,k+1).'*data(5:7,j);
 end
 
+function item=localEgoForecast(item,states,inputs,kernel)
+% First variation of the held nonlinear flow with respect to its initial
+% state. The same generator columns evolve through the complete trial.
+    if isempty(item.target) || isempty(item.egoTube) || isempty(inputs),return;end
+    tube=item.egoTube;G=tube.generator;
+    count=size(inputs,2);
+    matrices=full(kernel.stateJacobian(states(:,1:count),inputs,repmat(item.parameters,1,count)));
+    radii=zeros(5,count);translations=cell(1,count);
+    for k=1:count
+        G=matrices(:,6*k-5:6*k)*G;
+        p=min(norm(sum(abs(G(1:2,:)),2)),sum(vecnorm(G(1:2,:))));
+        yaw=min(pi,sum(abs(G(3,:))));
+        chord=2*sin(yaw/2);
+        translations{k}=G(1:2,:);
+        radii(:,k)=[p;tube.arm*chord;sum(abs(G(4,:)))+abs(states(4,k+1))*chord;yaw;sum(abs(G(4,:)))];
+    end
+    tube.generator=G;
+    tube.position=[tube.position,radii(1,:)];
+    tube.poseDisk=[tube.poseDisk,radii(2,:)];
+    tube.translation=[tube.translation,translations];
+    tube.velocity=[tube.velocity,radii(3,:)];
+    tube.yaw=[tube.yaw,radii(4,:)];tube.speed=[tube.speed,radii(5,:)];
+    item.egoTube=tube;
+end
+
+function boxes=localEgoPaddedBoxes(boxes,nodes,tube)
+    if isempty(tube),return;end
+    for k=1:numel(nodes)
+        j=nodes(k);theta=boxes(3,k);
+        axes=[cos(theta),sin(theta);-sin(theta),cos(theta)];
+        widths=sum(abs(axes*tube.translation{j}),2);
+        boxes(8:9,k)=boxes(8:9,k)+widths+tube.poseDisk(j);
+    end
+end
+
 function [gap,gradient]=localCompactNodeGap(item,states,targets,nodes,shape)
+    targets=localEgoPaddedBoxes(targets,nodes,item.egoTube);
     if nargout>1,[gap,gradient]=predictiveSafetyGeometry.rectangleClearance(states,targets,shape);
     else,gap=predictiveSafetyGeometry.rectangleClearance(states,targets,shape);end
     data=item.observedFootprint;
     if isempty(data),return;end
     use=find(data.relevant(nodes));
     if isempty(use),return;end
-    indices=nodes(use);boxes=data.boxes(:,indices);
+    indices=nodes(use);boxes=localEgoPaddedBoxes(data.boxes(:,indices),indices,item.egoTube);
     if nargout>1
         [distance,measurementGradient]=predictiveSafetyGeometry.rectangleClearance(states(:,use),boxes,shape);
     else
@@ -1924,6 +2064,11 @@ function [valid,traces,violation,nodeStates,slacks] = localCompactValidate(contr
         stateViolation=max(stateViolation,max(domain));
         if ~defined,stateViolation=Inf;end
         violation=max(violation,stateViolation);
+        if reuse && isfield(flow,'egoTube')
+            item.egoTube=flow.egoTube;
+        else
+            item=localEgoForecast(item,collisionStates,inputs,kernel);
+        end
         times=(0:size(inputs,2))*h;q=[];remaining=[];
         if ~isempty(item.target)
             if reuse && isfield(flow,'separation')
@@ -1947,7 +2092,7 @@ function [valid,traces,violation,nodeStates,slacks] = localCompactValidate(contr
         end
         parameters=[];if ~isempty(item.target),parameters=item.target(5:6);end
         traces{s}=struct('ego',[item.ego,states],'inputs',inputs,'denseEgo',dense,'collisionEgo',collisionStates,'collisionTimes',times, ...
-            'targets',q,'remainingParameterCells',remaining,'targetMotionParameters',parameters,'validationSubsteps',kernel.validationSubsteps);
+            'egoTube',item.egoTube,'targets',q,'remainingParameterCells',remaining,'targetMotionParameters',parameters,'validationSubsteps',kernel.validationSubsteps);
     end
     valid=separated && isfinite(violation) && violation<=cfg.outputFeedback.nlpTolerance;
     if isfinite(violation)
@@ -1955,7 +2100,8 @@ function [valid,traces,violation,nodeStates,slacks] = localCompactValidate(contr
             if ~isempty(checkBudget),checkBudget();end
             trace=traces{s};
             backup=[];if reuse,backup=rollouts.trajectories{s}.backup;end
-            [terminalValue,terminal]=localCompactTerminalCheck(trace.ego(:,end),hypotheses(s),trace.collisionTimes(end),trace.inputs(:,end),kernel,cfg,backup,checkBudget,trace.remainingParameterCells);
+            item=hypotheses(s);item.egoTube=trace.egoTube;
+            [terminalValue,terminal]=localCompactTerminalCheck(trace.ego(:,end),item,trace.collisionTimes(end),trace.inputs(:,end),kernel,cfg,backup,checkBudget,trace.remainingParameterCells);
             traces{s}.terminal=terminal;violation=max(violation,terminalValue);
             valid=valid && terminal.member;
         end
@@ -2005,6 +2151,9 @@ function [terminalValue,terminal]=localCompactTerminalCheck(x,item,start,previou
         command=tailInputs(:,1);
         [domain,~,~,~,defined]=localCompactModelDomain(tail,tailInputs,cfg,kernel.validationSubsteps);
         times=start+(0:nBridge)*h;
+        if ~isempty(item.egoTube) && numel(item.egoTube.position)==round(start/h)+1
+            item=localEgoForecast(item,[x,tailEnds],tailInputs,kernel);
+        end
         q=localCompactTargetNodes(item.target,times);
         shape=[cfg.vehicle.length/2;cfg.vehicle.width/2;cfg.vehicle.rectangleOffset];
         if isempty(item.cover)
@@ -2038,7 +2187,9 @@ function [dense,ends,inputs]=localCompactCruiseRollout(kernel,x,item,start,cfg,c
     if isempty(item.cover)
         target=item.target;
         if ~isempty(target),target=localCompactTargetNodes(target,start);end
-        released=isempty(target) || norm(x(1:2)-target(1:2))>cfg.collision.encounterRangeMeters+item.positionRadius;
+        limit=cfg.collision.encounterRangeMeters+item.positionRadius;
+        if ~isempty(target) && ~isempty(item.egoTube),limit=limit+item.egoTube.position(round(start/cfg.controller.sampleTime)+1);end
+        released=isempty(target) || norm(x(1:2)-target(1:2))>limit;
     else
         released=~remaining;
     end
@@ -2084,13 +2235,52 @@ function [gap,boxes,remaining]=localCompactOccupied(item,states,times,shape,cfg,
     if nargin<6 || isempty(remaining),remaining=true;end
     if ~remaining,return;end
     ranges=predictiveSafetyGeometry.targetEnvelopeRange(states,cover.rangePose(:,nodes),cover.centers(:,nodes));
-    last=find(ranges>cfg.collision.encounterRangeMeters+item.positionRadius,1);
+    limit=cfg.collision.encounterRangeMeters+item.positionRadius;
+    if ~isempty(item.egoTube),limit=limit+item.egoTube.position(nodes);end
+    last=find(ranges>limit,1);
     remaining=isempty(last);
     if remaining,last=numel(nodes);end
     gap(1:last)=localCompactNodeGap(item,states(:,1:last),boxes(:,1:last),nodes(1:last),shape);
 end
 
 function [value,normal,gradient,exitSteps]=localCompactMovingValue(x,target,item,start,cfg,remaining)
+    if ~isempty(target) && ~isempty(item.egoTube)
+        node=round(start/cfg.controller.sampleTime)+1;
+        R=cfg.collision.encounterRangeMeters;
+        pos=item.egoTube.position(node);
+        if isempty(item.motionLimits)
+            outside=norm(x(1:2)-target(1:2))>R+item.positionRadius+pos;
+            box=target;sector=terminalSafeSet.velocitySector(target(4),target(4),target(3)+target(6),0);
+            center=target(4)*sector.axis;velocityRadius=0;
+        else
+            outside=~remaining;box=item.cover.boxes(:,node);sector=item.cover.velocitySector;
+            % Enclose the full handoff velocity sector about its axial center.
+            scale=max(0,(sector.minimum+sector.maximum)*sector.cosine/2);
+            center=scale*sector.axis;
+            speeds=[sector.minimum,sector.maximum];
+            velocityRadius=max(hypot(speeds*sector.cosine-scale,speeds*sin(sector.halfWidth)));
+        end
+        if outside,value=-R;normal=zeros(2,1);gradient=zeros(1,6);exitSteps=0;return;end
+        box=localEgoPaddedBoxes(box,node,item.egoTube);
+        shape=[cfg.vehicle.length/2;cfg.vehicle.width/2;cfg.vehicle.rectangleOffset];
+        [gap,g]=predictiveSafetyGeometry.rectangleClearance(x(1:3),box,shape);
+        if gap>0 && x(4)>=0
+            % The unconstrained distance dual is already optimal when its
+            % normal separates both full velocity sectors under the handoff.
+            normal=g(1:2);
+            speeds=max(0,x(4)+[-1,1]*item.egoTube.speed(node));
+            egoSector=terminalSafeSet.velocitySector(speeds(1),speeds(2),x(3),item.egoTube.yaw(node));
+            opening=-terminalSafeSet.velocitySupport(egoSector,-normal)-terminalSafeSet.velocitySupport(sector,normal);
+            if opening>=0
+                value=cfg.outputFeedback.clearanceMeters-gap;gradient=[-g.',0,0,0];exitSteps=Inf;
+                if opening>0,exitSteps=1+floor((R+norm(x(1:2)-box(1:2))+item.positionRadius+pos)/(cfg.controller.sampleTime*opening));end
+                return
+            end
+        end
+        [value,normal,gradient,exitSteps]=terminalSafeSet.separatingMotion(x,box,center, ...
+            velocityRadius+item.egoTube.velocity(node),item.positionRadius+pos,cfg);
+        return
+    end
     if isempty(item.motionLimits)
         cfg.collision.encounterRangeMeters=cfg.collision.encounterRangeMeters+item.positionRadius;
         [value,normal,gradient,exitSteps]=terminalSafeSet.movingValue(x,target,cfg);
@@ -2137,21 +2327,19 @@ function [value,index,stateGradient,inputGradient,defined]=localCompactModelDoma
 end
 
 function ready=localWarmIpopt(cfg,reference)
-    % A fixed synthetic encounter exercises the CasADi/IPOPT backend
-    % and trajectory derivatives before the experiment clock starts.
-    % This discarded offline solve uses the solver iteration limits. An
-    % online wall-clock deadline can interrupt first-time toolbox loading.
-    item=struct('ego',[0;0;0;cfg.referenceSpeed;0;0],'parameters',ones(4,1),'sensorBias',zeros(7,1));
-    item.target=[cfg.collision.encounterRangeMeters/2;cfg.vehicle.width+cfg.target.defaultWidth;0;0;0;0;cfg.target.rearAxleDistance; ...
-        cfg.target.defaultLength/2;cfg.target.defaultWidth/2;0;0];
-    input=zeros(2,1);
-    sample=solvePredictiveControl("outputFeedback",struct('operation',"sensor", ...
-        'cfg',cfg,'hypothesis',item,'input',input,'time',0));
-    block=struct('kind',"jointSensorBlock-v1",'time',0,'heldInput',input,'samples',sample,'initialHypotheses',item);
-    % The probe has no access to the experiment state or controller memory.
-    request=struct('operation',"prepareStep",'cfg',cfg,'reference',reference, ...
-        'block',block,'previousState',[]);
-    result=solvePredictiveControl("outputFeedback",request);
-    info=result.prediction.metadata;
+    % Compile and exercise the optimizer on a disposable numerical problem.
+    % No plant, measurement contract or controller continuation is created.
+    input=zeros(2,1);x=[0;0;0;cfg.referenceSpeed;0;0];
+    item=struct('ego',x,'parameters',ones(4,1),'sensorBias',zeros(7,1));
+    item.target=[cfg.collision.encounterRangeMeters/2;cfg.vehicle.width+cfg.target.defaultWidth; ...
+        0;0;0;0;cfg.target.rearAxleDistance;cfg.target.defaultLength/2;cfg.target.defaultWidth/2;0;0];
+    stub=struct('position',x(1:2),'yaw',x(3),'speed',x(4),'lateralVelocity',x(5),'yawRate',x(6));
+    [~,lane]=readControllerInputs(stub,[],reference,cfg);
+    window=localOfWindow(item,0,cfg);
+    holds=diff(localCompactBoundaries(window.horizonSteps,cfg,window.avoidanceSteps));
+    item=localCompactPlanningMembers(item,cfg,sum(holds));
+    request=struct('operation',"prepareStep",'block',struct('time',0,'heldInput',input), ...
+        'reference',reference,'previousState',[]);
+    [~,info]=localCondensedSolve(request,cfg,item,struct(),window,holds,lane,1,tic,0);
     ready=info.solver=="casadiIpoptCompactPcbf" && info.nlpAttempts>0;
 end

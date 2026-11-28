@@ -109,6 +109,14 @@ function output = localPublish(output, bound, input, design)
         egoYawRate = design.sensors.gyroscopeNoiseMaximum;
     end
     velocityBounds = localVelocityBounds(output, bound, input, design, age);
+    if age==0 && isfield(output,'egoBodyVelocity') && isfield(input,'courseGeometry') ...
+            && isfield(input.courseGeometry,'lateralMeasurement')
+        lateral=input.courseGeometry.lateralMeasurement;
+        if lateral.consistent && all(isfinite([lateral.lower,lateral.upper]))
+            velocityBounds(2)=min(velocityBounds(2), ...
+                max(abs([lateral.lower,lateral.upper]-output.egoBodyVelocity(2))));
+        end
+    end
     egoBounds = [egoPosition; egoPosition; bound.yaw; velocityBounds; egoYawRate];
     egoAvailable = bound.egoValid && bound.orientationSet.valid && all(isfinite(egoBounds));
     if ~egoAvailable

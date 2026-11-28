@@ -95,9 +95,55 @@ $$
 $$
 The current errors $n$ belong to the declared joint sensor error set. Use the physical input that generated each observation. Relative position is available throughout the in-range encounter.
 
+### Ego velocity, heading and their uncertainty
+
+Write $w=R(\psi)v$ for ego inertial velocity. After bias compensation write the GNSS, accelerometer and gyro outputs as $p_m,a_m,r_m$, with residual radii $\epsilon_p,\epsilon_a,\epsilon_r$. The identity $\dot w=R(\psi)a^B$ gives a position innovation for velocity. With $k_1,k_2>0$ define
+$$
+ \dot z=\hat w+k_1(p_m-z),\qquad
+ \dot{\hat w}=R(\hat\psi)a_m+k_2(p_m-z).
+$$
+Let $I_y$ enclose the current lateral velocity: project the forward-motion domain consistent with the speed interval, measured yaw rate, applied input and lateral force balance onto $v_y$. Write $v_{my}$ for the center of that interval, $U=\|\hat w\|$, and $b<\pi/2$ for the physical sideslip bound. A body-velocity innovation and its corresponding heading innovation are
+$$
+ v_m=\begin{bmatrix}\sqrt{\max(U^2-v_{my}^2,U^2\cos^2 b)}\\v_{my}\end{bmatrix},
+ \qquad c=\frac{(v_m^\top\hat w,\det(v_m,\hat w))^\top}
+ {\|v_m\|\,U+s_0^2}.
+$$
+Here $s_0>0$ scales the direction innovation. At speed bounded away from zero, $\arg c$ is the measured course corrected by the estimated body sideslip. The ego observer uses the same IMU data in all channels:
+$$
+ \hat r=r_m,\qquad
+ \dot{\hat\psi}=r_m+k_\psi(Je(\hat\psi))^\top c,\qquad
+ \dot{\hat v}=a_m-r_m J\hat v+k_v(v_m-\hat v),\qquad
+ \dot{\hat p}=\hat w+k_p(p_m-\hat p).
+$$
+All three gains are positive. A single position supplies an initial position disk; velocity and heading retain their admissible initial sets.
+
+To enclose the uncertainty, let $d_\psi$ bound circular distance from $\hat\psi$ and let $e=(p-z,w-\hat w)$. Direct subtraction gives
+$$
+ \dot e=(F\otimes I_2)e+
+ \binom{-k_1 n_p}{-k_2 n_p+d_a},\quad
+ F=\begin{bmatrix}-k_1&1\\-k_2&0\end{bmatrix},\qquad
+ \|d_a\|\le \epsilon_a+2\|a_m\|\sin(d_\psi/2).
+$$
+Here $n_p=p_m-p$. The forced linear flow therefore encloses $e$ from any enclosing initial set. Its velocity projection gives a disk $W$ about $\hat w$. Let $B$ contain the forward body velocities with $v_y\in I_y$ and $\|v\|\in\{\|w\|:w\in W\}$. With $\mathbb B_\epsilon$ the closed disk of radius $\epsilon$ at zero, the current correction is
+$$
+ \Psi^+=\Psi^-\cap\{\theta:(R(\theta)B)\cap W\ne\varnothing\},\qquad
+ p\in p_m+\mathbb B_{\epsilon_p},\quad r\in[r_m-\epsilon_r,r_m+\epsilon_r].
+$$
+Propagate $\Psi$ by $\dot\psi\in r_m+[-\epsilon_r,\epsilon_r]$. Then $d_\psi=\sup_{\Psi} |\operatorname{wrap}(\theta-\hat\psi)|$. For $d_m=\sup_{v\in B}\|v-v_m\|$ and admissible body speed at most $V_E^+$, skew symmetry of $J$ gives
+$$
+ D^+\|v-\hat v\|\le-k_v\|v-\hat v\|+\epsilon_a+\epsilon_r V_E^++k_v d_m .
+$$
+Integrating this scalar inequality bounds $v-\hat v$. Intersect the resulting ball with $B$ and $R(-\Psi)W$ (the union over $\Psi$). Denote the resulting ego enclosure, including the position disk, by $E_t$. These simultaneous inclusions follow from the sensor and motion premises; boundedness of the coupled errors need not be inferred from the poles of $F$ alone.
+
+The shared uncertainty in absolute pose has a special role. For each physical member, map a world point $P$ into axes anchored on its current ego pose by
+$$
+ P^\sharp=\hat p+R(\hat\psi-\psi)(P-p).
+$$
+Then the ego position and yaw in these axes are exactly $(\hat p,\hat\psi)$ and the target reference point is $\hat p+R(\hat\psi)\rho$. Thus one radar disk suffices for current relative position, even with completely unknown absolute heading. On changing the anchor, its rotation depends on $\int r$ and its translation on $\int R(\psi)v$; their **incremental** errors must be transported with the target. Body velocity and yaw-rate errors survive the change of axes and enter both future ego motion and relative tracking. Path tracking retains the absolute ego estimate.
+
 ### A position innovation for the NRMM
 
-Let $X=(\rho,q,s_B)$ in ego axes as in (2), and write $\phi(q,s_B)=-\Omega^2q+3A\Omega Jq/\|q\|$. Let $\hat v,\hat r$ be available ego body-velocity and yaw-rate estimates. With $d=y_\rho-\hat\eta_\rho-\hat\rho$ and $\nabla_{\hat r}=\tfrac{d}{dt}+\hat rJ$, choose a bandwidth $\omega>0$ and a shape $\ell$ such that $s^3+\ell_1s^2+\ell_2s+\ell_3$ is Hurwitz. The point observer is
+Let $X=(\rho,q,s_B)$ in ego axes as in (2), and write $\phi(q,s_B)=-\Omega^2q+3A\Omega Jq/\|q\|$. Use the ego observer outputs $\hat v,\hat r$ above. With $d=y_\rho-\hat\eta_\rho-\hat\rho$ and $\nabla_{\hat r}=\tfrac{d}{dt}+\hat rJ$, choose a bandwidth $\omega>0$ and a shape $\ell$ such that $s^3+\ell_1s^2+\ell_2s+\ell_3$ is Hurwitz. The point observer is
 $$
 \begin{aligned}
 \nabla_{\hat r}\hat\rho&=\hat q-\hat v+\omega\ell_1d,\\
@@ -137,13 +183,13 @@ $$
 \|e^{(i)}(t)\|&\le \omega^{i-1}\sqrt{(P^{-1})_{ii}}\,R(t),\quad i=1,2,3 .
 \end{aligned}\tag{2c}
 $$
-The last line is the support of the ellipsoid projected on each planar block. For bounded forcing its ultimate scaled radius is at most $\sup b/\lambda$; the initial transient matters from the instant of admission. This is a conditional target error bound. The ego errors must have their own valid bounds. If an orbit reaches its absorbing stop, (1) preserves its pose. A moving-arc error bound cannot be carried across the acceleration reset without enclosing the stopped image.
+The last line is the support of the ellipsoid projected on each planar block. For bounded forcing its ultimate scaled radius is at most $\sup b/\lambda$; the initial transient matters from the instant of admission. This is a conditional target error bound. The ego velocity and rate radii come from $E_t$. If an orbit reaches its absorbing stop, (1) preserves its pose. A moving-arc error bound cannot be carried across the acceleration reset without enclosing the stopped image.
 
 ### From the observer error to the safety information set
 
 Let $\Theta_t$ be the current joint state enclosure and $\Phi^u_h$ the flow of both vehicles under a common input, with persistent quantities carried as states. For the current output $y$, define
 $$
- C(y,\hat X,R)=\left\{z:\ y-H(z,u^-)\in\mathcal N,\quad
+ C(y,\hat X,R)=\left\{z:\ x_{E,z}\in E_t,\quad y-H(z,u^-)\in\mathcal N,\quad
           \|(S\otimes I_2)(X_z-\hat X)\|_M\le R\right\}.
 $$
 Apply the observer inequality only on its moving domain. Include the absorbing image if a stop is possible. The correction acts in **current physical coordinates**:

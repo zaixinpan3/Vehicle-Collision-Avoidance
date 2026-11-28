@@ -109,6 +109,11 @@ classdef terminalSafeSet
             end
         end
 
+        function value=velocitySupport(sector,n)
+            projection=localSectorCosine(n,sector);
+            value=max(sector.minimum*projection,sector.maximum*projection);
+        end
+
         function sector=velocitySector(minimum,maximum,course,halfWidth)
             % Extreme velocities and face normals of the convex hull of the
             % continuous radial sector. Its outer circular arc is exact.
@@ -421,8 +426,7 @@ function projection=localSectorCosine(normals,sector)
 end
 
 function opening=localSectorOpening(normals,velocity,sector)
-    projection=localSectorCosine(normals,sector);
-    support=max(sector.minimum*projection,sector.maximum*projection);
+    support=terminalSafeSet.velocitySupport(sector,normals);
     opening=velocity.'*normals-support;
 end
 

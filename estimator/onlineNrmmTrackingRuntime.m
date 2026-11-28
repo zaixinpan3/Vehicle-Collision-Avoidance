@@ -31,6 +31,8 @@ function varargout = onlineNrmmTrackingRuntime(action, varargin)
             "action must be 'initialize', 'step', 'sample', 'output', 'measurement', 'resetTarget', 'prepareTarget', or 'targetPoint'.");
     end
     switch action
+        case "egosample"
+            [varargout{1},varargout{2}]=localEgoSample(varargin{:});
         case "preparetarget"
             varargout{1}=localPointDesign(varargin{:},true);
         case "targetdesign"
@@ -62,6 +64,39 @@ function varargout = onlineNrmmTrackingRuntime(action, varargin)
             error("onlineNrmmTrackingRuntime:invalidAction", ...
                 "action must be 'initialize', 'step', 'sample', 'output', 'measurement', 'resetTarget', 'prepareTarget', or 'targetPoint'.");
     end
+end
+
+function [runtime,output]=localEgoSample(runtime,y,input,member,cfg)
+% Update the same GNSS/IMU observer used by the standalone estimator.
+    bias=member.sensorBias;
+    position=y.position-bias(1:2);
+    if isempty(runtime)
+        persistent key settings design
+        calibration={cfg.vehicle,cfg.tire,cfg.model,cfg.target,cfg.outputFeedback.noiseBounds, ...
+            cfg.outputFeedback.sensorPeriod,cfg.collision.encounterRangeMeters};
+        if ~isequaln(key,calibration)
+            integration=estimatorConfigurationFromController(estimatorControllerIntegrationConfig(),cfg);
+            settings=integration.observer;
+            settings.runtime.samplePeriod=cfg.outputFeedback.sensorPeriod;
+            bounds=cfg.outputFeedback.noiseBounds;
+            settings.measurement.gps.positionNoiseMaximum=bounds(1);
+            settings.measurement.imu.noiseMaximum=bounds(2);
+            settings.measurement.gyroscope.noiseMaximum=bounds(3);
+            settings.measurement.radar.noiseMaximum=bounds(4);
+            design=synthesizeNrmmObserverGains(settings);
+            key=calibration;
+        end
+        options=struct('initialTime',y.time,'egoInitialPosition',position, ...
+            'egoInitialYaw',member.ego(3),'egoInitialBodyVelocity',member.ego(4:5), ...
+            'targetInitialState',zeros(6,1));
+        runtime=localInitialize(settings,options,design);
+    end
+    frame=struct('time',y.time,'xGps',position(1),'yGps',position(2), ...
+        'longitudinalAcceleration',y.acceleration(1)-bias(3), ...
+        'lateralAcceleration',y.acceleration(2)-bias(4),'yawRateMeasured',y.yawRate-bias(5), ...
+        'heldSteeringAngle',input(1),'heldBrakingRatio',input(2), ...
+        'radarRelativePosition',[NaN;NaN],'radarDetectionAvailable',false);
+    [runtime,output]=localStep(runtime,frame,true);
 end
 
 function [design,kernelDesign,settings,boundDesign,integrator]=localPointDesign(cfg,prepare)

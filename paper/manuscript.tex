@@ -335,7 +335,7 @@ ego motion, so each orbit estimate must retain the ego trajectory that
 produced it.
 
 \section{Observer Design}\label{sec:estimator}
-\subsection{High-Gain Target Observer}
+\subsection{Ego-State Observer}
 During an in-range encounter the ego sensors and radar provide
 \begin{equation}\label{eq:outputs}
 \begin{aligned}
@@ -347,12 +347,66 @@ During an in-range encounter the ego sensors and radar provide
 \end{equation}
 where $\eta$ is persistent bias and $n$ belongs to the prescribed
 joint error family. Evaluate the acceleration under the applied input.
+Let $\vct w_E=\mtx R_E\vct v$. After bias compensation denote the
+three ego outputs by $\vct p_m,\vct a_m,r_m$ and their error radii by
+$\epsilon_p,\epsilon_a,\epsilon_r$. Since $\dot{\vct w}_E=\mtx R_E\vct a^B$,
+the position innovation supplies a velocity estimate:
+\begin{equation}\label{eq:ego-velocity}
+ \dot{\vct z}=\hat{\vct w}_E+k_1(\vct p_m-\vct z),\qquad
+ \dot{\hat{\vct w}}_E=\hat{\mtx R}_E\vct a_m+k_2(\vct p_m-\vct z).
+\end{equation}
+Let $U=\|\hat{\vct w}_E\|$. The measured lateral force balance under
+the applied command restricts $v_y$ to an interval $I_y$. With its
+center $l$ and the admissible sideslip bound $b<\pi/2$, define
+\begin{align*}
+ \vct v_m&=(\sqrt{\max(U^2-l^2,U^2\cos^2 b)},l)^\top,\\
+ \vct c&=(\vct v_m^\top\hat{\vct w}_E,\det(\vct v_m,\hat{\vct w}_E))^\top/
+          (\|\vct v_m\|U+s_0^2),\qquad s_0>0 .
+\end{align*}
+The argument of $\vct c$ gives course minus body sideslip whenever
+both directions are defined. With positive gains, the correction is
+\begin{equation}\label{eq:ego-observer}
+\begin{aligned}
+ \dot{\hat\psi}_E&=r_m+k_\psi(\mtx J e(\hat\psi_E))^\top\vct c,\qquad \hat r=r_m,\\
+ \dot{\hat{\vct v}}&=\vct a_m-r_m\mtx J\hat{\vct v}
+                         +k_v(\vct v_m-\hat{\vct v}),\\
+ \dot{\hat{\vct p}}_E&=\hat{\vct w}_E+k_p(\vct p_m-\hat{\vct p}_E).
+\end{aligned}
+\end{equation}
+For $\vct e_E=(\vct p_E-\vct z,\vct w_E-\hat{\vct w}_E)$, subtraction gives
+\begin{align*}
+ \dot{\vct e}_E&=(F\otimes I_2)\vct e_E+
+ \binom{-k_1\vct n_p}{-k_2\vct n_p+\vct d_a},\\
+ F&=\begin{bmatrix}-k_1&1\\-k_2&0\end{bmatrix},\qquad
+ \vct n_p=\vct p_m-\vct p_E,\\
+ \|\vct d_a\|&\le\epsilon_a+2\|\vct a_m\|\sin(d_\psi/2).
+\end{align*}
+Here $d_\psi$ bounds the circular heading error. The forced linear
+flow yields a velocity disk $W$. Let $B$ contain forward body velocities
+with $v_y\in I_y$ and speed compatible with $W$. Propagate heading
+with $r_m\pm\epsilon_r$, then intersect it with
+$\{\theta:\mtx R(\theta)B\cap W\ne\varnothing\}$. Its angular radius
+about $\hat\psi_E$ gives $d_\psi$. For $d_m=\sup_{v\in B}\|v-\vct v_m\|$
+and ego speed bound $V_E^+$, skew symmetry in \eqref{eq:ego-observer} gives
+\begin{equation*}
+ D^+\|\vct v-\hat{\vct v}\|\le-k_v\|\vct v-\hat{\vct v}\|
+       +\epsilon_a+\epsilon_r V_E^++k_v d_m .
+\end{equation*}
+These bounds, the GNSS position disk, and the gyro interval define
+the current ego enclosure $E_t$. At initialization, heading and
+velocity require priors that cover the admissible motion. In the common
+axes $P^\sharp=\hat{\vct p}_E+\mtx R(\hat\psi_E-\psi_E)(P-\vct p_E)$,
+the radar disk is centered at $\hat{\vct p}_E+\hat{\mtx R}_E\vct y_\rho$
+after bias compensation. Common pose cancels. Transport to a new
+anchor retains the errors in ego displacement and yaw increment.
+
+\subsection{High-Gain Target Observer}
 Write $\vct X=(\vct\rho,\vct w,\vct f)$ and denote the last right-hand
 side of \eqref{eq:nrmm} by $\phi(\vct w,\vct f)$. The radar measures
 the first block of this chain.
 
 \begin{definition}[High-gain NRMM observer]\label{def:observer}
-Let $\hat{\vct v},\hat r$ be the available ego velocity and yaw rate,
+Use $\hat{\vct v},\hat r$ from \eqref{eq:ego-observer},
 and let $\vct d=\vct y_\rho-\hat{\vct\eta}_\rho-\hat{\vct\rho}$.
 Choose $\omega>0$ and $\vct\ell$ such that
 $s^3+\ell_1s^2+\ell_2s+\ell_3$ is Hurwitz. We define
@@ -447,7 +501,7 @@ innovation give
 \begin{equation}\label{eq:observer}
 \begin{aligned}
  \Theta_t &= \Theta_t^-\cap C_t,\\
-  C_t &= \big\{z:\ \vct y(t)-H(z,\vct u^-)\in\mathcal N,\\
+  C_t &= \big\{z:\ x_{E,z}\in E_t,\quad \vct y(t)-H(z,\vct u^-)\in\mathcal N,\\
      &\hspace{4em}\|\vct e_z(t)\|_{\mtx M}\le R(t)\big\},\\
  X_t(h;\vct u)&=\Phi_h^u(\Theta_t),\quad 0\le h\le T .
 \end{aligned}

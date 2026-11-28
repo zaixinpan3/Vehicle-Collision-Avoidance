@@ -6,8 +6,8 @@ function campaign = runJointOutputFeedbackScenario(options)
 % Physical qualification replays a separate truth-based maneuver before the
 % benchmark. RandomSeed governs sensor noise. Only diagnostic fixtures that
 % intentionally exercise invalid scenes should disable RequirePhysicalWitness.
-% The finite initial contract and future noise cases do not cover all bounded
-% uncertainty. Reported checks are empirical, with no deterministic guarantee.
+% The numerical first variation of the estimated ego state omits nonlinear
+% remainders. Reported checks are empirical, with no deterministic guarantee.
     arguments
         options.Scenarios (1,:) string = ["stoppedLead","trafficBrakingLead","trafficHeadOn","trafficCrossing"]
         options.Speeds (1,:) double {mustBePositive,mustBeFinite} = 15
@@ -37,6 +37,8 @@ function campaign = runJointOutputFeedbackScenario(options)
         profile=client.exchange(struct('type',"profile"));
         assert(isscalar(speeds) && profile.cfg.referenceSpeed==speeds, ...
             'runJointOutputFeedbackScenario:profile','Use the cruise speed compiled into this executable.');
+        assert(isfield(profile,'egoObserverFromRawSensors') && profile.egoObserverFromRawSensors, ...
+            'runJointOutputFeedbackScenario:nativeObserver','This executable must support GNSS/IMU ego observation.');
         % JSON null represents unbounded configuration scalars in the build.
         nativeCfg=load(fullfile(fileparts(fileparts(options.ControllerExecutable)),'share','configuration.mat'),'cfg');
         cfg=nativeCfg.cfg;
@@ -74,8 +76,7 @@ function campaign = runJointOutputFeedbackScenario(options)
             reference=road;input=zeros(2,1);time=0;state=[];
             initialClearance=predictiveSafetyGeometry.rectangle(x(1:3), ...
                 [cfg.vehicle.length/2;cfg.vehicle.width/2;cfg.vehicle.rectangleOffset],q(1:3),q(8:11));
-            initial=localInitialContract(x);
-            truth=initial;truth.target=q;
+            truth=localPlant(x);truth.target=q;
             qualification=[];refusalWitness=[];
             if options.RequirePhysicalWitness
                 qualification=bypassFeasibilityBaseline(x,q,road,cfg,HalfWidthMeters=road.scenarioHalfWidthMeters);
@@ -84,7 +85,7 @@ function campaign = runJointOutputFeedbackScenario(options)
 
             stream=RandStream('mt19937ar','Seed',options.RandomSeed);
             sample=localSensor(truth,input,cfg,time,stream,false);
-            block=localSensorBlock(time,input,sample);block.initialHypotheses=initial;
+            block=localSensorBlock(time,input,sample);
             trace=struct([]);failure="";failurePhase="";minimumClearance=Inf;minimumNodeClearance=Inf;failureCallSeconds=0;
             callSeconds=zeros(1,options.Frames);callCount=0;
             if ~admitted
@@ -163,7 +164,7 @@ function campaign = runJointOutputFeedbackScenario(options)
             if ~admitted,outcome="unqualifiedScenario";end
             file=fullfile(options.OutputDirectory,sprintf('%g-%s.json',speed,name));
             result=struct('scenario',name,'referenceSpeedMetersPerSecond',speed, ...
-                'observationModel',"rawSensorEgoConsistencyAndNrmmTargetObserver",'controllerMethod',string(cfg.outputFeedback.method), ...
+                'observationModel',"gnssImuEgoObserverAndNrmmTargetObserver",'controllerMethod',string(cfg.outputFeedback.method), ...
                 'randomSeed',options.RandomSeed, ...
                 'outcome',outcome,'requestedFrames',options.Frames,'executedFrames',numel(trace), ...
                 'simulatedSeconds',time,'failure',failure,'failurePhase',failurePhase, ...
@@ -185,11 +186,10 @@ function campaign = runJointOutputFeedbackScenario(options)
                 'warmupIpoptIterations',startup.ipoptIterations, ...
                 'warmupAvoidanceContinuation',startup.avoidanceContinuation, ...
                 'failureCallSeconds',failureCallSeconds, ...
-                'initialSensorSample',sample,'initialInformationContract',initial, ...
+                'initialSensorSample',sample,'initialInformationContract',struct('source',"GNSS/IMU ego observer with domain prior"), ...
                 'initialPlantState',struct('ego',x,'target',q), ...
                 'physicalWitness',qualification,'physicalWitnessAtRefusal',refusalWitness, ...
-                'initialContractScope',"knownInitialEgo;radarAcquisition;nrmmPointMotion", ...
-                'actualInitialEgoMemberIncluded',true, ...
+                'initialContractScope',"estimatedEgo;radarAcquisition;nrmmPointMotion", ...
                 'actualInitialMemberIncluded',false, ...
                 'experimentOptions',options, ...
                 'robustSafetyCertified',false,'timing',localTiming(callSeconds(1:callCount),cfg.controller.sampleTime), ...
@@ -207,14 +207,14 @@ function campaign = runJointOutputFeedbackScenario(options)
                 1000*result.timing.maximumSeconds,result.timing.deadlineMisses);
         end
     end
-    campaign=struct('scope',"raw-sensor control from one known initial ego state", ...
+    campaign=struct('scope',"raw-sensor control with GNSS/IMU ego state and error observation", ...
         'pipeline',string(cfg.outputFeedback.method),'startupWarmupSeconds',campaignWarmupSeconds,'results',summaries);
     localWriteJson(fullfile(options.OutputDirectory,'campaign.json'),campaign);
 end
 
 function reply=localNativeCall(client,block,road)
     request=struct('type',"step",'block',block);
-    if isfield(block,'initialHypotheses')
+    if block.time==0
         request.type="init";
         if isfield(road,'referenceCurve')
             request.reference=road.referenceCurve;
@@ -243,7 +243,7 @@ function startup=localWarmup(cfg,enabled,targetSpeedMaximum)
     if ~enabled,return;end
     timer=tic;reference=[-100,0;1000,0];
     discardState=onCleanup(@()collisionAvoidanceController("resetNominalTrajectory"));
-    initial=localInitialContract([0;0;0;cfg.referenceSpeed;0;0]);
+    initial=localPlant([0;0;0;cfg.referenceSpeed;0;0]);
     privateTarget=[cfg.collision.encounterRangeMeters/2;cfg.vehicle.width+cfg.target.defaultWidth; ...
         0;0;0;0;cfg.target.rearAxleDistance;cfg.target.defaultLength/2;cfg.target.defaultWidth/2;0;0];
     probeSpeeds=unique([0,min(cfg.referenceSpeed,targetSpeedMaximum)]);
@@ -260,7 +260,7 @@ function startup=localWarmup(cfg,enabled,targetSpeedMaximum)
         end
         stream=RandStream('mt19937ar','Seed',0);
         sample=localSensor(truth,input,cfg,0,stream,false);
-        block=localSensorBlock(0,input,sample);block.initialHypotheses=initial;
+        block=localSensorBlock(0,input,sample);
         prepared=false;continued=false;
         for k=1:count
             if ~prepared
@@ -327,7 +327,7 @@ function timing=localSolverTiming(trace)
     timing.meanUnder100Milliseconds=~isempty(seconds) && mean(seconds)<.1;
 end
 
-function initial=localInitialContract(x)
+function initial=localPlant(x)
     initial=struct('ego',x,'target',[],'parameters',ones(4,1),'sensorBias',zeros(7,1));
 end
 
@@ -340,7 +340,7 @@ function estimate=localTargetEstimate(state)
     if isempty(state.hypotheses),return;end
     item=state.hypotheses(1);
     if isempty(item.target),return;end
-    estimate=struct('state',item.target,'member',1,'lastReturn',item.targetObserver.lastReturn, ...
+    estimate=struct('state',item.target,'coordinateFrame',"current ego pose placed at its estimate",'member',1,'lastReturn',item.targetObserver.lastReturn, ...
         'detections',item.targetObserver.detections,'motionInitialized',item.targetObserver.initialized, ...
         'restCompatible',item.targetObserver.restCompatible);
     if item.targetObserver.initialized && ~isempty(item.targetObserver.motionBounds)
