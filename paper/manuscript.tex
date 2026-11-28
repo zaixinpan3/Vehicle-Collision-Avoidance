@@ -393,12 +393,48 @@ and ego speed bound $V_E^+$, skew symmetry in \eqref{eq:ego-observer} gives
        +\epsilon_a+\epsilon_r V_E^++k_v d_m .
 \end{equation*}
 These bounds, the GNSS position disk, and the gyro interval define
-the current ego enclosure $E_t$. Assume $x_E(t_0)=x_E^0$ is known.
-Set $E_{t_0}=\{x_E^0\}$, $\hat x_E(t_0)=x_E^0$,
+the sensor enclosure $E_t^s$. Assume $x_E(t_0)=x_E^0$ is known.
+Set $E_{t_0}^s=\{x_E^0\}$, $\hat x_E(t_0)=x_E^0$,
 $\vct z(t_0)=\vct p_E(t_0)$, and
 $\hat{\vct w}_E(t_0)=\mtx R_E(t_0)\vct v(t_0)$.
 For $t>t_0$, the sensor errors drive the enclosure from this singleton
-and the gyro supplies $\hat r$. In the common
+and the gyro supplies $\hat r$.
+
+The longitudinal velocity admits a further constraint. Let $L=l_f+l_r$,
+$a_x=\dot v_x-rv_y$ and $a_y=\dot v_y+rv_x$. Resolving the front
+force $(X_f,Y_f)^\top=\mtx R(\delta)\vct F_f$ gives
+\begin{equation*}
+ Y_f=\frac{ml_ra_y+I_z\dot r}{L},\qquad
+ X_f=F_{xf}\sec\delta-Y_f\tan\delta .
+\end{equation*}
+For $|\delta|<\pi/2$, set $k=\tan\delta$ and
+\begin{equation*}
+ Z=\frac{l_r}{L}v_y+\frac{I_z}{mL}r,\qquad S_k=v_x+kZ .
+\end{equation*}
+Substitution in $m a_x=X_f+F_{xr}-F_d$ eliminates both lateral
+tire forces from the scalar balance
+\begin{equation}\label{eq:longitudinal-balance}
+\begin{aligned}
+ \mathrm d S_k &= f_\parallel\,\mathrm dt+Z\,\mathrm dk,\\
+ f_\parallel&=\frac{b(K_f\sec\delta+K_r)-F_d(v_x)}{m}
+      + r\!\left(v_y-\frac{l_r}{L}k v_x\right).
+\end{aligned}
+\end{equation}
+At straight steering $S_0=v_x$. For two motions under the same input,
+monotonicity of $F_d$ then gives
+\begin{equation*}
+ D^+|\Delta v_x|\le |b|\,|\Delta(K_f+K_r)|/m+|\Delta(rv_y)| .
+\end{equation*}
+Starting at the known initial value, bound the integral of
+$f_\parallel+Z\dot k$ on each smooth steering arc. A steering jump adds
+$(k^+-k^-)Z$ at the same physical state. The resulting interval,
+intersected with the current range $S_k(E_t^s)$, contains the true
+$S_k$ by \eqref{eq:longitudinal-balance}. Calling it $I_S(t)$ yields
+\begin{equation*}
+ E_t=E_t^s\cap\{x:S_k(x)\in I_S(t)\}.
+\end{equation*}
+Only one scalar interval is transported, and its dynamics are
+independent of absolute heading. In the common
 axes $P^\sharp=\hat{\vct p}_E+\mtx R(\hat\psi_E-\psi_E)(P-\vct p_E)$,
 the radar disk is centered at $\hat{\vct p}_E+\hat{\mtx R}_E\vct y_\rho$
 after bias compensation. Common pose cancels. Transport to a new

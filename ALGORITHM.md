@@ -139,7 +139,40 @@ Propagate $\Psi$ by $\dot\psi\in r_m+[-\epsilon_r,\epsilon_r]$. Then $d_\psi=\su
 $$
  D^+\|v-\hat v\|\le-k_v\|v-\hat v\|+\epsilon_a+\epsilon_r V_E^++k_v d_m .
 $$
-Integrating this scalar inequality bounds $v-\hat v$. Intersect the resulting ball with $B$ and $R(-\Psi)W$ (the union over $\Psi$). Denote the resulting ego enclosure, including the position disk, by $E_t$. These simultaneous inclusions follow from the sensor and motion premises; boundedness of the coupled errors need not be inferred from the poles of $F$ alone.
+Integrating this scalar inequality bounds $v-\hat v$. Intersect the resulting ball with $B$ and $R(-\Psi)W$ (the union over $\Psi$). Denote the resulting sensor enclosure, including the position disk, by $E_t^{s}$. These simultaneous inclusions follow from the sensor and motion premises; boundedness of the coupled errors need not be inferred from the poles of $F$ alone.
+
+### A longitudinal velocity constraint from force and moment balance
+
+Let $a_x=\dot v_x-rv_y$, $a_y=\dot v_y+rv_x$ and $L=l_f+l_r$. The lateral and yaw balances determine the front axle's body-frame lateral force $Y_f$. Rotation through $\delta$ then determines its longitudinal force $X_f$:
+$$
+ Y_f=\frac{ml_r a_y+I_z\dot r}{L},\qquad
+ X_f=F_{xf}\sec\delta-Y_f\tan\delta .
+$$
+On the rolling domain with $|\delta|<\pi/2$, write $k=\tan\delta$ and define
+$$
+ Z=\frac{l_r}{L}v_y+\frac{I_z}{mL}r,\qquad
+ S_k=v_x+kZ.
+$$
+Substituting the two force identities into $m a_x=X_f+F_{xr}-F_d$ gives
+$$
+ \mathrm d S_k = f_\parallel(x,u,\vartheta)\,\mathrm dt+ Z\,\mathrm dk,\qquad
+ f_\parallel=\frac{b(K_f\sec\delta+K_r)-F_d(v_x)}{m}
+       +r\!\left(v_y-\frac{l_r}{L}k v_x\right).
+$$
+Here $K_f,K_r$ denote the axle force scales of the rolling model. Both lateral tire forces cancel identically, including at saturation. For independent lateral-force columns, cancellation of the rear force fixes the ratio of the $v_y$ and $r$ coefficients, and the front lateral force fixes their scale once the $v_x$ coefficient is one. At zero steering $S_0=v_x$. For piecewise smooth steering the last differential is $Z\dot k\,\mathrm dt$ on smooth arcs and the exact coordinate change $S_{k^+}=S_{k^-}+(k^+-k^-)Z$ at a jump. The physical velocity is continuous there.
+
+Start $I_S(t_0)=\{S_{k(t_0)}(x_E^0)\}$. On each smooth arc take lower and upper integrals of $f_\parallel+Z\dot k$ over enclosing state and parameter ranges, starting from the corresponding endpoints of $I_S$. At a steering jump add the interval $(k^+-k^-)Z(E_{t^-}^{s})$, where an interval image denotes its closed hull. Intersect the propagated interval with the current image $S_k(E_t^{s})$. The resulting correction is the single strip
+$$
+ E_t=E_t^{s}\cap\{x:S_k(x)\in I_S(t)\},\qquad
+ v_x\in\operatorname{proj}_{v_x} E_t^{s}\ \cap\ \bigl(I_S(t)-kZ(E_t^{s})\bigr).
+$$
+Indeed, the true $S_k$ follows the differential identity and obeys the jump law, so both the propagation and every measurement intersection contain it. The second interval inclusion follows by solving $v_x=S_k-kZ$. This transports one scalar interval, independently of absolute heading and the target state. The target observer and predictive controller receive the corrected ego enclosure.
+
+At straight steering, compare two admissible motions with the same input and write $\Delta$ for their difference. Since $F_d$ is nondecreasing on the forward domain, subtraction gives
+$$
+ D^+|\Delta v_x|\le \frac{|b|}{m}|\Delta(K_f+K_r)|+|\Delta(rv_y)|.
+$$
+In straight motion with $r=0$, identical initial speed and total longitudinal force scale imply identical longitudinal speed for the entire arc, even if the lateral stiffnesses or absolute headings differ.
 
 The shared uncertainty in absolute pose has a special role. For each physical member, map a world point $P$ into axes anchored on its current ego pose by
 $$

@@ -75,7 +75,7 @@ function [runtime,output]=localEgoSample(runtime,y,input,member,cfg,knownInitial
     position=y.position-bias(1:2);
     if isempty(runtime)
         persistent key settings design
-        calibration={cfg.vehicle,cfg.tire,cfg.model,cfg.target,cfg.outputFeedback.noiseBounds, ...
+        calibration={cfg.vehicle,cfg.tire,cfg.model,cfg.roadLoad,cfg.target,cfg.outputFeedback.noiseBounds, ...
             cfg.outputFeedback.sensorPeriod,cfg.collision.encounterRangeMeters};
         if ~isequaln(key,calibration)
             integration=estimatorConfigurationFromController(estimatorControllerIntegrationConfig(),cfg);
@@ -106,6 +106,71 @@ function [runtime,output]=localEgoSample(runtime,y,input,member,cfg,knownInitial
         'heldSteeringAngle',input(1),'heldBrakingRatio',input(2), ...
         'radarRelativePosition',[NaN;NaN],'radarDetectionAvailable',false);
     [runtime,output]=localStep(runtime,frame,true,knownInitialEgo);
+    % input was applied on the interval ending at y.time. A command chosen
+    % after this reading must not enter its correction.
+    prior=[];
+    if isfield(runtime,'rollingMomentum'),prior=runtime.rollingMomentum;end
+    [runtime.rollingMomentum,output]=localRollingMomentum(prior,output,input,cfg, ...
+        runtime.positionErrorBound.holdBounds,runtime.observerDesign.egoModel.parameterUncertainty);
+end
+
+function [next,output]=localRollingMomentum(prior,output,input,cfg,holdBounds,spread)
+    % S = vx + tan(delta)*Z, Z = (lr*vy + Iz*r/m)/L. Eliminating the two
+    % lateral axle forces leaves drive, road load and a rotating-frame term.
+    vehicle=cfg.vehicle;
+    weights=[vehicle.lr,vehicle.Iz/vehicle.m]/(vehicle.lf+vehicle.lr);
+    velocity=[output.egoBodyVelocity;output.egoYawRate];
+    box=velocity+output.controllerStateErrorBound(4:6)*[-1,1];
+    tangent=tan(input(1));
+    next=struct('time',output.stateTime,'body',box,'tangent',0,'momentum',box(1,:));
+    if isempty(prior) || ~output.controllerErrorBound.available || ...
+            any(~isfinite(prior.body),'all') || abs(input(1))>=pi/2
+        return
+    end
+    dt=next.time-prior.time;
+    yawSlab=prior.body(3,:)+dt*holdBounds.yawAcceleration*[-1,1];
+    speedMax=norm(max(abs(prior.body(1:2,:)),[],2))+dt*holdBounds.acceleration;
+    drift=dt*(holdBounds.acceleration+max(abs(yawSlab))*speedMax);
+    % First exit argument on the rolling branch. Outside it the original
+    % sensor enclosure is retained and seeds the next coordinate change.
+    if prior.body(1,1)-drift<=max([cfg.model.kinematicSpeedRange(2), ...
+            cfg.model.scheduleSpeedFloor,.2*cfg.model.brakeHoldSpeed])
+        return
+    end
+    slab=prior.body(1:2,:)+drift*[-1,1];
+    tire=nonlinearBicycleModel.tireParameters(cfg);
+    drive=input(2)*([1/cos(input(1)),1]*tire.longitudinalForceScale)/vehicle.m;
+    load=nonlinearBicycleModel.roadLoad(slab(1,:),cfg)/vehicle.m;
+    crossSpeed=slab(2,:)+sort(-weights(1)*tangent*slab(1,:));
+    products=yawSlab.'*crossSpeed;
+    rate=drive+abs(drive)*spread*[-1,1]-fliplr(load)+[min(products(:)),max(products(:))];
+    % Re-express the previous interval in the newly applied steering angle
+    % exactly once. At constant steering the coordinate shift is zero.
+    start=prior.momentum+sort((tangent-prior.tangent)*(weights*prior.body(2:3,:)));
+    predicted=start+dt*rate;
+    offset=sort(tangent*(weights*box(2:3,:)));
+    measured=box(1,:)+offset;
+    guard=64*eps(max([1,abs(predicted),abs(measured)]));
+    next.tangent=tangent;
+    next.momentum=[max(predicted(1)-guard,measured(1)),min(predicted(2)+guard,measured(2))];
+    assert(next.momentum(1)<=next.momentum(2),'onlineNrmmTrackingRuntime:inconsistentMomentum', ...
+        'The applied-input momentum and sensor enclosures are disjoint.');
+    next.body(1,:)=[max(box(1,1),next.momentum(1)-offset(2)-guard), ...
+                    min(box(1,2),next.momentum(2)-offset(1)+guard)];
+    radius=max(abs(next.body(1,:)-velocity(1)));
+    output.controllerStateErrorBound(4)=radius;
+    output.controllerErrorBound.bounds(4)=radius;
+    output.egoBodyVelocityErrorBound=min(output.egoBodyVelocityErrorBound, ...
+        hypot(radius,output.controllerStateErrorBound(5)));
+    if isfield(output.controllerErrorBound,'generator')
+        G=output.controllerErrorBound.generator;
+        if sum(abs(G(4,:)))>radius
+            % Preserve the projection of the old joint set on the other
+            % rows. The intersected longitudinal interval has its own column.
+            G(4,:)=0;G(4,end+1)=radius;
+            output.controllerErrorBound.generator=G;
+        end
+    end
 end
 
 function [design,kernelDesign,settings,boundDesign,integrator]=localPointDesign(cfg,prepare)

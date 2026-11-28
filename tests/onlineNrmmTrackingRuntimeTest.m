@@ -21,6 +21,57 @@ classdef onlineNrmmTrackingRuntimeTest < matlab.unittest.TestCase
 
 
     methods (Test)
+        function longitudinalBalanceHoldsAcrossTireSaturation(testCase)
+            cfg=localPointTestConfiguration();vehicle=cfg.vehicle;
+            axle=nonlinearBicycleModel.tireParameters(cfg).longitudinalForceScale;
+            weights=[vehicle.lr,vehicle.Iz/vehicle.m]/(vehicle.lf+vehicle.lr);
+            for lateral=[-2,.1,1.5]
+                x=[10;-1;.8;15;lateral;.17];
+                for steering=[-.3,0,.28]
+                    for braking=[-1,-.4,.25]
+                        u=[steering;braking];dx=nonlinearBicycleModel.derivative(x,u,cfg);
+                        k=tan(steering);
+                        expected=(braking*([1/cos(steering),1]*axle) ...
+                            -nonlinearBicycleModel.roadLoad(x(4),cfg))/vehicle.m ...
+                            +x(6)*(x(5)-k*weights(1)*x(4));
+                        testCase.verifyEqual(dx(4)+k*weights*dx(5:6),expected,AbsTol=2e-13);
+                    end
+                end
+            end
+        end
+
+        function appliedCommandsEncloseSpeedAcrossSteeringChanges(testCase)
+            cfg=localPointTestConfiguration();physical=cfg;
+            physical.tire.frictionCoefficient=cfg.tire.frictionCoefficient.*[1.04;.96];
+            physical.tire.corneringStiffness=cfg.tire.corneringStiffness.*[.96;1.04];
+            x=[2;3;.08;15;.02;.01];dt=cfg.outputFeedback.sensorPeriod;
+            member=struct('ego',x,'sensorBias',zeros(7,1));runtime=[];
+            inputs=[0,.015,-.07,.04,0;.01,.1,-.8,-.2,.15];
+            for j=1:17
+                u=inputs(:,1+ceil((j-1)/4));time=(j-1)*dt;initial=[];
+                if j==1
+                    initial=x;
+                else
+                    [~,trajectory]=ode45(@(~,v)nonlinearBicycleModel.derivative(v,u,physical), ...
+                        [0,dt],x,odeset('RelTol',1e-10,'AbsTol',1e-12));
+                    x=trajectory(end,:).';
+                end
+                dx=nonlinearBicycleModel.derivative(x,u,physical);
+                sample=struct('time',time,'position',x(1:2)+.01*[sin(j);cos(j)], ...
+                    'acceleration',dx(4:5)+x(6)*[-x(5);x(4)]+.01*[cos(j);sin(j)], ...
+                    'yawRate',x(6)+.0004*cos(j));
+                [runtime,out]=onlineNrmmTrackingRuntime("egoSample",runtime,sample,u,member,cfg,initial);
+                testCase.assertTrue(out.controllerErrorBound.available);
+                error=abs(x(4)-out.egoBodyVelocity(1));
+                radius=out.controllerStateErrorBound(4);
+                testCase.verifyLessThanOrEqual(error,radius+1e-10);
+                testCase.verifyEqual(out.controllerErrorBound.bounds(4),radius);
+                if j==5
+                    testCase.verifyLessThan(radius,out.inertialVelocityEstimateErrorBound/2);
+                end
+            end
+        end
+
         function noisyTurningReturnsResolveBrakingBeforeHalfASecond(testCase)
             cfg=localPointTestConfiguration();
             target=[7;3;.35;12;-4;.005;1.6;2.4;.95;0;0];
