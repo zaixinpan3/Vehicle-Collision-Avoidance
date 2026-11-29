@@ -896,6 +896,7 @@ function [result,info] = localCondensedSolve(request,cfg,hypotheses,conditioning
                 'Current node clearance %.9g m requires deficit %.9g m with remaining budget %.9g m.',rootGap,lossFloor,priorCap);
         end
     end
+    inheritedContact=false;fieldPending=false;fieldTried=false;
     if inherit && ~firstEncounter
         suffix=prior.fineControls(:,2:end);
         extra=count-size(suffix,2);
@@ -929,7 +930,8 @@ function [result,info] = localCondensedSolve(request,cfg,hypotheses,conditioning
                 clockCheck=[];
                 if compare && bestLoss<=lossFloor+slackRoundoff,clockCheck=@checkClock;end
                 [shifted,reused]=localCompactShiftedCache(prior,hypotheses,conditioning,inherited,kernel,cfg,clockCheck);
-                selected=validatePlan(inherited,shifted,clockCheck);
+                [selected,peak]=validatePlan(inherited,shifted,clockCheck);
+                inheritedContact=peak>=cfg.outputFeedback.clearanceMeters && peak>0;
                 if selected
                     retained=true;inheritedReusedHolds=reused;
                     initializationSource="shiftedMovingTerminalLaw";
@@ -1021,6 +1023,24 @@ function [result,info] = localCondensedSolve(request,cfg,hypotheses,conditioning
                 if bestLoss>lossFloor+slackRoundoff || (preparing && seekZero)
                     solveIpopt(start);
                 end
+                if fieldPending && bestLoss>lossFloor+slackRoundoff && toc(timer)<deadline
+                    % Preserve the numerical family centered on the shifted
+                    % plan. Project one current field rollout into that same
+                    % family after the inherited search stops making progress.
+                    fieldTried=true;
+                    [~,field]=localCompactSeed(item,previous,holds,lane,cfg,window.avoidanceSteps);
+                    seedCount=1;
+                    correction=(model.map\(field-guideInputs).').';correction=correction(:);
+                    anchor=controls(:);
+                    slope=[a*correction;correction;-correction];
+                    room=[b-a*anchor;upper-anchor;anchor-lower];
+                    growing=slope>0;
+                    fraction=min([1;max(0,room(growing))./slope(growing)]);
+                    trial=anchor+fraction*correction;
+                    if any(trial~=anchor)
+                        solveIpopt(trial);
+                    end
+                end
                 if restartPending && bestLoss>lossFloor+slackRoundoff && toc(timer)<deadline
                     rebalance=true;
                     solveIpopt(start);
@@ -1102,12 +1122,12 @@ function [result,info] = localCondensedSolve(request,cfg,hypotheses,conditioning
     prediction=struct('metadata',info,'scenarios',{traces},'memory',zeros(0,1),'information',hypotheses);
     result=struct('command',command,'inputs',best,'prediction',prediction,'state',state);
 
-    function selected=validatePlan(inputs,flows,clockCheck)
+    function [selected,peak]=validatePlan(inputs,flows,clockCheck)
         if nargin<3,clockCheck=[];end
         clock=tic;
         [valid,checked,maximum,~,slacks]=localCompactValidate(inputs,hypotheses,previous,kernel,cfg,true,flows,clockCheck);
         validationSeconds=validationSeconds+toc(clock);
-        selected=false;
+        selected=false;peak=max(slacks);
         loss=sum(slacks);
         if ~valid || loss>bestLoss || loss>priorCap+slackRoundoff,return;end
         if ~isempty(best) && loss==bestLoss
@@ -1184,7 +1204,8 @@ function [result,info] = localCondensedSolve(request,cfg,hypotheses,conditioning
                 end
             end
             active=seed.stage>0;
-            monitorProgress=~preparing && ~reducedSearch && ~rebalance && any(active) && any(seed.terminal>tolerance);
+            monitorProgress=~preparing && ~reducedSearch && ~rebalance && any(active) && ...
+                (any(seed.terminal>tolerance) || (inheritedContact && ~fieldTried));
             previousResidual=Inf;slowSteps=0;
             if rebalance
                 % Equilibrate the active residual Jacobian at the original guide.
@@ -1298,7 +1319,12 @@ function [result,info] = localCondensedSolve(request,cfg,hypotheses,conditioning
             if bestResidual>=0.9*previousResidual,slowSteps=slowSteps+1;else,slowSteps=0;end
             previousResidual=bestResidual;
             if slowSteps>=2
-                restartPending=true;stop=1;return
+                if inheritedContact && ~fieldTried
+                    fieldPending=true;
+                else
+                    restartPending=true;
+                end
+                stop=1;return
             end
         end
         knots=full(args{1}).*controlScale;

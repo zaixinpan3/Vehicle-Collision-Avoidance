@@ -635,6 +635,22 @@ classdef compactPredictiveControlTest < matlab.unittest.TestCase
             testCase.verifyTrue(step.deficitDescentMet && step.terminalSetEnforced);
             testCase.verifyFalse(data.nodeCollisionDetected || data.sampledCollisionDetected);
         end
+        function aStalledLeadAvoidanceSearchRetainsAFeasibleContinuation(testCase)
+            folder=testCase.applyFixture(matlab.unittest.fixtures.TemporaryFolderFixture());
+            cfg=collisionAvoidanceControllerConfig();
+            cfg.target.observerDomain=collisionThreatContract(strings(1,0),[8,15,20], ...
+                WindowSeconds=20,ControllerConfiguration=cfg);
+            run=runJointOutputFeedbackScenario(Scenarios="trafficBrakingLead",Speeds=15,Frames=40, ...
+                ControllerConfiguration=cfg,RandomSeed=20261107,OutputDirectory=string(folder.Folder));
+            testCase.assertEqual(run.results.outcome,"completed");
+            data=jsondecode(fileread(run.results.source));
+            frames=[data.trace.metadata];active=frames([frames.collisionTargetActive]);
+            testCase.assertNotEmpty(active);
+            testCase.verifyTrue(all([active.deficitDescentMet] & [active.terminalSetEnforced]));
+            testCase.verifyLessThanOrEqual(max([active.initializationTrajectoryCount]),1);
+            testCase.verifyFalse(data.nodeCollisionDetected || data.sampledCollisionDetected);
+        end
+
         function aTireDomainCrossingCanReachZeroDeficitInOneIpoptIteration(testCase)
             folder=testCase.applyFixture(matlab.unittest.fixtures.TemporaryFolderFixture());
             cfg=collisionAvoidanceControllerConfig();
