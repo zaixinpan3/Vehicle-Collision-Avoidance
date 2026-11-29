@@ -81,20 +81,17 @@ instruction; a request for faster execution is not such authorization.
 
 ## Canonical Algorithm Theory
 
-The root `ALGORITHM.md` is the sole maintained specification of the adopted
-algorithm. Update its English, self-contained derivation in the same change
-as any change to the mathematical algorithm, including the observer, its
-uncertainty bounds, the initialization field, the controller, or the conditions
-of a guarantee. Explain the assumptions and derive the affected conclusions.
+The root `ALGORITHM.md` is the sole maintained specification of the core
+theory. Give the self-contained continuous-time derivation from the observer
+ISS bound through joint information consistency, robust rectangle clearance
+and terminal invariance to PCBF deficit decrease and recursive feasibility.
+Update the derivation and the corresponding manuscript theory when a premise,
+definition or conclusion in this chain changes.
 
-Formulate the theory in continuous physical time. The variational problem,
-admissible signals and mathematical optimality conditions belong there.
-Keep discretization, observation schedules, transcription, solvers, tolerances,
-runtime decisions and experimental results in their implementation or research
-locations. Implementation-only changes do not require a theory edit. Point
-readers to this file from module documentation and manuscript guidance.
-Distinguish an ideal continuous-time theorem from guarantees established for
-the executable controller.
+Keep trajectory initialization, enclosure computations, terminal membership
+tests, discretization and solver design with the implementation. Report
+experimental validation separately. Distinguish the assumptions of the
+theorem from the properties established for the executable controller.
 
 ## Literature Sources
 

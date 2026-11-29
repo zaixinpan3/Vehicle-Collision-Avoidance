@@ -6,79 +6,29 @@ A vehicle follows a prescribed path at reference speed $V_{\rm ref}>0$. During a
 
 Write $e(\theta)=(\cos\theta,\sin\theta)^\top$, $J(x,y)=(-y,x)$, $R(\theta)=[e(\theta),Je(\theta)]$ and $[x]_+=\max(x,0)$. Norms are Euclidean. Time is continuous.
 
-### Ego motion
+For the ego vehicle let $x_E=(p,\psi,v,r)$, where $v$ is body velocity and $r$ is yaw rate. Under steering and longitudinal input $u=(\delta,b)$ the rolling single-track model has the form
+$$
+ \dot p=R(\psi)v,\qquad \dot\psi=r,\qquad (\dot v,\dot r)=f^\vartheta(v,r,u).
+$$
+Here $f^\vartheta$ is the nonlinear tire-force field with fixed physical parameters $\vartheta$. Admissible inputs respect the actuator constraints and yield unique trajectories in the physical domain. Any actuator state enters the joint state.
 
-The input is $u=(\delta,b)$ with $|b|\le1$. The state is $x=(p,\psi,v_x,v_y,r)$, with inertial reference position $p$, body heading $\psi$, body velocity $v=(v_x,v_y)^\top$ and yaw rate $r$. Thus $\dot p=R(\psi)v$ and $\dot\psi=r$. Let $m,I_z$ be mass and yaw inertia, $g$ gravity, $l_f,l_r$ the axle distances, and $L=l_f+l_r$. For front and rear axles $i=f,r$, define
+Let $p_T,V,\gamma,A,\kappa$ denote target position, speed, course, tangential acceleration and curvature. For known rear reference distance $l_T$ and constant sideslip $|\beta|<\pi/2$, $\kappa=\sin\beta/l_T$ and body heading is $\psi_T=\gamma-\beta$. The moving target obeys
+$$
+ \dot p_T=V e(\gamma),\qquad \dot V=A,\qquad \dot\gamma=\kappa V,\qquad
+ \dot A=\dot\kappa=0. \tag{1}
+$$
+At its absorbing stop the target holds the pose reached at $V=0$. The same motion law defines the observer dynamics and the target flow over the prediction horizon.
 
-$$
-(F_{zf},F_{zr})=mg(l_r,l_f)/L,\qquad
-K_i=\mu_i F_{zi},\quad F_{xi}=bK_i,\quad D_i=K_i\sqrt{1-b^2}.
-$$
+### Relative motion in the measured coordinates
 
-The friction coefficients $\mu_i$ and cornering stiffnesses $C_i$ stay attached to their physical hypothesis. On the rolling branch the slip angles are $\alpha_f=\operatorname{atan2}(v_y+l_fr,v_x)-\delta$ and $\alpha_r=\operatorname{atan2}(v_y-l_rr,v_x)$. With $z_i=C_i|\tan\alpha_i|/(3D_i)$ when $D_i>0$, the lateral tire law is
+Put $\rho=R(\psi)^\top(p_T-p)$ and $Q=R(\psi)^\top R(\psi_T)$. The measured target quantity is $\rho$.
 
-$$
-F_{yi}=\begin{cases}
-0,&D_i=0,\\
--C_i\tan\alpha_i(1-z_i+z_i^2/3),&D_i>0,\ z_i<1,\\
--D_i\operatorname{sign}(\alpha_i),&D_i>0,\ z_i\ge1 .
-\end{cases}
-$$
-
-Write $(X_f,Y_f)^\top=R(\delta)(F_{xf},F_{yf})^\top$. With air density $\rho_a$, drag coefficient $C_d$, frontal area $S_f$, rolling coefficients $c_0,c_1,c_4$ and smoothing speed $v_\epsilon>0$, define
-$F_d(v_x)=\rho_a C_d S_f v_x|v_x|/2+mg(c_0+c_1|v_x|+c_4|v_x|^4)\tanh(v_x/v_\epsilon)$.
-Force and moment balance give the rolling derivative of $(v_x,v_y,r)$,
-
-$$
-f_d=\left((X_f+F_{xr}-F_d)/m+rv_y,\quad
-(Y_f+F_{yr})/m-rv_x,\quad(l_fY_f-l_rF_{yr})/I_z\right)^\top .
-$$
-
-Use $\dot v_x,\dot v_y,\dot r$ from $f_d$ on the rolling domain where $v_x>0$ and $v_x\cos\delta+(v_y+l_fr)\sin\delta>0$. The operating domain stays away from its singular boundaries. Denote the full field by $f^\vartheta$ for persistent parameters $\vartheta$. Admissible commands respect the physical steering and force ranges and any declared actuator dynamics. A physical actuator with memory is included in the state. Assume unique flows along admissible inputs.
-
-### The target's orbit and its clock
-
-Let $x_C=(p_T,V,\gamma,A,\kappa)$ be the six-dimensional target state. The course $\gamma$ is the direction of motion. With known rear reference distance $l_T>0$ and constant sideslip $\beta\in(-\pi/2,\pi/2)$, curvature satisfies $\kappa=\sin\beta/l_T$ and the rectangle has body yaw $\psi_T=\gamma-\beta$. During forward motion the state evolves under one autonomous law,
-$$
- \dot p_T=V e(\gamma),\qquad \dot V=A,\qquad
- \dot\gamma=\kappa V,\qquad \dot A=0,\qquad\dot\kappa=0 .
-$$
-Since traveled distance satisfies $ds=V\,dt$, the course turns through $\kappa\,ds$. Identify planar vectors with complex numbers and rotations with multiplication by a unit complex number. At a common encounter epoch $a$, put $b_T=p_T(a)$, $d=e^{i(\psi_T(a)+\beta)}$, $V_a=V(a)$. At elapsed time $\tau$ the distance and the unit-speed orbit are
-$$
- s(\tau)=V_a\tau+\tfrac12 A\tau^2,\qquad
- F_\kappa(s)=\int_0^s e^{i\kappa h}\,dh
-       =s\,e^{i\kappa s/2}\operatorname{sinc}(\kappa s/2).
-$$
-Here $\operatorname{sinc}(0)=1$. For a material point $q$ in the target body,
-$$
- \boxed{\quad p_{T,q}(a+\tau)
- =b_T+d\big[F_\kappa(s(\tau))+e^{i(\kappa s(\tau)-\beta)}q\big].\quad} \tag{1}
-$$
-Taking $q=0$ gives the reference position. Thus the orbit is a circle or a straight line and its clock is quadratic. On the declared absorbing stop for $A<0$, holding $s$ at $V_a^2/(-2A)$ after $\tau=-V_a/A$ preserves the entire footprint. This continuation needs no inversion of stationary data. Target identification below concerns encounters with a moving observation interval.
-
-In ego coordinates put $\rho=R(\psi)^\top(p_T-p)$ and $Q=R(\psi)^\top R(\psi_T)$. Differentiation gives
-$$
- \dot\rho=VQe(\beta)-v-rJ\rho,\qquad \dot Q=(\kappa V-r)JQ .
-$$
-A common rigid displacement of both vehicles leaves $(\rho,Q)$ and every clearance unchanged. The prescribed path and ego position measurements still use the world frame.
-
-**Joint information and separate physical flows.** Fix a member $z$ of the joint information set, the prediction origin, and inertial axes. The physical flow factors as $(\Phi_E^u(x_{E,z},\vartheta_z),\Phi_T(x_{C,z}))$. For a variation in the future ego command,
-$$
- \delta_u x_{C,z}=0,\qquad
- \delta_u\rho_z=-R_E^\top\delta_u p_E-J\rho_z\,\delta_u\psi_E .
-$$
-The second identity follows by differentiating the relative position. Thus the world-frame target orbit can be evaluated once per member and physical time. The same member still determines the ego trajectory and both footprints in a clearance query. Factoring the flow does not factor the joint information set into independent vehicle sets.
-
-### Equivalence to the nonlinear relative motion model (NRMM)
-
-The target law in the observer and in every forecast is the constant-tangential-acceleration, constant-sideslip kinematic single track used by the NRMM. Equations (1) and (2) express this law in arc and Cartesian coordinates, respectively. [Sharma, Alai and Rajamani](https://doi.org/10.1016/j.trc.2025.105411)
-
-Put $q=R(\psi)^\top\dot p_T$, $s_B=R(\psi)^\top\ddot p_T$, $d_B=q/V$, $\Omega=\kappa V$, and write $\nabla_r z=\dot z+rJz$ for differentiation of a world vector expressed in rotating ego axes. Then $s_B=A d_B+V\Omega Jd_B$ and $\nabla_r d_B=\Omega Jd_B$. Since $\dot\Omega=\kappa A$, differentiation gives the following Cartesian NRMM.
+Let $q=R(\psi)^\top\dot p_T$, $s_B=R(\psi)^\top\ddot p_T$, $d_B=q/V$, $\Omega=\kappa V$, and write $\nabla_r z=\dot z+rJz$ for differentiation of a world vector expressed in rotating ego axes. Then $s_B=A d_B+V\Omega Jd_B$ and $\nabla_r d_B=\Omega Jd_B$. Since $\dot\Omega=\kappa A$, differentiation gives the following Cartesian nonlinear relative motion model (NRMM).
 $$
  \nabla_r\rho=q-v,\qquad \nabla_r q=s_B,\qquad
  \nabla_r s_B=-\Omega^2q+3A\Omega Jd_B. \tag{2}
 $$
-Conversely, for $V=\|q\|>0$ recover $A=d_B^\top s_B$, $N=(Jd_B)^\top s_B$, $\Omega=N/V$ and $\kappa=N/V^2$. Along (2), $\dot V=A$, $\dot A=\Omega N-\Omega^2 V=0$ and $\dot N=-A\Omega+3A\Omega=2A\Omega$, hence $\dot\kappa=0$. The physical body yaw is $\psi_T=\psi+\arg q-\arcsin(l_T\kappa)$ modulo $2\pi$. Substitution recovers (1), the same relative-position output and the same four body corners for every admissible ego input. These maps give a bijection of moving trajectories on $|l_T\kappa|<1$. At an absorbing stop (1) carries the last orientation. The inverse map at $q=0$ is outside the identification domain. The estimation guarantee in Section 2 follows from containment under the measurement update.
+Conversely, for $V=\|q\|>0$ recover $A=d_B^\top s_B$, $N=(Jd_B)^\top s_B$, $\Omega=N/V$ and $\kappa=N/V^2$. Along (2), $\dot V=A$, $\dot A=\Omega N-\Omega^2 V=0$ and $\dot N=-A\Omega+3A\Omega=2A\Omega$, hence $\dot\kappa=0$. The physical body yaw is $\psi_T=\psi+\arg q-\arcsin(l_T\kappa)$ modulo $2\pi$. Substitution recovers (1), the same relative-position output and the same four body corners for every admissible ego input. These maps give a bijection of moving trajectories on $|l_T\kappa|<1$. At an absorbing stop the pose is supplied by the forward motion law.
 
 ## 2. High-gain observation and joint uncertainty
 
@@ -93,98 +43,44 @@ $$
  y_a&=\dot v_z+r_zJv_z+\eta_a+n_a .
  \end{aligned}
 $$
-The current errors $n$ belong to the declared joint sensor error set. Use the physical input that generated each observation. Relative position is available throughout the in-range encounter.
+The current errors $n$ belong to the declared joint sensor error set $\mathcal N$. Use the physical input that generated each observation. Relative position is available throughout the in-range encounter.
 
 ### Ego velocity, heading and their uncertainty
 
 Write $w=R(\psi)v$ for ego inertial velocity. After bias compensation write the GNSS, accelerometer and gyro outputs as $p_m,a_m,r_m$, with residual radii $\epsilon_p,\epsilon_a,\epsilon_r$. The identity $\dot w=R(\psi)a^B$ gives a position innovation for velocity. With $k_1,k_2>0$ define
 $$
- \dot z=\hat w+k_1(p_m-z),\qquad
- \dot{\hat w}=R(\hat\psi)a_m+k_2(p_m-z).
+ \dot z_p=\hat w+k_1(p_m-z_p),\qquad
+ \dot{\hat w}=R(\hat\psi)a_m+k_2(p_m-z_p).
 $$
-Let $I_y$ enclose the current lateral velocity: project the forward-motion domain consistent with the speed interval, measured yaw rate, applied input and lateral force balance onto $v_y$. Write $v_{my}$ for the center of that interval, $U=\|\hat w\|$, and $b<\pi/2$ for the physical sideslip bound. A body-velocity innovation and its corresponding heading innovation are
-$$
- v_m=\begin{bmatrix}\sqrt{\max(U^2-v_{my}^2,U^2\cos^2 b)}\\v_{my}\end{bmatrix},
- \qquad c=\frac{(v_m^\top\hat w,\det(v_m,\hat w))^\top}
- {\|v_m\|\,U+s_0^2}.
-$$
-Here $s_0>0$ scales the direction innovation. At speed bounded away from zero, $\arg c$ is the measured course corrected by the estimated body sideslip. The ego observer uses the same IMU data in all channels:
+Let $v_m$ denote the ego body-velocity correction derived from the current inertial-velocity estimate and measured force balance, and $c$ its course direction corrected for body sideslip. Both are functions of the available ego information. With positive gains the ego observer satisfies
 $$
  \hat r=r_m,\qquad
  \dot{\hat\psi}=r_m+k_\psi(Je(\hat\psi))^\top c,\qquad
  \dot{\hat v}=a_m-r_m J\hat v+k_v(v_m-\hat v),\qquad
  \dot{\hat p}=\hat w+k_p(p_m-\hat p).
 $$
-All three gains are positive. Assume a known ego initial condition $x_E^0=(p_0,\psi_0,v_0,r_0)$ at $t_0$. Initialize
+Assume a known ego initial condition $x_E^0=(p_0,\psi_0,v_0,r_0)$ at $t_0$. Initialize
 $$
- E_{t_0}=\{x_E^0\},\quad z(t_0)=\hat p(t_0)=p_0,\quad
+ E_{t_0}=\{x_E^0\},\quad z_p(t_0)=\hat p(t_0)=p_0,\quad
  \hat w(t_0)=R(\psi_0)v_0,\quad
  (\hat\psi,\hat v,\hat r)(t_0)=(\psi_0,v_0,r_0).
 $$
 The gyro output supplies $\hat r$ for $t>t_0$. The target retains its radar-conditioned prior.
 
-To enclose the uncertainty, let $d_\psi$ bound circular distance from $\hat\psi$ and let $e=(p-z,w-\hat w)$. Direct subtraction gives
+To enclose the uncertainty, let $d_\psi$ bound circular distance from $\hat\psi$ and let $e=(p-z_p,w-\hat w)$. Direct subtraction gives
 $$
- \dot e=(F\otimes I_2)e+
+\dot e=(F\otimes I_2)e+
  \binom{-k_1 n_p}{-k_2 n_p+d_a},\quad
  F=\begin{bmatrix}-k_1&1\\-k_2&0\end{bmatrix},\qquad
  \|d_a\|\le \epsilon_a+2\|a_m\|\sin(d_\psi/2).
 $$
-Here $n_p=p_m-p$. Since $e(t_0)=0$, integrating the admissible forcing against $e^{F(t-s)}\otimes I_2$ from $t_0$ to $t$ gives an error set that can have positive width for $t>t_0$. Its velocity projection, translated by $\hat w$, is enclosed by a disk $W$. Let $B$ contain the forward body velocities with $v_y\in I_y$ and $\|v\|\in\{\|w\|:w\in W\}$. With $\mathbb B_\epsilon$ the closed disk of radius $\epsilon$ at zero, the current correction is
-$$
- \Psi^+=\Psi^-\cap\{\theta:(R(\theta)B)\cap W\ne\varnothing\},\qquad
- p\in p_m+\mathbb B_{\epsilon_p},\quad r\in[r_m-\epsilon_r,r_m+\epsilon_r].
-$$
-Propagate $\Psi$ by $\dot\psi\in r_m+[-\epsilon_r,\epsilon_r]$. Then $d_\psi=\sup_{\Psi} |\operatorname{wrap}(\theta-\hat\psi)|$. For $d_m=\sup_{v\in B}\|v-v_m\|$ and admissible body speed at most $V_E^+$, skew symmetry of $J$ gives
-$$
- D^+\|v-\hat v\|\le-k_v\|v-\hat v\|+\epsilon_a+\epsilon_r V_E^++k_v d_m .
-$$
-Integrating this scalar inequality bounds $v-\hat v$. Intersect the resulting ball with $B$ and $R(-\Psi)W$ (the union over $\Psi$). Denote the resulting sensor enclosure, including the position disk, by $E_t^{s}$. These simultaneous inclusions follow from the sensor and motion premises; boundedness of the coupled errors need not be inferred from the poles of $F$ alone.
+Here $n_p=p_m-p$. The matrix $F$ is Hurwitz. Starting at zero error, its forced response bounds the inertial velocity error for any sound heading radius $d_\psi\in[0,\pi]$. Such a radius follows directly from the initial heading and $|r-r_m|\le\epsilon_r$.
 
-### A longitudinal velocity constraint from force and moment balance
-
-Let $a_x=\dot v_x-rv_y$, $a_y=\dot v_y+rv_x$ and $L=l_f+l_r$. The lateral and yaw balances determine the front axle's body-frame lateral force $Y_f$. Rotation through $\delta$ then determines its longitudinal force $X_f$:
+For a bounded rolling domain let $V_E^+$ bound $\|v\|$ and $d_m(t)$ bound $\|v-v_m\|$ over body velocities consistent with the ego measurements. Subtracting the observer equation cancels the skew term in the norm derivative and gives
 $$
- Y_f=\frac{ml_r a_y+I_z\dot r}{L},\qquad
- X_f=F_{xf}\sec\delta-Y_f\tan\delta .
+ D^+\|v-\hat v\|\le-k_v\|v-\hat v\|+\epsilon_a+\epsilon_r V_E^++k_v d_m(t).
 $$
-On the rolling domain with $|\delta|<\pi/2$, write $k=\tan\delta$ and define
-$$
- Z=\frac{l_r}{L}v_y+\frac{I_z}{mL}r,\qquad
- S_k=v_x+kZ.
-$$
-Substituting the two force identities into $m a_x=X_f+F_{xr}-F_d$ gives
-$$
- \mathrm d S_k = f_\parallel(x,u,\vartheta)\,\mathrm dt+ Z\,\mathrm dk,\qquad
- f_\parallel=\frac{b(K_f\sec\delta+K_r)-F_d(v_x)}{m}
-       +r\!\left(v_y-\frac{l_r}{L}k v_x\right).
-$$
-Here $K_f,K_r$ denote the axle force scales of the rolling model. Both lateral tire forces cancel identically, including at saturation. For independent lateral-force columns, cancellation of the rear force fixes the ratio of the $v_y$ and $r$ coefficients, and the front lateral force fixes their scale once the $v_x$ coefficient is one. At zero steering $S_0=v_x$. For piecewise smooth steering the last differential is $Z\dot k\,\mathrm dt$ on smooth arcs and the exact coordinate change $S_{k^+}=S_{k^-}+(k^+-k^-)Z$ at a jump. The physical velocity is continuous there.
-
-Start $I_S(t_0)=\{S_{k(t_0)}(x_E^0)\}$. On each smooth arc take lower and upper integrals of $f_\parallel+Z\dot k$ over enclosing state and parameter ranges, starting from the corresponding endpoints of $I_S$. At a steering jump add the interval $(k^+-k^-)Z(E_{t^-}^{s})$, where an interval image denotes its closed hull. Intersect the propagated interval with the current image $S_k(E_t^{s})$. The resulting correction is the single strip
-$$
- E_t=E_t^{s}\cap\{x:S_k(x)\in I_S(t)\},\qquad
- v_x\in\operatorname{proj}_{v_x} E_t^{s}\ \cap\ \bigl(I_S(t)-kZ(E_t^{s})\bigr).
-$$
-Indeed, the true $S_k$ follows the differential identity and obeys the jump law, so both the propagation and every measurement intersection contain it. The second interval inclusion follows by solving $v_x=S_k-kZ$. This transports one scalar interval, independently of absolute heading and the target state. The target observer and predictive controller receive the corrected ego enclosure.
-
-The body-velocity projection also has a continuation wherever the scalar balance alone does not describe the prescribed force law. Write $f_v=(1-\lambda)f_0+\lambda f_1$, $0\le\lambda\le1$, including a single law as a constant weight. On $[t,t+h]$ let $D_i$ enclose $f_i$ and let $\Lambda$ enclose the attained weights on the same state slab. Define $D=\operatorname{co}\{(1-\ell)d_0+\ell d_1:d_i\in D_i,\ \ell\in\Lambda\}$. Direct integration gives
-$$
- v(t+h)\in\operatorname{proj}_{v}E_{t+h}^{s}\ \cap\ (\operatorname{proj}_{v}E_t\oplus hD).
-$$
-For intervals, each coordinate extremum of the convex blend is attained at a weight endpoint and the corresponding derivative endpoints. This preserves previously acquired velocity information across a change in the force law.
-
-At straight steering, compare two admissible motions with the same input and write $\Delta$ for their difference. Since $F_d$ is nondecreasing on the forward domain, subtraction gives
-$$
- D^+|\Delta v_x|\le \frac{|b|}{m}|\Delta(K_f+K_r)|+|\Delta(rv_y)|.
-$$
-In straight motion with $r=0$, identical initial speed and total longitudinal force scale imply identical longitudinal speed for the entire arc, even if the lateral stiffnesses or absolute headings differ.
-
-The shared uncertainty in absolute pose has a special role. For each physical member, map a world point $P$ into axes anchored on its current ego pose by
-$$
- P^\sharp=\hat p+R(\hat\psi-\psi)(P-p).
-$$
-Then the ego position and yaw in these axes are exactly $(\hat p,\hat\psi)$ and the target reference point is $\hat p+R(\hat\psi)\rho$. Thus one radar disk suffices for current relative position, even with completely unknown absolute heading. On changing the anchor, its rotation depends on $\int r$ and its translation on $\int R(\psi)v$; their **incremental** errors must be transported with the target. Body velocity and yaw-rate errors survive the change of axes and enter both future ego motion and relative tracking. Path tracking retains the absolute ego estimate.
+With exact ego initialization, comparison bounds $\|v-\hat v\|$ by the forced response of this scalar inequality. Together with $\|p-p_m\|\le\epsilon_p$, the heading radius and $|r-r_m|\le\epsilon_r$, this gives an enclosure $x_E(t)\in E_t$. Denote its bounds on $\|v-\hat v\|$ and $|r-\hat r|$ by $\bar v_e(t)$ and $\bar r_e(t)$, respectively.
 
 ### A position innovation for the NRMM
 
@@ -197,8 +93,6 @@ $$
 \end{aligned}\tag{2a}
 $$
 On a moving arc, $\hat V=\|\hat q\|$, $\hat A=\hat q^\top\hat s_B/\hat V$, and $\hat\kappa=\det(\hat q,\hat s_B)/\hat V^3$. For a physically admissible estimate, $\hat\beta=\arcsin(l_T\hat\kappa)$. Starting (1) at the current estimate gives the nominal target forecast. The feedback in (2a) uses the instantaneous position residual. Relative and inertial NRMMs in high-gain observer coordinates have also been studied by [Sharma, Alai and Rajamani](https://doi.org/10.1016/j.trc.2025.105411).
-
-Along a kinematically consistent ego trajectory, $\dot p=R\hat v$ and $\dot R=R\hat rJ$. Differentiating $(p+R\hat\rho,R\hat q,R\hat s_B)$ transforms (2a) into the inertial chain with the same gains and innovation $Rd$. This follows from $\phi(Rq,Rs_B)=R\phi(q,s_B)$. Conditioning on uncertain ego motion keeps the transformed radar position and target on the same joint member.
 
 ### A bound during the encounter
 
@@ -220,110 +114,46 @@ b(t)=\sqrt{P_{11}}\,\bar v_e+
 \bar r_e\sup_{X\ {\rm admissible}}\|(S\otimes J)X\|_M+
 \omega\sqrt{\ell^\top P\ell}\,\bar n .
 $$
-Cauchy--Schwarz gives $D^+\|z_e\|_M\le-\lambda\|z_e\|_M+b(t)$, including at zero by the upper right derivative. With $R_a$ enclosing the initial scaled error, comparison and projection give
-$$
-\begin{aligned}
-\dot R&=-\lambda R+b(t),\qquad R(a)=R_a,\\
-\mathcal E(t)&=\{e:\|(S\otimes I_2)e\|_M\le R(t)\},\\
-\|e^{(i)}(t)\|&\le \omega^{i-1}\sqrt{(P^{-1})_{ii}}\,R(t),\quad i=1,2,3 .
-\end{aligned}\tag{2c}
-$$
-The last line is the support of the ellipsoid projected on each planar block. For bounded forcing its ultimate scaled radius is at most $\sup b/\lambda$; the initial transient matters from the instant of admission. This is a conditional target error bound. The ego velocity and rate radii come from $E_t$. If an orbit reaches its absorbing stop, (1) preserves its pose. A moving-arc error bound cannot be carried across the acceleration reset without enclosing the stopped image.
 
-### From the observer error to the safety information set
+Cauchy--Schwarz gives $D^+\|z_e\|_M\le-\lambda\|z_e\|_M+b(t)$. Let $R_a$ bound the initial scaled target error at encounter time $a$. Comparison gives the input-to-state stability (ISS) estimate
+$$
+ \begin{aligned}
+ \|z_e(t)\|_M &\le R(t)
+ = e^{-\lambda(t-a)}R_a+\int_a^t e^{-\lambda(t-s)} b(s)\,ds\\
+ &\le e^{-\lambda(t-a)}R_a
+       +\frac{1-e^{-\lambda(t-a)}}{\lambda}\,\|b\|_{L^\infty([a,t])}.
+ \end{aligned}\tag{2c}
+$$
+This bounds target estimation error relative to ego estimation errors and effective radar noise on the declared moving domain. A known initial ego state gives zero initial ego error. The target prior must enclose all initial motions compatible with its first measured position.
 
-Let $\Theta_t$ be the current joint state enclosure and $\Phi^u_h$ the flow of both vehicles under a common input, with persistent quantities carried as states. For the current output $y$, define
-$$
- C(y,\hat X,R)=\left\{z:\ x_{E,z}\in E_t,\quad y-H(z,u^-)\in\mathcal N,\quad
-          \|(S\otimes I_2)(X_z-\hat X)\|_M\le R\right\}.
-$$
-Apply the observer inequality only on its moving domain. Include the absorbing image if a stop is possible. The correction acts in **current physical coordinates**:
-$$
- \Theta_t=\Theta_t^-\cap C(y(t),\hat X(t),R(t)),\qquad
- \mathcal X_t(h;u)=\Phi^u_h(\Theta_t),\quad 0\le h\le T. \tag{3}
-$$
-Between observation instants propagate the current set under the applied input. For continuous feedback the same relation means propagation subject to the contemporaneous output constraint. Every correction restricts the current predicted state. By composition of flows,
-$$
- \Theta_{t+\delta}\subseteq\Phi^{u}_{\delta}(\Theta_t),\qquad
- \mathcal X_{t+\delta}(h;u_{\rm tail})
-       \subseteq\mathcal X_t(h+\delta;u),\quad 0\le h\le T-\delta. \tag{4}
-$$
-The true state survives each operation when the initial set and bounds are valid. A single position fixes neither initial velocity nor acceleration: two moving targets can share position and have different tangents. Initialize their uncertainty from the physical domain. Each innovation updates the high-gain state and the current enclosure.
+## 3. From ISS to a joint prediction
 
-For example, let $w_T=Rq$ be inertial target velocity and $r_q$ the velocity radius in (2c). Its speed lies in $[(\|\hat w_T\|-r_q)_+,\,\|\hat w_T\|+r_q]$ in a fixed ego member. When $r_q<\|\hat w_T\|$, the tangents from the origin to this velocity disk give course half-angle $\arcsin(r_q/\|\hat w_T\|)$. Otherwise the full circle is admissible as an outer bound. The body angle follows from $\psi_T=\gamma-\beta$ on that same member. For elapsed time $h$ and an acceleration norm bound $\bar a$, any preceding velocity set $U_t$ also gives $w_T(t+h)\in U_t\oplus\mathbb B(0,\bar a h)$ by integration. Its intersection with the current HGO disk remains valid after recentering. The resulting initial speed and heading ranges enter both the finite-horizon footprint and the terminal continuation.
+Let $z$ denote a joint physical state and $\Phi_h^u(z)$ its flow under a common admissible input. It carries the same persistent parameters through the encounter. At time $s$, let $C_s$ contain the states consistent with the current output and observer bounds. With $H$ the bias-inclusive sensor map above, its restriction to the moving observer domain is
+$$
+ C_s=\left\{z:\ x_{E,z}\in E_s,\quad y(s)-H(z,u^-)\in\mathcal N,\quad
+ \|(S\otimes I_2)(X_z-\hat X(s))\|_M\le R(s)\right\}. \tag{3}
+$$
+Here $u^-$ denotes the applied input that generated the observation. Outside the moving observer domain, retain the admissible physical images consistent with the sensors, including the pose at an absorbing stop.
 
-A current position innovation also constrains velocity directly. Work in fixed Euclidean axes and write $y=p_T+n$, $\|n\|\le\epsilon$. For a locally bounded gain $\omega>0$, let
+Starting from a joint prior containing the truth, propagate under the applied input and restrict by $C_s$ as measurements arrive continuously. In particular, for a prefix $u$ of duration $\delta$ this evolution is
 $$
- \dot m=\omega(y-m),\qquad \dot a=1-\omega a,\qquad
- \dot b=\omega(\epsilon-b),\qquad \dot d=a\bar A-\omega d ,
+ \Theta_{t+\delta}=\left\{\Phi^u_\delta(z):z\in\Theta_t,\quad
+ \Phi^u_s(z)\in C_{t+s}\ \text{for all }s\in(0,\delta]\right\}.
 $$
-where $m(0)=y(0)$, $a(0)=d(0)=0$, $b(0)=\epsilon(0)$, and $\bar A$ bounds the Cartesian acceleration norm. If $e=p_T-m-a\dot p_T$, then
+The true state satisfies each restriction. Let $\mathcal X_t(h;u)=\Phi^u_h(\Theta_t)$ and $u_{\rm tail}(s)=u(\delta+s)$. Composition of flows gives
 $$
- \dot e=-\omega e-\omega n-a\ddot p_T,\qquad
- \|e\|\le b+d,\qquad
- \dot p_T\in\mathbb B\!\left(\frac{y-m}{a},\frac{\epsilon+b+d}{a}\right)\quad(a>0).
+ \Theta_{t+\delta}\subseteq\mathcal X_t(\delta;u),\qquad
+ \mathcal X_{t+\delta}(h;u_{\rm tail})\subseteq\mathcal X_t(\delta+h;u),
+ \quad 0\le h\le T-\delta. \tag{4}
 $$
-The inequality follows by scalar comparison, including through a stop with continuous velocity. Intersect this disk with the current velocity enclosure. The state $m$ transforms as a point whenever the ego anchor changes. If the anchor image is known up to a translation of norm $b_0$ and a rotation of magnitude $\theta\le\pi$, a point at distance $l$ from the anchor acquires at most $b_0+2l\sin(\theta/2)$ additional displacement. This same rigid transport places a previously predicted footprint and its current update in common coordinates before intersection.
+The ISS bound establishes containment of the true moving target in (3). Restriction of the propagated joint set establishes (4). A pair of true-state enclosures with different centers need not be nested.
 
-The same innovation bounds the final course even when zero lies in the velocity disk. The filter represents a convex mean of measured positions. Its ideal displacement $p_T-m_{\rm true}$ is therefore a positive sum or integral of chords ending at the current position. For a forward constant-curvature arc with total turn bounded by $\Omega\le\pi$, each nonzero chord has direction equal to the mean of its endpoint courses. Each chord, and hence their positive sum, lies in the convex cone of half-angle $\Omega/2$ about the final course. A stopped segment preserves the last course by continuity. Thus, with $D=y-m$ and $\eta=\epsilon+b$,
-$$
- \|D\|>\eta\quad\Longrightarrow\quad
- |\operatorname{wrap}(\gamma_T-\arg D)|\le\tfrac12\Omega+
-       \arcsin(\eta/\|D\|).
-$$
-An admissible choice is $\Omega=\bar r_T(t-t_a)$ since acquisition at $t_a$. A target stationary throughout gives zero ideal displacement and cannot produce this strict inequality under the measurement bounds. Transport a previously obtained cone with the bounded course rate and intersect compatible course information.
-
-When $V>0$ and $\|\hat q\|>0$, let $r_s$ bound the acceleration block error, $\hat d=\hat q/\|\hat q\|$, and $\alpha$ bound the angle between $d=q/V$ and $\hat d$. Since $\|d-\hat d\|\le2\sin(\alpha/2)$, both the tangential and normal components satisfy
-$$
-\begin{aligned}
- |A-\hat d^\top\hat s_B|&\le b_s,\qquad
- |N-(J\hat d)^\top\hat s_B|\le b_s,\\
- b_s&=r_s+2\|\hat s_B\|\sin(\alpha/2).
-\end{aligned}
-$$
-If $V\in[v_-,v_+]$ with $v_->0$, divide the resulting normal-acceleration interval by $[v_-^2,v_+^2]$ to bound $\kappa=N/V^2$. Intersect with the admissible curvature range before applying $\beta=\arcsin(l_T\kappa)$. When $v_-=0$, the known physical parameter bounds and propagated bounds on persistent parameters still apply. Because $(A,\beta)$ are persistent, intersect their new and inherited bounds in the same coordinates. No independence of the two estimates is required.
-
-The moving orbit gives a closed subsystem for the current pair $(V,A)$. If $K_t$ encloses this pair and a moving segment lasts $h$, its exact image is
-$$
- K^-_{t+h} = \begin{bmatrix}1&h\\0&1\end{bmatrix}K_t,\qquad
- K_{t+h}=K^-_{t+h}\cap\big([v_-,v_+]\times\mathbb R\big).
- \tag{5}
-$$
-Here $[v_-,v_+]$ is the speed projection of the contemporaneous velocity enclosure. The shear preserves convexity and the same acceleration along the entire arc. At a possible stop take the union with the admissible absorbing images $(0,A)$, or an enclosure of that union. Projecting $K_{t+h}$ on its second coordinate bounds $A$ for prediction.
-
-The displacement also supplies a linear constraint directly on $K_t$. Let $c$ be half the second moment of the age under the same fading weights. Then $\dot c=a-\omega c$, $c(0)=0$. For a member still moving, the length traveled over an age $s$ is $sV(t)-s^2A/2$, so the weighted mean travel is $aV-cA$. Since the curvature has constant sign, all tangents lie in a single angular interval of width at most $\Omega$. Projection onto its bisector and the triangle inequality give, for $\Omega<\pi$,
-$$
- d_-\le aV-cA\le d_+/\cos(\Omega/2),\qquad
- d_-\le\|p_T-m_{\rm true}\|\le d_+ .
-$$
-The extrema $d_-,d_+$ may be taken over the current displacement error set. Resolving that set along the current body axes retains the distinct longitudinal and lateral ego uncertainties. Intersect this strip with the moving clock. An absorbing member is carried separately because its past travel need not equal the moving quadratic over the entire interval.
-
-For the moving part of $K_t$, the travel in time $h$ is $s_h(V,A)=\int_0^h[V+\tau A]_+\,\mathrm d\tau$. The absorbing component has zero future travel regardless of its latent $A$ and contributes $(0,0)$ to the travel calculation. Let $P$ be a compact convex polygon containing these motion coordinates. The integrand is convex in $(V,A)$ and dominates $V+\tau A$. Hence
-$$
- \left[\min_{(V,A)\in\operatorname{vert}P}
-       (hV+\tfrac12 h^2A)\right]_+
- \le s_h\le \max_{(V,A)\in\operatorname{vert}P}s_h(V,A).
-$$
-Indeed each point is a convex combination of vertices, and the upper bound follows from convexity. The lower bound follows by integrating the affine minorant. Thus the same current set determines the travel range used in the footprint and at the terminal handoff.
-
-The correction in (3) also has an affine form. Let $X=\bar X+G w$ with $w\in W$ and let the current output obey $y=CX+n$, $n\in\mathcal N$. Substituting the output equation gives, for any matrix $L$ of compatible size,
-$$
- X=\bar X+L(y-C\bar X)+(I-LC)G w-Ln .\tag{6}
-$$
-The same $w$ appears in the position, velocity and acceleration blocks. Taking the image over $W\times\mathcal N$ encloses the corrected current state. The equality $CGw+n=y-C\bar X$ can instead be imposed directly on the current coordinates when evaluating directional support.
-
-For a present target state $z_T=(p_T,d,V,A,\kappa)$, (1) gives every target material point $T_{j,z}(t+h)$ directly for $h\ge0$. Every corner in a trial prediction uses the same $z$ as its ego trajectory. In a chart $z=z_*+S_z\lambda$, bound the present joint uncertainty by a box $B_t$ and linear inequalities valid at time $t$,
-$$
- P_t=\{\lambda\in B_t:H_t\lambda\le b_t\}. \tag{7}
-$$
-For example, if a current scalar output has expansion $\bar y+a^\top\lambda$ with combined model and sensor error at most $\epsilon$, impose $|y(t)-\bar y-a^\top\lambda|\le\epsilon$. A shared parameter enters each affected component through the same column of $S_z$.
-
-## 3. Exact dual clearance on the joint information set
+## 4. Robust clearance and terminal continuation
 
 Write $B_i=o_i+B_0$ with $B_0=[-a_L,a_L]\times[-a_W,a_W]$ for $i=E,T$. In ego axes the center displacement is $c=\rho+Qo_T-o_E$. The set of center displacements giving contact or overlap is $Z(Q)=B_0\oplus QB_0$, since $-B_0=B_0$. It is the sum of four segments along the two body frames, generically an octagon. Its support in direction $n$ is $h_0(n)+h_0(Q^\top n)$, where $h_0(n)=a_L|n_1|+a_W|n_2|$. Hence the signed Euclidean clearance is
 $$
  g(c,Q)=\max_{\|n\|=1}
- \big\{n^\top c-h_0(n)-h_0(Q^\top n)\big\}. \tag{8}
+ \big\{n^\top c-h_0(n)-h_0(Q^\top n)\big\}. \tag{5}
 $$
 Outside $Z$, the projection of $c$ onto $Z$ gives an attaining unit normal. Inside $Z$, the minimum supporting-plane slack equals the radius of the largest disk centered at $c$ in $Z$, giving the negative distance to the boundary. Contact gives zero.
 
@@ -332,206 +162,55 @@ $$
  \|n\|=1,\quad P^\top\lambda=n,\quad P^\top\mu=Q^\top n,\quad
  \lambda,\mu\ge0 .
 $$
-For a candidate common input $u$, let $(c_z(v;u),Q_z(v;u))$ be the joint prediction at absolute time $v$. The robust gap is
+For a candidate common input $u$, let $(c_z(h;u),Q_z(h;u))$ be the relative pose at time $t+h$ expressed by its center displacement and orientation. The robust gap is
 $$
- G_t(v;u)=\inf_{z\in\Theta_t} g(c_z(v;u),Q_z(v;u)). \tag{9}
+ G_t(h;u)=\inf_{z\in\Theta_t} g(c_z(h;u),Q_z(h;u)). \tag{6}
 $$
-The quantifiers are one input, every consistent member, and a separating witness for each member and time. The separation margin and the infimum are interpreted on nonempty information sets. A single common normal would reject even two hypotheses placing a separated target on opposite sides of the ego. Taking separate support bounds for independently varied ego and target poses can likewise destroy a measured relative displacement. Equation (9) retains these correlations. Rotation of a witness changes neither the physical safety set nor the definition of the barrier.
 
-### A directional bound for the relative vertices
+Each joint state and time admits its own separating normal. The actuator input is common to every state in $\Theta_t$.
 
-In prediction-origin axes let $E_i=p_E+R_E e_i$ and $T_j=p_T+R_T q_j$ be the four physical vertices of each body, including their reference-point offsets. At the same time $h$ under a common trial input $u$, form $D_{ij}=T_j-E_i$ on each joint member. The signed rectangle dual (8) is equivalently $\max_{\|n\|=1}\min_{ij}n^\top D_{ij}$. The exact robust gap (9) takes the infimum over members **outside** this maximum.
+For design clearance $d_*>0$, choose the realizable constant terminal input $u_f=(0,b_f)$, $|b_f|<1$. Let $\mathcal A_f$ contain states admitting the handoff to $u_f$ and an admissible forward flow under it. With $g(z)$ denoting (5) at the relative pose of $z$, define
+$$
+ K_f=\{z\in\mathcal A_f:\ g(\Phi_h^{u_f}(z))\ge d_*\quad\forall h\ge0\}. \tag{7}
+$$
+For $z\in K_f$ and $s,h\ge0$, the suffix remains admissible and $g(\Phi_h^{u_f}(\Phi_s^{u_f}(z)))=g(\Phi_{s+h}^{u_f}(z))\ge d_*$. Hence $\Phi_s^{u_f}(K_f)\subseteq K_f$. Every nonempty information set contained in $K_f$ has this common continuation. The shift proof also holds for a terminal subset with the same clearance, admissible handoff and invariance under $u_f$, provided these properties hold on the joint model.
 
-Fix a reference $\lambda_*$ for the plan and write $\delta=\lambda-\lambda_*$. In these coordinates the same observer polytope is $P=P_t-\lambda_*=\{\delta\in B:H\delta\le b\}$ with $B=B_t-\lambda_*$, $H=H_t$, $b=b_t-H_t\lambda_*$. A box centered at $m_B$ with half-widths $w$ has support $h_B(v)=m_B^\top v+\sum_k w_k|v_k|$. The shift of the row offsets and of the box is required even if the reference is outside $P_t$.
+## 5. Predictive barrier
 
-For the trial input and time, enclose every compatible member by
+For a horizon $T>0$, let $\mathcal U_t(T)$ consist of common inputs admissible for every $z\in\Theta_t$ such that
 $$
- D_{ij}=\bar D_{ij}+M_{ij}\delta+R_{ij},\qquad
- M_{ij}=D_\lambda T_j-D_\lambda E_i,\qquad \|R_{ij}\|\le r_{ij}.
- \tag{10}
+ G_t(h;u)>0\quad(0\le h\le T),\qquad \mathcal X_t(T;u)\subseteq K_f .
 $$
-The reference differences and derivatives are evaluated at $\lambda_*$. On a smooth enclosing chart Taylor's theorem admits $r_{ij}=\tfrac12\sum_{k,l}e_k e_l\sup\|\partial^2_{\lambda_k\lambda_l}D_{ij}\|$, where $e_k=\sup_{\delta\in B}|\delta_k|$ and the derivative bounds cover all line segments from the reference to compatible states. A joint remainder preserves cancellations in the difference. On a nonsmooth branch (10) requires a sound affine enclosure with bounded residual.
+Physical noncontact is required throughout. The nonnegative slack $\xi(h)$ allows loss of the design clearance while the footprints remain separated.
 
-For unit $n$ put $c_{ij}=-M_{ij}^\top n$ and $h_P(c)=\max_{\delta\in P}c^\top\delta$ for nonempty $P$. Minimizing the linear projection in (10) over $P$ yields
-$$
- \begin{aligned}
- L_{ij}(n)&=n^\top\bar D_{ij}-h_P(c_{ij})-r_{ij},\\
- \widehat G_t(t+h;u)&=\max_{\|n\|=1}\min_{1\le i,j\le4}L_{ij}(n)
-                           \ \le\ G_t(t+h;u).
- \end{aligned} \tag{11}
-$$
-Indeed $n^\top M_{ij}\delta\ge-h_P(-M_{ij}^\top n)$ for every member. A common longitudinal displacement of the two vehicles cancels in $M_{ij}$. A measured relationship between *different* columns is retained by $h_P$. For identical reference, $M_{ij}$ and remainder bound, $P\subseteq B$ gives $h_P(c)\le h_B(c)$ in every direction, so the lower gap is at least as large as the box bound. The support is exact for the affine term on $P$. The nonlinear remainder, the outer approximation of (3), and the use of a common geometric witness within a family can still be conservative.
-
-**Dual support certificate.** Write all inequalities of $P$, including the box, as $\widetilde H\delta\le\tilde b$. For a bounded nonempty polytope, linear programming duality gives $h_P(c)=\min_{\nu\ge0,\ \widetilde H^\top\nu=c}\tilde b^\top\nu$, also for a lower-dimensional polytope. To separate the observation rows from the box rows, group their multipliers as $\mu\ge0$ and the upper and lower box multipliers as $p^+,p^-\ge0$. For fixed $\mu$ the box multipliers must satisfy $p^+-p^-=c-H^\top\mu$. Their least contribution is $h_B(c-H^\top\mu)$, attained by taking the positive and negative parts. This gives
-$$
- U(c;\mu)=b^\top\mu+h_B(c-H^\top\mu),\qquad
- h_P(c)=\min_{\mu\ge0}U(c;\mu).
-$$
-For every nonnegative $\mu$ and every $\delta\in P$, $c^\top\delta=\mu^\top H\delta+(c-H^\top\mu)^\top\delta\le U(c;\mu)$. Strong duality gives an optimal multiplier with $U(c;\mu^\star)=h_P(c)$ even when exact measurements constrain $P$ to a lower-dimensional set. [Linear programming duality](https://web.stanford.edu/class/ee364a/lectures/duality.pdf)
-
-Consequently (11) certifies a required margin $m$ exactly when it admits the following witnesses.
-$$
- \exists\, \|n\|=1,\ \mu_{ij}\ge0:\quad
- n^\top\bar D_{ij}\ \ge\ m+r_{ij}+U(-M_{ij}^\top n;\mu_{ij}),
- \qquad i,j=1,\ldots,4 . \tag{12}
-$$
-Each multiplier certifies a support bound. The normal serves all sixteen pairs, and the physical input remains common to all members. Geometrically, (11) is the signed separation of the origin from $\operatorname{conv}\bigcup_{ij}(\bar D_{ij}+M_{ij}P\oplus\mathbb B(0,r_{ij}))$. At zero uncertainty it reduces to the signed rectangle dual (8), using an exact expansion at the known member.
-
-For a fresh query it suffices to exhibit any witnesses meeting (12). In particular $U(c;0)=h_B(c)$. Taking the least $U$ over zero and any retained nonnegative multipliers always gives a valid bound at least as tight as the box support. When the input or $n$ changes, evaluate $U$ at the **new** $c$ and use a valid trial remainder. The same multipliers remain admissible for this calculation on the same polytope. A feasible primal point alone supplies a lower bound on the support, which has the wrong direction for certifying clearance.
-
-**One ego variation for all corners.** For body $b\in\{E,T\}$ write $P_b=D_\lambda p_b$, $a_b=D_\lambda\psi_b$ (a row vector) at the reference. Then
-$$
- M_{ij}=P_T-P_E+(R_TJq_j)a_T-(R_EJe_i)a_E .
-$$
-The target terms follow from the NRMM flow (1) before varying the control. The ego terms are rows of the same sensitivity $S_E=D_\lambda x_E$ satisfying $\dot S_E=f_xS_E+f_\vartheta D_\lambda\vartheta$ at the trial input, initialized with the joint chart derivative in the fixed prediction axes. The input is held common when differentiating with respect to the latent variables. One ego flow and its variation supply every vertex pair. All transformations of an uncertain initial pose must act on the same $\lambda$. A new trial input can change the ego variation, queried support directions and residual bounds.
-
-**Continuous-time clearance.** On any interval $[a,b]$ of duration $\Delta$, use one fixed unit normal for its two endpoint bounds and all intervening times. Suppose every material-point projection $\phi_{ij}=n^\top D_{ij}$ has absolutely continuous velocity and $|\ddot\phi_{ij}|\le M$ almost everywhere on that interval for all compatible members. Let $l_a,l_b$ bound all projected pairs from below at the endpoints using (11) with that same normal before maximizing. For $0\le s\le\Delta$ integration of the acceleration bound gives
-$$
- g_z(a+s)\ \ge\ (1-s/\Delta)l_a+(s/\Delta)l_b-\tfrac M2 s(\Delta-s).
-$$
-Indeed, subtract from each projection its affine endpoint interpolant and add $Ms(\Delta-s)/2$. The result is concave with zero endpoint values. In particular endpoint lower bounds of $m+M\Delta^2/8$ certify margin $m$ throughout. For ego vertex $e_i$ the acceleration is $R_E(\dot v+rJv+\dot rJe_i-r^2e_i)$. For a moving target vertex it is $\ddot p_T+R_T(\kappa A Jq_j-(\kappa V)^2q_j)$ from (1). These expressions provide $M$ on a bounded motion and input domain. A lower gap function on the interval supplies a conservative pointwise deficit under (16), even when an endpoint margin is insufficient to certify zero deficit.
-
-**Local witnesses.** If the exact gap strictly exceeds $m$ over a compact family of compatible members and times, each member-time pair has a normal with positive surplus. Continuity of the finitely many vertex projections preserves this surplus on a neighborhood. Compactness gives a finite cover by such neighborhoods. Enclosures that converge uniformly as their diameters vanish can certify a sufficiently fine cover of the compatible family. The proof gives neither a fixed number of witnesses nor a guarantee for an outer polytope containing additional unsafe states. Local witnesses all certify the same common control. A single chart and normal per time already give (11) without requiring a partition.
-
-## 4. A terminal set from the joint physical flow
-
-Choose one realizable terminal command $u_f=(0,b_f)$ with constant $|b_f|<1$. All members receive the same command. It may be chosen to sustain forward rolling on an admissible straight trim. Terminal membership imposes the physical handoff to this command, including actuator memory where applicable. It does not require tracking the route, stopping, or exiting sensor range.
-
-**A two-dimensional forbidden set.** Use inertial axes at the prospective terminal time. Let $r_0=p_T-p$. Fix the remaining state $\zeta$, comprising the body headings, velocities, target invariants, ego parameters and actuator state. Write $w_E(h),w_T(h)$ for the reference-point displacements over elapsed time $h$ under $u_f$, and $R_E(h),R_T(h)$ for the orientations. These four quantities are determined by $\zeta$ alone, since the free planar dynamics are translation invariant. In particular $w_E,R_E$ come from the nonlinear tire dynamics, and $w_T,R_T$ from (1). Let $\mathbb B^\circ_d$ be the open disk of radius $d$, and $d_*>0$ the design clearance. Define
-$$
- \begin{aligned}
- D_h(\zeta)&=(w_E(h)-w_T(h))+\big(R_E(h)B_E\oplus(-R_T(h)B_T)\big),\\
- \mathcal F_f(\zeta)&=\bigcup_{h\ge0}\big(D_h(\zeta)\oplus\mathbb B^\circ_{d_*}\big),\\
- K_f&=\{(r_0,\zeta): u_f\text{ admits an admissible forward flow},
-                       \ r_0\notin\mathcal F_f(\zeta)\}.
- \end{aligned} \tag{13}
-$$
-The vector shift translates the whole Minkowski sum. At time $h$, any difference of world-frame material points has the form $y-r_0$ with $y\in D_h$. Therefore $\operatorname{dist}(r_0,D_h)$ is the unsigned distance between the footprints. For $d_*>0$, exclusion from the open offset is equivalent to signed clearance at least $d_*$, including equality. The union in (13) keeps both vehicles at the **same time**. Intersecting the spatial paths at different arrival times would give a different set. Each $D_h$ is a translated sum of four segments, as in (8). The forbidden union can be nonconvex.
-
-For any elapsed $s\ge0$, autonomy and displacement addition give
-$$
- D_{s+h}(\zeta)=w_E(s)-w_T(s)+D_h(\zeta_s),\qquad
- r_s=r_0+w_T(s)-w_E(s).
-$$
-Hence membership in $K_f$ implies membership at every subsequent time under $u_f$. Conversely, violation of the distance part of (13) supplies a time and two material points closer than $d_*$ under this command. Thus (13) is the exact safe set for the specified continuation on its admissible forward model. Other controls may allow additional states. A terminal information set belongs to $\mathfrak Z_f$ when every consistent physical state belongs to $K_f$ and the common actuator handoff is admissible. Subsets inherit this property. Applying $u_f$ and then conditioning on new measurements preserves it.
-
-### A sufficient membership test with strict interior
-
-The description (13) admits physical certificates without constructing an infinite swept union. For a unit inertial direction $n$, let $H_T(n)$ be the largest projection of any future target material point. If $\kappa\ne0$, let $d_t=e(\psi_T+\beta)$, $C=p_T+Jd_t/\kappa$, and $c_0=Je(\beta)/\kappa$. Equation (1) implies
-$$
- p_{T,q}(s)=C+R(\psi_T+\kappa s)(q-c_0).
-$$
-The center $C$ stays fixed. Over a full forward revolution
-$$
- H_T(n)=n^\top C+\max_{q\in{\rm vert}(B_T)}\|q-c_0\| .
- \tag{14}
-$$
-This is also an upper bound for a partial revolution. For braking with remaining travel $S=V^2/(-2A)$, the exact support maximizes $n^\top[C+R(\psi_T+\kappa s)(q-c_0)]$ over each of the four corners and $0\le s\le S$. Each term is a sinusoid, so the maximum occurs at an endpoint or at alignment with $n$. For $\kappa=0$, let $S$ be the remaining travel, possibly infinite. The support is $n^\top p_T+h_{B_T}(R_T^\top n)+\sup_{0\le s\le S}s\,n^\top d_t$, with $h_B(k)=\sup_{q\in B}k^\top q$. This includes a straight ray traveling away from the separating plane. The support of the remaining future footprint cannot increase under time shift.
-
-For the ego, suppose $F_d(V_*)=b_f(K_f+K_r)$ has a positive straight trim. Its body coordinates are $(V_*,0,0)$. Check local stability **for the physical parameters of the member**. At this trim the longitudinal eigenvalue is $-F_d'(V_*)/m$. The lateral and yaw Jacobian follows from $D_{\alpha_i}F_{yi}(0)=-C_i$:
-$$
- L_{\rm lat}=\begin{bmatrix}
- -(C_f+C_r)/(m V_*)&(l_r C_r-l_f C_f)/(m V_*)-V_*\\
- (l_r C_r-l_f C_f)/(I_zV_*)&-(l_f^2 C_f+l_r^2 C_r)/(I_zV_*)
- \end{bmatrix}.
-$$
-Its trace is negative and its determinant is
-$$
- \frac{C_f C_r(l_f+l_r)^2}{m I_z V_*^2}+\frac{l_r C_r-l_f C_f}{I_z}.
-$$
-Suppose that the determinant and $F_d'(V_*)$ are positive. The full body Jacobian $L_b$ is Hurwitz. For $z_b=(v_x-V_*,v_y,r)$, solve the Lyapunov identity $L_b^\top P+P L_b=-I$ with $P\succ0$. With $W=\sqrt{z_b^\top Pz_b}$ and $c_j=\sqrt{(P^{-1})_{jj}}$ one has $|(z_b)_j|\le c_j W$. Since the nonlinear remainder is $o(\|z_b\|)$, on a sufficiently small sublevel wholly inside the rolling domain there is a $\lambda>0$ with $\dot W\le-\lambda W$ almost everywhere. This sublevel is invariant. The proof applies directly with ideal force and steering actuation from Section 1. Additional actuator dynamics require their own trim and local decay condition.
-
-Consequently every future ego heading lies in $I_\psi=[\psi-c_3W/\lambda,\psi+c_3W/\lambda]$, using an unwrapped local angle. This interval nests under propagation because $\int_0^s |r|\,dh\le c_3(W(0)-W(s))/\lambda$. Let $R_B=\max_{q\in B_E}\|q\|$. The velocity of a material point is $R(\psi)(v+rJq)$. At every future instant its projection onto $n$ is bounded below by
-$$
- q_n=V_*\min_{\phi\in I_\psi} n^\top e(\phi)
-                    -(c_1+c_2+c_3R_B)W .
-$$
-A sufficient terminal certificate for this member is therefore
-$$
- \boxed{\qquad q_n\ge0,\qquad
- \min_{q\in B_E} n^\top(p+R_E q)-H_T(n)\ge d_* .\qquad} \tag{15}
-$$
-Every ego material point stays in the forward half-plane and the target remains behind it. The lower bound $q_n$ can only improve along the terminal flow. The unit normal is a witness for the terminal state. It can differ between members sharing $u_f$. As an example, take an ego at stable straight trim, a turning target with $\kappa$ bounded away from zero, and place the ego beyond the forward supporting line of the swept target with strict clearance. Choosing $n=e(\psi)$ gives $q_n=V_*>0$. Both inequalities persist on an open neighborhood by continuity, also for sufficiently small correlated uncertainty. This establishes a nonempty component under explicit physical trim conditions.
-
-The same-time set (13) also covers states that no fixed spatial plane separates. For example, consider parallel straight motion on one line, the ego at trim speed $V_*$, the target ahead at speed $V_0$ with $A>0$. If $g_0$ is the initial bumper-to-bumper gap, the projected gap is $g_0+(V_0-V_*)h+Ah^2/2$. Its minimum is $g_0-[V_*-V_0]_+^2/(2A)$. If this is at least $d_*$ the state belongs to $K_f$, even though the two spatial paths overlap along an entire ray. The half-plane certificate (15) is sufficient only.
-
-### A finite time interval for terminal membership
-
-Consider a physically admissible forward continuation under $u_f$ in the trim neighborhood above. At its origin let $m_E=\min_i n^\top E_i(0)$ and suppose $H^+(n)$ bounds all target projections for all future times. The terminal normal here points toward the ego side. Define $K_v=c_1+c_2+c_3R_B$, $c=\min_{\phi\in I_\psi}n^\top e(\phi)$ and suppose $\alpha=V_*c>0$. From the bound on material-point velocity, every ego vertex has projected speed at least $\alpha-K_vW(0)e^{-\lambda h}$. Integration gives
-$$
- \min_i n^\top E_i(h)\ge m_E+\alpha h-B(1-e^{-\lambda h}),\qquad
- B=K_v W(0)/\lambda .
-$$
-Consequently the following time is sufficient:
-$$
- H_*=\left[\frac{H^+(n)+d_*-m_E+B}{\alpha}\right]_+,\qquad
- h\ge H_*\ \Longrightarrow\ g(h)\ge d_* .
-$$
-For such a state the collision condition in (13) is **equivalent** to $\min_{0\le h\le H_*}g(h)\ge d_*$ under the same $u_f$. Necessity is restriction in time. Sufficiency follows from the tail inequality and the finite-interval check. The ego and target may traverse the same point at different times and still satisfy this condition. Test forward admissibility as part of (13). For an information set it suffices to use an upper bound on all member cutoffs, e.g. from uniform bounds on $H^+(n)-m_E+B$ and a positive lower bound on $\alpha$. Normals may depend on the member while $u_f$ remains common. Certifying the finite interval by (10)–(12) and the continuous-time bound in Section 3 is sufficient and can be conservative. Equation (15) already certifies the entire tail when its inequalities hold at entry.
-
-**Target support through the straight limit.** For a turning orbit (14) gives $H^+(n)$. For a one-sided curvature family including zero there is also a bound independent of the orbit radius. Choose $\sigma\in\{-1,1\}$ with $\sigma\kappa\ge0$, let $d_t=e(\gamma)$ be the initial course and take $n=-\sigma Jd_t$. For $\kappa\ne0$, (1) gives
-$$
- n^\top[p_T(s)-p_T(0)]=-\frac{1-\cos(\kappa s)}{|\kappa|}\le0 .
-$$
-At zero curvature the projection is identically zero. Thus $H^+(n)=n^\top p_T(0)+R_T^b$ suffices, with $R_T^b=\max_{q\in B_T}\|q\|$. The target may advance arbitrarily far. For uncertain course the tangent normal must correspond to that member's course, and the positive ego drift must hold along those normals for the uniform cutoff. If both turn signs are compatible, the same tangent-side assertion generally fails for a common normal. Finite remaining target travel $S^+$ gives the independent bound $n^\top p_T(0)+S^++R_T^b$.
-
-A simultaneous speed bound can also prove separation directly under $u_f$. For example, when all compatible targets have $A\le0$, their future material-point speed is bounded by $V^+(1+R_T^b|\kappa|^+)$ using terminal-time upper bounds. If the projected gap at entry is at least $d_*$ and every ego material point has projected speed at least this upper bound as in (15), that gap persists. All these inequalities certify the same terminal family (13). Terminal membership requires one admissible continuation and its safety evidence. Neither a turn sign nor departure from sensing range is an encounter admission condition. The finite cutoff concerns only the continuation under $u_f$. Its size can grow as $\alpha$ approaches zero.
-
-## 5. One-horizon predictive barrier and nominal cruise
-
-During an active encounter the input on a prediction interval $[t,t+T]$ is a common admissible function of elapsed time selected from the information at $t$. At a later decision the controller can condition on its newly received outputs. Let $\mathcal U_t(T)$ contain the inputs for which every consistent physical trajectory is admissible and strictly separated throughout the interval, and the joint states reached at its end belong to the terminal information family with a common continuation. Every member uses (1) for the target and the rolling ego flow under the common input. Safety during a continuing encounter is established under the declared target contract. A verified, observable departure from perception range ends that encounter once all compatible positions have cleared the boundary. The analysis may retain the target under its stipulated continuation through the full preview and (13), even if it leaves sooner. After observed departure the route controller resumes. A later appearance is a new encounter requiring feasible admission. The mathematical extension used in (13) requires the physical target to follow its contract only while its safety guarantee is invoked.
-
-With $G_t$ from (9), the minimum required common slack is $c_t(h;u)=[d_*-G_t(t+h;u)]_+$. For bounded measurable deficits the continuous predictive barrier is
+With $G_t$ from (6), the minimum required common slack is $c_t(h;u)=[d_*-G_t(h;u)]_+$. For bounded measurable deficits the continuous predictive barrier is
 $$
  \begin{aligned}
  D_t(u)&=\int_0^T c_t(h;u)\,dh,\\
- \mathcal V_t&=\inf_{\substack{u\in\mathcal U_t(T),\ \xi\ge0\\
-                               G_t(t+h;u)+\xi(h)\ge d_*\ \forall h}}
+ \mathcal V_t(T)&=\inf_{\substack{u\in\mathcal U_t(T),\ \xi\ge0\\
+                               G_t(h;u)+\xi(h)\ge d_*\ \forall h}}
                        \int_0^T\xi(h)\,dh
              =\inf_{u\in\mathcal U_t(T)}D_t(u).
- \end{aligned} \tag{16}
+ \end{aligned} \tag{8}
 $$
 The equality follows by taking $\xi=c_t$ for each input. The feasible family enforces physical noncontact, $g>0$. Slack spends the design margin. An empty family has value $+\infty$. The primary criterion uses the accumulated safety deficit in the predictive-barrier construction of Huang, Wang, Margellos and Goulart. [Predictive Control Barrier Functions](https://arxiv.org/abs/2502.08400)
 
-**Directional certificate for the primary objective.** For the proposed common input, let $l(h)$ be a lower gap certified on $P_t$. At a chosen unit normal and multipliers it is $\min_{ij}\{n^\top\bar D_{ij}-r_{ij}-U(c_{ij};\mu_{ij})\}$. Optimal witnesses recover (11). Over a time interval use the lower function derived in Section 3 from the two endpoint bounds with a common normal. The multipliers may differ between endpoints. With multiple sets covering the posterior, use the least of their certified gaps. Require $l(h)>0$ and $l(h)+\xi(h)\ge d_*$ throughout the horizon and establish (13) with a common continuation for all terminal members covered by the joint certificate. The least certified deficit for these witnesses is
+When the primary minimum is attained, choose among its minimizers the input minimizing $\int_0^T(u-\bar u_t)^\top W(u-\bar u_t)\,dh$, where $W\succ0$ and $\bar u_t$ is the nominal path-following CLF command forecast. This tie-break preserves the minimum deficit.
+
+## 6. Recursive feasibility and deficit decrease
+
+**Theorem.** Suppose the initial joint information contains the truth and admits a feasible plan. Assume the stated motion and sensor bounds, the joint inclusion (4), the terminal continuation (7), and an admissible input class closed under restriction and terminal concatenation. Execute a prefix of length $0<\delta\le T$ of any $u\in\mathcal U_t(T)$. For every $T'>0$ with $T'\ge T-\delta$, a plan $u'\in\mathcal U_{t+\delta}(T')$ exists with
 $$
- \widehat c_t(h)=[d_*-l(h)]_+,\qquad \widehat D_t=\int_0^T\widehat c_t(h)\,dh .
+ D_{t+\delta}(u')\le D_t(u)-\int_0^\delta c_t(h;u)\,dh. \tag{9}
 $$
-A certified terminal continuation supplies $l\ge d_*$ on its entire suffix. Minimize the certified deficit first and use the route CLF preference at equal deficit. The physical deficit satisfies $D_t\le\widehat D_t$. The certified optimum can exceed the exact value (16). Safety depends on the lower support in the separating direction. A wide state estimate can certify a large positive gap, and even an exact state estimate can give a collision. The observer therefore needs no accuracy threshold before feasible admission. The control throughout a proposed continuation is common to all current members.
 
-**Arithmetic structure.** For $N$ requested times and $d$ latent coordinates, the four target vertices and their sensitivities have $O(Nd)$ entries independent of the trial command. Each new input requires one six-state ego flow and its shared first variation. If the chart derivative of the initial ego state and parameters factors as $V_1 V_2$ of rank $d_E$, then $S_E=(D_{(x_E(0),\vartheta)}x_E\,V_1)V_2$. Only $d_E$ columns need dynamic propagation. The sixteen support queries at each time use the original joint coordinates.
-
-For a fixed certificate on a fixed polytope, the pair $(H^\top\mu,b^\top\mu)$ determines $U(c;\mu)$ for **all** directions $c$. Once these aggregates are known, evaluating that witness at a changed direction costs $O(d)$, independent of the retained row count $q$. Exact support with all multipliers free instead has $q$ current constraint multipliers per query. Lifting all sixteen queries at $N$ times gives $16Nq$ such multipliers, in addition to any variables used for box absolute values. Safety needs a sufficient lower gap and the inherited deficit budget. It does not require an optimal support witness at each query. These arithmetic counts exclude constructing new witnesses, obtaining valid remainder bounds and optimizing the control trajectory. The chart dimension alone gives no worst-case latency bound.
-
-**Why one interval suffices.** A feasible common input reaching $\mathfrak Z_f$ at any $\sigma\in[0,T]$ extends by $u_f$ for the remaining duration at zero deficit. Conversely a feasible fixed-duration plan is a free-arrival plan with $\sigma=T$. The primary infima are equal, and secondary costs can be compared over the full extensions. There is no mathematical junction separating an avoidance maneuver from a return maneuver. The terminal condition supplies an extension wherever the plan ends. The earliest feasible arrival, if attained, is determined by the dynamics, current information and terminal set. The equivalence places no preset lower bound on maneuver duration.
-
-**Route CLF.** Let a smooth path have arc coordinate $s_\Gamma$, tangent angle $\theta(s_\Gamma)$, curvature $k_\Gamma$ and signed lateral error $e_y$. In a regular path chart, with course $\chi=\psi+\operatorname{atan2}(v_y,v_x)$ and speed $v_c=\|v\|$,
+**Proof.** Set $S_*=T-\delta$. Use $u'(h)=u(\delta+h)$ for $0\le h<S_*$ and $u'(h)=u_f$ for $S_*\le h\le T'$. On the common suffix, (4) yields
 $$
- \dot s_\Gamma=\frac{v_c\cos(\chi-\theta)}{1-k_\Gamma e_y},\qquad
- \dot e_y=v_c\sin(\chi-\theta).
+ G_{t+\delta}(h;u')\ge G_t(\delta+h;u),\qquad
+ \mathcal X_{t+\delta}(S_*;u')\subseteq\mathcal X_t(T;u)\subseteq K_f .
 $$
-A realizable constant-curvature trim satisfies $\|v^\star\|=V_{\rm ref}$, $r^\star=k_\Gamma V_{\rm ref}$, $f_d(x^\star,u^\star)=0$ and $\psi^\star-\theta=-\arg(v_x^\star+i v_y^\star)$. For transverse error $e_c=(e_y,\psi-\theta-\psi^\star_{\rm rel},v-v^\star,r-r^\star)$ put $\psi^\star_{\rm rel}=-\arg(v_x^\star+i v_y^\star)$, use the locally wrapped angle and let $A_c,B_c$ linearize these error dynamics. For a realizable feedback $u^\star+K_c e_c$ suppose $(A_c+B_cK_c)^\top P_c+P_c(A_c+B_cK_c)\preceq-2\alpha P_c$, $P_c\succ0$, $\alpha>0$. Differentiating $V_c=e_c^\top P_c e_c$ yields $\dot V_c\le-2\alpha V_c+o(\|e_c\|^2)$ and local exponential cruise convergence on a sufficiently small admissible neighborhood. A varying-curvature reference requires a realizable reference trajectory and the corresponding time-varying CLF inequality, including $\dot P_c$ if applicable.
-
-Let $\bar u_t$ be the given causal nominal CLF forecast computed from available ego information. Among equal primary deficits, minimize $\int_0^T (u-\bar u_t)^\top W_u(u-\bar u_t)\,dh$ for $W_u\succ0$. If nominal cruise is feasible at the minimum deficit, it has zero deviation. For nonzero ego uncertainty, actual cruise convergence additionally requires a suitable output-feedback CLF bound. Recursive collision avoidance alone supplies no global path-attraction claim.
-
-## 6. Recursive feasibility and the role of feedback
-
-Suppose the initial information contains the truth, a feasible common plan exists at admission, and the physical and measurement contracts hold. During a continuing encounter, follow a prefix of length $0<\delta\le T$. At the next decision let $T'\ge T-\delta$ and assume the admissible input class allows restriction and concatenation at the certified terminal handoff. This permits a decreasing time horizon. An even earlier cut is admissible when terminal membership is established at that cut, since truncating also removes nonnegative deficit. For a replacement plan use a feasible minimum-deficit plan when attained, or a feasible plan respecting the inherited remaining deficit.
-
-**Shift proof.** By (4), each current successor has a predecessor in the old predicted set at the matching time. Uniqueness under the same input suffix reproduces both rectangles. Taking an infimum over the smaller set in (9) can only improve the gap. Thus the old witnesses remain valid even if a new maximizer in (8) is used. The terminal members form a subset of the old terminal set. Append $u_f$ for $T'-(T-\delta)$ using (13). This gives a feasible plan $u'$ and
+On the extension, (7) gives clearance at least $d_*$ and preserves terminal membership. Thus $u'$ is admissible and feasible. Its deficit on the suffix is bounded by the old deficit at the matching time, and its deficit on the extension vanishes. Integration gives (9). For an executed primary minimizer this implies
 $$
- D_{t+\delta}(u')\le D_t(u)-\int_0^\delta c_t(h;u)\,dh . \tag{17}
+ \mathcal V_{t+\delta}(T')\le\mathcal V_t(T)-\int_0^\delta c_t(h;u)\,dh .
 $$
-In particular for an attained old primary optimum, $\mathcal V_{t+\delta}\le\mathcal V_t-\int_0^\delta c_t(h;u)\,dh$. For a stored feasible plan the right side of (17) is the acceptance budget. Induction gives strict physical separation on every executed prefix, for decision times covering the encounter without finite-time accumulation. With zero initial deficit, continuous physical clearance along each member also gives clearance at least $d_*$ everywhere: a strict shortfall would persist for an interval and contribute a positive integral. Feasible admission is an assumption about the information available when an encounter begins. Two individually avoidable states may admit no common safe input.
-
-**Shift of a finite certificate.** A finite outer approximation that contains the truth can still extend beyond the previously predicted set. To inherit a certificate, establish (4) on the overlapping future interval in the physical quantities used by the certificate, including the terminal handoff. Otherwise verify the suffix and its deficit on the current enclosure. The current high-gain error radius alone does not imply (4).
-
-A footprint certificate can also be restricted directly at matching physical times. Let $D$ be an inherited outer rectangle and $F$ a fresh footprint enclosure for the same member and time. In each inherited axis $n_i$ define $I_i(F)=[-h_F(-n_i),h_F(n_i)]$ and put
-$$
- D'=\{x:n_i^\top x\in I_i(D)\cap I_i(F),\ i=1,2\}.
-$$
-Every point of $D\cap F$ satisfies both tests and $D'\subseteq D$. Hence a separating witness valid for $D$ is still valid for $D'$. These two axes retain a previously valid *uncertainty enclosure*. Rectangle clearance itself still uses the free unit normal in (8). This restriction establishes footprint nesting at the physical times covered by both certificates. Terminal membership and continuous-time safety retain their own hypotheses.
-
-Restrict the certified lower-gap function on each surviving interval, including an interval cut in its interior. Keep the remaining part of the terminal proof and its tail under $u_f$. By (17) this gives an admitted certificate with deficit at most $\widehat D_t-\int_0^\delta\widehat c_t(h)\,dh$. A replacement using a fresh reference and polytope must respect this budget. Once a certified plan exists, its executable suffix and terminal continuation maintain the safety claim under the same model and information assumptions. Feasible admission for a new encounter remains a separate requirement.
-
-The coupling in (17) uses the identical latent motion in sensing, clearance and terminal propagation. It requires neither a dwell time for an estimate to settle nor a preset passing side. The common-input forecast can be conservative where different future measurements would permit different subsequent actions. The result establishes safety on its feasible information domain.
+Induction gives recursive feasibility and physical noncontact on executed prefixes covering the encounter. If the initial plan has zero deficit and each replacement respects (9), the true clearance stays at least $d_*$ throughout. A strict shortfall on a continuous footprint trajectory would persist on an interval of positive length and give a positive deficit. $\square$
