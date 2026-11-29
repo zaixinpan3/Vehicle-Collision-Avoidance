@@ -23,7 +23,7 @@ classdef compactPredictiveControlTest < matlab.unittest.TestCase
             'nearFullBraking',struct('name',"hardBrakingLead",'speed',20,'seed',20261107,'iterations',3))
         uncertainEncounter={"brakingLead","trafficBrakingLead","curvedCrossing", ...
             "headOn","trafficHeadOn","curvedHeadOn","acceleratingHeadOn"}
-        cacheSpeed={.04,3}
+        cacheSpeed={0,.04,3}
         cacheMesh={8,24,64}
     end
     methods (TestClassSetup)
@@ -839,14 +839,26 @@ classdef compactPredictiveControlTest < matlab.unittest.TestCase
         end
         function aShiftedCachedPlanEqualsFreshPropagation(testCase,cacheSpeed,cacheMesh)
             cfg=testCase.cfg;cfg.outputFeedback.validationSubsteps=cacheMesh;
-            [cfg,prior]=localRetainedPlan(cfg,cacheSpeed);
+            cfg.referenceSpeed=max(.5,cacheSpeed);
+            cfg.outputFeedback.maximumSolveSeconds=1e-12;
+            if cacheSpeed==0,cfg.actuation.brakingRatioMaximum=0;end
+            block=localBlock(cfg,cacheSpeed);
+            block.initialEgoState=block.initialHypotheses.ego;
+            [~,~,~,prior]=collisionAvoidanceController(block,[],[],cfg,[]);
             block=localNextBlock(prior,cfg);
             [~,inputs,prediction]=collisionAvoidanceController(block,[],[],cfg,prior);
             fresh=rmfield(prior,'retainedTrajectories');
             [~,expectedInputs,expected]=collisionAvoidanceController(block,[],[],cfg,fresh);
             testCase.verifyEqual(inputs,expectedInputs);
             testCase.verifyEqual(prediction.scenarios,expected.scenarios);
-            testCase.verifyGreaterThan(prediction.metadata.inheritedReusedHolds,0);
+            oldRoot=prior.retainedTrajectories{1}.collisionEgo(:,2);
+            sameRoot=isequal(oldRoot,prediction.scenarios{1}.collisionEgo(:,1));
+            if cacheSpeed==0,testCase.verifyTrue(sameRoot);end
+            if sameRoot
+                testCase.verifyGreaterThan(prediction.metadata.inheritedReusedHolds,0);
+            else
+                testCase.verifyEqual(prediction.metadata.inheritedReusedHolds,0);
+            end
             testCase.verifyTrue(prediction.scenarios{1}.terminal.member);
             testCase.verifyEqual(prediction.metadata.pcbfValue,0);
         end
@@ -1163,6 +1175,24 @@ classdef compactPredictiveControlTest < matlab.unittest.TestCase
                     testCase.verifyLessThanOrEqual(terminalSafeSet.sectorSeparation(next,target,sector,0,cfg),value+1e-10);
                 end
             end
+        end
+
+        function aFrozenVelocityHandoffCannotCertifyThePhysicalBrakingContinuation(testCase)
+            cfg=testCase.cfg;m=testCase.block.initialHypotheses;
+            m.ego=[0;0;0;8;0;0];m.target=[12;0;0;8.49;-4;0;1.6;2.4;.95;0;0];
+            neutral=terminalSafeSet.continuationControl(cfg,true);
+            req=struct('operation',"validateInputSequence",'cfg',cfg,'hypotheses',m,'input',neutral,'inputs',neutral);
+            entry=solvePredictiveControl("outputFeedback",req);
+            handoff=entry.trajectories{1}.terminal;
+            req.inputs=repmat(neutral,1,44);
+            continued=solvePredictiveControl("outputFeedback",req);
+            trace=continued.trajectories{1};
+            shape=[cfg.vehicle.length/2;cfg.vehicle.width/2;cfg.vehicle.rectangleOffset];
+            gaps=predictiveSafetyGeometry.rectangleClearance(trace.collisionEgo,trace.targets,shape);
+            testCase.verifyLessThan(min(gaps),0);
+            testCase.verifyFalse(continued.accepted);
+            % A terminal design that excludes the entry also passes this regression.
+            testCase.verifyFalse(handoff.member && handoff.safetyProved);
         end
 
         function anInteriorTargetCourseCanCloseEverySeparatingDirection(testCase)

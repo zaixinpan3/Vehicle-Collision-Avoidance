@@ -14,6 +14,26 @@ classdef ordinaryDistanceDualTest < matlab.unittest.TestCase
         end
     end
     methods (Test)
+        function aRecheckedNormalCancelsTranslationAlongItsTangent(testCase)
+            x=[8;7;.27];shape=[2.4;.95;.2;-.1];
+            q=[0;0;-.13;0;0;0;1.6;shape];wide=q;wide(8:9)=wide(8:9)+1;
+            n=[3;4]/5;shift=[-4;3]/5;
+            tube=struct('translation',{{shift}},'poseDisk',0);
+            [gap,gradient]=predictiveSafetyGeometry.jointWitnessGap(x,wide,q,shape,n,tube,1);
+            signs=[1,1,-1,-1;1,-1,1,-1];
+            corners=@(p,s)p(1:2)+[cos(p(3)),-sin(p(3));sin(p(3)),cos(p(3))]*(s(3:4)+s(1:2).*signs);
+            E=corners(x,shape);T=corners(q(1:3),q(8:11));
+            for a=[-1,0,1]
+                testCase.verifyEqual(gap,min(n.'*(E+a*shift))-max(n.'*T),AbsTol=1e-12);
+            end
+            tube.translation={n};
+            changed=predictiveSafetyGeometry.jointWitnessGap(x,q,wide,shape,n,tube,1);
+            testCase.verifyEqual(changed,gap-1,AbsTol=1e-12);
+            dx=[0;0;1e-6];
+            f=@(state)predictiveSafetyGeometry.jointWitnessGap(state,wide,q,shape,n,tube,1);
+            testCase.verifyEqual(gradient(3),(f(x+dx)-f(x-dx))/(2e-6),AbsTol=1e-8);
+        end
+
         function foldedCongruentRectanglesAgreeWithTheGeneralSignedDual(testCase)
             half=[2.4;.95];shape=[half;0;0];positions=[-7,-2.5,.25,0,3,5.8;3,2,-.3,0,-2,-4];
             for angle=[-pi/2,-.3,0,.41,pi/2,pi]

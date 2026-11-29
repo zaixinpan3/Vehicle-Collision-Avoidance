@@ -876,7 +876,7 @@ function [result,info] = localCondensedSolve(request,cfg,hypotheses,conditioning
     preferenceSteps=0;preferenceChange=0;
     reducedSearch=false;reducedPoint=[];reducedCalls=0;reducedAccepted=false;
     domainKnots=[];midpointReplays=0;meritTransition=0;
-    bestPoint=[];bestResidual=Inf;
+    bestPoint=[];bestResidual=Inf;trialInputs=[];
     rebalance=false;monitorProgress=false;restartPending=false;
     previousResidual=Inf;slowSteps=0;proposalIterations=cfg.outputFeedback.nlpMaximumIterations;
     deadline=budget+startupBuildSeconds;
@@ -1062,6 +1062,46 @@ function [result,info] = localCondensedSolve(request,cfg,hypotheses,conditioning
             end
         catch exception
             if ~strcmp(exception.identifier,'collisionAvoidanceController:condensedDeadline'),rethrow(exception);end
+        end
+    end
+    if isempty(best) && ~isempty(item.target)
+        % A box may fail even though a joint directional support passes.
+        % Recheck existing controls before discarding them. Old directions
+        % are only geometric witnesses, recomputed on demand in the new frame.
+        precise=hypotheses;hasCover=false;
+        for j=1:numel(precise)
+            if isempty(precise(j).cover),continue;end
+            hasCover=true;precise(j).cover.recheckNormals=true;
+            if ~sameEncounter || ~isfield(prior,'retainedTrajectories'),continue;end
+            old=prior.retainedTrajectories{conditioning.retainedIndices(j)};
+            if ~isfield(old,'footprints') || isempty(old.footprints) || ~isfield(old,'acquiredAt') || ...
+                    old.acquiredAt~=precise(j).acquiredAt,continue;end
+            n=min([size(old.collisionEgo,2)-1,size(old.footprints,2)-1,size(precise(j).cover.boxes,2)]);
+            idx=2:n+1;
+            [~,g]=predictiveSafetyGeometry.rectangleClearance(old.collisionEgo(:,idx),old.footprints(:,idx),shape);
+            normals=g(1:2,:);
+            if isfield(precise,'targetGauge') && ~isempty(precise(j).targetGauge)
+                d=predictiveSafetyGeometry.direction(precise(j).targetGauge.angle);
+                normals=[d,[-d(2);d(1)]]*normals;
+            end
+            precise(j).cover.normals(:,1:n)=normals;
+        end
+        if hasCover
+            candidates={};
+            if sameEncounter,candidates={inherited};end
+            if ~isempty(trialInputs) && (isempty(candidates) || ~isequal(candidates{1},trialInputs))
+                candidates{end+1}=trialInputs;
+            end
+            clock=tic;
+            for j=1:numel(candidates)
+                [ok,checked,v,~,sl]=localCompactValidate(candidates{j},precise,previous,kernel,cfg,true);
+                if ok && sum(sl)<=priorCap+slackRoundoff && sum(sl)<bestLoss
+                    best=candidates{j};traces=checked;bestSlacks=sl;bestLoss=sum(sl);violation=v;
+                    retained=sameEncounter && j==1;initializationSource="recheckedSeparationWitness";
+                    if bestLoss<=lossFloor+slackRoundoff,break;end
+                end
+            end
+            validationSeconds=validationSeconds+toc(clock);
         end
     end
     if isempty(best)
@@ -1417,7 +1457,10 @@ function [result,info] = localCondensedSolve(request,cfg,hypotheses,conditioning
     function considerSolution(u)
         if ~reducedSearch
             residual=sum(max(0,[cache.stage;cache.terminal;cache.forward;a*u-b;u-upper;lower-u]).^2);
-            if residual<bestResidual,bestResidual=residual;bestPoint=u;end
+            if residual<bestResidual
+                bestResidual=residual;bestPoint=u;
+                if ~isempty(item.target),trialInputs=reshape(u,2,nodes)*model.map.'+model.offset;end
+            end
         end
         loss=sum(max(0,cache.stage));
         if loss>bestLoss+tolerance || loss>priorCap+slackRoundoff || max(cache.stage)>=cfg.outputFeedback.clearanceMeters || ...
@@ -1936,6 +1979,7 @@ function [stages,side,detail]=localSweptStages(item,x,boxes,nodes,gap,shape,cfg,
     straight=~isfield(item.sweepBounds,'A') & x(4,a)>=0 & x(5,a)==0 & x(6,a)==0 & ...
         (inputs(1,a)==0 | (x(4,a)==0 & inputs(2,a)<=0));
     pad(straight)=0;
+    unpadded=boxes;
     boxes=localEgoPaddedBoxes(boxes,nodes,item.egoTube);
     % A center-direction separating normal is an inexpensive sufficient
     % certificate. Its failure triggers the continuous-direction hull dual.
@@ -1959,6 +2003,18 @@ function [stages,side,detail]=localSweptStages(item,x,boxes,nodes,gap,shape,cfg,
     for j=near
         k=check(j);ends=k:k+1;idx=nodes(ends);
         [d,g0,g1]=predictiveSafetyGeometry.sweptRectangleDual(x(:,ends),boxes(:,ends),shape);
+        if ~isempty(item.cover) && item.cover.recheckNormals
+            [~,fresh]=predictiveSafetyGeometry.rectangleClearance(x(:,ends),item.cover.freshBoxes(:,idx),shape);
+            for n=[item.cover.normals(:,idx),fresh(1:2,:)]
+                if ~any(n),continue;end
+                [gaps,derivative]=predictiveSafetyGeometry.jointWitnessGap(x(:,ends),unpadded(:,ends), ...
+                    item.cover.freshBoxes(:,idx),shape,repmat(n,1,2),item.egoTube,idx);
+                [bound,at]=min(gaps);
+                if bound>d
+                    d=bound;g0=derivative(:,1)*(at==1);g1=derivative(:,2)*(at==2);
+                end
+            end
+        end
         if ~isempty(obs) && all(isfinite(obs.radius(idx))) && any(obs.relevant(idx))
             measuredBoxes=localEgoPaddedBoxes(obs.boxes(:,idx),idx,item.egoTube);
             [measured,m0,m1]=predictiveSafetyGeometry.sweptRectangleDual(x(:,ends),measuredBoxes,shape);
@@ -2025,9 +2081,20 @@ function boxes=localEgoPaddedBoxes(boxes,nodes,tube)
 end
 
 function [gap,gradient]=localCompactNodeGap(item,states,targets,nodes,shape)
-    targets=localEgoPaddedBoxes(targets,nodes,item.egoTube);
-    if nargout>1,[gap,gradient]=predictiveSafetyGeometry.rectangleClearance(states,targets,shape);
-    else,gap=predictiveSafetyGeometry.rectangleClearance(states,targets,shape);end
+    padded=localEgoPaddedBoxes(targets,nodes,item.egoTube);
+    if nargout>1,[gap,gradient]=predictiveSafetyGeometry.rectangleClearance(states,padded,shape);
+    else,gap=predictiveSafetyGeometry.rectangleClearance(states,padded,shape);end
+    if ~isempty(item.cover) && item.cover.recheckNormals
+        [~,fresh]=predictiveSafetyGeometry.rectangleClearance(states,item.cover.freshBoxes(:,nodes),shape);
+        directions={item.cover.normals(:,nodes),fresh(1:2,:)};
+        for j=1:numel(directions)
+            n=directions{j};use=find(any(n,1));if isempty(use),continue;end
+            [w,g]=predictiveSafetyGeometry.jointWitnessGap(states(:,use),targets(:,use), ...
+                item.cover.freshBoxes(:,nodes(use)),shape,n(:,use),item.egoTube,nodes(use));
+            improves=w>gap(use);gap(use(improves))=w(improves);
+            if nargout>1,gradient(:,use(improves))=g(:,improves);end
+        end
+    end
     data=item.observedFootprint;
     if isempty(data),return;end
     use=find(data.relevant(nodes));
@@ -2334,7 +2401,8 @@ function cover=localCompactCover(target,bounds,cfg,count,initialMotion)
     h=cfg.controller.sampleTime;
     times=(0:count)*h;
     [boxes,centers]=predictiveSafetyGeometry.targetMotionEnvelope(target,bounds,times,[],cfg.target.observerDomain,initialMotion);
-    cover=struct('h',h,'boxes',boxes,'centers',centers,'rangePose',boxes(1:3,:), ...
+    cover=struct('h',h,'boxes',boxes,'freshBoxes',boxes,'normals',zeros(2,numel(times)),'recheckNormals',false, ...
+        'centers',centers,'rangePose',boxes(1:3,:), ...
         'initialSpeedMaximum',initialMotion.speed(2));
     % Keep the observer speed and course ranges through the handoff.
     t=times(end);

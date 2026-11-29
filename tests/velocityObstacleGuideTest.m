@@ -274,6 +274,19 @@ classdef velocityObstacleGuideTest < matlab.unittest.TestCase
             testCase.verifyEqual(original(:,1:firstChanged-1),changed(:,1:firstChanged-1));
             testCase.verifyGreaterThan(norm(original(:,firstChanged:end)-changed(:,firstChanged:end),'fro'),0);
         end
+        function guideRangeUsesTheAxesOfTheReferencePointEnclosure(testCase)
+            model=localModel("intersectionCrossing",8);
+            model.target(1:2)=model.initialState(1:2)+[48;0];
+            q=repmat(model.target,1,3);q(1,2:end)=model.initialState(1)+51;
+            q(3,:)=pi/2;q(8:9,:)=8;q(10:11,:)=0;
+            pose=q(1:3,:);pose(3,:)=0;
+            model.motionCover=struct('boxes',q,'rangePose',pose,'centers',repmat([-5;0;0;0],1,3));
+            [~,inside]=predictiveSafetyGeometry.avoidanceInputs(model,2);
+            testCase.verifyTrue(isfinite(inside.gaps(2)));
+            model.motionCover.rangePose(3,:)=pi/2;
+            [~,outside]=predictiveSafetyGeometry.avoidanceInputs(model,2);
+            testCase.verifyEqual(outside.gaps(2),Inf);
+        end
         function frozenGuideUsesOnlyPresentVelocity(testCase)
             model=localModel("intersectionCrossing",8);model.target(4)=16;
             preferred=zeros(2,1);inflation=0;

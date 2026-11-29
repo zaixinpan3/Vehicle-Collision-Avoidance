@@ -620,6 +620,27 @@ classdef predictiveSafetyGeometry
                 observation.length/2;observation.width/2;offset];
         end
 
+        function [gap,gradient]=jointWitnessGap(x,target,fresh,shape,n,tube,nodes)
+            % Recheck the inherited dual direction on the current enclosures. Each
+            % source bounds the same target, so its smaller upper support suffices.
+            n=n./vecnorm(n);e=[cos(x(3,:));sin(x(3,:))];side=[-e(2,:);e(1,:)];
+            along=sum(n.*e,1);across=sum(n.*side,1);
+            arm=e.*(shape(3)-shape(1)*sign(along))+side.*(shape(4)-shape(2)*sign(across));
+            ego=sum(n.*(x(1:2,:)+arm),1);gradient=[n;n(2,:).*arm(1,:)-n(1,:).*arm(2,:)];
+            support=min(upper(target),upper(fresh));
+            gap=ego-support;
+            if ~isempty(tube)
+                gap=gap-tube.poseDisk(nodes);
+                for k=1:numel(nodes)
+                    gap(k)=gap(k)-sum(abs(n(:,k).'*tube.translation{nodes(k)}));
+                end
+            end
+            function value=upper(q)
+                c=cos(q(3,:));s=sin(q(3,:));a=c.*n(1,:)+s.*n(2,:);b=c.*n(2,:)-s.*n(1,:);
+                value=sum(n.*q(1:2,:),1)+a.*q(10,:)+b.*q(11,:)+abs(a).*q(8,:)+abs(b).*q(9,:);
+            end
+        end
+
         function [box,compatible]=restrictFootprints(previous,current)
             % Intersect supports on both axes of each inherited rectangle.
             % The result contains the physical intersection and lies in the
@@ -1423,7 +1444,9 @@ function candidate=localVelocityObstacleRollout(model,data,durations,collectDiag
         if hasCover
             node=nodes(index);
             target=boxes(:,index);
-            range=predictiveSafetyGeometry.targetEnvelopeRange(x,target,model.motionCover.centers(:,node));
+            pose=target(1:3);
+            if isfield(model.motionCover,'rangePose'),pose=model.motionCover.rangePose(:,node);end
+            range=predictiveSafetyGeometry.targetEnvelopeRange(x,pose,model.motionCover.centers(:,node));
             outside=range>cfg.collision.encounterRangeMeters;
         else
             outside=norm(x(1:2)-target(1:2))-data.reserve-data.support.ballRadius(index)>cfg.collision.encounterRangeMeters;
