@@ -21,6 +21,99 @@ classdef onlineNrmmTrackingRuntimeTest < matlab.unittest.TestCase
 
 
     methods (Test)
+        function movingTargetResolvesFromBoundedSlowPositionReturns(testCase)
+            cfg=localPointTestConfiguration();track=[];
+            velocity=[.6;.8];dt=cfg.outputFeedback.sensorPeriod;radius=.02;
+            for k=0:48
+                t=k*dt;
+                point=[17;3]+t*velocity+radius*[cos(k);sin(k)];
+                track=onlineNrmmTrackingRuntime("targetPoint",track,t,point,0,cfg,[],radius);
+                testCase.verifyLessThanOrEqual(norm(track.velocityDisk(1:2)-velocity),track.velocityDisk(3)+1e-10);
+            end
+            testCase.verifyTrue(track.initialized);
+            testCase.verifyFalse(track.restCompatible);
+        end
+
+        function absorbingClockBoundsEncloseTheWholeVelocityPolygon(testCase)
+            root=[0;0;0;2;1;0;1.6;2.4;.95;0;0];
+            limits=[-2,0;1,0];time=[0,.05,2,5];
+            motion=struct('speed',[0;6],'clock',[0,2,6;0,1,-2]);
+            [lo,hi,vlo,vhi]=predictiveSafetyGeometry.clockBounds(root,limits,motion,time);
+            for i=0:10
+                for j=0:10-i
+                    va=motion.clock*[i;j;10-i-j]/10;root(4:5)=va;
+                    [arc,v]=predictiveSafetyGeometry.targetArc(root,time);
+                    testCase.verifyGreaterThanOrEqual(arc,lo-1e-12);
+                    testCase.verifyLessThanOrEqual(arc,hi+1e-12);
+                    testCase.verifyGreaterThanOrEqual(v,vlo-1e-12);
+                    testCase.verifyLessThanOrEqual(v,vhi+1e-12);
+                end
+            end
+            testCase.verifyLessThan(hi(end),6*time(end)+time(end)^2/2);
+            motion.clock=[2;1];motion.speed=[2;2];limits(:,1)=1;
+            [lo,hi]=predictiveSafetyGeometry.clockBounds(root,limits,motion,time);
+            testCase.verifyEqual(hi,lo,AbsTol=1e-11);
+        end
+
+        function measuredChordRetainsCourseThroughAnAbsorbingStop(testCase)
+            cfg=localPointTestConfiguration();dt=cfg.outputFeedback.sensorPeriod;
+            for beta=[-.015,.015]
+                q=[7;3;3.12;1.4;-4;beta;1.6;2.4;.95;0;0];track=[];
+                for k=0:32
+                    t=k*dt;state=predictiveSafetyGeometry.predictTarget(q,t);
+                    radar=state(1:2)+.003*[cos(k);sin(k)];
+                    track=onlineNrmmTrackingRuntime("targetPoint",track,t,radar,0,cfg,[],.003);
+                    angleError=angle(exp(1i*(state(3)+beta-track.courseArc(1))));
+                    testCase.verifyLessThanOrEqual(abs(angleError),track.courseArc(2)+1e-10);
+                end
+                testCase.verifyTrue(track.initialized);
+                testCase.verifyTrue(track.restCompatible);
+                testCase.verifyLessThan(track.courseArc(2),pi/2);
+            end
+        end
+
+        function egoImuEnclosesLowSpeedSteeringTransient(testCase)
+            cfg=localPointTestConfiguration();x=[0;0;0;2.25;-.4;-.25];u=[.6;.43];
+            member=struct('ego',x,'sensorBias',zeros(7,1));runtime=[];
+            for j=0:3
+                initial=[];
+                if j==0,initial=x;else
+                    [~,xs]=ode45(@(~,z)nonlinearBicycleModel.derivative(z,u,cfg),[0,cfg.outputFeedback.sensorPeriod],x);
+                    x=xs(end,:).';
+                end
+                dx=nonlinearBicycleModel.derivative(x,u,cfg);imu=dx(4:5)+x(6)*[-x(5);x(4)];
+                if j==0,testCase.verifyGreaterThan(imu(2),9);end
+                y=struct('time',j*cfg.outputFeedback.sensorPeriod,'position',x(1:2),'acceleration',imu,'yawRate',x(6));
+                [runtime,out]=onlineNrmmTrackingRuntime("egoSample",runtime,y,u,member,cfg,initial);
+                testCase.assertTrue(out.controllerErrorBound.available);
+                testCase.verifyLessThanOrEqual(abs(out.egoBodyVelocity-x(4:5)),out.controllerStateErrorBound(4:5)+1e-9);
+            end
+        end
+
+        function brakingAcrossTheForceBlendRetainsTheMeasuredVelocity(testCase)
+            cfg=localPointTestConfiguration();dt=cfg.outputFeedback.sensorPeriod;
+            x=[0;0;0;4.6;.04;.03];member=struct('ego',x,'sensorBias',zeros(7,1));
+            runtime=[];maximumWidth=0;
+            for j=0:32
+                u=[.16*cos(j/8);-.8];initial=[];
+                if j==0
+                    initial=x;
+                else
+                    [~,curve]=ode45(@(~,z)nonlinearBicycleModel.derivative(z,u,cfg),[0,dt],x);
+                    x=curve(end,:).';
+                end
+                dx=nonlinearBicycleModel.derivative(x,u,cfg);
+                y=struct('time',j*dt,'position',x(1:2)+.01*[cos(j);sin(j)], ...
+                    'acceleration',dx(4:5)+x(6)*[-x(5);x(4)]+.01*[sin(j);cos(j)],'yawRate',x(6)+.0004*cos(j));
+                [runtime,out]=onlineNrmmTrackingRuntime("egoSample",runtime,y,u,member,cfg,initial);
+                testCase.assertTrue(out.controllerErrorBound.available);
+                testCase.verifyLessThanOrEqual(abs(x(4:5)-out.egoBodyVelocity),out.controllerStateErrorBound(4:5)+1e-9);
+                maximumWidth=max(maximumWidth,diff(runtime.rollingMomentum.body(1,:)));
+            end
+            testCase.verifyLessThan(x(4),cfg.model.kinematicSpeedRange(1));
+            testCase.verifyLessThan(maximumWidth,2);
+        end
+
         function longitudinalBalanceHoldsAcrossTireSaturation(testCase)
             cfg=localPointTestConfiguration();vehicle=cfg.vehicle;
             axle=nonlinearBicycleModel.tireParameters(cfg).longitudinalForceScale;

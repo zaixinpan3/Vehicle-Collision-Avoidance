@@ -204,6 +204,21 @@ function [force,gradient]=localNominalForceGradient(v,speed,rate,input,model,loa
     gradient=cos(steering)*df(1,:)+df(2,:);
     gradient(4)=gradient(4)+braking*capacity(1)*cos(steering)-fy(1)*sin(steering);
     gradient(5)=gradient(5)+capacity(1)*sin(steering);
+    if isfield(model,'kinematicSpeedRange') && vx<model.kinematicSpeedRange(2)
+        lag=model.kinematicLagSeconds;wheelbase=model.lf+model.lr;
+        coefficient=rate+model.lr*tan(steering)/(wheelbase*lag);
+        kin=model.mass*(vx*coefficient-v/lag);
+        kinGradient=model.mass*(coefficient*dx+[-1/lag,0,vx,vx*model.lr/(wheelbase*lag*cos(steering)^2),0]);
+        if vx<=model.kinematicSpeedRange(1)
+            force=kin;gradient=kinGradient;
+        else
+            z=(vx-model.kinematicSpeedRange(1))/diff(model.kinematicSpeedRange);
+            weight=z^2*(3-2*z);
+            gradient=weight*gradient+(1-weight)*kinGradient ...
+                +(force-kin)*6*z*(1-z)/diff(model.kinematicSpeedRange)*dx;
+            force=weight*force+(1-weight)*kin;
+        end
+    end
 end
 
 function course=localPointCourse(input,design)
@@ -566,6 +581,17 @@ function lateral = localModelLateralVelocity(gnssVelocity, yawRate, bodyAccelera
     rates = yawRate+[-1,1]*sensors.gyroscopeNoiseMaximum;
     spread = model.parameterUncertainty*[-1,1]+1;
     wheelbase = model.lf+model.lr;
+    blended=isfield(model,'kinematicSpeedRange');
+    if blended
+        range=model.kinematicSpeedRange;
+        lag=model.kinematicLagSeconds;
+        vxLow=max(0,speedLow)*cos(sideslipDomainMaximum);
+        kinPossible=vxLow<=range(2);
+        if kinPossible
+            products=[vxLow;min(speedHigh,range(2))]*(rates+model.lr*tan(steering)/(wheelbase*lag));
+            kinRange=model.mass*[min(products(:)),max(products(:))];
+        end
+    end
     load = model.mass*model.gravity/wheelbase*[model.lr;model.lf];
     eta = sqrt(max(0,1-braking^2));
     % The point inversion depends on measured values, not certificate width.
@@ -594,7 +620,7 @@ function lateral = localModelLateralVelocity(gnssVelocity, yawRate, bodyAccelera
     elseif lowAtRight > accelerationHigh
         lower = Inf;
     else
-        lower = localBisect(left,right,@(v) localMinimum(v) <= accelerationHigh);
+        lower = max(left,localBisect(left,right,@(v) localMinimum(v) <= accelerationHigh)-1e-5);
     end
     % upper: largest v_y with Gmax(v_y) >= m*(a_y - epsA).
     if highAtRight >= accelerationLow
@@ -643,6 +669,12 @@ function lateral = localModelLateralVelocity(gnssVelocity, yawRate, bodyAccelera
             model.frictionCoefficient(:).*load*eta);
         force = braking*model.frictionCoefficient(1)*load(1)*sin(steering) ...
             +forces(1)*cos(steering)+forces(2);
+        if blended && longitudinalSpeed<range(2)
+            z=max(0,(longitudinalSpeed-range(1))/diff(range));
+            weight=z^2*(3-2*z);
+            kin=model.mass*(longitudinalSpeed*(yawRate+model.lr*tan(steering)/(wheelbase*lag))-v/lag);
+            force=weight*force+(1-weight)*kin;
+        end
     end
 
     function value = localMinimum(v)
@@ -665,6 +697,14 @@ function lateral = localModelLateralVelocity(gnssVelocity, yawRate, bodyAccelera
             model.frictionCoefficient(2)*frictionGrid*load(2)*eta);
         low = longitudinalRange(1)+min(front)+min(rear);
         high = longitudinalRange(2)+max(front)+max(rear);
+        if blended && kinPossible
+            kin=kinRange-model.mass*v/lag;
+            if speedHigh<=range(1)
+                low=kin(1);high=kin(2);
+            else
+                low=min(low,kin(1));high=max(high,kin(2));
+            end
+        end
     end
 end
 

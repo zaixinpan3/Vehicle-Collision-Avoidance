@@ -59,6 +59,7 @@ function [result,diagnostics,problem] = solvePredictiveControl(interface,request
             kernel=localCompactKernel(cfg,diff(boundaries),~isempty(hypotheses(1).target));
             hypotheses=localCompactPlanningMembers(hypotheses,cfg,size(request.inputs,2));
             [valid,traces,violation,~,slacks]=localCompactValidate(request.inputs,hypotheses,request.input,kernel,cfg,true);
+            traces=localPublishObserverMotion(traces,hypotheses);
             result=struct('accepted',valid,'maximumViolation',violation,'trajectories',{traces}, ...
                 'stageDeficits',slacks,'pcbfDeficit',sum(slacks));
         case "evaluateControlSequence"
@@ -267,6 +268,7 @@ function [posterior,info,observers] = localOfCondition(hypotheses,block,cfg,init
     if useEgoObserver
         if ~isfield(hypotheses,'egoError'),[hypotheses.egoError]=deal([]);end
         if ~isfield(hypotheses,'egoGenerator'),[hypotheses.egoGenerator]=deal([]);end
+        [hypotheses.targetGauge]=deal([]);
     end
     hypotheses=localOfValidateHypotheses(hypotheses,cfg);
     observe=isempty(hypotheses(1).target) || ...
@@ -288,6 +290,10 @@ function [posterior,info,observers] = localOfCondition(hypotheses,block,cfg,init
     if ~initial && ~useEgoObserver,flow=localOfInferenceKernel(cfg,cfg.outputFeedback.sensorPeriod,sampleCount);end
     for s=1:numel(hypotheses)
         item=hypotheses(s);excess=-Inf;
+        if useEgoObserver && observe && ~isempty(item.targetObserver)
+            item.targetGauge=struct('origin',item.ego(1:2),'image',item.ego(1:2), ...
+                'angle',0,'angleError',0,'positionError',0);
+        end
         physical=localOfPhysicalConfiguration(item,cfg);
         % Offline conditioning may instead compare exact physical members.
         if ~initial && ~useEgoObserver,egoSamples=full(flow(item.ego,block.heldInput,item.parameters));end
@@ -312,8 +318,9 @@ function [posterior,info,observers] = localOfCondition(hypotheses,block,cfg,init
                 assert(all(isfinite(item.egoError)),'collisionAvoidanceController:egoBoundUnavailable', ...
                     'The ego observer could not enclose its current state.');
                 if observe && ~isempty(item.targetObserver)
-                    item.targetObserver=localTransportTarget(item.targetObserver,previousEgo,previousError, ...
-                        item.ego,measured.time,observers{s}.positionErrorBound.holdBounds,bounds(3));
+                    [item.targetObserver,item.targetGauge]=localTransportTarget(item.targetObserver,item.targetGauge,previousEgo,previousError, ...
+                        item.ego,item.egoError,measured.time,observers{s}.positionErrorBound.holdBounds,bounds(3), ...
+                        physical,observers{s}.observerDesign.egoModel.parameterUncertainty);
                 end
                 if ~initial && ~observe && ~isempty(item.target)
                     item.target=localCompactTargetNodes(item.target,cfg.outputFeedback.sensorPeriod);
@@ -416,20 +423,57 @@ function [posterior,info,observers] = localOfCondition(hypotheses,block,cfg,init
     end
 end
 
-function track=localTransportTarget(track,old,errors,current,time,limits,gyroNoise)
-% Both bodies share the same arbitrary world pose at the current decision.
-% Express the previous NRMM jet in the new ego-anchored axes before the
-% autonomous flow. Only errors in motion BETWEEN the two readings enter.
+function [track,gauge]=localTransportTarget(track,gauge,old,errors,current,currentError,time,limits,gyroNoise,cfg,spread)
+% Transport the target through the measured ego increment in the old axes.
     dt=time-track.time;
-    angle=current(3)-old(3)-dt*current(6);
+    turn=dt*(old(6)+current(6))/2;
+    angle=current(3)-old(3)-turn;
     R=[cos(angle),-sin(angle);sin(angle),cos(angle)];
     Q=[cos(old(3)),-sin(old(3));sin(old(3)),cos(old(3))];
-    origin=old(1:2)+dt*Q*old(4:5);
+    Rt=[cos(turn),-sin(turn);sin(turn),cos(turn)];
+    yawRadius=gyroNoise*dt+dt^2*limits.yawAcceleration/4;
+    a=limits.acceleration;angular=limits.yawAcceleration;
+    maxRate=abs(old(6))+errors(6)+dt*angular;
+    maxSpeed=norm(old(4:5))+norm(errors(4:5))+dt*a;
+    bodyRate=a+maxRate*maxSpeed;
+    vxMin=old(4)-errors(4)-dt*bodyRate;
+    if vxMin>max(cfg.model.kinematicSpeedRange(2),cfg.model.scheduleSpeedFloor)
+        % For fixed actuation only the lateral tire forces change yaw torque.
+        % On the adhesion branch |dFy/dalpha| <= C + (3Q)^2/C.
+        % The Fiala slope is zero beyond saturation and continuous at the join.
+        tire=nonlinearBicycleModel.tireParameters(cfg);
+        stiffness=tire.corneringStiffness(:);
+        capacity=(1+spread)*tire.longitudinalForceScale(:);
+        slope=(1+spread)*stiffness+9*capacity.^2./((1-spread)*stiffness);
+        arms=[cfg.vehicle.lf;cfg.vehicle.lr];
+        slipRate=(1.5*bodyRate+arms*angular)/vxMin;
+        jerk=sum(arms.*slope.*slipRate)/cfg.vehicle.Iz;
+        yawRadius=gyroNoise*dt+min(dt^2*angular/4,dt^3*jerk/12);
+    end
+    chord=2*sin(min(pi,yawRadius)/2);
+    origin=old(1:2)+dt/2*Q*(old(4:5)+Rt*current(4:5));
     shift=current(1:2)-R*origin;
-    chord=2*sin(min(pi,dt*gyroNoise+dt^2*limits.yawAcceleration/2)/2);
-    travel=dt*norm(errors(4:5))+dt^2*limits.acceleration/2;
+    travel=dt/2*(norm(errors(4:5))+norm(currentError(4:5))+chord*norm(current(4:5))) ...
+        +dt^2*a/4;
+    if ~isempty(gauge)
+        gauge.positionError=gauge.positionError+travel+chord*norm(gauge.image-origin);
+        gauge.image=R*gauge.image+shift;
+        gauge.angle=gauge.angle+angle;gauge.angleError=gauge.angleError+yawRadius;
+    end
     noise=chord*vecnorm([track.center(:,1)-origin,track.center(:,2:3)]).';
     noise(1)=noise(1)+travel;
+    if isfield(track,'positionMoment')
+        m=track.positionMoment;
+        if ~isfield(m,'extent'),m.extent=zeros(2,1);end
+        m.radius=m.radius+dt^2*a/4+chord*(dt/2*norm(current(4:5))+norm(m.point-origin)+norm(m.extent));
+        m.extent=abs(Rt.')*(m.extent+dt/2*errors(4:5))+dt/2*currentError(4:5);
+        m.point=R*m.point+shift;
+        track.positionMoment=m;
+    end
+    if isfield(track,'courseArc')
+        track.courseArc(1)=track.courseArc(1)+angle;
+        track.courseArc(2)=min(pi,track.courseArc(2)+yawRadius);
+    end
     track.center=R*track.center;
     track.center(:,1)=track.center(:,1)+shift;
     point=R*reshape(track.state,2,3);point(:,1)=point(:,1)+shift;track.state=point(:);
@@ -645,16 +689,25 @@ function [members,consistent]=localCompactPlanningMembers(members,cfg,count,prio
         q=members(j).target;track=[];
         if isfield(members,'targetObserver'),track=members(j).targetObserver;end
         members(j).rootHalfSize=[];members(j).observedFootprint=[];members(j).sweepBounds=[];
+        members(j).observerMotion=[];
         members(j).acquiredAt=NaN;
         if isempty(q),continue;end
         physicalHalfSize=q(8:9);members(j).rootHalfSize=physicalHalfSize;
         if isempty(track),continue;end
+        members(j).observerMotion=q(3:6);
         if isfield(track,'acquiredAt'),members(j).acquiredAt=track.acquiredAt;end
         bounds=repmat(q(5:6).',2,1);
         if isfield(track,'motionBounds') && ~isempty(track.motionBounds),bounds=track.motionBounds;end
+        if isfield(track,'movingAcceleration') && track.clockSize>0
+            bounds(:,1)=[max(bounds(1,1),track.movingAcceleration(1));min(bounds(2,1),track.movingAcceleration(2))];
+        end
         if isfield(track,'center') && isfield(track,'generators')
             velocity=track.center(:,2);
-            if norm(velocity)>sum(abs(track.generators(2,:)))
+            velocityRadius=sum(abs(track.generators(2,:)));
+            if isfield(track,'velocityDisk')
+                velocity=track.velocityDisk(1:2);velocityRadius=track.velocityDisk(3);
+            end
+            if norm(velocity)>velocityRadius
                 % Center the geometric enclosure on its current velocity disk.
                 % The high-gain point can lie near or beyond one edge.
                 if ~isfinite(track.lastReturnHeading) || track.lastReturn~=track.time
@@ -663,12 +716,23 @@ function [members,consistent]=localCompactPlanningMembers(members,cfg,count,prio
                 q(4)=norm(velocity);
                 members(j).target=q;
             end
+            if isfield(track,'courseArc') && (~isfinite(track.lastReturnHeading) || track.lastReturn~=track.time)
+                diskWidth=pi;
+                if norm(velocity)>velocityRadius,diskWidth=asin(velocityRadius/norm(velocity));end
+                if track.courseArc(2)<diskWidth
+                    q(3)=track.courseArc(1)-mean(bounds(:,2));members(j).target=q;
+                end
+            end
         end
         obs=nrmmControllerErrorBounds("footprintObservation",track,q,bounds,cfg.target.observerDomain);
         if obs.speed(1)>obs.speed(2)
             consistent(j)=false;continue
         end
         initialMotion=struct('speed',obs.speed,'headingRadius',obs.headingRadius,'courseOffsets',obs.courseOffsets);
+        if isfield(track,'clockSize')
+            initialMotion.clock=track.clock(:,1:track.clockSize);
+            if track.restCompatible,initialMotion.clock(:,end+1)=[0;0];end
+        end
         if isfield(track,'positionBounds') && ~isempty(track.positionBounds)
             box=track.positionBounds;
             q(1:2)=mean(box,2);
@@ -701,13 +765,24 @@ function [members,consistent]=localCompactPlanningMembers(members,cfg,count,prio
             coverRoot=physical;coverRoot(8:9)=physicalHalfSize+radius;
             cover=localCompactCover(coverRoot,bounds,cfg,count+1,initialMotion);
             cover.boxes(:,1)=members(j).target;cover.boxes(8:9,1)=members(j).rootHalfSize;
-            if nargin>=5 && ~isempty(prior) && isempty(members(j).egoTube) && prior.collisionTargetActive && isfield(prior,'retainedTrajectories')
+            hasGauge=isfield(members,'targetGauge') && ~isempty(members(j).targetGauge);
+            if nargin>=5 && ~isempty(prior) && (isempty(members(j).egoTube) || hasGauge) && prior.collisionTargetActive && isfield(prior,'retainedTrajectories')
                 old=prior.retainedTrajectories{indices(j)};
                 if isfield(old,'footprints') && ~isempty(old.footprints) && isfield(old,'acquiredAt') && ...
                         members(j).acquiredAt==old.acquiredAt
                     overlap=min(size(cover.boxes,2),size(old.footprints,2)-1);
+                    previous=old.footprints(:,2:overlap+1);
+                    if hasGauge
+                        gauge=members(j).targetGauge;
+                        offset=previous(1:2,:)-gauge.origin;
+                        lever=vecnorm(offset)+vecnorm(previous(10:11,:))+vecnorm(previous(8:9,:));
+                        direction=predictiveSafetyGeometry.direction(gauge.angle);
+                        previous(1:2,:)=gauge.image+[direction,[-direction(2);direction(1)]]*offset;
+                        previous(3,:)=previous(3,:)+gauge.angle;
+                        previous(8:9,:)=previous(8:9,:)+gauge.positionError+2*sin(min(pi,gauge.angleError)/2)*lever;
+                    end
                     [cover.boxes(:,1:overlap),consistent(j)]=predictiveSafetyGeometry.restrictFootprints( ...
-                        old.footprints(:,2:overlap+1),cover.boxes(:,1:overlap));
+                        previous,cover.boxes(:,1:overlap));
                 end
             end
             members(j).cover=cover;
@@ -910,6 +985,12 @@ function [result,info] = localCondensedSolve(request,cfg,hypotheses,conditioning
                 initialPeakDeficit=max(0,max(e.stage));
                 initialDeficit=sum(max(0,e.stage));initialTerminal=max(e.terminal);
                 considerSolution(start);
+                if ~preparing && priorCap==0 && max(e.stage)>0 && ...
+                        max(e.stage)<cfg.outputFeedback.clearanceMeters && all([e.forward;e.terminal]<=tolerance)
+                    % Positive separation already holds. Solve the remaining
+                    % zero-deficit inequalities directly from this point.
+                    seekZero=false;
+                end
                 restoration=true;
                 fullModel=model;
                 if seekZero && bestLoss>lossFloor+slackRoundoff && numel(hypotheses)>1
@@ -1017,6 +1098,7 @@ function [result,info] = localCondensedSolve(request,cfg,hypotheses,conditioning
     info.callBudgetOverrunSeconds=max(0,info.elapsedSeconds-budget-startupBuildSeconds);
     info.deadlineMissed=info.elapsedSeconds>h;
     command=struct('actuatorInput',input,'steeringAngle',input(1),'brakingRatio',input(2));
+    traces=localPublishObserverMotion(traces,hypotheses);
     prediction=struct('metadata',info,'scenarios',{traces},'memory',zeros(0,1),'information',hypotheses);
     result=struct('command',command,'inputs',best,'prediction',prediction,'state',state);
 
@@ -1143,6 +1225,8 @@ function [result,info] = localCondensedSolve(request,cfg,hypotheses,conditioning
             hard=[value(count+1:end);constraints];
             if priorCap==0
                 constraints=[stage;hard];
+                % The primary value is fixed at zero on the feasible set.
+                objective=sumsqr(v-start./controlScale)/nu;
             else
                 constraints=[mmax(stage)-cfg.outputFeedback.clearanceMeters;hard];
                 if isfinite(priorCap),constraints=[constraints;objective-priorCap];end
@@ -2220,12 +2304,8 @@ function cover=localCompactCover(target,bounds,cfg,count,initialMotion)
     cover=struct('h',h,'boxes',boxes,'centers',centers,'rangePose',boxes(1:3,:), ...
         'initialSpeedMaximum',initialMotion.speed(2));
     % Keep the observer speed and course ranges through the handoff.
-    t=times(end);slow=target;fast=slow;
-    slow(4:5)=[initialMotion.speed(1);bounds(1,1)];fast(4:5)=[initialMotion.speed(2);bounds(2,1)];
-    [sMin,vMin]=predictiveSafetyGeometry.targetArc(slow,t);
-    [sMax,vMax]=predictiveSafetyGeometry.targetArc(fast,t);
-    if initialMotion.speed(1)==0,sMin=0;vMin=0;end
-    if initialMotion.speed(2)==0,sMax=0;vMax=0;end
+    t=times(end);
+    [sMin,sMax,vMin,vMax]=predictiveSafetyGeometry.clockBounds(target,bounds,initialMotion,t);
     kMin=sin(bounds(1,2))/target(7);kMax=sin(bounds(2,2))/target(7);
     turns=[kMin*sMin,kMin*sMax,kMax*sMin,kMax*sMax];
     angLo=min(turns);angHi=max(turns);
@@ -2312,6 +2392,16 @@ end
 function q=localCompactTargetNodes(target,times)
     if target(4)==0,q=repmat(target,1,numel(times));
     else,q=predictiveSafetyGeometry.predictTarget(target,times);end
+end
+
+function traces=localPublishObserverMotion(traces,members)
+    % Publish the target point forecast in the accepted trace. The robust
+    % footprint can be centered on a different course and speed.
+    for j=1:numel(traces)
+        if isempty(traces{j}) || isempty(members(j).observerMotion),continue;end
+        root=members(j).target;root(3:6)=members(j).observerMotion;
+        traces{j}.targets=localCompactTargetNodes(root,traces{j}.collisionTimes);
+    end
 end
 
 function [value,index,stateGradient,inputGradient,defined]=localCompactModelDomain(states,inputs,cfg,K)

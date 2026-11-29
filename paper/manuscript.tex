@@ -434,7 +434,17 @@ $S_k$ by \eqref{eq:longitudinal-balance}. Calling it $I_S(t)$ yields
  E_t=E_t^s\cap\{x:S_k(x)\in I_S(t)\}.
 \end{equation*}
 Only one scalar interval is transported, and its dynamics are
-independent of absolute heading. In the common
+independent of absolute heading. For a prescribed blend $f_v=(1-\lambda)f_0+\lambda f_1$,
+let $D$ enclose its body derivative on $[t,t+h]$. If $f_i\in D_i$
+and $\lambda\in\Lambda\subset[0,1]$, take
+$D=\operatorname{co}\{(1-\ell)d_0+\ell d_1:
+d_i\in D_i,\ \ell\in\Lambda\}$.
+Integration across the change of force law gives
+\begin{equation*}
+ v(t+h)\in\operatorname{proj}_v E^s_{t+h}\cap
+       \big(\operatorname{proj}_v E_t\oplus hD\big).
+\end{equation*}
+In the common
 axes $P^\sharp=\hat{\vct p}_E+\mtx R(\hat\psi_E-\psi_E)(P-\vct p_E)$,
 the radar disk is centered at $\hat{\vct p}_E+\hat{\mtx R}_E\vct y_\rho$
 after bias compensation. Common pose cancels. Transport to a new
@@ -554,6 +564,39 @@ the observer error. As the observer evolves its current velocity
 and acceleration bounds restrict the initial conditions of the
 same orbit used in prediction.
 
+Let $y_p=p_T+n$ in common axes, with $\|n\|\le\epsilon$ and
+$\|\ddot p_T\|\le\bar A$. With $\omega>0$, initialize
+$(m(0),a(0))=(y_p(0),0)$. The current position moment $m$ and its mean age $a$ satisfy
+\begin{equation*}
+ \dot m=\omega(y_p-m),\qquad \dot a=1-\omega a .
+\end{equation*}
+For $e=p_T-m-a\dot p_T$, differentiation gives
+$\dot e=-\omega e-\omega n-a\ddot p_T$. Choose
+$\dot r=-\omega r+\omega\epsilon+a\bar A$, $r(0)=\epsilon(0)$.
+Scalar comparison gives $\|e\|\le r$ and, for $a>0$,
+\begin{equation*}
+ \left\|\dot p_T-\frac{y_p-m}{a}\right\|\le\frac{r+\epsilon}{a}.
+\end{equation*}
+Intersect this disk with the velocity projection of
+\eqref{eq:observer}. Under a change of ego anchor $m$ transforms as a
+point with the same rigid-motion uncertainty as the target position.
+
+A second consequence uses only the direction of the same displacement.
+Let $b(0)=\epsilon(0)$, $\dot b=\omega(\epsilon-b)$,
+$D=y_p-m$, and let $\Omega\le\pi$ bound the accumulated turn since
+acquisition. A forward circular chord bisects its endpoint courses.
+Every such chord ending at the current position lies in the cone of
+half-angle $\Omega/2$ about the final course. The ideal displacement is
+a positive weighted sum of these chords, hence lies in the same cone.
+The measured displacement error is at most $\eta=\epsilon+b$.
+Whenever $\|D\|>\eta$, this gives
+\begin{equation*}
+ |\operatorname{wrap}(\gamma_T-\arg D)|
+ \le \Omega/2+\arcsin(\eta/\|D\|).
+\end{equation*}
+This course bound continues to hold at an absorbing stop reached along
+the observed arc.
+
 In particular, let $K_t$ enclose $(V,A)$. On the moving arc,
 $\dot V=A$ and $\dot A=0$. If the contemporaneous velocity enclosure
 gives $V(t+h)\in[v_-,v_+]$, then
@@ -561,8 +604,29 @@ gives $V(t+h)\in[v_-,v_+]$, then
  K_{t+h}=\begin{bmatrix}1&h\\0&1\end{bmatrix}K_t
           \cap\big([v_-,v_+]\times\mathbb R\big).
 \end{equation*}
+Let $c(0)=0$, $\dot c=a-\omega c$. The mean travel of a member
+still moving equals $aV-cA$, by the constant-acceleration clock.
+All its velocity directions lie on an arc of width $\Omega$ since
+curvature has constant sign. Projecting on its bisector gives
+\begin{equation*}
+ d_-\le aV-cA\le d_+/\cos(\Omega/2),\qquad \Omega<\pi ,
+\end{equation*}
+where $d_-,d_+$ bound the norm of the ideal displacement associated
+with $D$. This strip further restricts the moving clock $K_{t+h}$
+when evaluated at $t+h$.
 Its second projection bounds the same acceleration throughout the
-forecast. At a possible stop include the absorbing image $(0,A)$.
+forecast. An absorbed member retains its latent $A$ and has zero
+future travel. It contributes $(0,0)$ to the travel calculation.
+For a moving member, $s_h(V,A)=\int_0^h [V+\tau A]_+\,\mathrm d\tau$
+is convex in $(V,A)$. If $P$ encloses the moving clock and any
+absorbed contribution, then, for a convex polygon $P$,
+\begin{equation*}
+ \left[\min_{\operatorname{vert}P}\big(hV+\tfrac12 h^2A\big)\right]_+
+ \le s_h\le\max_{\operatorname{vert}P}s_h(V,A).
+\end{equation*}
+The lower bound integrates the affine minorant $V+\tau A$.
+The upper bound follows by expressing each member as a convex
+combination of vertices.
 
 Propagate the present set under the applied command and restrict it
 by the current output at each correction. Composition of the flow gives

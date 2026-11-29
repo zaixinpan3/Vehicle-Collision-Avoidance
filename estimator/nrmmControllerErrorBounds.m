@@ -60,6 +60,12 @@ function obs=localFootprintObservation(track,root,limits,domain)
                     courseRadius=min(courseRadius,asin(r/norm(v))+abs(angle(exp(1i*(atan2(v(2),v(1))-referenceCourse)))));
                 end
             end
+            if isfield(track,'velocityDisk')
+                v=track.velocityDisk(1:2);r=track.velocityDisk(3);
+                if norm(v)>r
+                    courseRadius=min(courseRadius,asin(r/norm(v))+abs(angle(exp(1i*(atan2(v(2),v(1))-referenceCourse)))));
+                end
+            end
             if isfield(track,'velocityBounds') && ~isempty(track.velocityBounds)
                 box=track.velocityBounds;
                 nearest=max(0,max(box(:,1),-box(:,2)));
@@ -78,6 +84,10 @@ function obs=localFootprintObservation(track,root,limits,domain)
                 vRange=[0;Inf];
             end
             obs.speed=[max([0,speed-radius,vRange(1)]);min([track.speedUpper,speed+radius,vRange(2)])];
+            if isfield(track,'courseArc')
+                offset=abs(angle(exp(1i*(track.courseArc(1)-referenceCourse))));
+                courseRadius=min(courseRadius,track.courseArc(2)+offset);
+            end
             obs.headingRadius=min(pi,courseRadius+diff(limits(:,2))/2);
             if isfield(track,'lastReturnHeading') && isfinite(track.lastReturnHeading) && track.lastReturn==track.time
                 obs.headingRadius=min(obs.headingRadius,abs(angle(exp(1i*(track.lastReturnHeading-root(3))))));

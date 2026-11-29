@@ -41,7 +41,8 @@ function estimator = estimatorConfigurationFromController(estimator, controller,
     observer.ego.domain.yawAccelerationMaximum = (1+uncertainty)*[vehicle.lf,vehicle.lr]*friction/vehicle.Iz;
     observer.ego.model = struct("mass",vehicle.m,"lf",vehicle.lf,"lr",vehicle.lr, ...
         "gravity",vehicle.gravity,"corneringStiffness",tire.corneringStiffness(:), ...
-        "frictionCoefficient",tire.frictionCoefficient(:),"parameterUncertainty",uncertainty);
+        "frictionCoefficient",tire.frictionCoefficient(:),"parameterUncertainty",uncertainty, ...
+        "kinematicSpeedRange",controller.model.kinematicSpeedRange,"kinematicLagSeconds",controller.model.kinematicLagSeconds);
     if isempty(targetContract),targetContract=controller.target.observerDomain;end
     observer.target.domain.rearAxleDistance=controller.target.rearAxleDistance;
     observer.target.domain.relativePositionMaximum=controller.collision.encounterRangeMeters;

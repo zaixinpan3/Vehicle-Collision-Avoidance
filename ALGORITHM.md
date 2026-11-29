@@ -168,6 +168,12 @@ $$
 $$
 Indeed, the true $S_k$ follows the differential identity and obeys the jump law, so both the propagation and every measurement intersection contain it. The second interval inclusion follows by solving $v_x=S_k-kZ$. This transports one scalar interval, independently of absolute heading and the target state. The target observer and predictive controller receive the corrected ego enclosure.
 
+The body-velocity projection also has a continuation wherever the scalar balance alone does not describe the prescribed force law. Write $f_v=(1-\lambda)f_0+\lambda f_1$, $0\le\lambda\le1$, including a single law as a constant weight. On $[t,t+h]$ let $D_i$ enclose $f_i$ and let $\Lambda$ enclose the attained weights on the same state slab. Define $D=\operatorname{co}\{(1-\ell)d_0+\ell d_1:d_i\in D_i,\ \ell\in\Lambda\}$. Direct integration gives
+$$
+ v(t+h)\in\operatorname{proj}_{v}E_{t+h}^{s}\ \cap\ (\operatorname{proj}_{v}E_t\oplus hD).
+$$
+For intervals, each coordinate extremum of the convex blend is attained at a weight endpoint and the corresponding derivative endpoints. This preserves previously acquired velocity information across a change in the force law.
+
 At straight steering, compare two admissible motions with the same input and write $\Delta$ for their difference. Since $F_d$ is nondecreasing on the forward domain, subtraction gives
 $$
  D^+|\Delta v_x|\le \frac{|b|}{m}|\Delta(K_f+K_r)|+|\Delta(rv_y)|.
@@ -246,6 +252,27 @@ The true state survives each operation when the initial set and bounds are valid
 
 For example, let $w_T=Rq$ be inertial target velocity and $r_q$ the velocity radius in (2c). Its speed lies in $[(\|\hat w_T\|-r_q)_+,\,\|\hat w_T\|+r_q]$ in a fixed ego member. When $r_q<\|\hat w_T\|$, the tangents from the origin to this velocity disk give course half-angle $\arcsin(r_q/\|\hat w_T\|)$. Otherwise the full circle is admissible as an outer bound. The body angle follows from $\psi_T=\gamma-\beta$ on that same member. For elapsed time $h$ and an acceleration norm bound $\bar a$, any preceding velocity set $U_t$ also gives $w_T(t+h)\in U_t\oplus\mathbb B(0,\bar a h)$ by integration. Its intersection with the current HGO disk remains valid after recentering. The resulting initial speed and heading ranges enter both the finite-horizon footprint and the terminal continuation.
 
+A current position innovation also constrains velocity directly. Work in fixed Euclidean axes and write $y=p_T+n$, $\|n\|\le\epsilon$. For a locally bounded gain $\omega>0$, let
+$$
+ \dot m=\omega(y-m),\qquad \dot a=1-\omega a,\qquad
+ \dot b=\omega(\epsilon-b),\qquad \dot d=a\bar A-\omega d ,
+$$
+where $m(0)=y(0)$, $a(0)=d(0)=0$, $b(0)=\epsilon(0)$, and $\bar A$ bounds the Cartesian acceleration norm. If $e=p_T-m-a\dot p_T$, then
+$$
+ \dot e=-\omega e-\omega n-a\ddot p_T,\qquad
+ \|e\|\le b+d,\qquad
+ \dot p_T\in\mathbb B\!\left(\frac{y-m}{a},\frac{\epsilon+b+d}{a}\right)\quad(a>0).
+$$
+The inequality follows by scalar comparison, including through a stop with continuous velocity. Intersect this disk with the current velocity enclosure. The state $m$ transforms as a point whenever the ego anchor changes. If the anchor image is known up to a translation of norm $b_0$ and a rotation of magnitude $\theta\le\pi$, a point at distance $l$ from the anchor acquires at most $b_0+2l\sin(\theta/2)$ additional displacement. This same rigid transport places a previously predicted footprint and its current update in common coordinates before intersection.
+
+The same innovation bounds the final course even when zero lies in the velocity disk. The filter represents a convex mean of measured positions. Its ideal displacement $p_T-m_{\rm true}$ is therefore a positive sum or integral of chords ending at the current position. For a forward constant-curvature arc with total turn bounded by $\Omega\le\pi$, each nonzero chord has direction equal to the mean of its endpoint courses. Each chord, and hence their positive sum, lies in the convex cone of half-angle $\Omega/2$ about the final course. A stopped segment preserves the last course by continuity. Thus, with $D=y-m$ and $\eta=\epsilon+b$,
+$$
+ \|D\|>\eta\quad\Longrightarrow\quad
+ |\operatorname{wrap}(\gamma_T-\arg D)|\le\tfrac12\Omega+
+       \arcsin(\eta/\|D\|).
+$$
+An admissible choice is $\Omega=\bar r_T(t-t_a)$ since acquisition at $t_a$. A target stationary throughout gives zero ideal displacement and cannot produce this strict inequality under the measurement bounds. Transport a previously obtained cone with the bounded course rate and intersect compatible course information.
+
 When $V>0$ and $\|\hat q\|>0$, let $r_s$ bound the acceleration block error, $\hat d=\hat q/\|\hat q\|$, and $\alpha$ bound the angle between $d=q/V$ and $\hat d$. Since $\|d-\hat d\|\le2\sin(\alpha/2)$, both the tangential and normal components satisfy
 $$
 \begin{aligned}
@@ -263,6 +290,21 @@ $$
  \tag{5}
 $$
 Here $[v_-,v_+]$ is the speed projection of the contemporaneous velocity enclosure. The shear preserves convexity and the same acceleration along the entire arc. At a possible stop take the union with the admissible absorbing images $(0,A)$, or an enclosure of that union. Projecting $K_{t+h}$ on its second coordinate bounds $A$ for prediction.
+
+The displacement also supplies a linear constraint directly on $K_t$. Let $c$ be half the second moment of the age under the same fading weights. Then $\dot c=a-\omega c$, $c(0)=0$. For a member still moving, the length traveled over an age $s$ is $sV(t)-s^2A/2$, so the weighted mean travel is $aV-cA$. Since the curvature has constant sign, all tangents lie in a single angular interval of width at most $\Omega$. Projection onto its bisector and the triangle inequality give, for $\Omega<\pi$,
+$$
+ d_-\le aV-cA\le d_+/\cos(\Omega/2),\qquad
+ d_-\le\|p_T-m_{\rm true}\|\le d_+ .
+$$
+The extrema $d_-,d_+$ may be taken over the current displacement error set. Resolving that set along the current body axes retains the distinct longitudinal and lateral ego uncertainties. Intersect this strip with the moving clock. An absorbing member is carried separately because its past travel need not equal the moving quadratic over the entire interval.
+
+For the moving part of $K_t$, the travel in time $h$ is $s_h(V,A)=\int_0^h[V+\tau A]_+\,\mathrm d\tau$. The absorbing component has zero future travel regardless of its latent $A$ and contributes $(0,0)$ to the travel calculation. Let $P$ be a compact convex polygon containing these motion coordinates. The integrand is convex in $(V,A)$ and dominates $V+\tau A$. Hence
+$$
+ \left[\min_{(V,A)\in\operatorname{vert}P}
+       (hV+\tfrac12 h^2A)\right]_+
+ \le s_h\le \max_{(V,A)\in\operatorname{vert}P}s_h(V,A).
+$$
+Indeed each point is a convex combination of vertices, and the upper bound follows from convexity. The lower bound follows by integrating the affine minorant. Thus the same current set determines the travel range used in the footprint and at the terminal handoff.
 
 The correction in (3) also has an affine form. Let $X=\bar X+G w$ with $w\in W$ and let the current output obey $y=CX+n$, $n\in\mathcal N$. Substituting the output equation gives, for any matrix $L$ of compatible size,
 $$

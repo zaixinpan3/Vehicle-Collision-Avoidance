@@ -639,6 +639,30 @@ classdef predictiveSafetyGeometry
             box(8:9,:)=(hi-lo)/2;box(10:11,:)=(hi+lo)/2-shift;
         end
 
+        function [arcLow,arcHigh,vLow,vHigh]=clockBounds(root,limits,motion,time)
+            slow=root;fast=root;
+            slow(4:5)=[motion.speed(1);limits(1,1)];fast(4:5)=[motion.speed(2);limits(2,1)];
+            [arcLow,vLow]=predictiveSafetyGeometry.targetArc(slow,time);
+            [arcHigh,vHigh]=predictiveSafetyGeometry.targetArc(fast,time);
+            if motion.speed(1)==0,arcLow(:)=0;vLow(:)=0;end
+            if motion.speed(2)==0,arcHigh(:)=0;vHigh(:)=0;end
+            if ~isfield(motion,'clock') || isempty(motion.clock),return;end
+            v=max(0,motion.clock(1,:)).';a=motion.clock(2,:).';
+            duration=repmat(time,numel(v),1);
+            brake=a<0;
+            if any(brake),duration(brake,:)=min(duration(brake,:),-v(brake)./a(brake));end
+            % The integral of positive-part affine speed is convex in (V,A).
+            % Its maximum is attained at a vertex; its untruncated integral
+            % is an affine lower bound, also on arcs ending at a stop.
+            upper=max(v.*duration+a.*duration.^2/2,[],1);
+            lower=min(motion.clock(1,:).'*time+a*(time.^2/2),[],1);
+            speed=motion.clock(1,:).'+a*time;
+            guard=128*eps(max([ones(size(time));upper;max(abs(speed),[],1)],[],1)).*(1+time);
+            arcHigh=min(arcHigh,upper+guard);arcLow=max(arcLow,max(0,lower-guard));
+            vLow=max(vLow,max(0,min(speed,[],1)-guard));
+            vHigh=min(vHigh,max(0,max(speed,[],1))+guard);
+        end
+
         function [box,centers] = targetMotionEnvelope(root,limits,time,nominal,domain,initialMotion)
             % Enclose the continuous constant-A, constant-beta footprint in
             % axes centered on the possible body headings at each node.
@@ -656,12 +680,7 @@ classdef predictiveSafetyGeometry
             centers=zeros(4,numel(time));
             if pointForecast,return;end
             % Forward arc length is monotone in A, including absorption.
-            slow=root;slow(4:5)=[initialMotion.speed(1);limits(1,1)];
-            fast=root;fast(4:5)=[initialMotion.speed(2);limits(2,1)];
-            arcLow=predictiveSafetyGeometry.targetArc(slow,time);
-            arcHigh=predictiveSafetyGeometry.targetArc(fast,time);
-            if initialMotion.speed(1)==0,arcLow=zeros(size(time));end
-            if initialMotion.speed(2)==0,arcHigh=zeros(size(time));end
+            [arcLow,arcHigh]=predictiveSafetyGeometry.clockBounds(root,limits,initialMotion,time);
             curvature=sin(limits(:,2))/root(7);
             if nargin>=5 && isstruct(domain) && isfield(domain,'yawRateMaximum')
                 % On a persistent-curvature arc, |kappa|*V is the physical

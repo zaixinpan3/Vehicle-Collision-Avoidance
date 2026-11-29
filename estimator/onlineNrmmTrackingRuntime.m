@@ -105,11 +105,36 @@ function [runtime,output]=localEgoSample(runtime,y,input,member,cfg,knownInitial
         'lateralAcceleration',y.acceleration(2)-bias(4),'yawRateMeasured',y.yawRate-bias(5), ...
         'heldSteeringAngle',input(1),'heldBrakingRatio',input(2), ...
         'radarRelativePosition',[NaN;NaN],'radarDetectionAvailable',false);
+    if ~isfield(runtime,'rollingLimits'),runtime.rollingLimits=runtime.positionErrorBound.holdBounds;end
+    limits=runtime.rollingLimits;
+    prior=[];
+    if isfield(runtime,'rollingMomentum'),prior=runtime.rollingMomentum;end
+    % The sampled observer also propagates to the next reading. Prove that
+    % both intervals stay on the rolling branch before using its force cap.
+    dt=2*runtime.samplePeriod;
+    rolling=false;
+    if ~isempty(prior)
+        rate=max(abs(prior.body(3,:)))+dt*limits.yawAcceleration;
+        speed=norm(max(abs(prior.body(1:2,:)),[],2))+dt*limits.acceleration;
+        rolling=prior.body(1,1)-dt*(limits.acceleration+rate*speed)>cfg.model.kinematicSpeedRange(2);
+    elseif ~isempty(knownInitialEgo)
+        rate=abs(knownInitialEgo(6))+dt*limits.yawAcceleration;
+        speed=norm(knownInitialEgo(4:5))+dt*limits.acceleration;
+        rolling=knownInitialEgo(4)-dt*(limits.acceleration+rate*speed)>cfg.model.kinematicSpeedRange(2);
+    end
+    if ~rolling
+        vx=cfg.model.kinematicSpeedRange(2);
+        vy=min(cfg.model.lateralVelocityMaximum,vx*tan(cfg.model.sideslipMaximum));
+        rate=vx*tan(cfg.outputFeedback.steeringMaximum)/(cfg.vehicle.lf+cfg.vehicle.lr);
+        lag=cfg.model.kinematicLagSeconds;
+        ay=(cfg.vehicle.lr*rate+vy)/lag+vx*cfg.model.yawRateMaximum;
+        limits.acceleration=hypot(limits.acceleration,ay);
+        limits.yawAcceleration=max(limits.yawAcceleration,(rate+cfg.model.yawRateMaximum)/lag);
+    end
+    runtime.positionErrorBound.holdBounds=limits;
     [runtime,output]=localStep(runtime,frame,true,knownInitialEgo);
     % input was applied on the interval ending at y.time. A command chosen
     % after this reading must not enter its correction.
-    prior=[];
-    if isfield(runtime,'rollingMomentum'),prior=runtime.rollingMomentum;end
     [runtime.rollingMomentum,output]=localRollingMomentum(prior,output,input,cfg, ...
         runtime.positionErrorBound.holdBounds,runtime.observerDesign.egoModel.parameterUncertainty);
 end
@@ -131,14 +156,47 @@ function [next,output]=localRollingMomentum(prior,output,input,cfg,holdBounds,sp
     yawSlab=prior.body(3,:)+dt*holdBounds.yawAcceleration*[-1,1];
     speedMax=norm(max(abs(prior.body(1:2,:)),[],2))+dt*holdBounds.acceleration;
     drift=dt*(holdBounds.acceleration+max(abs(yawSlab))*speedMax);
-    % First exit argument on the rolling branch. Outside it the original
-    % sensor enclosure is retained and seeds the next coordinate change.
-    if prior.body(1,1)-drift<=max([cfg.model.kinematicSpeedRange(2), ...
-            cfg.model.scheduleSpeedFloor,.2*cfg.model.brakeHoldSpeed])
-        return
-    end
     slab=prior.body(1:2,:)+drift*[-1,1];
     tire=nonlinearBicycleModel.tireParameters(cfg);
+    if slab(1,1)<=max([cfg.model.kinematicSpeedRange(2),cfg.model.scheduleSpeedFloor,.2*cfg.model.brakeHoldSpeed])
+        % In the transition, integrate the body velocity itself. The two
+        % acceleration laws mix convexly, so their endpoint bounds suffice.
+        capacity=tire.longitudinalForceScale(:)/vehicle.m;
+        drive=input(2)*([cos(input(1)),1]*capacity);
+        traction=drive+abs(drive)*spread*[-1,1];
+        lateral=(1+spread)*sqrt(max(0,1-input(2)^2))*capacity;
+        along=traction+abs(sin(input(1)))*lateral(1)*[-1,1];
+        across=input(2)*capacity(1)*sin(input(1));
+        across=across+(abs(across)*spread+[abs(cos(input(1))),1]*lateral)*[-1,1];
+        lateralTurn=slab(2,:).'*yawSlab;forwardTurn=slab(1,:).'*yawSlab;
+        axleRate=sort(slab(1,:)*tangent/(vehicle.lf+vehicle.lr));
+        relaxed=(vehicle.lr*axleRate-fliplr(slab(2,:)))/cfg.model.kinematicLagSeconds;
+        kinDrive=traction;
+        if input(2)<0
+            fade=traction.'*tanh(slab(1,:)/cfg.model.brakeHoldSpeed);
+            kinDrive=[min(fade(:)),max(fade(:))];
+        end
+        roll=[along;across-[max(forwardTurn(:)),min(forwardTurn(:))]];
+        kin=[kinDrive;relaxed];
+        speedRange=cfg.model.kinematicSpeedRange;
+        blend=min(1,max(0,(slab(1,:)-speedRange(1))/diff(speedRange)));
+        blend=blend.^2.*(3-2*blend);
+        first=blend(1)*roll+(1-blend(1))*kin;last=blend(2)*roll+(1-blend(2))*kin;
+        rate=[min(first(:,1),last(:,1)),max(first(:,2),last(:,2))];
+        rate(1,:)=rate(1,:)+[min(lateralTurn(:)),max(lateralTurn(:))] ...
+            -fliplr(nonlinearBicycleModel.roadLoad(slab(1,:),cfg))/vehicle.m;
+        predicted=prior.body(1:2,:)+dt*rate;
+        guard=64*eps(max(1,max(abs(predicted),[],2)));
+        if input(2)<=0 && slab(1,1)<=.2*cfg.model.brakeHoldSpeed
+            predicted=[min(predicted(:,1),0),max(predicted(:,2),0)];
+        end
+        next.body(1:2,:)=[max(box(1:2,1),predicted(:,1)-guard),min(box(1:2,2),predicted(:,2)+guard)];
+        assert(all(next.body(1:2,1)<=next.body(1:2,2)), ...
+            'onlineNrmmTrackingRuntime:inconsistentBodyFlow','The body flow and sensor enclosures are disjoint.');
+        next.momentum=next.body(1,:);
+        output=localPublishBodyInterval(output,next.body,velocity);
+        return
+    end
     drive=input(2)*([1/cos(input(1)),1]*tire.longitudinalForceScale)/vehicle.m;
     load=nonlinearBicycleModel.roadLoad(slab(1,:),cfg)/vehicle.m;
     crossSpeed=slab(2,:)+sort(-weights(1)*tangent*slab(1,:));
@@ -157,18 +215,22 @@ function [next,output]=localRollingMomentum(prior,output,input,cfg,holdBounds,sp
         'The applied-input momentum and sensor enclosures are disjoint.');
     next.body(1,:)=[max(box(1,1),next.momentum(1)-offset(2)-guard), ...
                     min(box(1,2),next.momentum(2)-offset(1)+guard)];
-    radius=max(abs(next.body(1,:)-velocity(1)));
-    output.controllerStateErrorBound(4)=radius;
-    output.controllerErrorBound.bounds(4)=radius;
-    output.egoBodyVelocityErrorBound=min(output.egoBodyVelocityErrorBound, ...
-        hypot(radius,output.controllerStateErrorBound(5)));
+    output=localPublishBodyInterval(output,next.body,velocity);
+end
+
+function output=localPublishBodyInterval(output,body,velocity)
+    radii=max(abs(body(1:2,:)-velocity(1:2)),[],2);
+    radii=min(radii,output.controllerStateErrorBound(4:5));
+    output.controllerStateErrorBound(4:5)=radii;
+    output.controllerErrorBound.bounds(4:5)=radii;
+    output.egoBodyVelocityErrorBound=min(output.egoBodyVelocityErrorBound,norm(radii));
     if isfield(output.controllerErrorBound,'generator')
         G=output.controllerErrorBound.generator;
-        if sum(abs(G(4,:)))>radius
-            % Preserve the projection of the old joint set on the other
-            % rows. The intersected longitudinal interval has its own column.
-            G(4,:)=0;G(4,end+1)=radius;
-            output.controllerErrorBound.generator=G;
+        rows=find(sum(abs(G(4:5,:)),2)>radii);
+        if ~isempty(rows)
+            % Retain the original joint projection on all untouched rows.
+            G(rows+3,:)=0;added=zeros(6,numel(rows));added(rows+3,:)=diag(radii(rows));
+            output.controllerErrorBound.generator=[G,added];
         end
     end
 end
@@ -332,23 +394,109 @@ function [track,motion]=localTargetSample(track,time,position,egoHeading,~,relat
         track.positionDisk=[position;radius];
         track.positionBounds=[max(track.positionBounds(:,1),position-radius),min(track.positionBounds(:,2),position+radius)];
     end
+    % A fading first position moment gives a current velocity disk. Its
+    % Taylor remainder is propagated with the physical acceleration norm.
+    % The moment lives in the same ego gauge as the Cartesian jet.
+    elapsed=h;
+    if ~isfield(track,'positionMoment') || ~isfield(track.positionMoment,'halfAgeSquared')
+        elapsed=0;
+        track.positionMoment=struct('point',center(:,1),'radius',radii(1),'extent',zeros(2,1), ...
+            'age',0,'remainder',0,'halfAgeSquared',0);
+        if seen,track.positionMoment.point=position;track.positionMoment.radius=radius;end
+    end
+    moment=track.positionMoment;
+    if ~isfield(moment,'extent'),moment.extent=zeros(2,1);end
+    movingAcceleration=track.motionBounds(:,1);
+    if isfield(track,'movingAcceleration')
+        movingAcceleration=[max(movingAcceleration(1),track.movingAcceleration(1)); ...
+            min(movingAcceleration(2),track.movingAcceleration(2))];
+    end
+    drive=max(abs(movingAcceleration));
+    speedPath=min(domain.speedMaximum,priorSpeed+h*drive);
+    turnPath=min(domain.yawRateMaximum,speedPath*max(abs(sin(track.motionBounds(:,2))))/domain.rearAxleDistance);
+    accelPath=min(domain.accelerationNormBound,hypot(drive,speedPath*turnPath));
+    ageIncrement=moment.age*elapsed+elapsed^2/2;
+    moment.remainder=moment.remainder+ageIncrement*accelPath;
+    moment.halfAgeSquared=moment.halfAgeSquared+ageIncrement;
+    moment.age=moment.age+elapsed;
+    velocity=center(:,2);velocityRadius=radii(2);
+    if ~isfield(track,'courseArc'),track.courseArc=[0;pi];end
+    track.courseArc(2)=min(pi,track.courseArc(2)+turnPath*h);
+    arcStrip=[];
+    if seen && moment.age>0
+        positionError=radius+moment.radius+norm(moment.extent);
+        diskRadius=(positionError+moment.remainder)/moment.age;
+        diskCenter=(position-moment.point)/moment.age;
+        displacement=position-moment.point;lengthChord=norm(displacement);
+        axis=[cos(egoHeading);sin(egoHeading)];local=[axis,[-axis(2);axis(1)]].'*displacement;
+        half=moment.extent+radius+moment.radius;
+        corners=complex(local(1),local(2))+complex(half(1)*[-1,1,1,-1],half(2)*[-1,-1,1,1]);
+        lower=max([0,lengthChord-positionError,norm(max(0,abs(local)-half))]);
+        upper=min(lengthChord+positionError,max(abs(corners)));
+        totalTurn=domain.yawRateMaximum*(time-track.acquiredAt);
+        if totalTurn<pi
+            % Project the path integral on the bisector of its course arc.
+            % On a still-moving member its mean travel is age*V-halfAgeSquared*A.
+            arcStrip=[lower,upper/cos(totalTurn/2)]/moment.age;
+            clockNormal=[1,-moment.halfAgeSquared/moment.age];
+        end
+        if lower>0 && totalTurn<=pi
+            % Every forward chord ends within half the total turn of the
+            % final course. Their positive weighted sum lies in that cone.
+            course=atan2(displacement(2),displacement(1));halfWidth=pi;
+            if lengthChord>positionError,halfWidth=asin(positionError/lengthChord);end
+            if any(abs(local)>half)
+                offsets=angle(corners*exp(-1i*(course-egoHeading)));
+                width=(max(offsets)-min(offsets))/2;
+                if width<halfWidth
+                    course=course+(max(offsets)+min(offsets))/2;halfWidth=width;
+                end
+            end
+            halfWidth=halfWidth+totalTurn/2;
+            if halfWidth<track.courseArc(2)
+                track.courseArc=[course;halfWidth];
+            end
+        end
+        resolved=norm(velocity)>velocityRadius;
+        diskResolved=norm(diskCenter)>diskRadius;
+        if (diskResolved && ~resolved) || (diskResolved==resolved && diskRadius<velocityRadius)
+            velocity=diskCenter;
+            velocityRadius=diskRadius;
+        end
+        % The normal acceleration bends a chord. Tangential acceleration
+        % changes its length and is retained in the clock strip.
+        tau=sqrt(2*max(radius,eps)/max(speedPath*turnPath,eps));
+        weight=exp(-h/tau);
+        moment.point=weight*moment.point+(1-weight)*position;
+        moment.radius=weight*moment.radius+(1-weight)*radius;
+        moment.extent=weight*moment.extent;
+        moment.age=weight*moment.age;moment.remainder=weight*moment.remainder;
+        moment.halfAgeSquared=weight*moment.halfAgeSquared;
+    end
+    track.positionMoment=moment;
+    track.velocityDisk=[velocity;velocityRadius];
     growth=domain.accelerationNormBound*h;
     track.velocityBounds=[max(center(:,2)-radii(2),priorVelocity(:,1)-growth), ...
         min(center(:,2)+radii(2),priorVelocity(:,2)+growth)];
-    track.speedUpper=min([domain.speedMaximum,norm(center(:,2))+radii(2), ...
+    track.speedUpper=min([domain.speedMaximum,norm(center(:,2))+radii(2),norm(velocity)+velocityRadius, ...
         priorSpeed+domain.scalarAccelerationMaximum*h]);
     % The moving NRMM has V'=A and A'=0. Maintain their joint enclosure
     % in current coordinates, with the Cartesian velocity norm as output.
-    lo=max(0,norm(center(:,2))-radii(2));hi=track.speedUpper;
+    track.velocityBounds=[max(track.velocityBounds(:,1),velocity-velocityRadius), ...
+        min(track.velocityBounds(:,2),velocity+velocityRadius)];
+    lo=max([0,norm(velocity)-velocityRadius,norm(center(:,2))-radii(2)]);hi=track.speedUpper;
     polygon=track.clock(:,1:track.clockSize);
-    if min(polygon(1,:))<=h*domain.scalarAccelerationMaximum
-        a=track.motionBounds(:,1);
-        polygon=[lo,hi,hi,lo;a(1),a(1),a(2),a(2)];
-    else
+    stopped=track.restCompatible || time==track.acquiredAt;
+    if ~isempty(polygon)
         polygon(1,:)=polygon(1,:)+h*polygon(2,:);
+        stopped=stopped || min(polygon(1,:))<=64*eps(max(1,hi));
         polygon=localSpeedCut(localSpeedCut(polygon,lo,1),hi,-1);
+        if ~isempty(arcStrip)
+            polygon=localSpeedCut(localSpeedCut(polygon,arcStrip(1),1,clockNormal),arcStrip(2),-1,clockNormal);
+        end
     end
-    if isempty(polygon)
+    stopped=stopped && lo<=64*eps(max(1,hi));
+    if isempty(polygon) && ~stopped
         track.motionBounds(:,1)=[Inf;-Inf];return
     end
     if size(polygon,2)>8
@@ -361,21 +509,29 @@ function [track,motion]=localTargetSample(track,time,position,egoHeading,~,relat
     count=size(polygon,2);track.clock(:)=0;track.clock(:,1:count)=polygon;
     track.clockSize=count;
     guard=64*eps(max([1;abs(polygon(:))]));
-    track.motionBounds(:,1)=[max(track.motionBounds(1,1),min(polygon(2,:))-guard); ...
-        min(track.motionBounds(2,1),max(polygon(2,:))+guard)];
+    if ~isempty(polygon)
+        track.movingAcceleration=[max(movingAcceleration(1),min(polygon(2,:))-guard); ...
+            min(movingAcceleration(2),max(polygon(2,:))+guard)];
+        % A stopped member retains the physical acceleration parameter it
+        % had on arrival. Only its future travel is identically zero.
+        if ~stopped,track.motionBounds(:,1)=track.movingAcceleration;end
+        track.speedUpper=min(track.speedUpper,max(0,max(polygon(1,:))+guard));
+    else
+        track.speedUpper=0;
+    end
     if time-track.lastReturn>settings.sensor.radar.maximumTrackCoastDuration
         track.initialized=false;return
     end
-    moving=norm(center(:,2))>radii(2);
+    moving=norm(velocity)>velocityRadius;
     yawMeasured=seen && isfinite(relativeHeading);
-    track.restCompatible=~moving;
+    track.restCompatible=stopped;
     if yawMeasured,track.heading=atan2(sin(track.lastReturnHeading),cos(track.lastReturnHeading));end
     if track.observableOrder<3
-        track.state=center(:);
+        track.state=center(:);track.state(3:4)=velocity;
         % On a resolved moving arc the three Cartesian blocks are the
         % position and its first two derivatives. Each distinct current
         % output adds one independent row of the local quadratic jet.
-        if ~moving
+        if ~moving && track.courseArc(2)>=pi/2
             track.observableOrder=0;
         elseif seen && h>0
             track.observableOrder=min(3,track.observableOrder+1);
@@ -387,11 +543,13 @@ function [track,motion]=localTargetSample(track,time,position,egoHeading,~,relat
     end
     % Express the same enclosure about the high-gain point estimate.
     track.errorBound.targetComponents=radii+vecnorm(center-reshape(track.state,2,3)).';
+    track.errorBound.targetComponents(2)=min(track.errorBound.targetComponents(2), ...
+        norm(velocity-track.state(3:4))+velocityRadius);
     if moving
-        parameters=nrmmControllerErrorBounds("targetParameters",center(:,2),center(:,3),radii(2),radii(3),0);
-        A=dot(center(:,2),center(:,3))/norm(center(:,2));
+        parameters=nrmmControllerErrorBounds("targetParameters",velocity,center(:,3),velocityRadius,radii(3),0);
+        A=dot(velocity,center(:,3))/norm(velocity);
         a=A+[-1;1]*parameters.speedRateErrorBound;
-        speedLower=norm(center(:,2))-radii(2);
+        speedLower=norm(velocity)-velocityRadius;
         curvatureLimit=domain.yawRateMaximum/speedLower;
         curvature=[max(-curvatureLimit,parameters.curvatureInterval(1)); ...
             min(curvatureLimit,parameters.curvatureInterval(2))];
@@ -406,26 +564,29 @@ function [track,motion]=localTargetSample(track,time,position,egoHeading,~,relat
         track.heading=atan2(sin(track.lastReturnHeading),cos(track.lastReturnHeading));
     elseif moving && estimate.targetSpeed>0
         track.heading=estimate.targetRelativeHeading;
+    elseif track.courseArc(2)<pi/2
+        track.heading=track.courseArc(1)-mean(track.motionBounds(:,2));
     end
     motion=[track.heading;estimate.targetSpeed;estimate.targetScalarAcceleration;estimate.targetSideslip];
-    if ~moving && min(polygon(1,:))<=guard
+    if stopped
         % Rest is an admissible nominal member. The speed and parameter
         % enclosures still carry compatible moving members to the PCBF.
         motion(2:4)=0;
     end
 end
 
-function result=localSpeedCut(polygon,limit,orientation)
-    % Clip a convex (speed, acceleration) polygon by one current speed bound.
+function result=localSpeedCut(polygon,limit,orientation,normal)
+    % Clip a convex clock polygon by a measured linear functional.
     if isempty(polygon),result=polygon;return;end
-    tolerance=64*eps(max([1;abs(limit);abs(polygon(:))]));
+    if nargin<4,projection=polygon(1,:);else,projection=normal*polygon;end
+    tolerance=64*eps(max([1;abs(limit);abs(projection(:))]));
     limit=limit-orientation*tolerance;
-    inside=orientation*(polygon(1,:)-limit)>=0;
+    inside=orientation*(projection-limit)>=0;
     if all(inside),result=polygon;return;end
     result=zeros(2,2*size(polygon,2));count=0;previous=size(polygon,2);
     for j=1:size(polygon,2)
         if inside(j)~=inside(previous)
-            fraction=(limit-polygon(1,previous))/(polygon(1,j)-polygon(1,previous));
+            fraction=(limit-projection(previous))/(projection(j)-projection(previous));
             count=count+1;result(:,count)=polygon(:,previous)+fraction*(polygon(:,j)-polygon(:,previous));
         end
         if inside(j),count=count+1;result(:,count)=polygon(:,j);end
