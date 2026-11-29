@@ -21,6 +21,18 @@ classdef nrmmControllerErrorBoundsTest < matlab.unittest.TestCase
         end
     end
     methods (Test)
+        function signedCourseCorrectionsIntersectAcrossTheAngleCut(testCase)
+            reference=pi-.02;center=reference+.12;
+            velocity=10*[cos(center);sin(center)];
+            track=struct('state',[zeros(2,1);velocity;zeros(2,1)], ...
+                'errorBound',struct('targetComponents',[0;10*sin(.09);0]), ...
+                'courseArc',[reference+.03;.07],'speedUpper',12);
+            root=[0;0;reference;10;0;0;1.6;2.4;.95;0;0];
+            result=nrmmControllerErrorBounds("footprintObservation",track,root,[-1,0;1,0],struct());
+            testCase.verifyEqual(result.courseOffsets,[.03;.10],AbsTol=1e-12);
+            testCase.verifyEqual(result.headingRadius,.10,AbsTol=1e-12);
+        end
+
         function reconstructedWorldStateIsContainedAcrossRotationsAndPeaking(testCase, geometry)
             [published, actualError] = localReconstruction(testCase.Design, geometry);
             testCase.verifyTrue(published.controllerErrorBound.available);

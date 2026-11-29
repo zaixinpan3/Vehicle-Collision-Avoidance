@@ -72,6 +72,38 @@ classdef onlineNrmmTrackingRuntimeTest < matlab.unittest.TestCase
             end
         end
 
+        function currentPositionVelocityStripsEncloseATurningTargetThroughRest(testCase)
+            cfg=localPointTestConfiguration();dt=cfg.outputFeedback.sensorPeriod;
+            q=[17;3;2.4;2.2;-3;-.018;1.6;2.4;.95;0;0];track=[];
+            for k=[0:13,16:2:90]
+                t=k*dt;state=predictiveSafetyGeometry.predictTarget(q,t);
+                radius=.007;radar=state(1:2)+radius*[cos(k);sin(k)];
+                track=onlineNrmmTrackingRuntime("targetPoint",track,t,radar,0,cfg,[],radius);
+                velocity=state(4)*[cos(state(3)+state(6));sin(state(3)+state(6))];
+                strips=track.motionStrips;
+                projection=state(1:2)-velocity*strips.tau;
+                testCase.verifyLessThanOrEqual(abs(projection-strips.center),strips.width+1e-9);
+                testCase.verifyGreaterThanOrEqual(velocity,track.velocityBounds(:,1)-1e-9);
+                testCase.verifyLessThanOrEqual(velocity,track.velocityBounds(:,2)+1e-9);
+            end
+            testCase.verifyEqual(state(4),0);
+        end
+
+        function brakingImuDistinguishesRestFromRollingWithUncertainSpeed(testCase)
+            cfg=localPointTestConfiguration();dt=cfg.outputFeedback.sensorPeriod;
+            x=zeros(6,1);member=struct('ego',x,'sensorBias',zeros(7,1));runtime=[];
+            for j=0:6
+                sample=struct('time',j*dt,'position',.01*[cos(j);sin(j)], ...
+                    'acceleration',.01*[sin(j);cos(j)],'yawRate',0);
+                [runtime,out]=onlineNrmmTrackingRuntime("egoSample",runtime,sample,[0;-.8],member,cfg,[]);
+            end
+            testCase.assertTrue(out.controllerErrorBound.available);
+            box=runtime.rollingMomentum.body(1:2,:);
+            testCase.verifyLessThanOrEqual(box(:,1),zeros(2,1));
+            testCase.verifyGreaterThanOrEqual(box(:,2),zeros(2,1));
+            testCase.verifyLessThan(max(abs(box),[],2),[.1;.01]);
+        end
+
         function egoImuEnclosesLowSpeedSteeringTransient(testCase)
             cfg=localPointTestConfiguration();x=[0;0;0;2.25;-.4;-.25];u=[.6;.43];
             member=struct('ego',x,'sensorBias',zeros(7,1));runtime=[];
@@ -293,7 +325,7 @@ classdef onlineNrmmTrackingRuntimeTest < matlab.unittest.TestCase
             end
         end
 
-        function aKnownInitialStateAccumulatesNrmmErrorAcrossAMissedReturn(testCase)
+        function anExactStraightClockCoastsThroughAMissedReturn(testCase)
             cfg=localPointTestConfiguration();dt=cfg.outputFeedback.sensorPeriod;
             track=[];
             for k=0:20
@@ -309,8 +341,11 @@ classdef onlineNrmmTrackingRuntimeTest < matlab.unittest.TestCase
             track=onlineNrmmTrackingRuntime("targetPoint",track,t+dt,[],0,cfg);
             first=track.errorBound.targetComponents;
             track=onlineNrmmTrackingRuntime("targetPoint",track,t+2*dt,[],0,cfg);
-            testCase.verifyGreaterThan(first(3),0);
-            testCase.verifyGreaterThan(track.errorBound.targetComponents(2:3),first(2:3));
+            % Constant known velocity and zero curvature give zero physical
+            % jerk. Only floating-point enclosures remain during prediction.
+            testCase.verifyLessThan(first,1e-9*ones(3,1));
+            testCase.verifyLessThan(track.errorBound.targetComponents,1e-9*ones(3,1));
+            testCase.verifyEqual(track.center(:,2),[12;0],AbsTol=1e-12);
             testCase.verifyLessThan(diff(track.motionBounds),[12,.24]);
             testCase.verifyLessThanOrEqual(track.motionBounds(1,:),[0,0]);
             testCase.verifyGreaterThanOrEqual(track.motionBounds(2,:),[0,0]);

@@ -135,21 +135,66 @@ function [runtime,output]=localEgoSample(runtime,y,input,member,cfg,knownInitial
     [runtime,output]=localStep(runtime,frame,true,knownInitialEgo);
     % input was applied on the interval ending at y.time. A command chosen
     % after this reading must not enter its correction.
-    [runtime.rollingMomentum,output]=localRollingMomentum(prior,output,input,cfg, ...
+    [runtime.rollingMomentum,output]=localRollingMomentum(prior,output,input,y.acceleration(:)-bias(3:4),cfg, ...
         runtime.positionErrorBound.holdBounds,runtime.observerDesign.egoModel.parameterUncertainty);
 end
 
-function [next,output]=localRollingMomentum(prior,output,input,cfg,holdBounds,spread)
+function [next,output]=localRollingMomentum(prior,output,input,acceleration,cfg,holdBounds,spread)
     % S = vx + tan(delta)*Z, Z = (lr*vy + Iz*r/m)/L. Eliminating the two
     % lateral axle forces leaves drive, road load and a rotating-frame term.
     vehicle=cfg.vehicle;
     weights=[vehicle.lr,vehicle.Iz/vehicle.m]/(vehicle.lf+vehicle.lr);
     velocity=[output.egoBodyVelocity;output.egoYawRate];
     box=velocity+output.controllerStateErrorBound(4:6)*[-1,1];
+    tire=nonlinearBicycleModel.tireParameters(cfg);
+    if output.controllerErrorBound.available && all(isfinite(box),'all')
+        % Longitudinal IMU force is monotone in speed, up to the bounded
+        % front lateral tire projection, friction variation and sensor error.
+        capacity=tire.longitudinalForceScale(:)/vehicle.m;
+        drive=input(2)*([cos(input(1)),1]*capacity);
+        noise=cfg.outputFeedback.noiseBounds(2);
+        variation=noise+abs(drive)*spread;
+        if box(1,2)>cfg.model.kinematicSpeedRange(1)
+            fade=1-tanh(cfg.model.kinematicSpeedRange(1)/cfg.model.brakeHoldSpeed);
+            lateral=abs(sin(input(1)))*capacity(1)*sqrt(max(0,1-input(2)^2));
+            variation=variation+(1+spread)*(lateral+abs(min(0,drive))*fade);
+        end
+        speed=box(1,:);
+        measured=acceleration(1)+variation*[1,-1];
+        force=@(v) max(0,drive)+min(0,drive)*tanh(v/cfg.model.brakeHoldSpeed) ...
+            -nonlinearBicycleModel.roadLoad(v,cfg)/vehicle.m;
+        values=force(speed);
+        roundoff=64*eps(max([1,abs(values),abs(measured)]));
+        measured=measured+roundoff*[1,-1];
+        assert(values(2)<=measured(1) && values(1)>=measured(2), ...
+            'onlineNrmmTrackingRuntime:inconsistentLongitudinalForce','The IMU and longitudinal force intervals are disjoint.');
+        active=[values(1)>measured(1),values(2)<measured(2)];
+        if any(active)
+            % Retain the outer brackets, including at a flat portion of the law.
+            lo=repmat(speed(1),1,2);hi=repmat(speed(2),1,2);
+            for k=1:16
+                mid=(lo+hi)/2;above=force(mid)>measured;
+                lo(above)=mid(above);hi(~above)=mid(~above);
+            end
+            if active(1),speed(1)=lo(1);end
+            if active(2),speed(2)=hi(2);end
+            box(1,:)=speed;
+        end
+        if box(1,2)<=cfg.model.kinematicSpeedRange(1)
+            lag=cfg.model.kinematicLagSeconds;
+            coefficient=vehicle.lr*tan(input(1))/(vehicle.lf+vehicle.lr)+lag*box(3,:);
+            product=box(1,:).'*coefficient;
+            lateralSpeed=[min(product(:)),max(product(:))]-lag*acceleration(2)+lag*noise*[-1,1];
+            box(2,:)=[max(box(2,1),lateralSpeed(1)-roundoff),min(box(2,2),lateralSpeed(2)+roundoff)];
+        end
+        assert(all(box(:,1)<=box(:,2)),'onlineNrmmTrackingRuntime:inconsistentBodyFlow', ...
+            'The measured braking force and predicted body velocity are disjoint.');
+    end
     tangent=tan(input(1));
     next=struct('time',output.stateTime,'body',box,'tangent',0,'momentum',box(1,:));
     if isempty(prior) || ~output.controllerErrorBound.available || ...
             any(~isfinite(prior.body),'all') || abs(input(1))>=pi/2
+        if output.controllerErrorBound.available,output=localPublishBodyInterval(output,box,velocity);end
         return
     end
     dt=next.time-prior.time;
@@ -157,7 +202,6 @@ function [next,output]=localRollingMomentum(prior,output,input,cfg,holdBounds,sp
     speedMax=norm(max(abs(prior.body(1:2,:)),[],2))+dt*holdBounds.acceleration;
     drift=dt*(holdBounds.acceleration+max(abs(yawSlab))*speedMax);
     slab=prior.body(1:2,:)+drift*[-1,1];
-    tire=nonlinearBicycleModel.tireParameters(cfg);
     if slab(1,1)<=max([cfg.model.kinematicSpeedRange(2),cfg.model.scheduleSpeedFloor,.2*cfg.model.brakeHoldSpeed])
         % In the transition, integrate the body velocity itself. The two
         % acceleration laws mix convexly, so their endpoint bounds suffice.
@@ -344,13 +388,19 @@ function [track,motion]=localTargetSample(track,time,position,egoHeading,~,relat
     if h>0
         F=[1,h,h*h/2;0,1,h;0,0,1];
         speed=norm(center(:,2));velocityError=sum(abs(G(2,:)));
-        speedUpper=min(domain.speedMaximum,speed+velocityError+h*domain.scalarAccelerationMaximum);
-        turn=min(domain.yawRateMaximum,speedUpper*sin(domain.sideslipMaximum)/domain.rearAxleDistance);
-        jerk=hypot(speedUpper*turn^2,3*domain.scalarAccelerationMaximum*turn);
+        clock=track.clock(:,1:track.clockSize);
+        acceleration=track.motionBounds(:,1);
+        if isfield(track,'movingAcceleration'),acceleration=track.movingAcceleration;end
+        drive=max(abs(acceleration));
+        speedUpper=min(domain.speedMaximum,min(track.speedUpper,speed+velocityError)+h*drive);
+        turn=min(domain.yawRateMaximum,speedUpper*max(abs(sin(track.motionBounds(:,2))))/domain.rearAxleDistance);
+        jerk=hypot(speedUpper*turn^2,3*drive*turn);
         remainder=jerk*[h^3/6;h*h/2;h];
-        if speed<=velocityError+h*domain.scalarAccelerationMaximum
-            % An absorbing stop can reset acceleration once during this flow.
-            remainder=remainder+domain.scalarAccelerationMaximum*[h*h/2;h;1];
+        if ~isempty(clock) && acceleration(1)<0 && ...
+                min(clock(1,:)+h*clock(2,:))<=64*eps(max(1,speedUpper)) && speed<=velocityError+h*drive
+            % A stopped member stays stopped. Only a still-moving clock
+            % which can reach V=0 in this hold can jump in acceleration.
+            remainder=remainder-acceleration(1)*[h*h/2;h;1];
         end
         center=center*F.';G=[F*G,diag(remainder)];
     end
@@ -484,7 +534,16 @@ function [track,motion]=localTargetSample(track,time,position,egoHeading,~,relat
     % in current coordinates, with the Cartesian velocity norm as output.
     track.velocityBounds=[max(track.velocityBounds(:,1),velocity-velocityRadius), ...
         min(track.velocityBounds(:,2),velocity+velocityRadius)];
-    lo=max([0,norm(velocity)-velocityRadius,norm(center(:,2))-radii(2)]);hi=track.speedUpper;
+    % Keep the joint position-velocity projections through the radar correction.
+    courseWidth=min(pi,track.courseArc(2)+turnPath*h);
+    direction=[cos(track.courseArc(1));sin(track.courseArc(1))];
+    component=min(1,abs(direction)+2*sin(courseWidth/2));
+    componentAcceleration=min(accelPath,drive*component+speedPath*turnPath*flipud(component));
+    track=localMotionStrips(track,h,componentAcceleration,domain,settings);
+    nearest=max(0,max(track.velocityBounds(:,1),-track.velocityBounds(:,2)));
+    farthest=max(abs(track.velocityBounds),[],2);
+    track.speedUpper=min(track.speedUpper,norm(farthest));
+    lo=max([0,norm(nearest),norm(velocity)-velocityRadius,norm(center(:,2))-radii(2)]);hi=track.speedUpper;
     polygon=track.clock(:,1:track.clockSize);
     stopped=track.restCompatible || time==track.acquiredAt;
     if ~isempty(polygon)
@@ -573,6 +632,48 @@ function [track,motion]=localTargetSample(track,time,position,egoHeading,~,relat
         % enclosures still carry compatible moving members to the PCBF.
         motion(2:4)=0;
     end
+end
+
+function track=localMotionStrips(track,h,acceleration,domain,settings)
+    % Each column encloses the current two-vector p-tau*v. For one hold
+    % it propagates from p-(tau-h)*v, plus the integral of (h-s-tau)*a.
+    p=track.positionBounds;v=track.velocityBounds;
+    if ~isfield(track,'motionStrips')
+        dt=settings.observer.runtime.samplePeriod;
+        horizon=settings.sensor.radar.maximumTrackCoastDuration;
+        if domain.scalarAccelerationMaximum>0,horizon=domain.speedMaximum/domain.scalarAccelerationMaximum;end
+        levels=max(0,ceil(log2(horizon/dt)));
+        tau=dt*unique([0,1,2,3,2.^(0:levels)]);
+        track.motionStrips=struct('tau',tau,'center',mean(p,2)-mean(v,2)*tau, ...
+            'width',diff(p,1,2)/2+diff(v,1,2)/2*tau);
+        return
+    end
+    strips=track.motionStrips;tau=strips.tau;
+    query=max(0,tau-h);
+    % Interpolate enclosing supports, not the physical realizations. Both
+    % neighboring strips contain the same p and v with positive weights.
+    left=sum(query>=tau.',1);left=min(left,numel(tau)-1);
+    fraction=(query-tau(left))./(tau(left+1)-tau(left));
+    center=strips.center(:,left).*(1-fraction)+strips.center(:,left+1).*fraction;
+    width=strips.width(:,left).*(1-fraction)+strips.width(:,left+1).*fraction;
+    % Only tau >= h is needed to correct velocity. Shorter covectors are
+    % rebuilt from the new measurement and corrected velocity rectangle.
+    usable=tau>=h & tau>0;
+    width(:,usable)=width(:,usable)+acceleration*(h*(tau(usable)-h/2));
+    guard=128*eps(max(1,abs(center)+width));
+    width=width+guard;
+    if any(usable)
+        lower=max((p(:,1)-center(:,usable)-width(:,usable))./tau(usable),[],2);
+        upper=min((p(:,2)-center(:,usable)+width(:,usable))./tau(usable),[],2);
+        v=[max(v(:,1),lower),min(v(:,2),upper)];
+    end
+    assert(all(v(:,1)<=v(:,2)),'onlineNrmmTrackingRuntime:inconsistentTargetVelocity', ...
+        'The current target position and propagated velocity strips are disjoint.');
+    low=p(:,1)-v(:,2)*tau;high=p(:,2)-v(:,1)*tau;
+    low(:,usable)=max(low(:,usable),center(:,usable)-width(:,usable));
+    high(:,usable)=min(high(:,usable),center(:,usable)+width(:,usable));
+    track.velocityBounds=v;
+    track.motionStrips=struct('tau',tau,'center',(high+low)/2,'width',(high-low)/2);
 end
 
 function result=localSpeedCut(polygon,limit,orientation,normal)

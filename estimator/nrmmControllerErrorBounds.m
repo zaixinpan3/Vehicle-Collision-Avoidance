@@ -53,17 +53,17 @@ function obs=localFootprintObservation(track,root,limits,domain)
             halfWidth=pi;
             if speed>radius,halfWidth=asin(min(1,radius/speed));end
             referenceCourse=root(3)+mean(limits(:,2));
-            courseRadius=halfWidth+abs(angle(exp(1i*(course-referenceCourse))));
+            arc=localIntersectCourse([-pi;pi],course-referenceCourse,halfWidth);
             if isfield(track,'generators') && isfield(track,'center')
                 v=track.center(:,2);r=sum(abs(track.generators(2,:)));
                 if norm(v)>r
-                    courseRadius=min(courseRadius,asin(r/norm(v))+abs(angle(exp(1i*(atan2(v(2),v(1))-referenceCourse)))));
+                    arc=localIntersectCourse(arc,atan2(v(2),v(1))-referenceCourse,asin(r/norm(v)));
                 end
             end
             if isfield(track,'velocityDisk')
                 v=track.velocityDisk(1:2);r=track.velocityDisk(3);
                 if norm(v)>r
-                    courseRadius=min(courseRadius,asin(r/norm(v))+abs(angle(exp(1i*(atan2(v(2),v(1))-referenceCourse)))));
+                    arc=localIntersectCourse(arc,atan2(v(2),v(1))-referenceCourse,asin(r/norm(v)));
                 end
             end
             if isfield(track,'velocityBounds') && ~isempty(track.velocityBounds)
@@ -78,28 +78,39 @@ function obs=localFootprintObservation(track,root,limits,domain)
                     offsets=angle(corners./middle);
                     center=angle(middle)+(min(offsets)+max(offsets))/2;
                     width=(max(offsets)-min(offsets))/2;
-                    courseRadius=min(courseRadius,width+abs(angle(exp(1i*(center-referenceCourse)))));
+                    arc=localIntersectCourse(arc,center-referenceCourse,width);
                 end
             else
                 vRange=[0;Inf];
             end
             obs.speed=[max([0,speed-radius,vRange(1)]);min([track.speedUpper,speed+radius,vRange(2)])];
             if isfield(track,'courseArc')
-                offset=abs(angle(exp(1i*(track.courseArc(1)-referenceCourse))));
-                courseRadius=min(courseRadius,track.courseArc(2)+offset);
+                arc=localIntersectCourse(arc,track.courseArc(1)-referenceCourse,track.courseArc(2));
             end
-            obs.headingRadius=min(pi,courseRadius+diff(limits(:,2))/2);
+            obs.headingRadius=min(pi,max(abs(arc))+diff(limits(:,2))/2);
             if isfield(track,'lastReturnHeading') && isfinite(track.lastReturnHeading) && track.lastReturn==track.time
                 obs.headingRadius=min(obs.headingRadius,abs(angle(exp(1i*(track.lastReturnHeading-root(3))))));
             end
             % Keep the direct course constraint when body heading and slip
             % have been projected separately from the same velocity disk.
-            obs.courseOffsets=[max(limits(1,2)-obs.headingRadius,mean(limits(:,2))-courseRadius); ...
-                min(limits(2,2)+obs.headingRadius,mean(limits(:,2))+courseRadius)];
+            obs.courseOffsets=[max(limits(1,2)-obs.headingRadius,mean(limits(:,2))+arc(1)); ...
+                min(limits(2,2)+obs.headingRadius,mean(limits(:,2))+arc(2))];
         else
             obs.speed=[max(0,speed-radius);min(track.speedUpper,speed+radius)];
         end
     end
+end
+
+function arc=localIntersectCourse(prior,center,halfWidth)
+    % Intersect angular observations before taking a real interval hull in
+    % the reference frame. Both sides of the angle cut represent the same ray.
+    arc=prior;
+    if halfWidth>=pi,return;end
+    center=atan2(sin(center),cos(center))+2*pi*(-1:1);
+    guard=32*eps(pi);
+    low=max(prior(1),center-halfWidth-guard);high=min(prior(2),center+halfWidth+guard);
+    valid=low<=high;
+    if any(valid),arc=[min(low(valid));max(high(valid))];end
 end
 
 function output = localPublish(output, bound, input, design)

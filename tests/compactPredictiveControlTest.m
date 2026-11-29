@@ -306,6 +306,9 @@ classdef compactPredictiveControlTest < matlab.unittest.TestCase
         end
         function firstCompleteTargetEstimateActivatesPlanningAtTheSameBoundary(testCase,admissionMeasurements)
             cfg=testCase.cfg;block=localBlock(cfg,8);item=block.initialHypotheses;
+            cfg.target.observerDomain=collisionThreatContract(strings(1,0),[8,15,20], ...
+                WindowSeconds=20,ControllerConfiguration=cfg);
+            block.initialEgoState=item.ego;
             item.target=[10;22;.3;9;-.4;.01;1.6;2.4;.95;0;0];
             exactRadar=admissionMeasurements~="boundedRadar";
             dropoutAtAdmission=admissionMeasurements=="exactRadarWithDropout";
@@ -337,7 +340,10 @@ classdef compactPredictiveControlTest < matlab.unittest.TestCase
             testCase.verifyTrue(p.metadata.collisionTargetActive);
             testCase.verifyEqual(p.metadata.budgetPhase,"initialization");
             testCase.verifyNotEmpty(p.scenarios{1}.targets);
-            testCase.verifyEqual(p.information.target(3:6),item.target(3:6),AbsTol=.03);
+            track=p.information.targetObserver;
+            testCase.verifyTrue(track.initialized);
+            testCase.verifyLessThanOrEqual(track.motionBounds(1,:),item.target(5:6).'+1e-9);
+            testCase.verifyGreaterThanOrEqual(track.motionBounds(2,:),item.target(5:6).'-1e-9);
         end
 
         function aStationaryYawMeasurementCorrectsAPositionConsistentForecast(testCase)
@@ -618,7 +624,7 @@ classdef compactPredictiveControlTest < matlab.unittest.TestCase
             cfg=collisionAvoidanceControllerConfig();
             cfg.target.observerDomain=collisionThreatContract(strings(1,0),[8,15,20], ...
                 WindowSeconds=20,ControllerConfiguration=cfg);
-            run=runJointOutputFeedbackScenario(Scenarios="brakingLead",Speeds=8,Frames=50, ...
+            run=runJointOutputFeedbackScenario(Scenarios="brakingLead",Speeds=8,Frames=60, ...
                 ControllerConfiguration=cfg,RandomSeed=20261107,OutputDirectory=string(folder.Folder));
             testCase.assertEqual(run.results.outcome,"completed");
             data=jsondecode(fileread(run.results.source));

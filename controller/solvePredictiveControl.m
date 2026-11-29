@@ -462,6 +462,13 @@ function [track,gauge]=localTransportTarget(track,gauge,old,errors,current,curre
     end
     noise=chord*vecnorm([track.center(:,1)-origin,track.center(:,2:3)]).';
     noise(1)=noise(1)+travel;
+    if isfield(track,'motionStrips')
+        strips=track.motionStrips;
+        lever=vecnorm(strips.center-origin)+vecnorm(strips.width);
+        strips.width=abs(R)*strips.width+travel+chord*lever;
+        strips.center=R*strips.center+shift;
+        track.motionStrips=strips;
+    end
     if isfield(track,'positionMoment')
         m=track.positionMoment;
         if ~isfield(m,'extent'),m.extent=zeros(2,1);end
