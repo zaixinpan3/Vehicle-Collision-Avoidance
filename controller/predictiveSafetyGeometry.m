@@ -782,6 +782,45 @@ classdef predictiveSafetyGeometry
             end
         end
 
+        function boxes=restrictToTargetArcs(boxes,root,limits,motion,time,domain)
+            % A short stopping arc cannot acquire the heading of a longer arc.
+            % Tighten existing footprint supports in their own axes. The
+            % translated root and each material point follow the same arc.
+            [arcLow,arcHigh]=predictiveSafetyGeometry.clockBounds(root,limits,motion,time);
+            curvature=max(abs(sin(limits(:,2))))/root(7);
+            heading=boxes(3,:)-root(3);
+            vertices=root(10:11)+root(8:9).*[-1,1,1,-1;-1,-1,1,1];
+            vertexAngle=atan2(vertices(2,:),vertices(1,:)).';
+            radius=vecnorm(vertices).';
+            rotationRate=curvature*max(radius);
+            turn=pi*ones(size(time));
+            if isfield(domain,'yawRateMaximum') && isfinite(domain.yawRateMaximum)
+                turn=min(turn,domain.yawRateMaximum*time);
+            end
+            guard=128*eps(max([1;abs(root(1:2));max(radius)])+arcHigh).*(1+curvature*arcHigh);
+            offset=boxes(1:2,:)-root(1:2);
+            for axis=1:2
+                angle=heading+(axis-1)*pi/2;
+                course=mean(motion.courseOffsets)-angle;
+                deviation=abs(atan2(sin(course),cos(course)));
+                widths=min(pi,[deviation;pi-deviation]+diff(motion.courseOffsets)/2);
+                % Concavity puts the minimum over arc length at an endpoint.
+                ceiling=min(pi,widths+turn);
+                first=localArcProjectionLower(widths,ceiling,arcLow,curvature)-rotationRate*arcLow;
+                last=localArcProjectionLower(widths,ceiling,arcHigh,curvature)-rotationRate*arcHigh;
+                advance=min(first,last);
+                [low,high]=localCosRange(vertexAngle-angle-motion.headingRadius, ...
+                    vertexAngle-angle+motion.headingRadius);
+                origin=sum(predictiveSafetyGeometry.direction(root(3)+angle).*offset,1);
+                center=boxes(9+axis,:);half=boxes(7+axis,:);
+                lower=max(center-half,min(radius.*low,[],1)+advance(1,:)-origin-guard);
+                upper=min(center+half,max(radius.*high,[],1)-advance(2,:)-origin+guard);
+                use=lower<=upper & (lower>center-half | upper<center+half);
+                boxes(7+axis,use)=(upper(use)-lower(use))/2;
+                boxes(9+axis,use)=(upper(use)+lower(use))/2;
+            end
+        end
+
         function range=targetEnvelopeRange(ego,target,centers)
             % Distance to the box of possible dynamics reference points.
             d=ego(1:2,:)-target(1:2,:);c=cos(target(3,:));s=sin(target(3,:));
@@ -1284,6 +1323,20 @@ classdef predictiveSafetyGeometry
 
 
     end
+end
+
+function projection=localArcProjectionLower(angle,ceiling,arc,curvature)
+    % A tangent at arc coordinate s has projection at least
+    % cos(min(ceiling,angle+curvature*s)). Its integral is concave in s.
+    if curvature==0
+        projection=cos(angle).*arc;
+        return
+    end
+    lengthToLimit=min(arc,(ceiling-angle)/curvature);
+    halfTurn=curvature*lengthToLimit/2;
+    sincValue=ones(size(halfTurn));moving=halfTurn~=0;
+    sincValue(moving)=sin(halfTurn(moving))./halfTurn(moving);
+    projection=lengthToLimit.*sincValue.*cos(angle+halfTurn)+(arc-lengthToLimit).*cos(ceiling);
 end
 
 function [lo,hi]=localCosRange(a,b)

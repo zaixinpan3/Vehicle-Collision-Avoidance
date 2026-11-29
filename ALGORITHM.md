@@ -183,6 +183,8 @@ $$
 $$
 Physical noncontact is required throughout. The nonnegative slack $\xi(h)$ allows loss of the design clearance while the footprints remain separated.
 
+The guarantee covers the active encounter. A departure ends it once the measurements and joint information establish that the target is outside sensing range. A later detection requires feasible admission for the new encounter. While the encounter is active, (7) supplies a common continuation even for trajectories on which departure has yet to be established.
+
 With $G_t$ from (6), the minimum required common slack is $c_t(h;u)=[d_*-G_t(h;u)]_+$. For bounded measurable deficits the continuous predictive barrier is
 $$
  \begin{aligned}

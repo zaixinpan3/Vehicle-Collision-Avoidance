@@ -10,6 +10,41 @@ classdef targetPredictionConsistencyTest < matlab.unittest.TestCase
         end
     end
     methods (Test)
+        function aShortStoppingArcCannotAcquireTheTurnOfALongerArc(testCase)
+            root=[3;-4;.8;10;0;0;1.6;2;1;0;0];
+            limits=[-4,-.016;3,.016];time=6;
+            motion=struct('speed',[5;10],'headingRadius',0,'courseOffsets',limits(:,2));
+            box=predictiveSafetyGeometry.targetMotionEnvelope(root,limits,time,[],struct,motion);
+            box=predictiveSafetyGeometry.restrictToTargetArcs(box,root,limits,motion,time,struct);
+            axis=[cos(root(3));sin(root(3))];
+            origin=axis.'*(box(1:2)-root(1:2));
+            testCase.verifyGreaterThan(origin+box(10)-box(8),1.0);
+            for speed=[5,7.5,10]
+                for acceleration=[-4,0,3]
+                    for slip=[-.016,0,.016]
+                        member=root;member(4:6)=[speed;acceleration;slip];
+                        truth=predictiveSafetyGeometry.predictTarget(member,time);
+                        localVerifyCornerContainment(testCase,truth,box,0);
+                    end
+                end
+            end
+        end
+
+        function aBoundOnYawRateLimitsTheSweptFootprintBeforeHandoff(testCase)
+            root=[0;0;0;7;0;.01;1.6;2;1;0;0];
+            limits=[-4,-.016;3,.016];motion=struct('speed',[5;10], ...
+                'headingRadius',0,'courseOffsets',limits(:,2));time=18;
+            wide=root;wide(8:9)=1000;
+            box=predictiveSafetyGeometry.restrictToTargetArcs(wide,root,limits,motion,time, ...
+                struct('yawRateMaximum',.06));
+            testCase.verifyGreaterThan(box(10)-box(8),1);
+            truth=predictiveSafetyGeometry.predictTarget(root,time);
+            localVerifyCornerContainment(testCase,truth,box,0);
+            root(5)=-4;
+            stopped=predictiveSafetyGeometry.predictTarget(root,time);
+            localVerifyCornerContainment(testCase,stopped,box,0);
+        end
+
         function highGainSpeedAndBodyHeadingEncloseTheMovingCorners(testCase)
             q=[4;-2;pi-.02;5;-1;.05;1.6;2.2;.9;.32;-.12];
             t=[0,.1,1,3,8];limits=[-2,-.06;0,.09];

@@ -1107,6 +1107,13 @@ function [result,info] = localCondensedSolve(request,cfg,hypotheses,conditioning
         for j=1:numel(precise)
             if isempty(precise(j).cover),continue;end
             hasCover=true;precise(j).cover.recheckNormals=true;
+            cover=precise(j).cover;tail=precise(j).terminalForecast;
+            bridgeNode=size(cover.boxes,2);
+            joint=[cover.boxes,tail.boxes(:,2:end)];
+            time=(0:size(joint,2)-1)*cover.h;
+            joint=predictiveSafetyGeometry.restrictToTargetArcs(joint,tail.root,tail.bounds,tail.motion,time,cfg.target.observerDomain);
+            precise(j).cover.boxes=joint(:,1:bridgeNode);
+            precise(j).terminalForecast.boxes=joint(:,bridgeNode:end);
             if ~sameEncounter || ~isfield(prior,'retainedTrajectories'),continue;end
             old=prior.retainedTrajectories{conditioning.retainedIndices(j)};
             if ~isfield(old,'footprints') || isempty(old.footprints) || ~isfield(old,'acquiredAt') || ...
@@ -1132,6 +1139,7 @@ function [result,info] = localCondensedSolve(request,cfg,hypotheses,conditioning
                 [ok,checked,v,~,sl]=localCompactValidate(candidates{j},precise,previous,kernel,cfg,true);
                 if ok && sum(sl)<=priorCap+slackRoundoff && sum(sl)<bestLoss
                     best=candidates{j};traces=checked;bestSlacks=sl;bestLoss=sum(sl);violation=v;
+                    hypotheses=precise;
                     retained=sameEncounter && j==1;initializationSource="recheckedSeparationWitness";
                     if bestLoss<=lossFloor+slackRoundoff,break;end
                 end
