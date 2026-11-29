@@ -1191,8 +1191,91 @@ classdef compactPredictiveControlTest < matlab.unittest.TestCase
             gaps=predictiveSafetyGeometry.rectangleClearance(trace.collisionEgo,trace.targets,shape);
             testCase.verifyLessThan(min(gaps),0);
             testCase.verifyFalse(continued.accepted);
-            % A terminal design that excludes the entry also passes this regression.
-            testCase.verifyFalse(handoff.member && handoff.safetyProved);
+            testCase.verifyFalse(handoff.member);
+            testCase.verifyFalse(entry.accepted);
+            req.operation="evaluateControlSequence";req.holds=1;req.inputs=neutral;
+            oracle=solvePredictiveControl("outputFeedback",req);
+            testCase.verifyEqual(oracle.terminal,handoff.value,AbsTol=1e-9);
+        end
+
+        function aBrakingTargetCanStopShortOfAParkedEgo(testCase)
+            cfg=testCase.cfg;m=testCase.block.initialHypotheses;
+            m.ego=zeros(6,1);m.target=[12;0;pi;4;-4;0;1.6;2.4;.95;0;0];
+            req=struct('operation',"validateInputSequence",'cfg',cfg,'hypotheses',m, ...
+                'input',zeros(2,1),'inputs',zeros(2,1));
+            for shift=1:3
+                plan=solvePredictiveControl("outputFeedback",req);
+                testCase.assertTrue(plan.accepted);
+                testCase.verifyEqual(plan.trajectories{1}.terminal.exitSteps,Inf);
+                req.hypotheses.target=predictiveSafetyGeometry.predictTarget(req.hypotheses.target,cfg.controller.sampleTime);
+            end
+            req.hypotheses=m;req.hypotheses.target(5)=0;
+            approaching=solvePredictiveControl("outputFeedback",req);
+            testCase.verifyFalse(approaching.trajectories{1}.terminal.member);
+        end
+
+        function aTurningTargetCanReturnToAParkedTerminalFootprint(testCase)
+            cfg=testCase.cfg;m=testCase.block.initialHypotheses;
+            beta=asin(1.6/4);
+            m.ego=zeros(6,1);m.target=[8;0;pi/2-beta;5;0;beta;1.6;2.4;.95;0;0];
+            req=struct('operation',"validateInputSequence",'cfg',cfg,'hypotheses',m, ...
+                'input',zeros(2,1),'inputs',zeros(2,1));
+            curved=solvePredictiveControl("outputFeedback",req);
+            testCase.verifyFalse(curved.trajectories{1}.terminal.member);
+            req.hypotheses.target(3)=pi/2;req.hypotheses.target(6)=0;
+            departing=solvePredictiveControl("outputFeedback",req);
+            testCase.verifyTrue(departing.accepted);
+        end
+
+        function aParkedEgoCanSeparateFromEveryCompatibleTargetOrbit(testCase)
+            cfg=testCase.cfg;m=testCase.block.initialHypotheses;
+            m.ego=zeros(6,1);m.target=[0;10;0;3;0;0;1.6;2.4;.95;0;0];
+            m.targetObserver=struct('motionBounds',[-1,-.01;1,.01]);
+            req=struct('operation',"validateInputSequence",'cfg',cfg,'hypotheses',m, ...
+                'input',zeros(2,1),'inputs',zeros(2,1));
+            clear=solvePredictiveControl("outputFeedback",req);
+            testCase.verifyTrue(clear.accepted);
+            testCase.verifyEqual(clear.trajectories{1}.terminal.exitSteps,Inf);
+            % The same interval contains a straight trajectory into the ego.
+            req.hypotheses.target(3)=-pi/2;
+            crossing=solvePredictiveControl("outputFeedback",req);
+            testCase.verifyFalse(crossing.trajectories{1}.terminal.member);
+        end
+
+        function aNeutralDepartureCanExtendPastTheFirstIntegrationBlock(testCase)
+            cfg=testCase.cfg;m=testCase.block.initialHypotheses;
+            m.ego=[0;0;0;6.5;0;.01];m.target=[5;10;0;0;0;0;1.6;2.4;.95;0;0];
+            req=struct('operation',"validateInputSequence",'cfg',cfg,'hypotheses',m, ...
+                'input',zeros(2,1),'inputs',zeros(2,1));
+            plan=solvePredictiveControl("outputFeedback",req);
+            testCase.assertTrue(plan.accepted);
+            testCase.verifyGreaterThan(plan.trajectories{1}.terminal.exitSteps*cfg.controller.sampleTime,6);
+        end
+
+        function aLaterNeutralHoldCanContainAnIntersampleContact(testCase)
+            cfg=testCase.cfg;cfg.vehicle.length=.05;cfg.vehicle.width=.05;
+            cfg.outputFeedback.clearanceMeters=.01;
+            m=testCase.block.initialHypotheses;m.ego=[0;0;0;4;0;0];
+            m.target=[2.08;-7.35;pi/2;14;0;0;1.6;.025;.025;0;0];
+            req=struct('operation',"validateInputSequence",'cfg',cfg,'hypotheses',m, ...
+                'input',zeros(2,1),'inputs',zeros(2,1));
+            plan=solvePredictiveControl("outputFeedback",req);
+            testCase.verifyFalse(plan.trajectories{1}.terminal.member);
+            req.operation="evaluateControlSequence";req.holds=1;
+            oracle=solvePredictiveControl("outputFeedback",req);
+            testCase.verifyEqual(oracle.terminal,plan.trajectories{1}.terminal.value,AbsTol=1e-9);
+            testCase.verifyTrue(all(isfinite(oracle.terminalGradient),'all'));
+        end
+
+        function aPossibleNonbrakingContinuationEntersTerminalMembership(testCase)
+            cfg=testCase.cfg;m=testCase.block.initialHypotheses;
+            m.ego=zeros(6,1);m.target=[12;0;pi;4;-4;0;1.6;2.4;.95;0;0];
+            m.targetObserver=struct('motionBounds',[-4,0;0,0]);
+            req=struct('operation',"validateInputSequence",'cfg',cfg,'hypotheses',m, ...
+                'input',zeros(2,1),'inputs',zeros(2,1));
+            uncertain=solvePredictiveControl("outputFeedback",req);
+            testCase.verifyEqual(uncertain.pcbfDeficit,0);
+            testCase.verifyFalse(uncertain.trajectories{1}.terminal.member);
         end
 
         function anInteriorTargetCourseCanCloseEverySeparatingDirection(testCase)
@@ -1339,7 +1422,7 @@ classdef compactPredictiveControlTest < matlab.unittest.TestCase
             testCase.verifyGreaterThan(invalid,cfg.outputFeedback.nlpTolerance);
             testCase.verifyEqual(steps,Inf);
         end
-        function aSinglePhysicalHandoffHoldPrecedesTheAnalyticExit(testCase)
+        function aSinglePhysicalHandoffHoldAllowsACurvedTargetToDepart(testCase)
             cfg=testCase.cfg;item=testCase.block.initialHypotheses;
             item.ego=[0;0;0;.5;0;0];
             item.target=[49;0;-.2;10;0;.2;1.6;2.4;.95;0;0];
@@ -1348,9 +1431,16 @@ classdef compactPredictiveControlTest < matlab.unittest.TestCase
             result=solvePredictiveControl("outputFeedback",request);
             testCase.assertTrue(result.accepted);
             term=result.trajectories{1}.terminal;
-            testCase.verifyEqual(term.exitSteps,2);
             testCase.verifyEqual(term.bridgeHolds,1);
-            testCase.verifyGreaterThan(term.exitSteps,term.bridgeHolds);
+            % Check the physical departure independently of which sufficient
+            % membership witness (permanent separation or exit) was selected.
+            request.inputs=zeros(2,3);
+            replay=solvePredictiveControl("outputFeedback",request);
+            trace=replay.trajectories{1};
+            ranges=vecnorm(trace.collisionEgo(1:2,:)-trace.targets(1:2,:));
+            testCase.verifyLessThanOrEqual(ranges(3),cfg.collision.encounterRangeMeters);
+            testCase.verifyGreaterThan(ranges(4),cfg.collision.encounterRangeMeters);
+            request.inputs=zeros(2,1);
             request.operation="evaluateControlSequence";request.holds=1;
             evaluated=solvePredictiveControl("outputFeedback",request);
             testCase.verifyLessThanOrEqual(evaluated.terminal,cfg.outputFeedback.nlpTolerance);
@@ -2048,13 +2138,17 @@ classdef compactPredictiveControlTest < matlab.unittest.TestCase
             testCase.verifyFalse(result.accepted);
             testCase.verifyEqual(numel(result.trajectories),2);
         end
-        function coincidentSpeedsAloneCannotEstablishRangeExit(testCase)
+        function parkedMembershipUsesClearanceWithoutClaimingRangeExit(testCase)
             item=testCase.block.initialHypotheses;item.ego(4:6)=0;
             item.target=[4.95;0;0;0;0;0;1.6;2.4;.95;0;0];
-            result=solvePredictiveControl('outputFeedback',struct('operation',"validateInputSequence", ...
-                'cfg',testCase.cfg,'hypotheses',item,'input',zeros(2,1),'inputs',repmat([0;-.1],1,60)));
-            testCase.verifyFalse(result.accepted);
-            testCase.verifyFalse(result.trajectories{1}.terminal.member);
+            request=struct('operation',"validateInputSequence",'cfg',testCase.cfg, ...
+                'hypotheses',item,'input',zeros(2,1),'inputs',repmat([0;-.1],1,60));
+            result=solvePredictiveControl('outputFeedback',request);
+            testCase.verifyTrue(result.accepted); % 0.15 m of actual clearance
+            testCase.verifyEqual(result.trajectories{1}.terminal.exitSteps,Inf);
+            request.hypotheses.target(1)=4.85; % 0.05 m, below the terminal margin
+            close=solvePredictiveControl('outputFeedback',request);
+            testCase.verifyFalse(close.trajectories{1}.terminal.member);
             testCase.verifyEqual(result.trajectories{1}.validationSubsteps,testCase.cfg.outputFeedback.validationSubsteps);
             testCase.verifyEqual(result.trajectories{1}.denseEgo(4:6,:), ...
                 zeros(3,1+60*testCase.cfg.outputFeedback.validationSubsteps),AbsTol=1e-14);

@@ -197,6 +197,46 @@ classdef terminalSafeSet
             gradient(1:4)=-[normal.',[frameSlope,0]+angleSlope*angleGradient(:,k).'*[x(4)*J*e,e]];
         end
 
+        function band=orbitBand(root,beta,course,width)
+            % All material points of a persistent-curvature target conserve
+            % F(p) = (J e_course)'(p-p0) - kappa*||p-p0||^2/2. In the
+            % initial body frame the normal is J e_beta. No circle center
+            % or division by curvature is needed at the straight limit.
+            band.origin=root(1:2);band.curvature=sin(beta(:))/root(7);
+            band.normal=predictiveSafetyGeometry.direction(course+pi/2);
+            band.width=width;
+            corners=localCorners(zeros(3,1),root(8:11));
+            band.arm=max(vecnorm(corners));
+            closest=max(0,abs(root(10:11))-root(8:9));
+            n=predictiveSafetyGeometry.direction(mean(beta)+pi/2);
+            band.level=localOrbitLevels(corners,closest,n,diff(beta)/2,band.curvature);
+
+        end
+
+        function [gap,gradient]=orbitClearance(pose,shape,band)
+            % Disjoint level intervals separate both complete rectangles
+            % for every future target phase. The divided level difference
+            % bounds distance by the norm of the mean of the two gradients.
+            [g,side]=max(bound(pose));gap=g;
+            if nargout<2,return;end
+            gradient=zeros(3,1);
+            for k=1:3
+                step=zeros(3,1);step(k)=1e-6;
+                plus=bound(pose+step);minus=bound(pose-step);
+                gradient(k)=(plus(side)-minus(side))/(2*step(k));
+            end
+            function values=bound(p)
+                points=localCorners(p,shape)-band.origin;
+                arm=max(vecnorm(points));axes=predictiveSafetyGeometry.direction(p(3));
+                rotation=[axes,[-axes(2);axes(1)]];
+                closest=max(0,abs(rotation.'*(band.origin-p(1:2))-shape(3:4))-shape(1:2));
+                level=localOrbitLevels(points,closest,band.normal,band.width,band.curvature);
+                lower=level(1);upper=level(2);
+                slope=1+max(abs(band.curvature))*(band.arm+arm)/2;
+                values=[lower-band.level(2);band.level(1)-upper]/slope;
+            end
+        end
+
         function [distance,witness,track] = parkedClearance(context,pose,q)
             % Least distance between the ego rectangle parked at 'pose' and the
             % target rectangle over the target's remaining track from its
@@ -418,6 +458,21 @@ classdef terminalSafeSet
             margin=min([clearance(2)-lateral;clearance(1)+lateral],[],1);
         end
     end
+end
+
+function level=localOrbitLevels(points,closest,axis,width,k)
+    radii2=sum(points.^2,1);radius=sqrt(radii2);
+    along=axis.'*points;across=abs([-axis(2),axis(1)]*points);
+    width=min(pi,width);c=cos(width);s=sin(width);
+    hi=along*c+across*s;lo=along*c-across*s;
+    inside=along>=radius*c;hi(inside)=radius(inside);
+    inside=-along>=radius*c;lo(inside)=-radius(inside);
+    % A concave quadratic attains its minimum at a vertex. For the other
+    % curvature sign the nearest point bounds its positive quadratic term.
+    lowerRadius=radii2;upperRadius=radii2;
+    if k(2)<0,lowerRadius=sum(closest.^2);end
+    if k(1)>0,upperRadius=sum(closest.^2);end
+    level=[min(lo-k(2)*lowerRadius/2);max(hi-k(1)*upperRadius/2)];
 end
 
 function projection=localSectorCosine(normals,sector)

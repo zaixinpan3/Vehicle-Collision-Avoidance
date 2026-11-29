@@ -695,7 +695,7 @@ function [members,consistent]=localCompactPlanningMembers(members,cfg,count,prio
         end
         q=members(j).target;track=[];
         if isfield(members,'targetObserver'),track=members(j).targetObserver;end
-        members(j).rootHalfSize=[];members(j).observedFootprint=[];members(j).sweepBounds=[];
+        members(j).terminalForecast=[];members(j).rootHalfSize=[];members(j).observedFootprint=[];members(j).sweepBounds=[];
         members(j).observerMotion=[];
         members(j).acquiredAt=NaN;
         if isempty(q),continue;end
@@ -771,25 +771,32 @@ function [members,consistent]=localCompactPlanningMembers(members,cfg,count,prio
             if ~isempty(obs.current),radius=min(radius,norm(physical(1:2)-obs.current)+obs.radius);end
             coverRoot=physical;coverRoot(8:9)=physicalHalfSize+radius;
             cover=localCompactCover(coverRoot,bounds,cfg,count+1,initialMotion);
+            members(j).terminalForecast=localTerminalForecast(coverRoot,bounds,initialMotion,count,cfg);
             cover.boxes(:,1)=members(j).target;cover.boxes(8:9,1)=members(j).rootHalfSize;
             hasGauge=isfield(members,'targetGauge') && ~isempty(members(j).targetGauge);
             if nargin>=5 && ~isempty(prior) && (isempty(members(j).egoTube) || hasGauge) && prior.collisionTargetActive && isfield(prior,'retainedTrajectories')
                 old=prior.retainedTrajectories{indices(j)};
                 if isfield(old,'footprints') && ~isempty(old.footprints) && isfield(old,'acquiredAt') && ...
                         members(j).acquiredAt==old.acquiredAt
-                    overlap=min(size(cover.boxes,2),size(old.footprints,2)-1);
-                    previous=old.footprints(:,2:overlap+1);
-                    if hasGauge
-                        gauge=members(j).targetGauge;
-                        offset=previous(1:2,:)-gauge.origin;
-                        lever=vecnorm(offset)+vecnorm(previous(10:11,:))+vecnorm(previous(8:9,:));
-                        direction=predictiveSafetyGeometry.direction(gauge.angle);
-                        previous(1:2,:)=gauge.image+[direction,[-direction(2);direction(1)]]*offset;
-                        previous(3,:)=previous(3,:)+gauge.angle;
-                        previous(8:9,:)=previous(8:9,:)+gauge.positionError+2*sin(min(pi,gauge.angleError)/2)*lever;
+                    gauge=[];if hasGauge,gauge=members(j).targetGauge;end
+                    tail=members(j).terminalForecast;
+                    last=size(cover.boxes,2);
+                    % The bridge endpoint is also the first continuation node.
+                    % Target motion is independent of the new ego controls.
+                    joint=[cover.boxes,tail.boxes(:,2:end)];
+                    [joint,valid]=localRestrictTimedBoxes(old.footprints,joint,gauge);
+                    consistent(j)=all(valid(1:last));
+                    cover.boxes=joint(:,1:last);tail.boxes=joint(:,last:end);
+                    if isfield(old,'rangeBoxes') && ~isempty(old.rangeBoxes)
+                        range=localRangeBoxes([cover.rangePose,tail.rangePose(:,2:end)], ...
+                            [cover.centers,tail.centers(:,2:end)]);
+                        range=localRestrictTimedBoxes(old.rangeBoxes,range,gauge);
+                        centers=[range(10,:)-range(8,:);range(10,:)+range(8,:); ...
+                            range(11,:)-range(9,:);range(11,:)+range(9,:)];
+                        cover.rangePose=range(1:3,1:last);cover.centers=centers(:,1:last);
+                        tail.rangePose=range(1:3,last:end);tail.centers=centers(:,last:end);
                     end
-                    [cover.boxes(:,1:overlap),consistent(j)]=predictiveSafetyGeometry.restrictFootprints( ...
-                        previous,cover.boxes(:,1:overlap));
+                    members(j).terminalForecast=tail;
                 end
             end
             members(j).cover=cover;
@@ -806,12 +813,40 @@ function [members,consistent]=localCompactPlanningMembers(members,cfg,count,prio
         end
     end
     for j=1:numel(members)
-        if consistent(j) && ~isempty(members(j).target),members(j).sweepBounds=localSweepBounds(members(j),cfg);end
+        if consistent(j) && ~isempty(members(j).target)
+            members(j).sweepBounds=localSweepBounds(members(j),cfg);
+            if isempty(members(j).terminalForecast)
+                members(j).terminalForecast=localTerminalForecast(members(j).target,[],[],count,cfg);
+            end
+        end
     end
     if nargout<2
         assert(all(consistent),'collisionAvoidanceController:emptyJointInformation','The target motion bounds are disjoint.');
     end
     if isfield(members,'targetObserver'),members=rmfield(members,'targetObserver');end
+end
+
+function range=localRangeBoxes(pose,centers)
+    range=zeros(11,size(pose,2));range(1:3,:)=pose;
+    range(8:9,:)=(centers([2,4],:)-centers([1,3],:))/2;
+    range(10:11,:)=(centers([2,4],:)+centers([1,3],:))/2;
+end
+
+function [current,valid]=localRestrictTimedBoxes(old,current,gauge)
+    last=min(size(current,2),size(old,2)-1);valid=true(1,size(current,2));
+    if last<=0,return;end
+    previous=old(:,2:last+1);
+    if ~isempty(gauge)
+        offset=previous(1:2,:)-gauge.origin;
+        lever=vecnorm(offset)+vecnorm(previous(10:11,:))+vecnorm(previous(8:9,:));
+        direction=predictiveSafetyGeometry.direction(gauge.angle);
+        previous(1:2,:)=gauge.image+[direction,[-direction(2);direction(1)]]*offset;
+        previous(3,:)=previous(3,:)+gauge.angle;
+        previous(8:9,:)=previous(8:9,:)+gauge.positionError+2*sin(min(pi,gauge.angleError)/2)*lever;
+    end
+    clipped=predictiveSafetyGeometry.restrictFootprints(previous,current(:,1:last));
+    valid(1:last)=all(clipped(8:9,:)>=0,1);
+    use=find(valid(1:last));current(:,use)=clipped(:,use);
 end
 
 function contained=localCompactShiftContained(prior,members,indices,h)
@@ -1114,11 +1149,16 @@ function [result,info] = localCondensedSolve(request,cfg,hypotheses,conditioning
     for s=1:numel(hypotheses)
         trace=traces{s};
         footprints=[];
-        if ~isempty(hypotheses(s).cover),footprints=hypotheses(s).cover.boxes;end
+        rangeBoxes=[];
+        if ~isempty(hypotheses(s).cover)
+            cover=hypotheses(s).cover;tail=hypotheses(s).terminalForecast;
+            footprints=[cover.boxes,tail.boxes(:,2:end)];
+            rangeBoxes=localRangeBoxes([cover.rangePose,tail.rangePose(:,2:end)],[cover.centers,tail.centers(:,2:end)]);
+        end
         retainedTrajectories{s}=struct('inputs',trace.inputs,'denseEgo',trace.denseEgo, ...
             'collisionEgo',trace.collisionEgo,'validationSubsteps',kernel.validationSubsteps, ...
             'parameters',hypotheses(s).parameters,'target',hypotheses(s).target, ...
-            'footprints',footprints,'acquiredAt',hypotheses(s).acquiredAt, ...
+            'footprints',footprints,'rangeBoxes',rangeBoxes,'acquiredAt',hypotheses(s).acquiredAt, ...
             'observedFootprint',~isempty(hypotheses(s).observedFootprint),'integrationRule',"tireDynamicsRefinedRK4");
     end
     input=best(:,1);state=struct('kind',"compactOutputFeedback-v3",'time',request.block.time,'memory',zeros(0,1), ...
@@ -1562,9 +1602,7 @@ function [kernel,hit] = localCompactKernel(cfg,holds,hasTarget,tangentSteps)
         end
     end
     import casadi.*
-    maximumSpeed=hypot(cfg.model.speedMaximum,cfg.model.lateralVelocityMaximum);
-    blockSeconds=maximumSpeed/of.previewDecelerationMetersPerSecondSquared+of.previewSettlingSeconds;
-    capacity=max(2,ceil(blockSeconds/h));K=of.validationSubsteps;
+    capacity=localFlowCapacity(cfg);K=of.validationSubsteps;
     M=K;dt=h/M;
     x=SX.sym('x',6);u=SX.sym('u',2);p=SX.sym('p',4);
     options=struct;
@@ -1730,7 +1768,8 @@ function [e,rollouts]=localCondensedOracle(u,model,derivatives,rollouts,checkBud
             end
             [forward,fi,domainState,domainInput]=localCompactModelDomain(dense,allInputs,cfg,K);
             target=[];if ~isempty(q),target=q(:,end);end
-            [terminal,~,g]=localCompactMovingValue(ends(:,end),target,item,total*h,cfg,remaining);
+            [terminal,witness,g,steps]=localCompactMovingValue(ends(:,end),target,item,total*h,cfg,remaining,kernel,true);
+            rollouts.trajectories{s}.backup.core=struct('value',terminal,'normal',witness,'exitSteps',steps);
             rollouts.trajectories{s}.oracle=struct('egoTube',item.egoTube,'dense',dense,'ends',ends,'allInputs',allInputs,'total',total, ...
                 'q',q,'boxes',boxes,'terminal',terminal,'terminalGradient',g,'activeStages',activeStages,'localStage',localStage,'nodeIndices',nodeIndices,'swept',swept, ...
                 'forward',forward,'fi',fi,'domainState',domainState, ...
@@ -2045,9 +2084,10 @@ function gradient=localSweepGradient(data,j,states,SE,member,start)
     gradient=SE(:,:,k).'*[-data(2:4,j);extra]-SE(1:3,:,k+1).'*data(5:7,j);
 end
 
-function item=localEgoForecast(item,states,inputs,kernel)
+function [item,matrices]=localEgoForecast(item,states,inputs,kernel)
 % First variation of the held nonlinear flow with respect to its initial
 % state. The same generator columns evolve through the complete trial.
+    matrices=[];
     if isempty(item.target) || isempty(item.egoTube) || isempty(inputs),return;end
     tube=item.egoTube;G=tube.generator;
     count=size(inputs,2);
@@ -2357,7 +2397,11 @@ function [terminalValue,terminal]=localCompactTerminalCheck(x,item,start,previou
         else
             [gaps,boxes,remaining]=localCompactOccupied(item,[x,tailEnds],times,shape,cfg,remaining);
         end
-        [core,normalWitness,~,coreSteps]=localCompactMovingValue(tailEnds(:,end),q(:,end),item,times(end),cfg,remaining);
+        if isstruct(backup) && isfield(backup,'core')
+            core=backup.core.value;normalWitness=backup.core.normal;coreSteps=backup.core.exitSteps;
+        else
+            [core,normalWitness,~,coreSteps]=localCompactMovingValue(tailEnds(:,end),q(:,end),item,times(end),cfg,remaining,kernel,false);
+        end
         exitSteps=nBridge+coreSteps;
         rates=[cfg.outputFeedback.steeringRateMaximum;cfg.model.brakingRatioRateMaximum];
         slew=abs(command-previous)-h*rates;
@@ -2374,7 +2418,7 @@ function [terminalValue,terminal]=localCompactTerminalCheck(x,item,start,previou
     end
     terminal=struct('value',terminalValue,'member',member, ...
         'input',command,'bridgeHolds',nBridge,'exitSteps',exitSteps, ...
-        'exitStepsAreUpperBound',~isempty(item.cover) && isfinite(exitSteps) && exitSteps>nBridge,'normal',normalWitness, ...
+        'exitStepsAreUpperBound',isfinite(exitSteps) && exitSteps>nBridge,'normal',normalWitness, ...
         'model',"collisionFreeContinuation",'safetyAssumed',true,'safetyProved',false);
 end
 
@@ -2404,22 +2448,7 @@ function cover=localCompactCover(target,bounds,cfg,count,initialMotion)
     cover=struct('h',h,'boxes',boxes,'freshBoxes',boxes,'normals',zeros(2,numel(times)),'recheckNormals',false, ...
         'centers',centers,'rangePose',boxes(1:3,:), ...
         'initialSpeedMaximum',initialMotion.speed(2));
-    % Keep the observer speed and course ranges through the handoff.
-    t=times(end);
-    [sMin,sMax,vMin,vMax]=predictiveSafetyGeometry.clockBounds(target,bounds,initialMotion,t);
-    kMin=sin(bounds(1,2))/target(7);kMax=sin(bounds(2,2))/target(7);
-    turns=[kMin*sMin,kMin*sMax,kMax*sMin,kMax*sMax];
-    angLo=min(turns);angHi=max(turns);
-    if isfield(cfg.target.observerDomain,'yawRateMaximum')
-        limit=t*cfg.target.observerDomain.yawRateMaximum;
-        angLo=max(-limit,min(limit,angLo));angHi=max(-limit,min(limit,angHi));
-    end
-    if isfield(cfg.target.observerDomain,'speedMaximum')
-        vMax=min(vMax,cfg.target.observerDomain.speedMaximum);vMin=min(vMin,vMax);
-    end
-    lo=angLo+initialMotion.courseOffsets(1);hi=angHi+initialMotion.courseOffsets(2);
-    angle=target(3)+(lo+hi)/2;halfAngle=min(pi,(hi-lo)/2);
-    cover.velocitySector=terminalSafeSet.velocitySector(vMin,vMax,angle,halfAngle);
+
 end
 
 function [gap,boxes,remaining]=localCompactOccupied(item,states,times,shape,cfg,remaining)
@@ -2436,59 +2465,259 @@ function [gap,boxes,remaining]=localCompactOccupied(item,states,times,shape,cfg,
     gap(1:last)=localCompactNodeGap(item,states(:,1:last),boxes(:,1:last),nodes(1:last),shape);
 end
 
-function [value,normal,gradient,exitSteps]=localCompactMovingValue(x,target,item,start,cfg,remaining)
-    if ~isempty(target) && ~isempty(item.egoTube)
-        node=round(start/cfg.controller.sampleTime)+1;
-        R=cfg.collision.encounterRangeMeters;
-        pos=item.egoTube.position(node);
-        if isempty(item.motionLimits)
-            outside=norm(x(1:2)-target(1:2))>R+item.positionRadius+pos;
-            box=target;sector=terminalSafeSet.velocitySector(target(4),target(4),target(3)+target(6),0);
-            center=target(4)*sector.axis;velocityRadius=0;
-        else
-            outside=~remaining;box=item.cover.boxes(:,node);sector=item.cover.velocitySector;
-            % Enclose the full handoff velocity sector about its axial center.
-            scale=max(0,(sector.minimum+sector.maximum)*sector.cosine/2);
-            center=scale*sector.axis;
-            speeds=[sector.minimum,sector.maximum];
-            velocityRadius=max(hypot(speeds*sector.cosine-scale,speeds*sin(sector.halfWidth)));
-        end
-        if outside,value=-R;normal=zeros(2,1);gradient=zeros(1,6);exitSteps=0;return;end
-        box=localEgoPaddedBoxes(box,node,item.egoTube);
-        shape=[cfg.vehicle.length/2;cfg.vehicle.width/2;cfg.vehicle.rectangleOffset];
-        [gap,g]=predictiveSafetyGeometry.rectangleClearance(x(1:3),box,shape);
-        if gap>0 && x(4)>=0
-            % The unconstrained distance dual is already optimal when its
-            % normal separates both full velocity sectors under the handoff.
-            normal=g(1:2);
-            speeds=max(0,x(4)+[-1,1]*item.egoTube.speed(node));
-            egoSector=terminalSafeSet.velocitySector(speeds(1),speeds(2),x(3),item.egoTube.yaw(node));
-            opening=-terminalSafeSet.velocitySupport(egoSector,-normal)-terminalSafeSet.velocitySupport(sector,normal);
-            if opening>=0
-                value=cfg.outputFeedback.clearanceMeters-gap;gradient=[-g.',0,0,0];exitSteps=Inf;
-                if opening>0,exitSteps=1+floor((R+norm(x(1:2)-box(1:2))+item.positionRadius+pos)/(cfg.controller.sampleTime*opening));end
-                return
-            end
-        end
-        [value,normal,gradient,exitSteps]=terminalSafeSet.separatingMotion(x,box,center, ...
-            velocityRadius+item.egoTube.velocity(node),item.positionRadius+pos,cfg);
-        return
+function forecast=localTerminalForecast(root,bounds,motion,count,cfg)
+    % Target data beyond the neutral bridge are independent of every IPOPT trial.
+    h=cfg.controller.sampleTime;
+    times=(count+1+(0:localFlowCapacity(cfg)))*h;
+    if isempty(bounds)
+        boxes=localCompactTargetNodes(root,times);
+        centers=zeros(4,numel(times));
+        minimum=boxes(4,:);maximum=minimum;stopped=maximum==0;
+        acceleration=[root(5);root(5)];beta=[root(6);root(6)];
+        width=0;course=root(3)+root(6);
+    else
+        [boxes,centers]=predictiveSafetyGeometry.targetMotionEnvelope(root,bounds,times,[],cfg.target.observerDomain,motion);
+        [~,~,minimum,maximum]=predictiveSafetyGeometry.clockBounds(root,bounds,motion,times);
+        acceleration=bounds(:,1);beta=bounds(:,2);
+        stopped=motion.speed(2)==0 | (acceleration(2)<0 & motion.speed(2)+acceleration(2)*times<=0);
+        width=diff(motion.courseOffsets)/2;course=root(3)+mean(motion.courseOffsets);
     end
-    if isempty(item.motionLimits)
-        cfg.collision.encounterRangeMeters=cfg.collision.encounterRangeMeters+item.positionRadius;
-        [value,normal,gradient,exitSteps]=terminalSafeSet.movingValue(x,target,cfg);
-        return
-    end
-    R=cfg.collision.encounterRangeMeters;
-    value=-R;normal=zeros(2,1);gradient=zeros(1,6);exitSteps=0;
-    if ~remaining,return;end
-    node=round(start/item.cover.h)+1;
-    boxes=item.cover.boxes(:,node);
-    centers=item.cover.centers(:,node);
-    posRadius=item.positionRadius+vecnorm(max(abs(centers([1 3],:)),abs(centers([2 4],:))));
-    [value,normal,gradient,exitSteps]=terminalSafeSet.sectorSeparation(x,boxes,item.cover.velocitySector,posRadius,cfg);
+    arc=inf(size(times));
+    if acceleration(2)<0,arc=maximum.^2/(-2*acceleration(2));end
+    arc(stopped)=0;
+    curvature=sin(beta)/root(7);arm=norm(root(8:9))+norm(root(10:11));
+    if prod(curvature)>0,travel=min(arc,2/min(abs(curvature)));else,travel=arc;end
+    if any(curvature),travel=travel+2*arm*sin(min(pi,max(abs(curvature))*arc)/2);end
+    if acceleration(1)<0,minimum(:)=0;end
+    if acceleration(2)>0,maximum(~stopped)=Inf;end
+    forecast=struct('boxes',boxes,'rangePose',boxes(1:3,:),'centers',centers,'stopped',stopped,'straight',all(beta==0), ...
+        'minSpeed',minimum,'maxSpeed',maximum,'course',course,'courseWidth',width,'travel',travel, ...
+        'orbit',terminalSafeSet.orbitBand(root,beta,course,width),'root',root,'bounds',bounds,'motion',motion);
+
 end
 
+function capacity=localFlowCapacity(cfg)
+    speed=hypot(cfg.model.speedMaximum,cfg.model.lateralVelocityMaximum);
+    span=speed/cfg.outputFeedback.previewDecelerationMetersPerSecondSquared+cfg.outputFeedback.previewSettlingSeconds;
+    capacity=max(2,ceil(span/cfg.controller.sampleTime));
+end
+
+function [value,normal,gradient,exitSteps]=localCompactMovingValue(x,target,item,start,cfg,remaining,kernel,wantGradient,extend)
+    if nargin<9,extend=true;end
+    R=cfg.collision.encounterRangeMeters;h=cfg.controller.sampleTime;
+    value=-R;normal=zeros(2,1);gradient=zeros(1,6);exitSteps=0;
+    if isempty(target) || isequal(remaining,false),return;end
+    node=round(start/h)+1;positionRadius=item.positionRadius;
+    if ~isempty(item.egoTube),positionRadius=positionRadius+item.egoTube.position(node);end
+    if isempty(item.motionLimits) && norm(x(1:2)-target(1:2))>R+positionRadius,return;end
+
+    tail=item.terminalForecast;shape=[cfg.vehicle.length/2;cfg.vehicle.width/2;cfg.vehicle.rectangleOffset];
+    margin=cfg.outputFeedback.clearanceMeters;exitSteps=Inf;
+    [core,entryNormal,entryGradient]=localTerminalInvariant(x,1,node,item,shape,cfg);
+    if core<=cfg.outputFeedback.nlpTolerance && core<margin
+        value=core;normal=entryNormal;gradient=entryGradient;return
+    end
+    % A finite neutral prefix proves membership only if it reaches a release
+    % or an invariant component. Reaching the integration limit proves neither.
+    count=size(tail.boxes,2)-1;
+    commands=repmat(terminalSafeSet.continuationControl(cfg,true),1,count);
+    parked=all(x(4:6)==0) && (isempty(item.egoTube) || ~any(item.egoTube.generator(4:6,:),'all'));
+    nodes=node+(0:count);jacobians=[];
+    if parked
+        states=repmat(x,1,count+1);
+        if ~isempty(item.egoTube)
+            fields={'position','poseDisk','translation','velocity','yaw','speed'};
+            for f=1:numel(fields)
+                field=fields{f};values=item.egoTube.(field);
+                item.egoTube.(field)=[values,repmat(values(end),1,count)];
+            end
+        end
+    else
+        [dense,ends]=localCompactHeldFlow(kernel,x,commands,item.parameters,[]);
+        states=[x,ends];
+        [item,jacobians]=localEgoForecast(item,states,commands,kernel);
+    end
+    centers=tail.centers;boxes=tail.boxes;
+    limit=R+item.positionRadius;
+    if ~isempty(item.egoTube),limit=limit+item.egoTube.position(nodes);end
+    ranges=predictiveSafetyGeometry.targetEnvelopeRange(states,tail.rangePose,centers);
+    outside=find(ranges>limit,1);
+    if isempty(outside),last=count+1;else,last=outside;exitSteps=last-1;end
+    % The overlap at entry has already been checked with the inherited boxes.
+    % Beyond that overlap use the same persistent motion from the observer root.
+    item.cover=[];item.observedFootprint=[];
+    [gap,dg]=localCompactNodeGap(item,states(:,1:last),boxes(:,1:last),nodes(1:last),shape);
+    if last==1,value=margin-gap(1);normal=dg(1:2,1);gradient(1:3)=-dg(:,1).';return;end
+    inputs=commands(:,1:last-1);K=kernel.validationSubsteps;
+    if parked
+        domain=-Inf(1,last-1);defined=true;
+    else
+        [domain,index,ds,~,defined]=localCompactModelDomain([x,dense(:,1:K*(last-1))],inputs,cfg,K);
+    end
+    [loss,side,detail]=localSweptStages(item,states(:,1:last),boxes(:,1:last),nodes(1:last),gap,shape,cfg,inputs);
+    domain(domain<=0)=-Inf;
+    if ~defined,domain=max(domain,2*cfg.outputFeedback.nlpTolerance);end
+    prefix=cummax(max(loss,domain));
+    [release,releaseNormal]=localTerminalRelease(states(:,1:last),tail.rangePose(:,1:last),centers(:,1:last),limit,cfg);
+    discharge=release(2:end);
+    lastCore=Inf;
+    if isempty(outside)
+        [lastCore,lastNormal,lastGradient]=localTerminalInvariant(states(:,last),last,nodes(last),item,shape,cfg);
+        % A clear prefix that is opening toward the perception boundary
+        % can be continued in a second block. The trend selects work; only
+        % the recomputed physical enclosure establishes a release.
+        signedRange=ranges-limit;
+        opening=signedRange(end)>signedRange(1+floor(count/2));
+        if extend && all(prefix<=cfg.outputFeedback.nlpTolerance & prefix<margin) && ...
+                lastCore>cfg.outputFeedback.nlpTolerance && opening
+            item.terminalForecast=localTerminalForecast(tail.root,tail.bounds,tail.motion,nodes(last)-2,cfg);
+            nextTime=(nodes(last)-1)*h;q=localCompactTargetNodes(item.target,nextTime);
+            [extra,n,g,steps]=localCompactMovingValue(states(:,last),q,item,nextTime,cfg,true,kernel,wantGradient,false);
+            if extra<lastCore
+                lastCore=extra;lastNormal=n;lastGradient=g;
+                if isfinite(steps),exitSteps=last-1+steps;end
+            end
+        end
+        discharge(end)=min(discharge(end),lastCore);
+    else
+        discharge(end)=-Inf;
+    end
+    [value,at]=min(max(discharge,prefix));row=zeros(1,6);after=zeros(1,6);
+    if discharge(at)>prefix(at)
+        k=at+1;
+        if isempty(outside) && k==last && lastCore<=release(k)
+            normal=lastNormal;row=lastGradient;
+        else
+            normal=releaseNormal(:,k);row(1:2)=-normal.';
+        end
+    else
+        [physical,k]=max(domain(1:at));[clearance,stage]=max(loss(1:at));
+        if physical>clearance
+            [~,jac]=kernel.sensitivity(states(:,k),inputs(:,k),item.parameters,index(k));
+            row=ds(:,k).'*full(jac(:,1:6));
+        elseif side(stage)>0
+            k=stage+side(stage)-1;row(1:3)=-dg(:,k).';normal=-row(1:2).';
+        else
+            k=stage;j=find(detail(1,:)==k,1);
+            interval=detail(:,j);interval(1)=1;
+            row=localSweepGradient(interval,1,states(:,k:k+1),cat(3,eye(6),zeros(6)),item,(nodes(k)-1)*h).';
+            after(1:3)=-detail(5:7,j).';normal=-(row(1:2)+after(1:2)).';
+        end
+    end
+    if core<=value,value=core;gradient=entryGradient;normal=entryNormal;exitSteps=Inf;return;end
+    if ~wantGradient,return;end
+    if parked && (any(after) || k>1)
+        % The neutral rest reset has J=[I B; 0 0], hence J^m=J for m>=1.
+        J=full(kernel.stateJacobian(x,commands(:,1),item.parameters));
+        row=row+after*J;if k>1,row=row*J;end
+    else
+        if any(after),row=row+after*full(kernel.stateJacobian(states(:,k),commands(:,k),item.parameters));end
+        if k>1 && isempty(jacobians)
+            jacobians=full(kernel.stateJacobian(states(:,1:k-1),commands(:,1:k-1),repmat(item.parameters,1,k-1)));
+        end
+        for m=k-1:-1:1,row=row*jacobians(:,6*m-5:6*m);end
+    end
+    gradient=row;
+
+end
+
+function [cost,normal]=localTerminalRelease(states,boxes,centers,limit,cfg)
+    % Signed distance to the reference-point enclosure supplies an outward
+    % derivative even inside it. Only a strictly outside node proves release.
+    c=cos(boxes(3,:));s=sin(boxes(3,:));delta=states(1:2,:)-boxes(1:2,:);
+    body=[c.*delta(1,:)+s.*delta(2,:);-s.*delta(1,:)+c.*delta(2,:)];
+    middle=(centers([2,4],:)+centers([1,3],:))/2;
+    half=(centers([2,4],:)-centers([1,3],:))/2;
+    local=abs(body-middle)-half;offset=max(local,0);
+    [face,axis]=max(local,[],1);
+    distance=vecnorm(offset)+min(0,face);
+    if ~isscalar(limit),limit=limit(1:numel(distance));end
+    cost=max(2*cfg.outputFeedback.nlpTolerance,limit-distance);
+    inside=find(face<=0);
+    offset(sub2ind(size(offset),axis(inside),inside))=1;
+    side=sign(body-middle);side(side==0)=1;
+    d=side.*offset./max(vecnorm(offset),realmin);
+    normal=[c.*d(1,:)-s.*d(2,:);s.*d(1,:)+c.*d(2,:)];
+end
+
+function [value,normal,gradient]=localTerminalInvariant(x,j,node,item,shape,cfg)
+    value=Inf;normal=zeros(2,1);gradient=zeros(1,6);
+    tail=item.terminalForecast;box=tail.boxes(:,j);tube=item.egoTube;
+    margin=cfg.outputFeedback.clearanceMeters;
+    bodyError=zeros(3,1);yaw=0;
+    if ~isempty(tube)
+        bodyError=sum(abs(tube.generator(4:6,:)),2);yaw=tube.yaw(node);
+        box=localEgoPaddedBoxes(box,node,tube);
+    end
+    speed=abs(x(4:6))+bodyError;
+    % In the pure low-speed mode lateral velocity and yaw rate decay
+    % exponentially. Passive load dissipates the longitudinal travel,
+    % including the v_y*r coupling, under the committed neutral command.
+    lag=cfg.model.kinematicLagSeconds;low=cfg.model.kinematicSpeedRange(1);
+    load=cfg.roadLoad;rate=cfg.vehicle.gravity*load.rollingCoefficient*tanh(low/load.rollingTransitionSpeed)/max(low,realmin);
+    reserve=speed(1)+lag*speed(2)*speed(3)/2;
+    if reserve<=low && rate>0
+        arm=norm(shape(3:4))+norm(shape(1:2));angle=min(pi,lag*speed(3));
+        egoTravel=reserve/rate+lag*speed(2)+2*arm*sin(angle/2);
+        if isfinite(tail.travel(j))
+            [gap,g]=predictiveSafetyGeometry.rectangleClearance(x(1:3),box,shape);
+            value=margin-gap+tail.travel(j)+egoTravel;
+            normal=g(1:2);gradient(1:3)=-g.';
+        end
+        if ~tail.stopped(j)
+            pad=item.positionRadius;
+            if ~isempty(tube),pad=pad+tube.position(node)+tube.poseDisk(node);end
+            [gap,g]=terminalSafeSet.orbitClearance(x(1:3),shape,tail.orbit);
+            v=margin-gap+pad+egoTravel;
+            if v<value,value=v;normal=g(1:2)/max(realmin,norm(g(1:2)));gradient(1:3)=-g.';end
+        end
+        gradient(4:6)=[sign(x(4))/rate,sign(x(5))*lag*(1+speed(3)/(2*rate)), ...
+            sign(x(6))*lag*(speed(2)/(2*rate)+arm*cos(angle/2)*(angle<pi))];
+    end
+    if x(4)<0 || any(speed(2:3)>0),return;end
+    parked=speed(1)==0;
+    if parked && isempty(item.motionLimits) && ~tail.stopped(j)
+        % Check the entire remaining target track. An exit between sensor
+        % boundaries cannot establish an observable release.
+        if ~isempty(tube),shape(1:2)=shape(1:2)+tube.position(node)+tube.poseDisk(node);end
+        context=struct('range',Inf,'shape',shape);
+        [gap,witness]=terminalSafeSet.parkedClearance(context,x(1:3),tail.boxes(:,j));
+        [~,g]=predictiveSafetyGeometry.rectangleClearance(x(1:3),witness,shape);
+        if margin-gap<value,value=margin-gap;normal=g(1:2);gradient=[-g.',0,0,0];end
+        return
+    end
+    if tail.stopped(j) && yaw==0
+        % A separating plane for the forward ray works at every coast speed.
+        trial=x;if ~parked,trial(4)=1;end
+        [v,n,g]=terminalSafeSet.separatingMotion(trial,box,[0;0],0,0,cfg);
+        if v<value,value=v;normal=n;gradient=g;gradient(4)=0;end
+        % For positive rolling resistance, integrate v/F_load(v). The
+        % inequality v/tanh(v/v0) <= v+v0 bounds the entire coast distance.
+        rate=cfg.vehicle.gravity*cfg.roadLoad.rollingCoefficient;
+        if rate>0 && ~parked
+            v0=cfg.roadLoad.rollingTransitionSpeed;
+            travel=(speed(1)^2/2+v0*speed(1))/rate;
+            sweptShape=shape;sweptShape([1,3])=sweptShape([1,3])+travel/2;
+            [gap,g]=predictiveSafetyGeometry.rectangleClearance(x(1:3),box,sweptShape);
+            if margin-gap<value
+                normal=g(1:2);value=margin-gap;gradient=[-g.',0,0,0];
+                gradient(4)=-min(0,normal.'*predictiveSafetyGeometry.direction(x(3)))*(speed(1)+v0)/rate;
+            end
+        end
+        return
+    end
+    if ~tail.straight,return;end
+    % For straight motion with passive ego load, bound every future
+    % projected velocity, including the target's possible absorbing stop.
+    [gap,g]=predictiveSafetyGeometry.rectangleClearance(x(1:3),box,shape);
+    n=g(1:2);ego=terminalSafeSet.velocitySector(0,speed(1),x(3),yaw);
+    unit=terminalSafeSet.velocitySector(1,1,tail.course,tail.courseWidth);
+    ct=terminalSafeSet.velocitySupport(unit,n);
+    if ct>0,vt=ct*tail.maxSpeed(j);else,vt=ct*tail.minSpeed(j);end
+    if -terminalSafeSet.velocitySupport(ego,-n)>=vt && margin-gap<value
+        value=margin-gap;normal=n;gradient=[-g.',0,0,0];
+    end
+end
 
 function q=localCompactTargetNodes(target,times)
     if target(4)==0,q=repmat(target,1,numel(times));
