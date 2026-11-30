@@ -586,6 +586,12 @@ Four target and four ego projections suffice given the radii. The separate block
 \end{equation*}
 This bound applies to a fixed input and requires an ego incremental bound valid over the forecast. Its decrease under continuation is a separate condition derived below.
 
+On any interval $[a,b]$ use the same unit witness $n$ at both ends in the fixed prediction axes. Suppose each projected vertex difference $f_{ij}=n^\top D_{ij}$ has absolutely continuous velocity and $|\ddot f_{ij}|\le M_2$ almost everywhere, uniformly over the compatible trajectories. Each body's material-point acceleration is bounded by $\|\ddot p\|+\|c\|(|\dot r|+r^2)$, so the sum of the two body bounds suffices. With $H_a,H_b$ endpoint lower bounds for all the projected differences and $\theta=(h-a)/(b-a)$, concavity of $f_{ij}(h)-M_2h^2/2$ gives
+\begin{equation*}
+ G_t(h;u)\ge(1-\theta)H_a+\theta H_b-\tfrac{M_2}{2}(h-a)(b-h).
+\end{equation*}
+Thus $\min(H_a,H_b)-M_2(b-a)^2/8$ bounds clearance on the whole interval. This argument permits jumps in acceleration with continuous velocity. Across a velocity reset separate interval bounds are required.
+
 \subsection{Terminal Continuation}
 Fix a design clearance $d_*>0$ and a realizable common terminal
 command $\vct u_f=[0,b_f]^\top$, $|b_f|<1$. Write $g(z)$ for
@@ -609,24 +615,43 @@ Take $z\in\mathcal K_f$. The suffix of its forward trajectory is
 admissible and $g(\Phi_h^{u_f}(\Phi_s^{u_f}(z)))=
 g(\Phi_{s+h}^{u_f}(z))\ge d_*$ for every $h\ge0$.
 \end{proof}
-\subsubsection{An explicit terminal component}
-For neutral steering and drive, $u_f=0$, consider $v_y=r=0$, $v_x>0$. Both tire slip angles vanish. Hence the lateral and yaw accelerations vanish, and $m\dot v_x=-F_d(v_x)$ with passive longitudinal load $F_d$. For locally Lipschitz $F_d$ with $F_d(0)=0$ and $F_d(v)\ge0$ for $v>0$, uniqueness gives $0<v_x(h)\le v_x(0)$ at every finite time. Assume a compatible actuator handoff and admissibility of this straight motion down to arbitrarily small positive speed. When the rolling model has a positive speed floor, this last property is a terminal-model handoff assumption. The lateral unit vector $n=Je(\psi_E)$ is constant. So is the interval $I_E=n^\top\mathcal B_E$, where $\mathcal B_E$ is the current world-frame ego footprint.
+\subsubsection{A terminal component with interior}
+Consider the common neutral input $u_f=0$. For the terminal handoff use the coasting model on $0<v_x\le v_\ell$,
+\begin{equation*}
+ \dot v_x=-b(v_x)+v_y r,\qquad \dot v_y=-v_y/\tau,\qquad \dot r=-r/\tau .
+\end{equation*}
+Here $\tau>0$, $b=F_d/m$ is the road-load deceleration, and pose follows the same rigid-body kinematics. Assume compatible actuation and that this terminal model applies on the handoff domain. The moving observer is required only on its own stated domain. Suppose $0\le b(v)\le\ell v$ there with $\ell<2/\tau$. Define
+\begin{equation*}
+ S=v_x+\tfrac{\tau}{2}|v_y r|,\qquad Q_f=v_x-\frac{|v_y r|}{2/\tau-\ell}.
+\end{equation*}
+Since $|v_y r|$ decays at rate $2/\tau$, $\dot S\le0$ and $\dot Q_f\ge-\ell Q_f$. Hence $S\le v_\ell$ and $Q_f>0$ keep the coast in $0<v_x\le v_\ell$ at every finite time. Lateral speed and yaw-rate caps persist by exponential decay. If a body-sideslip limit $|v_y|\le k v_x$ is required, $|v_y|\le k Q_f$ suffices and persists when $\ell\le1/\tau$.
 
-Let $I_T$ enclose the future target projections on this line. For an absorbed target take the projection of its fixed rectangle. For a straight moving target take the sum of the current footprint interval and $\{s\,n^\top e(\gamma):0\le s\le s_\infty,\ s<\infty\}$, where $s_\infty=V^2/(-2A)$ for $A<0$ and $s_\infty=+\infty$ otherwise. For $\kappa\ne0$, take
+The angle $\psi_\infty=\psi_E+\tau r$ is constant because $\dot\psi_E=r$. Set $n=Je(\psi_\infty)$ and let $I_E=[l_E,u_E]$ be the projection of the current ego rectangle on $n$. For any ego material point $x=p_E+R(\psi_E)c$, with $a=\max_{c\in B_E}\|c\|$ measured from the dynamics reference point,
+\begin{equation*}
+ |n^\top\dot x|\le |v_y|+(v_\ell\tau+a)|r| .
+\end{equation*}
+Indeed the longitudinal component contributes at most $v_x|\sin(\tau r)|$, and rotation contributes at most $a|r|$. The remaining integral of the right-hand side is exactly
+\begin{equation*}
+ W=\tau|v_y|+\tau(v_\ell\tau+a)|r|.
+\end{equation*}
+Thus $u_E+W$ cannot increase and $l_E-W$ cannot decrease. The expanded interval $[l_E-W,u_E+W]$ contains all future ego projections and is nested along the coast.
+
+Let $I_T=[l_T',u_T']$ be the interval of all future target projections on the same fixed $n$. For a stopped target it is the footprint projection. For a straight moving target add the projected remaining path segment or ray to that projection. Its remaining length is $V^2/(-2A)$ for $A<0$ and unbounded otherwise. For $\kappa\ne0$ each vertex $c_j$ follows
 \begin{equation*}
 \begin{aligned}
  O&=p_T+Je(\gamma)/\kappa,\\
- r_o&=\max_j\|c_j-Je(\beta)/\kappa\|,\\
- I_T&=[n^\top O-r_o,\ n^\top O+r_o].
+ x_j(s)&=O+R(\psi_T+\kappa s)\big(c_j-Je(\beta)/\kappa\big).
 \end{aligned}
 \end{equation*}
-Indeed each vertex relative to $O$ is $R(\psi_T)(c_j-Je(\beta)/\kappa)$. The center and radii stay fixed until absorption. The fixed footprint at absorption projects inside the same interval.
+On a finite arc the extremes of $n^\top x_j$ occur at endpoints or at alignment of the rotating radius with $\pm n$. On a full turn they are $n^\top O\pm\|c_j-Je(\beta)/\kappa\|$. Taking the extrema over four vertices gives $I_T$, which shrinks by restriction of the future.
 
-For $I_E=[l_E,u_E]$ and $I_T=[l_T',u_T']$, define
+On the admissible coasting domain define
 \begin{equation*}
- F(z)=\max\{l_T'-u_E,\ l_E-u_T'\}-d_* .
+ F(z)=\max\{l_T'-u_E,\ l_E-u_T'\}-W-d_* .
 \end{equation*}
-On the stated admissible straight manifold $K_0=\{F\ge0\}$ is invariant. The ego interval remains fixed and the remaining target interval can only shrink. A positive interval gap lower-bounds the rectangle clearance by projection. Thus $K_0\subseteq \mathcal K_f$. The full-circle projection is conservative for a short arc, particularly at small curvature. This component contains, for example, parallel straight vehicles whose lateral edge separation is at least $d_*$. An information set qualifies by this criterion only if every member lies in the component. An admissible terminal prefix with clearance at least $d_*$ reaching $K_0$ gives membership in $\mathcal K_f$ by concatenation.
+Both projected envelopes are nested. Consequently $F$ is nondecreasing and $F\ge0$ guarantees rectangle clearance at least $d_*$. This proves positive invariance of $K_0=\{S\le v_\ell,\ Q_f>0,\ F\ge0\}$ with the stated handoff conditions. The straight rolling case has $W=0$.
+
+The component has interior in the vehicle motion coordinates. For example, take $0<v_x<v_\ell$, a braking target with $V>0$, and enough lateral separation that $F>0$. The finite-arc extrema are continuous in the initial state, including at zero curvature by the arc-length flow. All three strict inequalities persist in a neighborhood with nonzero $v_y$ and $r$ of either sign. Small terminal uncertainty sets can therefore fit inside $K_0$. An admissible finite prefix reaching it with clearance at least $d_*$ gives membership in $\mathcal K_f$ by concatenation. A uniform strict prefix margin and an endpoint in the interior persist for nearby initial states by continuous dependence. In particular, a faster straight neutral coast with zero lateral slip preserves its lateral footprint. If its original lateral separation certificate holds and the passive load is strictly positive on the compact speed interval down to $v_\ell$, it reaches the coasting component in finite time. Reachability from a specified initial information set still requires a feasible common input.
 
 \subsection{Predictive Barrier Synthesis}
 \subsubsection{Minimum Safety Deficit}
