@@ -320,25 +320,37 @@ The equality follows by taking $\xi=c_t$ for each input. The feasible family enf
 
 When the primary minimum is attained, choose among its minimizers the input minimizing $\int_0^T(u-\bar u_t)^\top W(u-\bar u_t)\,dh$, where $W\succ0$ and $\bar u_t$ is the nominal path-following CLF command forecast. This tie-break preserves the minimum deficit.
 
-## 6. Recursive feasibility and deficit decrease
+## 6. The primary value as an output-feedback predictive control barrier
 
-**Theorem.** Suppose the initial joint information contains the truth and admits a feasible plan. Assume the stated motion and sensor bounds, the joint inclusion (4), the terminal continuation (7), and an admissible input class closed under restriction and terminal concatenation. Execute a prefix of length $0<\delta\le T$ of any $u\in\mathcal U_t(T)$. For every $T'>0$ with $T'\ge T-\delta$, a plan $u'\in\mathcal U_{t+\delta}(T')$ exists with
-$$
- D_{t+\delta}(u')\le D_t(u)-\int_0^\delta c_t(h;u)\,dh. \tag{9}
-$$
+Write $V(\Theta_t,T)=\mathcal V_t(T)$ for (8). For a fixed horizon the barrier is a function of the joint information state. We use the nonnegative deficit convention. Its robust barrier property is that a common admissible input keeps the value nonincreasing for every compatible observation and preserves the design clearance from the zero level.
 
-**Proof.** Set $S_*=T-\delta$. Use $u'(h)=u(\delta+h)$ for $0\le h<S_*$ and $u'(h)=u_f$ for $S_*\le h\le T'$. On the common suffix, (4) yields
+**Main theorem (value-function barrier).** Suppose the information state contains the truth, the motion and measurement models hold, (4) holds under the applied input, and (7) supplies an admissible common terminal continuation. Let the input class be closed under restriction and terminal concatenation. On the feasible domain assume the primary infimum is attained. From each such $\Theta_t$ one input $u^\star$ (any primary minimizer) satisfies, for every $0<\delta\le T$, every compatible measurement history on that prefix, and every $T'>0$ with $T'\ge T-\delta$,
+$$
+ V(\Theta_{t+\delta},T')+\int_0^\delta c_t(h;u^\star)\,dh
+ \le V(\Theta_t,T). \tag{9}
+$$
+In particular, for $T'=T$, $V$ has the robust barrier property. On a domain where $V(\cdot,T)$ is continuous it is a continuous predictive control barrier in this nonincrease sense. Its zero set $\mathcal S_T=\{\Theta:V(\Theta,T)=0\}$ is robustly controlled invariant, and every compatible vehicle pair maintains $g\ge d_*$ along the selected input from this set. The finite-value domain is recursively feasible. The CLF tie-break acts within the primary minimizers.
+
+**Proof.** Start with any feasible $u$. Set $S_*=T-\delta$. Use $u'(h)=u(\delta+h)$ for $0\le h<S_*$ and $u'(h)=u_f$ for $S_*\le h\le T'$. On the common suffix, (4) yields
 $$
  G_{t+\delta}(h;u')\ge G_t(\delta+h;u),\qquad
  \mathcal X_{t+\delta}(S_*;u')\subseteq\mathcal X_t(T;u)\subseteq K_f .
 $$
-On the extension, (7) gives clearance at least $d_*$ and preserves terminal membership. Thus $u'$ is admissible and feasible. Its deficit on the suffix is bounded by the old deficit at the matching time, and its deficit on the extension vanishes. Integration gives (9). For an executed primary minimizer this implies
+On the extension, (7) gives clearance at least $d_*$ and preserves terminal membership. Thus $u'$ is admissible and feasible. Integration of the suffix bound and the zero terminal deficit gives
 $$
- \mathcal V_{t+\delta}(T')\le\mathcal V_t(T)-\int_0^\delta c_t(h;u)\,dh .
+ V(\Theta_{t+\delta},T')\le D_{t+\delta}(u')
+ \le D_t(u)-\int_0^\delta c_t(h;u)\,dh .
 $$
-Induction gives recursive feasibility and physical noncontact on executed prefixes covering the encounter. If the initial plan has zero deficit and each replacement respects (9), the true clearance stays at least $d_*$ throughout. A strict shortfall on a continuous footprint trajectory would persist on an interval of positive length and give a positive deficit. $\square$
+This proves recursive feasibility for any feasible prefix. Taking $u=u^\star$ gives (9) because $D_t(u^\star)=V(\Theta_t,T)$. At value zero, nonnegativity forces every successor value to be zero. A strict clearance shortfall on any compatible continuous footprint trajectory would persist on a time interval and give a positive integral. Conversely, a feasible common plan maintaining the design clearance has zero deficit. Thus $\mathcal S_T$ consists exactly of the information states admitting such a plan to the terminal set. $\square$
 
-**Corollary (cumulative clearance deficit).** For a feasible pair $(u,\xi)$ in (8), put $B_t=\int_0^T\xi(h)\,dh$. Since $\xi\ge c_t(\cdot;u)$, the continuation in (9) admits the slack $\xi(\delta+h)$ on the common suffix and zero on the terminal extension. Thus a feasible continuation exists with
+For fixed $T$, (9) also gives the upper right derivative *along each compatible information trajectory* driven by $u^\star$,
+$$
+ \limsup_{\delta\downarrow0}\frac{V(\Theta_{t+\delta},T)-V(\Theta_t,T)}{\delta}
+ \le -c_t(0;u^\star).
+$$
+Indeed $c_t(h;u^\star)$ is a supremum of continuous individual clearance deficits and is lower semicontinuous in $h$. This is a trajectory-wise PCBF statement. Continuity of $V$ with respect to the information set or a classical state-gradient CBF condition would require additional regularity.
+
+**Corollary (cumulative clearance deficit).** For a feasible pair $(u,\xi)$ in (8), put $B_t=\int_0^T\xi(h)\,dh$. Since $\xi\ge c_t(\cdot;u)$, the feasible continuation in the proof admits the slack $\xi(\delta+h)$ on the common suffix and zero on the terminal extension. Thus a feasible continuation exists with
 $$
  B_{t+\delta}\le B_t-\int_0^\delta\xi(h)\,dh. \tag{10}
 $$

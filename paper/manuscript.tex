@@ -186,10 +186,10 @@ observations. Dual rectangle clearance measures the shortfall from the
 design margin along this input. The PCBF assigns priority to this deficit
 and uses the nominal CLF command to resolve ties
 (Section~\ref{sec:control}).
-\item Joint prediction consistency and terminal invariance imply
-recursive feasibility (Theorem~\ref{thm:shift}). The initial slack
-integral bounds the cumulative shortfall of the true clearance from
-its design value over the encounter (\eqref{eq:dissipation}).
+\item We prove that the primary value is an output-feedback predictive
+control barrier on the joint information state. Its zero level is
+robustly controlled invariant and certifies the design clearance
+throughout the encounter (Theorem~\ref{thm:shift}).
 \item In 39 closed-loop simulations spanning 13 encounters at three
 ego reference speeds, independent plant replay detected no collisions.
 The minimum replay clearance was 0.292~m.
@@ -717,29 +717,38 @@ When the primary minimum is attained, we choose the control by
 \end{aligned}
 \end{equation}
 where $\mtx W\succ0$. If $\bar{\vct u}_t$ attains the primary minimum,
-its cost in \eqref{eq:secondary} is zero. The following theorem also
-covers feasible inputs for which attainment of the optimum is unknown.
+its cost in \eqref{eq:secondary} is zero. 
 
-\subsection{Recursive Feasibility}
-\begin{theorem}[Feasibility and deficit decrease]\label{thm:shift}
-Suppose the prior contains the true member, the encounter and measurement
-models hold, and a feasible input exists at admission. Let the observer
-satisfy \eqref{eq:conditioning} and the admissible input class be closed
-under restriction and terminal concatenation. If a prefix of length
-$0<\Delta\le T$ of $\vct u\in\mathcal U_t(T)$ is executed, then for
-every $T'>0$ with $T'\ge T-\Delta$ there exists
-$\vct u'\in\mathcal U_{t+\Delta}(T')$ such that
+\subsection{The Primary Value as an Output-Feedback Predictive Barrier}
+Write $V(\Theta_t,T)=\mathcal V_t(T)$. We use the nonnegative deficit
+convention. At fixed $T$, the robust barrier property requires a
+common admissible input under which the value is nonincreasing for
+every compatible observation and the design clearance holds from its
+zero level.
+
+\begin{theorem}[Value-function barrier]\label{thm:shift}
+Suppose the joint information contains the truth, the motion and
+measurement models hold, and \eqref{eq:conditioning} holds under the
+applied input. Assume the common terminal continuation of
+Lemma~\ref{lem:terminal} is admissible, and the input class is closed
+under restriction and terminal concatenation. On the feasible domain
+assume the primary infimum is attained. Then any primary minimizer
+$\vct u^\star$ satisfies, for every $0<\Delta\le T$, every compatible
+observation history on that prefix, and every $T'>0$ with $T'\ge T-\Delta$,
 \begin{equation}\label{eq:descent}
- D_{t+\Delta}(\vct u')\le D_t(\vct u)
-                  -\int_0^\Delta c_t(h;\vct u)\,dh .
+ V(\Theta_{t+\Delta},T')+\int_0^\Delta c_t(h;\vct u^\star)\,dh
+ \le V(\Theta_t,T).
 \end{equation}
-Feasible replacements satisfying \eqref{eq:descent} preserve strict
-separation on successive executed prefixes covering the encounter. If
-the initial plan has zero deficit, their physical clearance is at least
-$d_*$.
+In particular, at fixed horizon $V$ has the robust barrier property.
+On a domain where $V(\cdot,T)$ is continuous it is a continuous
+predictive control barrier in this nonincrease sense.
+Its zero level $\mathcal S_T=\{\Theta:V(\Theta,T)=0\}$ is robustly
+controlled invariant. Under the selected input every compatible physical trajectory from
+this set maintains clearance at least $d_*$ throughout each prefix. The finite-value domain is
+recursively feasible.
 \end{theorem}
 \begin{proof}
-Set $S=T-\Delta$. Keep the remaining input up to $S$ and extend it
+Start with any feasible input $\vct u$. Set $S=T-\Delta$. Keep the remaining input up to $S$ and extend it
 with the terminal law,
 \begin{equation*}
  \vct u'(h)=\begin{cases}
@@ -766,15 +775,34 @@ and its deficit obeys
 \end{equation*}
 Integration gives
 \begin{equation*}
- D_{t+\Delta}(\vct u')\le\int_0^S c_t(h+\Delta;\vct u)\,dh
-                         =\int_\Delta^T c_t(h;\vct u)\,dh ,
+ \begin{aligned}
+ V(\Theta_{t+\Delta},T')&\le D_{t+\Delta}(\vct u')\\
+ &\le D_t(\vct u)-\int_0^\Delta c_t(h;\vct u)\,dh .
+ \end{aligned}
 \end{equation*}
-which proves \eqref{eq:descent}. For an attained old optimum the same
-inequality holds for the new optimal value. Induction gives strict
-separation along the true member. With zero initial budget the deficit
-remains zero. A strict shortfall below $d_*$ on the true continuous
-footprint motion would give a positive integral in \eqref{eq:deficit}.
+This establishes recursive feasibility for any feasible prefix.
+For $\vct u=\vct u^\star$, the right side gives \eqref{eq:descent}
+since $D_t(\vct u^\star)=V(\Theta_t,T)$. From value zero,
+nonnegativity forces every successor value to be zero. A strict
+shortfall along any compatible continuous footprint trajectory would
+persist on an interval of positive length and give a positive cost.
+Conversely, a feasible common plan maintaining $d_*$ has zero cost.
+Thus $\mathcal S_T$ consists precisely of the information states
+admitting such a plan to the terminal set.
 \end{proof}
+
+Along each compatible information trajectory driven by a minimizer,
+\eqref{eq:descent} at $T'=T$ gives
+\begin{equation*}
+ \limsup_{\Delta\downarrow0}
+ \frac{V(\Theta_{t+\Delta},T)-V(\Theta_t,T)}{\Delta}
+ \le -c_t(0;\vct u^\star).
+\end{equation*}
+Indeed the worst deficit is a supremum of continuous individual
+deficits and hence lower semicontinuous in prediction time. This
+trajectory-wise inequality establishes the predictive barrier
+condition. Continuity in the information set or a classical
+state-gradient condition would require additional regularity.
 
 \subsubsection{Cumulative Clearance Deficit}
 For a feasible pair $(\vct u,\xi)$ in \eqref{eq:barrier}, write
