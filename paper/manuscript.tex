@@ -186,12 +186,10 @@ observations. Dual rectangle clearance measures the shortfall from the
 design margin along this input. The PCBF assigns priority to this deficit
 and uses the nominal CLF command to resolve ties
 (Section~\ref{sec:control}).
-\item We show that a feasible input can be continued after each observation.
-Joint prediction consistency preserves its unused suffix and a common
-terminal law extends it with zero deficit. Consequently, a feasible
-replacement may be executed whenever its slack fits within the remaining
-budget. This initial budget bounds the cumulative realized clearance
-shortfall over the encounter (\eqref{eq:dissipation}).
+\item Joint prediction consistency and terminal invariance imply
+recursive feasibility (Theorem~\ref{thm:shift}). The initial slack
+integral bounds the cumulative shortfall of the true clearance from
+its design value over the encounter (\eqref{eq:dissipation}).
 \item In 39 closed-loop simulations spanning 13 encounters at three
 ego reference speeds, independent plant replay detected no collisions.
 The minimum replay clearance was 0.292~m.
@@ -680,57 +678,31 @@ footprint motion would give a positive integral in \eqref{eq:deficit}.
 \end{proof}
 
 \subsubsection{Cumulative Clearance Deficit}
-Write $\mathfrak C=(\vct u,\mathcal T,\xi)$ for a feasible plan
-with an enclosing tube $X_t(h;\vct u)\subseteq\mathcal T(h)$.
-The input is admissible, the terminal section lies in $\mathcal K_f$,
-and each section certifies
-\begin{equation*}
- \begin{aligned}
- \underline g(h)&:=\inf_{z\in\mathcal T(h)}g(z)>0,\\
- \underline g(h)+\xi(h)&\ge d_*,\qquad \xi(h)\ge0 .
- \end{aligned}
-\end{equation*}
-For integrable slack write $B(\mathfrak C)=\int_0^T\xi(h)\,dh$.
-Then $\mathcal V_t(T)\le D_t(\vct u)\le B(\mathfrak C)$.
-
-After the plant executes a prefix of duration $\Delta$, let
-$\mathcal S_\Delta$ retain the suffix of the input, tube and slack.
-Extend them with $\vct u_f$, the flow from the old terminal section
-and zero slack, respectively. Under the horizon condition of
-Theorem~\ref{thm:shift}, \eqref{eq:conditioning} and Lemma~\ref{lem:terminal}
-establish the validity of this certificate at the actual switching time.
-Its budget equals the old budget less the slack on the executed prefix.
-
-Let $\mathcal I_t$ select a valid certificate of equal or lower budget.
-The identity is always available. For successive switching times
-$t_k,t_{k+1}=t_k+\Delta_k$ and $B_k=B(\mathfrak C_k)$, this gives
+For a feasible pair $(\vct u,\xi)$ in \eqref{eq:barrier}, write
+$B_t=\int_0^T\xi(h)\,dh$. Since $\xi\ge c_t(\cdot;\vct u)$,
+the continuation in Theorem~\ref{thm:shift} admits slack
+$\xi(\Delta+h)$ on the common suffix and zero on the terminal
+extension. Hence there exists a feasible continuation satisfying
 \begin{equation}\label{eq:planbudget}
- \begin{aligned}
- \mathfrak C_{k+1}&=\mathcal I_{t_{k+1}}
-                     (\mathcal S_{\Delta_k}\mathfrak C_k),\\
- B_{k+1}&\le B_k-\int_0^{\Delta_k}\xi_k(h)\,dh .
- \end{aligned}
+ B_{t+\Delta}\le B_t-\int_0^\Delta\xi(h)\,dh .
 \end{equation}
-While no replacement is ready, the plant must receive the committed
-input at its current elapsed time. A replacement must cover the state
-at handoff under the prefix actually applied.
-
-Let $a$ denote encounter admission, $B_a$ its initial budget, and
-$C(t)=\int_a^t[d_*-g(z(s))]_+\,ds$ the accumulated shortfall along
-the true trajectory. For $0\le\tau\le\Delta_k$, tube containment gives
+Let $a$ denote encounter admission and let
+$C(t)=\int_a^t[d_*-g(z(s))]_+\,ds$ be the accumulated shortfall
+along the true trajectory. By \eqref{eq:conditioning} and
+\eqref{eq:gap}, its clearance at $t+h$ is at least
+$G_t(h;\vct u)$ while the input agrees with $\vct u$. Thus
 \begin{equation*}
- C(t_k+\tau)-C(t_k)\le\int_0^\tau\xi_k(h)\,dh .
+ C(t+\tau)-C(t)\le\int_0^\tau\xi(h)\,dh,\qquad 0\le\tau\le\Delta .
 \end{equation*}
-At $\tau=\Delta_k$, addition to \eqref{eq:planbudget} yields
+Along any succession of feasible continuations satisfying
+\eqref{eq:planbudget}, addition at $\tau=\Delta$ gives
 \begin{equation}\label{eq:dissipation}
- B_{k+1}+C(t_{k+1})\le B_k+C(t_k).
+ B_{t+\Delta}+C(t+\Delta)\le B_t+C(t).
 \end{equation}
-Since $C(a)=0$, summation and the partial-prefix bound give
-$C(t)\le B_a$ throughout the encounter. The initial budget thus
-bounds the realized clearance shortfall in metre-seconds. Zero
-budget gives clearance at least $d_*$ by continuity. With positive
-budget, the separate condition $\underline g>0$ ensures noncontact.
-The controller needs only the plan budget to apply \eqref{eq:planbudget}.
+Since $C(a)=0$ and $\int_0^\tau\xi(h)\,dh\le B_t$, summation and
+the same prefix bound give $C(t)\le B_a$ throughout the encounter.
+The initial slack integral bounds the total realized clearance
+deficit in metre-seconds.
 
 \section{Results}\label{sec:results}
 

@@ -232,26 +232,16 @@ $$
 $$
 Induction gives recursive feasibility and physical noncontact on executed prefixes covering the encounter. If the initial plan has zero deficit and each replacement respects (9), the true clearance stays at least $d_*$ throughout. A strict shortfall on a continuous footprint trajectory would persist on an interval of positive length and give a positive deficit. $\square$
 
-**Corollary (inherited plan and cumulative clearance deficit).** Let $\mathfrak C=(u,\mathcal T,\xi)$ certify a plan. Its tube sections contain $\mathcal X_t(h;u)$, its input is admissible, and $\inf_{z\in\mathcal T(h)}g(z)>0$ and $\inf_{z\in\mathcal T(h)}g(z)+\xi(h)\ge d_*$ hold throughout. The slack is nonnegative and integrable, and $\mathcal T(T)\subseteq K_f$. Write $B(\mathfrak C)=\int_0^T\xi(h)\,dh$. Then $\mathcal V_t(T)\le D_t(u)\le B(\mathfrak C)$.
-
-At the next actual switching time $t+\delta$, let $\mathscr S_\delta$ retain the suffix of the executed plan, its tube and its slack. Extend them by $u_f$, the flow of the old terminal section, and zero slack. Equation (4) covers the suffix and (7) covers the extension. Thus the shifted certificate is valid, even when a newly computed outer bound extends beyond the old tube. For $0<\delta\le T$ and $T'\ge T-\delta$, $T'>0$,
+**Corollary (cumulative clearance deficit).** For a feasible pair $(u,\xi)$ in (8), put $B_t=\int_0^T\xi(h)\,dh$. Since $\xi\ge c_t(\cdot;u)$, the continuation in (9) admits the slack $\xi(\delta+h)$ on the common suffix and zero on the terminal extension. Thus a feasible continuation exists with
 $$
- B(\mathscr S_\delta\mathfrak C)=B(\mathfrak C)-\int_0^\delta\xi(h)\,dh.
+ B_{t+\delta}\le B_t-\int_0^\delta\xi(h)\,dh. \tag{10}
 $$
-Let $\mathscr I_t$ select any valid certificate at $t$ whose budget is at most the supplied budget, with the supplied certificate itself always available. At switching times $t_k$, put $\Delta_k=t_{k+1}-t_k$, $B_k=B(\mathfrak C_k)$. Then
+Let $a$ be the start of the encounter and $C(t)=\int_a^t[d_*-g(z(s))]_+\,ds$ the accumulated shortfall along the true trajectory. By (4) and (6), $g(z(t+h))\ge G_t(h;u)$ while the input agrees with $u$. For $0\le\tau\le\delta$, it follows that
 $$
- \mathfrak C_{k+1}=\mathscr I_{t_{k+1}}(\mathscr S_{\Delta_k}\mathfrak C_k),\qquad
- B_{k+1}\le B_k-\int_0^{\Delta_k}\xi_k(h)\,dh. \tag{10}
+ C(t+\tau)-C(t)\le\int_0^\tau\xi(h)\,dh.
 $$
-Taking $\mathscr I$ to be the identity continues the committed command at its current elapsed time. Replacement requires validity at the actual switch after the input prefix that the plant received.
-
-Let $a$ be the admission time of this encounter, with initial budget $B_a$. Along the true trajectory define $C(t)=\int_a^t[d_*-g(z(s))]_+\,ds$. Containment on the executed prefix gives
+For any succession of feasible continuations satisfying (10), addition at $\tau=\delta$ gives
 $$
- C(t_k+\tau)-C(t_k)\le\int_0^\tau\xi_k(h)\,dh,
- \qquad 0\le\tau\le\Delta_k .
+ B_{t+\delta}+C(t+\delta)\le B_t+C(t). \tag{11}
 $$
-At $\tau=\Delta_k$, addition to (10) yields the dissipation inequality
-$$
- B_{k+1}+C(t_{k+1})\le B_k+C(t_k). \tag{11}
-$$
-Since $C(a)=0$ and the remaining slack budget is nonnegative, the partial-prefix bound also gives $C(t)\le B_a$ at every covered time. The initial budget therefore bounds the accumulated physical shortfall from the design clearance, in metre-seconds. For $B_a=0$, continuity gives $g(z(t))\ge d_*$ throughout. For $B_a>0$, strict physical separation follows from the independent condition $g>0$ on the tube. The quantity $C$ is used only in the proof.
+Since $C(a)=0$ and $\int_0^\tau\xi(h)\,dh\le B_t$, summation and the same prefix bound give $C(t)\le B_a$ throughout the encounter. Thus the initial slack integral bounds the total realized clearance deficit in metre-seconds.
