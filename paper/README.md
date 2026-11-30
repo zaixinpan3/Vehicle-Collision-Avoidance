@@ -24,21 +24,15 @@ formulation and experiments from its own revision.
 
 ## Numerical evidence and implementation scope
 
-The October 11 vehicle results are preserved as historical baseline
-evidence and remain pending rerun for the revised compact nonlinear
-controller: fourteen exact-state encounters recovered cruise; 74 of 84
-noisy estimated-state runs recovered; none collided or left the road.
-Those historical trials used the superseded affine-RTI/CLF/braking-terminal
-formulation with per-hold affine tightening and center-based terminal rows.
-They do not evaluate the adopted compact nonlinear controller or the
-complete information-set algorithm.
-
-The paper separately reports the October 25 longitudinal reference, including
-moving observation boxes, dropouts, common braking, parked uncertainty and a
-between-sample collision counterexample. Eleven reference behavior tests and
-64 targeted MATLAB tests in total passed in the preceding algorithm task.
-These are floating-point specializations, not full-vehicle certification.
-No vehicle campaign was rerun for this manuscript revision.
+The current compact MATLAB controller was evaluated at commit
+`2412aa951dd2a7132bf1a9f8746734d0ebffd074` with 13 encounters at 8, 15
+and 20 m/s, 400 holds per run and sensor seed 20261107. All 39 runs
+completed. Independent plant replay detected no collisions and recorded a
+minimum clearance of 0.292 m. On a Ryzen 7 7800X3D under normal scheduling,
+15,600 complete calls averaged 15.46 ms and peaked at 87.11 ms after 39.32 s
+of separate warm-up. Forty-six calls exceeded the 50 ms control period.
+The continuous-time theorem assumes sound joint predictions and an invariant
+terminal continuation. Numerical replay and desktop timings are empirical.
 
 ## Figures and submission fields
 

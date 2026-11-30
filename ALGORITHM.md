@@ -216,3 +216,9 @@ $$
  \mathcal V_{t+\delta}(T')\le\mathcal V_t(T)-\int_0^\delta c_t(h;u)\,dh .
 $$
 Induction gives recursive feasibility and physical noncontact on executed prefixes covering the encounter. If the initial plan has zero deficit and each replacement respects (9), the true clearance stays at least $d_*$ throughout. A strict shortfall on a continuous footprint trajectory would persist on an interval of positive length and give a positive deficit. $\square$
+
+For a feasible plan $(u,\xi)$ with $\xi(h)\ge c_t(h;u)$, write $B_t=\int_0^T\xi(h)\,dh$. The suffix inequality in the proof permits the slack $\xi(h+\delta)$ on the retained interval and zero on the terminal extension. This shifted plan therefore supplies a feasible replacement with budget $B_t-\int_0^\delta\xi(h)\,dh$. Any other feasible replacement satisfying
+$$
+ B_{t+\delta}\le B_t-\int_0^\delta\xi(h)\,dh \tag{10}
+$$
+preserves the same budget decrease. The selected plan satisfies $\mathcal V_t(T)\le D_t(u)\le B_t$ even when its optimality is unknown.

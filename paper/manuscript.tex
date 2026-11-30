@@ -166,7 +166,8 @@ bicycle model with modified Fiala tires. The system also includes a
 camera--LiDAR perception pipeline for target-position measurement. The
 design and evaluation of perception are not the focus of this paper: the
 pipeline has been tested offline, while the closed-loop experiments use
-synthetic relative-position measurements. The system architecture is
+synthetic GNSS, IMU and relative-position measurements, with relative
+heading available for detected low-speed targets. The system architecture is
 described in Section~\ref{sec:systemDesign}. The main contributions of
 this work are as follows.
 
@@ -180,41 +181,23 @@ and a tire force-balance lateral-velocity measurement, the observer
 admits a continuous-time cascade input-to-state stability (ISS)
 certificate and publishes explicit, time-varying error enclosures online
 (Section~\ref{sec:estimator}).
-\item We design a compact nonlinear PCBF controller on the coupled Fiala
-bicycle model that pairs fixed measurement-consistency ensemble inference
-with condensed nonlinear sequential quadratic programming over coarse
-control knots and exact dual rectangle separation at control-boundary
-nodes. A terminal continuation that keeps the vehicles separated until
-the target leaves sensing range supports horizon-shift feasibility under an explicit
-physical handoff assumption, while a secondary tire-loading and rear-slip
-preference guides selection among validated zero-deficit driving plans
-without altering the primary safety objective (Section~\ref{sec:control}).
-\item We establish a joint nonlinear output-feedback safety formulation
-that propagates both vehicles and observers under future
-measurement-dependent policies. Conditioning on the entire received
-sensor block permits restriction of the old policy tail. Under explicit
-uncertainty, attainment and terminal-closure assumptions, this proves
-recursive feasibility, nonincreasing optimal safety relaxation and
-decision-instant safety of its zero set for the road-free problem.
-The adopted compact Fiala controller's approximations are stated
-separately (Section~\ref{subsec:robust}).
-\item We benchmark the proposed estimator against the reproduced
-multistage HGO of \cite{SharmaAlaiRajamani2026}, verify the
-information-set safety mechanisms on a longitudinal reference problem,
-and preserve the historical October 11 closed-loop baseline across 14
-collision-threat encounters under both exact states and bounded sensor
-noise over six random seeds, including an audit of truth containment for
-the published enclosures; closed-loop re-evaluation of the revised
-compact controller remains pending (Section~\ref{sec:results}).
+\item We use a common ego input for the joint states compatible with the
+observations. Dual rectangle clearance measures the shortfall from the
+design margin along this input. The PCBF assigns priority to this deficit
+and uses the nominal CLF command to resolve ties
+(Section~\ref{sec:control}).
+\item We show that a feasible input can be continued after each observation.
+Joint prediction consistency preserves its unused suffix and a common
+terminal law extends it with zero deficit. Consequently, a feasible
+replacement may be executed whenever its slack fits within the remaining
+budget (Theorem~\ref{thm:shift}).
+\item In 39 closed-loop simulations spanning 13 encounters at three
+ego reference speeds, independent plant replay detected no collisions.
+The minimum replay clearance was 0.292~m.
+On a Ryzen 7 7800X3D running MATLAB R2026a, the 15,600 complete
+controller calls after warm-up averaged 15.46~ms and reached a maximum
+of 87.11~ms. Forty-six calls exceeded the 50~ms control period.
 \end{enumerate}
-The remainder of this paper is organized as follows.
-Section~\ref{sec:systemDesign} introduces the task and system architecture.
-Sections~\ref{sec:estimator} and~\ref{sec:control} develop the state
-estimator and the predictive controller, respectively. Section~\ref{sec:results} presents the
-numerical evaluation, and Sections~\ref{sec:discussion}
-and~\ref{sec:conclusion} discuss implementation limitations and conclude
-the paper.
-
 \section{Vehicle Dynamics}\label{sec:systemDesign}
 The ego vehicle follows a prescribed path at speed $V_{\rm ref}>0$.
 During an encounter it measures the target's position in its own body
@@ -602,8 +585,8 @@ When the primary minimum is attained, we choose the control by
 \end{aligned}
 \end{equation}
 where $\mtx W\succ0$. If $\bar{\vct u}_t$ attains the primary minimum,
-its cost in \eqref{eq:secondary} is zero. We apply the selected input
-until the next control decision.
+its cost in \eqref{eq:secondary} is zero. The following theorem also
+covers feasible inputs for which attainment of the optimum is unknown.
 
 \subsection{Recursive Feasibility}
 \begin{theorem}[Feasibility and deficit decrease]\label{thm:shift}
@@ -660,6 +643,17 @@ separation along the true member. With zero initial budget the deficit
 remains zero. A strict shortfall below $d_*$ on the true continuous
 footprint motion would give a positive integral in \eqref{eq:deficit}.
 \end{proof}
+
+For a feasible plan with any slack $\xi(h)\ge c_t(h;\vct u)$, write
+$B_t=\int_0^T\xi(h)\,dh$. The proof gives a feasible slack for the
+shifted plan by retaining $\xi$ on the suffix and appending zero. Thus
+a feasible replacement with slack budget $B_{t+\Delta}$ may be selected
+whenever
+\begin{equation}\label{eq:planbudget}
+ B_{t+\Delta}\le B_t-\int_0^\Delta\xi(h)\,dh .
+\end{equation}
+This rule requires only the budget of the committed plan.
+The optimal value $\mathcal V_t(T)$ is a lower bound on that budget.
 
 \section{Results}\label{sec:results}
 
