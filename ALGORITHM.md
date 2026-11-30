@@ -320,11 +320,11 @@ The equality follows by taking $\xi=c_t$ for each input. The feasible family enf
 
 When the primary minimum is attained, choose among its minimizers the input minimizing $\int_0^T(u-\bar u_t)^\top W(u-\bar u_t)\,dh$, where $W\succ0$ and $\bar u_t$ is the nominal path-following CLF command forecast. This tie-break preserves the minimum deficit.
 
-## 6. The primary value as an output-feedback predictive control barrier
+## 6. The primary value as a control barrier function
 
-Write $V(\Theta_t,T)=\mathcal V_t(T)$ for (8). For a fixed horizon the barrier is a function of the joint information state. We use the nonnegative deficit convention. Its robust barrier property is that a common admissible input keeps the value nonincreasing for every compatible observation and preserves the design clearance from the zero level.
+Write $V(\Theta_t,T)=\mathcal V_t(T)$ for (8). For a fixed horizon the barrier is a function of the joint information state. We use the nonnegative deficit convention. The trajectory-wise CBF condition requires that a common admissible input keeps the value nonincreasing for every compatible observation and preserves the design clearance from the zero level.
 
-**Main theorem.** Under the stated model and error bounds, assume (4) holds from a prior containing the true state, admissible inputs are closed under restriction and the terminal continuation (7), and (8) attains its minimum on the feasible domain. Then $V(\cdot,T)$ is a predictive control barrier function on the joint information state.
+**Main theorem.** Under the stated model and error bounds, assume (4) holds from a prior containing the true state, admissible inputs are closed under restriction and the terminal continuation (7), and (8) attains its minimum on the feasible domain. Then $V(\cdot,T)$ is a control barrier function on the joint information state.
 
 **Proof.** Take any feasible $u$, any prefix $0<\delta\le T$ and any compatible observation on that prefix. Set $S_*=T-\delta$. For any $T'>0$ with $T'\ge S_*$, use $u'(h)=u(\delta+h)$ for $0\le h<S_*$ and $u'(h)=u_f$ for $S_*\le h\le T'$. On the common suffix, (4) yields
 $$
@@ -348,7 +348,7 @@ $$
  \limsup_{\delta\downarrow0}\frac{V(\Theta_{t+\delta},T)-V(\Theta_t,T)}{\delta}
  \le -c_t(0;u^\star).
 $$
-Indeed $c_t(h;u^\star)$ is a supremum of continuous individual clearance deficits and is lower semicontinuous in $h$. This is a trajectory-wise PCBF statement. Continuity of $V$ with respect to the information set or a classical state-gradient CBF condition would require additional regularity.
+Indeed $c_t(h;u^\star)$ is a supremum of continuous individual clearance deficits and is lower semicontinuous in $h$. This is a trajectory-wise CBF statement. Continuity of $V$ with respect to the information set or a classical state-gradient CBF condition would require additional regularity.
 
 **Corollary (cumulative clearance deficit).** For a feasible pair $(u,\xi)$ in (8), put $B_t=\int_0^T\xi(h)\,dh$. Since $\xi\ge c_t(\cdot;u)$, the feasible continuation in the proof admits the slack $\xi(\delta+h)$ on the common suffix and zero on the terminal extension. Thus a feasible continuation exists with
 $$

@@ -719,9 +719,9 @@ When the primary minimum is attained, we choose the control by
 where $\mtx W\succ0$. If $\bar{\vct u}_t$ attains the primary minimum,
 its cost in \eqref{eq:secondary} is zero.
 
-\subsection{The Primary Value as an Output-Feedback Predictive Barrier}
+\subsection{The Primary Value as a Control Barrier Function}
 Write $V(\Theta_t,T)=\mathcal V_t(T)$. We use the nonnegative deficit
-convention. At fixed $T$, the robust barrier property requires a
+convention. At fixed $T$, the trajectory-wise CBF condition requires a
 common admissible input under which the value is nonincreasing for
 every compatible observation and the design clearance holds from its
 zero level.
@@ -731,8 +731,8 @@ Under the stated model and error bounds, assume \eqref{eq:conditioning}
 holds from a prior containing the true state, admissible inputs are
 closed under restriction and the terminal continuation of
 Lemma~\ref{lem:terminal}, and \eqref{eq:barrier} attains its minimum
-on the feasible domain. Then $V(\cdot,T)$ is a predictive control
-barrier function on the joint information state.
+on the feasible domain. Then $V(\cdot,T)$ is a control barrier
+function on the joint information state.
 \end{theorem}
 \begin{proof}
 Take any feasible input $\vct u$, any prefix $0<\Delta\le T$, and any
@@ -795,7 +795,7 @@ Along each compatible information trajectory driven by a minimizer,
 \end{equation*}
 Indeed the worst deficit is a supremum of continuous individual
 deficits and hence lower semicontinuous in prediction time. This
-trajectory-wise inequality establishes the predictive barrier
+trajectory-wise inequality establishes the CBF
 condition. Continuity in the information set or a classical
 state-gradient condition would require additional regularity.
 
