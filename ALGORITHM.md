@@ -17,7 +17,12 @@ $$
  \dot p_T=V e(\gamma),\qquad \dot V=A,\qquad \dot\gamma=\kappa V,\qquad
  \dot A=\dot\kappa=0. \tag{1}
 $$
-At its absorbing stop the target holds the pose reached at $V=0$. The same motion law defines the observer dynamics and the target flow over the prediction horizon.
+At its absorbing stop the target holds the pose reached at $V=0$. The same motion law defines the observer dynamics and the target flow over the prediction horizon. From a moving state let $s(h)=\int_0^h[V+A\tau]_+\,d\tau$. Integrating $dp_T/ds=e(\gamma+\kappa s)$ up to this arc length gives the exact world-frame flow
+$$
+ p_T(h)=p_T(0)+s(h)\operatorname{sinc}(\kappa s(h)/2)\,e(\gamma+\kappa s(h)/2),\qquad
+ \psi_T(h)=\gamma+\kappa s(h)-\beta ,
+$$
+where $\operatorname{sinc}(x)=\sin(x)/x$ by continuous extension at zero. For an initially absorbed target take $s=0$ and keep its pose. Conditional on the joint state, this flow is independent of the ego input.
 
 ### Relative motion in the measured coordinates
 
@@ -74,7 +79,10 @@ $$
  F=\begin{bmatrix}-k_1&1\\-k_2&0\end{bmatrix},\qquad
  \|d_a\|\le \epsilon_a+2\|a_m\|\sin(d_\psi/2).
 $$
-Here $n_p=p_m-p$. The matrix $F$ is Hurwitz. Starting at zero error, its forced response bounds the inertial velocity error for any sound heading radius $d_\psi\in[0,\pi]$. Such a radius follows directly from the initial heading and $|r-r_m|\le\epsilon_r$.
+Here $n_p=p_m-p$. The matrix $F$ is Hurwitz. Starting at zero error, its forced response bounds the inertial velocity error for any sound heading radius $d_\psi\in[0,\pi]$. Let $\psi_g(t)=\psi_0+\int_{t_0}^t r_m(s)\,ds$. Integration of $|r-r_m|\le\epsilon_r$ bounds the circular distance from $\psi$ to $\psi_g$. The triangle inequality then gives a radius about the corrected estimate,
+$$
+ d_\psi(t)=\min\{\pi,\ \epsilon_r(t-t_0)+\operatorname{dist}_{\mathbb S^1}(\psi_g(t),\hat\psi(t))\}.
+$$
 
 For a bounded rolling domain let $V_E^+$ bound $\|v\|$ and $d_m(t)$ bound $\|v-v_m\|$ over body velocities consistent with the ego measurements. Subtracting the observer equation cancels the skew term in the norm derivative and gives
 $$
@@ -169,11 +177,18 @@ $$
 
 Each joint state and time admits its own separating normal. The actuator input is common to every state in $\Theta_t$.
 
+A sufficient clearance bound follows from one such dual direction. At a fixed prediction time and input, let $D_{ij}(z)$ be target vertex $j$ minus ego vertex $i$, in a common frame. Suppose $D_{ij}(z)-\bar D_{ij}\in U_{ij}$ for every compatible $z$, where $\bar D_{ij}$ is its nominal value. For any unit $n$, the support $h_U(q)=\sup_{v\in U}q^\top v$ gives
+$$
+ G_t(h;u)\ \ge\ \inf_{z\in\Theta_t}\min_{i,j}n^\top D_{ij}(z)
+ \ \ge\ \min_{i,j}\{n^\top\bar D_{ij}-h_{U_{ij}}(-n)\}. \tag{6a}
+$$
+The first inequality evaluates (5) at $n$. The second projects the *relative* vertex error, so any common translation cancels before taking its support. For example, if the future error lies in $U_{ij}=M_{ij}\{e:e^\top P e\le R^2\}\oplus\mathbb B_\eta$ with $P\succ0$ and a Euclidean remainder ball of radius $\eta$, its support at $-n$ is $R\|P^{-1/2}M_{ij}^\top n\|+\eta$ by Cauchy–Schwarz. Given these enclosures and a witness, sixteen scalar projections suffice at this time. The witness can vary with time. A failed lower bound leaves the sign of the exact gap undecided.
+
 For design clearance $d_*>0$, choose the realizable constant terminal input $u_f=(0,b_f)$, $|b_f|<1$. Let $\mathcal A_f$ contain states admitting the handoff to $u_f$ and an admissible forward flow under it. With $g(z)$ denoting (5) at the relative pose of $z$, define
 $$
  K_f=\{z\in\mathcal A_f:\ g(\Phi_h^{u_f}(z))\ge d_*\quad\forall h\ge0\}. \tag{7}
 $$
-For $z\in K_f$ and $s,h\ge0$, the suffix remains admissible and $g(\Phi_h^{u_f}(\Phi_s^{u_f}(z)))=g(\Phi_{s+h}^{u_f}(z))\ge d_*$. Hence $\Phi_s^{u_f}(K_f)\subseteq K_f$. Every nonempty information set contained in $K_f$ has this common continuation. The shift proof also holds for a terminal subset with the same clearance, admissible handoff and invariance under $u_f$, provided these properties hold on the joint model.
+For $z\in K_f$ and $s,h\ge0$, the suffix remains admissible and $g(\Phi_h^{u_f}(\Phi_s^{u_f}(z)))=g(\Phi_{s+h}^{u_f}(z))\ge d_*$. Hence $\Phi_s^{u_f}(K_f)\subseteq K_f$. Every nonempty information set contained in $K_f$ has this common continuation. The shift proof also holds for a terminal subset with the same clearance, admissible handoff and invariance under $u_f$, provided these properties hold on the joint model. In particular, let $K_0\subseteq K_f$ be any such invariant subset. If the admissible $u_f$ flow from $z$ reaches $K_0$ at a finite time $s$ and maintains $g\ge d_*$ on $[0,s]$, then $z\in K_f$. Concatenating that prefix with the invariant continuation proves the claim. The end of a finite safe prefix alone supplies no information about its infinite tail.
 
 ## 5. Predictive barrier
 
@@ -217,8 +232,26 @@ $$
 $$
 Induction gives recursive feasibility and physical noncontact on executed prefixes covering the encounter. If the initial plan has zero deficit and each replacement respects (9), the true clearance stays at least $d_*$ throughout. A strict shortfall on a continuous footprint trajectory would persist on an interval of positive length and give a positive deficit. $\square$
 
-For a feasible plan $(u,\xi)$ with $\xi(h)\ge c_t(h;u)$, write $B_t=\int_0^T\xi(h)\,dh$. The suffix inequality in the proof permits the slack $\xi(h+\delta)$ on the retained interval and zero on the terminal extension. This shifted plan therefore supplies a feasible replacement with budget $B_t-\int_0^\delta\xi(h)\,dh$. Any other feasible replacement satisfying
+**Corollary (inherited plan and cumulative clearance deficit).** Let $\mathfrak C=(u,\mathcal T,\xi)$ certify a plan. Its tube sections contain $\mathcal X_t(h;u)$, its input is admissible, and $\inf_{z\in\mathcal T(h)}g(z)>0$ and $\inf_{z\in\mathcal T(h)}g(z)+\xi(h)\ge d_*$ hold throughout. The slack is nonnegative and integrable, and $\mathcal T(T)\subseteq K_f$. Write $B(\mathfrak C)=\int_0^T\xi(h)\,dh$. Then $\mathcal V_t(T)\le D_t(u)\le B(\mathfrak C)$.
+
+At the next actual switching time $t+\delta$, let $\mathscr S_\delta$ retain the suffix of the executed plan, its tube and its slack. Extend them by $u_f$, the flow of the old terminal section, and zero slack. Equation (4) covers the suffix and (7) covers the extension. Thus the shifted certificate is valid, even when a newly computed outer bound extends beyond the old tube. For $0<\delta\le T$ and $T'\ge T-\delta$, $T'>0$,
 $$
- B_{t+\delta}\le B_t-\int_0^\delta\xi(h)\,dh \tag{10}
+ B(\mathscr S_\delta\mathfrak C)=B(\mathfrak C)-\int_0^\delta\xi(h)\,dh.
 $$
-preserves the same budget decrease. The selected plan satisfies $\mathcal V_t(T)\le D_t(u)\le B_t$ even when its optimality is unknown.
+Let $\mathscr I_t$ select any valid certificate at $t$ whose budget is at most the supplied budget, with the supplied certificate itself always available. At switching times $t_k$, put $\Delta_k=t_{k+1}-t_k$, $B_k=B(\mathfrak C_k)$. Then
+$$
+ \mathfrak C_{k+1}=\mathscr I_{t_{k+1}}(\mathscr S_{\Delta_k}\mathfrak C_k),\qquad
+ B_{k+1}\le B_k-\int_0^{\Delta_k}\xi_k(h)\,dh. \tag{10}
+$$
+Taking $\mathscr I$ to be the identity continues the committed command at its current elapsed time. Replacement requires validity at the actual switch after the input prefix that the plant received.
+
+Let $a$ be the admission time of this encounter, with initial budget $B_a$. Along the true trajectory define $C(t)=\int_a^t[d_*-g(z(s))]_+\,ds$. Containment on the executed prefix gives
+$$
+ C(t_k+\tau)-C(t_k)\le\int_0^\tau\xi_k(h)\,dh,
+ \qquad 0\le\tau\le\Delta_k .
+$$
+At $\tau=\Delta_k$, addition to (10) yields the dissipation inequality
+$$
+ B_{k+1}+C(t_{k+1})\le B_k+C(t_k). \tag{11}
+$$
+Since $C(a)=0$ and the remaining slack budget is nonnegative, the partial-prefix bound also gives $C(t)\le B_a$ at every covered time. The initial budget therefore bounds the accumulated physical shortfall from the design clearance, in metre-seconds. For $B_a=0$, continuity gives $g(z(t))\ge d_*$ throughout. For $B_a>0$, strict physical separation follows from the independent condition $g>0$ on the tube. The quantity $C$ is used only in the proof.

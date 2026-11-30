@@ -190,13 +190,15 @@ and uses the nominal CLF command to resolve ties
 Joint prediction consistency preserves its unused suffix and a common
 terminal law extends it with zero deficit. Consequently, a feasible
 replacement may be executed whenever its slack fits within the remaining
-budget (Theorem~\ref{thm:shift}).
+budget. This initial budget bounds the cumulative realized clearance
+shortfall over the encounter (\eqref{eq:dissipation}).
 \item In 39 closed-loop simulations spanning 13 encounters at three
 ego reference speeds, independent plant replay detected no collisions.
 The minimum replay clearance was 0.292~m.
 On a Ryzen 7 7800X3D running MATLAB R2026a, the 15,600 complete
 controller calls after warm-up averaged 15.46~ms and reached a maximum
 of 87.11~ms. Forty-six calls exceeded the 50~ms control period.
+The simulations advance the plant after each call returns.
 \end{enumerate}
 \section{Vehicle Dynamics}\label{sec:systemDesign}
 The ego vehicle follows a prescribed path at speed $V_{\rm ref}>0$.
@@ -249,7 +251,16 @@ and $\kappa=\sin\beta/l_T$. For $V>0$ the dynamics are
  \dot V=A,\quad \dot\gamma=\kappa V,\quad \dot A=\dot\kappa=0.
 \end{equation}
 At an absorbing stop the target holds the position and body heading
-reached at $V=0$.
+reached at $V=0$. From a moving state put
+$s(h)=\int_0^h[V+A\tau]_+\,d\tau$. Integrating the course direction
+over arc length gives the exact world-frame displacement
+\begin{equation*}
+ \vct p_T(h)-\vct p_T(0)=s(h)\operatorname{sinc}(\kappa s(h)/2)
+                  \,\vct e(\gamma+\kappa s(h)/2),
+\end{equation*}
+where $\operatorname{sinc}(x)=\sin(x)/x$ by continuity at zero.
+The body heading is $\gamma+\kappa s(h)-\beta$. For each joint
+initial state the entire target flow is independent of the ego input.
 
 To express the target motion in the radar frame, let
 $\vct w=\mtx R_E^\top\dot{\vct p}_T$ and
@@ -318,8 +329,14 @@ For $\vct e_E=(\vct p_E-\vct z,\vct w_E-\hat{\vct w}_E)$, subtraction gives
  \|\vct d_a\|&\le\epsilon_a+2\|\vct a_m\|\sin(d_\psi/2).
 \end{align*}
 Here $d_\psi\in[0,\pi]$ bounds the circular distance from $\hat\psi_E$.
-The known initial heading and $|r-r_m|\le\epsilon_r$ give a set of
-possible current headings. Initialize all ego estimates at the true
+Integrating the gyro from the known initial heading gives
+$\psi_g(t)=\psi_0+\int_{t_0}^t r_m(s)\,ds$. By the circular triangle
+inequality and $|r-r_m|\le\epsilon_r$, one may take
+\begin{equation*}
+ d_\psi=\min\{\pi,\epsilon_r(t-t_0)
+           +\operatorname{dist}_{\mathbb S^1}(\psi_g,\hat\psi_E)\}.
+\end{equation*}
+Initialize all ego estimates at the true
 initial values, including $\vct z(t_0)=\vct p_E(t_0)$ and
 $\hat{\vct w}_E(t_0)=\mtx R_E(t_0)\vct v(t_0)$.
 Since $F$ is Hurwitz, its forced response bounds the inertial
@@ -509,6 +526,21 @@ each member and taking the worst clearance gives
  \underbrace{g(\vct c_z(t+h),\mtx Q_z(t+h))}_{g_{t,z}(h;\vct u)} .
 \end{equation}
 Each member in \eqref{eq:gap} admits its own normal in \eqref{eq:distance}.
+For a sufficient bound, fix $h,\vct u$ and any unit witness $\vct n$.
+In a common frame let $D_{ij}$ be target vertex $j$ minus ego vertex
+$i$. Suppose $D_{ij}-\bar D_{ij}\in U_{ij}$ for every compatible state,
+where $\bar D_{ij}$ is the nominal vertex difference. Evaluating
+\eqref{eq:distance} at $\vct n$ and projecting each error gives
+\begin{equation}\label{eq:directionalcertificate}
+ G_t(h;\vct u)\ge
+ \min_{i,j}\{\vct n^\top\bar D_{ij}-h_{U_{ij}}(-\vct n)\}.
+\end{equation}
+Any common translation cancels in $D_{ij}$. For a joint error
+$e^\top P e\le R^2$, $P\succ0$, whose image satisfies
+$\|D_{ij}-\bar D_{ij}-M_{ij}e\|\le\eta$, the support of this enclosure
+is $R\|P^{-1/2}M_{ij}^\top\vct n\|+\eta$ by Cauchy--Schwarz.
+Given the enclosures, a single direction gives a lower bound from
+sixteen projections. The direction may vary along the prediction.
 
 \subsection{Terminal Continuation}
 Fix a design clearance $d_*>0$ and a realizable common terminal
@@ -535,7 +567,10 @@ g(\Phi_{s+h}^{u_f}(z))\ge d_*$ for every $h\ge0$.
 \end{proof}
 The same argument for recursive feasibility below applies to a
 terminal subset assumed to satisfy this invariance, the common
-admissible handoff and the clearance bound.
+admissible handoff and the clearance bound. If the terminal flow stays
+admissible with clearance at least $d_*$ until it reaches such a subset
+at finite time, concatenation gives membership in $\mathcal K_f$ at
+the start of the prefix as well.
 
 \subsection{Predictive Barrier Synthesis}
 \subsubsection{Minimum Safety Deficit}
@@ -644,16 +679,58 @@ remains zero. A strict shortfall below $d_*$ on the true continuous
 footprint motion would give a positive integral in \eqref{eq:deficit}.
 \end{proof}
 
-For a feasible plan with any slack $\xi(h)\ge c_t(h;\vct u)$, write
-$B_t=\int_0^T\xi(h)\,dh$. The proof gives a feasible slack for the
-shifted plan by retaining $\xi$ on the suffix and appending zero. Thus
-a feasible replacement with slack budget $B_{t+\Delta}$ may be selected
-whenever
+\subsubsection{Cumulative Clearance Deficit}
+Write $\mathfrak C=(\vct u,\mathcal T,\xi)$ for a feasible plan
+with an enclosing tube $X_t(h;\vct u)\subseteq\mathcal T(h)$.
+The input is admissible, the terminal section lies in $\mathcal K_f$,
+and each section certifies
+\begin{equation*}
+ \begin{aligned}
+ \underline g(h)&:=\inf_{z\in\mathcal T(h)}g(z)>0,\\
+ \underline g(h)+\xi(h)&\ge d_*,\qquad \xi(h)\ge0 .
+ \end{aligned}
+\end{equation*}
+For integrable slack write $B(\mathfrak C)=\int_0^T\xi(h)\,dh$.
+Then $\mathcal V_t(T)\le D_t(\vct u)\le B(\mathfrak C)$.
+
+After the plant executes a prefix of duration $\Delta$, let
+$\mathcal S_\Delta$ retain the suffix of the input, tube and slack.
+Extend them with $\vct u_f$, the flow from the old terminal section
+and zero slack, respectively. Under the horizon condition of
+Theorem~\ref{thm:shift}, \eqref{eq:conditioning} and Lemma~\ref{lem:terminal}
+establish the validity of this certificate at the actual switching time.
+Its budget equals the old budget less the slack on the executed prefix.
+
+Let $\mathcal I_t$ select a valid certificate of equal or lower budget.
+The identity is always available. For successive switching times
+$t_k,t_{k+1}=t_k+\Delta_k$ and $B_k=B(\mathfrak C_k)$, this gives
 \begin{equation}\label{eq:planbudget}
- B_{t+\Delta}\le B_t-\int_0^\Delta\xi(h)\,dh .
+ \begin{aligned}
+ \mathfrak C_{k+1}&=\mathcal I_{t_{k+1}}
+                     (\mathcal S_{\Delta_k}\mathfrak C_k),\\
+ B_{k+1}&\le B_k-\int_0^{\Delta_k}\xi_k(h)\,dh .
+ \end{aligned}
 \end{equation}
-This rule requires only the budget of the committed plan.
-The optimal value $\mathcal V_t(T)$ is a lower bound on that budget.
+While no replacement is ready, the plant must receive the committed
+input at its current elapsed time. A replacement must cover the state
+at handoff under the prefix actually applied.
+
+Let $a$ denote encounter admission, $B_a$ its initial budget, and
+$C(t)=\int_a^t[d_*-g(z(s))]_+\,ds$ the accumulated shortfall along
+the true trajectory. For $0\le\tau\le\Delta_k$, tube containment gives
+\begin{equation*}
+ C(t_k+\tau)-C(t_k)\le\int_0^\tau\xi_k(h)\,dh .
+\end{equation*}
+At $\tau=\Delta_k$, addition to \eqref{eq:planbudget} yields
+\begin{equation}\label{eq:dissipation}
+ B_{k+1}+C(t_{k+1})\le B_k+C(t_k).
+\end{equation}
+Since $C(a)=0$, summation and the partial-prefix bound give
+$C(t)\le B_a$ throughout the encounter. The initial budget thus
+bounds the realized clearance shortfall in metre-seconds. Zero
+budget gives clearance at least $d_*$ by continuity. With positive
+budget, the separate condition $\underline g>0$ ensures noncontact.
+The controller needs only the plan budget to apply \eqref{eq:planbudget}.
 
 \section{Results}\label{sec:results}
 
