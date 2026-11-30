@@ -122,6 +122,77 @@ classdef onlineNrmmTrackingRuntimeTest < matlab.unittest.TestCase
             end
         end
 
+        function gyroAndForceBoundsContainALargeLateralTransient(testCase)
+            cfg=localPointTestConfiguration();dt=cfg.outputFeedback.sensorPeriod;
+            x=[0;0;.4;2.3;-9;1.1];u=[0;0];
+            member=struct('ego',x,'sensorBias',zeros(7,1));runtime=[];
+            for k=0:5
+                priorYaw=x(3);initial=[];
+                if k==0,initial=x;else
+                    [~,trajectory]=ode45(@(~,v)nonlinearBicycleModel.derivative(v,u,cfg), ...
+                        [0,dt],x,odeset('RelTol',1e-10,'AbsTol',1e-12));
+                    x=trajectory(end,:).';
+                end
+                f=nonlinearBicycleModel.derivative(x,u,cfg);
+                y=struct('time',k*dt,'position',x(1:2),'yawRate',x(6), ...
+                    'acceleration',f(4:5)+x(6)*[-x(5);x(4)]);
+                [runtime,out]=onlineNrmmTrackingRuntime("egoSample",runtime,y,u,member,cfg,initial);
+                testCase.assertTrue(out.controllerErrorBound.available);
+                testCase.verifyLessThanOrEqual(abs(out.egoBodyVelocity-x(4:5)),out.controllerStateErrorBound(4:5)+1e-8);
+                if k>0
+                    step=out.heldYawIncrement;
+                    testCase.verifyLessThanOrEqual(abs(x(3)-priorYaw-step(1)),step(2)+1e-10);
+                end
+            end
+        end
+
+        function measuredTurnBoundsContainBothAxleParameterExtremes(testCase)
+            cfg=localPointTestConfiguration();cfg.referenceSpeed=15;
+            trim=nonlinearBicycleModel.operatingPoint(cfg,.005);
+            dt=cfg.outputFeedback.sensorPeriod;
+            for sign=[-1,1]
+                actual=cfg;
+                actual.tire.corneringStiffness=cfg.tire.corneringStiffness.*(1+.04*sign*[1;-1]);
+                actual.tire.frictionCoefficient=cfg.tire.frictionCoefficient.*(1-.04*sign*[1;-1]);
+                x=trim.state;member=struct('ego',x,'sensorBias',zeros(7,1));runtime=[];
+                for i=0:4
+                    initial=[];yaw=x(3);
+                    if i==0,initial=x;else
+                        [~,points]=ode45(@(~,z)nonlinearBicycleModel.derivative(z,trim.input,actual), ...
+                            [0,dt],x,odeset('RelTol',1e-10,'AbsTol',1e-12));
+                        x=points(end,:).';
+                    end
+                    f=nonlinearBicycleModel.derivative(x,trim.input,actual);
+                    y=struct('time',i*dt,'position',x(1:2),'yawRate',x(6), ...
+                        'acceleration',f(4:5)+x(6)*[-x(5);x(4)]);
+                    [runtime,out]=onlineNrmmTrackingRuntime("egoSample",runtime,y,trim.input,member,cfg,initial);
+                    if i==0,continue;end
+                    for z=points.'
+                        f=nonlinearBicycleModel.derivative(z,trim.input,actual);
+                        testCase.verifyLessThanOrEqual(norm(f(4:5)+z(6)*[-z(5);z(4)]),out.measuredHoldBounds.acceleration);
+                        testCase.verifyLessThanOrEqual(abs(f(6)),out.measuredHoldBounds.yawAcceleration);
+                    end
+                    testCase.verifyLessThanOrEqual(abs(x(3)-yaw-out.heldYawIncrement(1)),out.heldYawIncrement(2));
+                    testCase.verifyLessThan(out.measuredHoldBounds.acceleration,runtime.rollingLimits.acceleration);
+                end
+            end
+        end
+
+        function measuredHeadingAllowsAStationaryTrackWithAmbiguousSpeed(testCase)
+            cfg=localPointTestConfiguration();dt=cfg.outputFeedback.sensorPeriod;
+            point=[18;-1];heading=.2;track=[];
+            % Large position disks leave the full speed range possible at
+            % acquisition. The body orientation is separately perceived.
+            for i=0:2
+                [track,motion]=onlineNrmmTrackingRuntime("targetPoint",track,i*dt,point,0,cfg,heading,1);
+            end
+            testCase.assertNotEmpty(motion);
+            testCase.verifyEqual(motion(1),heading,AbsTol=1e-12);
+            testCase.verifyTrue(track.restCompatible);
+            testCase.verifyGreaterThan(track.speedUpper,1);
+            testCase.verifyGreaterThan(track.clockSize,0);
+        end
+
         function brakingAcrossTheForceBlendRetainsTheMeasuredVelocity(testCase)
             cfg=localPointTestConfiguration();dt=cfg.outputFeedback.sensorPeriod;
             x=[0;0;0;4.6;.04;.03];member=struct('ego',x,'sensorBias',zeros(7,1));

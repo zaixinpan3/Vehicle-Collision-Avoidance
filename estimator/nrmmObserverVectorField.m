@@ -754,6 +754,9 @@ function filter=localInitialize(position,velocity,positionRadius,velocityRadius,
 end
 
 function filter=localMeasure(filter,position,positionRadius)
+    if ~isfield(filter,'positionMoment')
+        filter.positionMoment=struct('point',position(:),'radius',positionRadius,'age',0,'remainder',0);
+    end
     if isfield(filter,'initialPositionPending') && filter.initialPositionPending
         % The runtime's initial position is only a numerical guess. Anchor
         % this new filter to the first actual GNSS sample before correcting
@@ -772,12 +775,37 @@ function filter=localMeasure(filter,position,positionRadius)
     radius=sum(abs(filter.generator),2);
     filter.positionRadius=radius(1);filter.velocityRadius=radius(2);
 
+    % The first position moment encloses p-age*w at the present time.
+    % It contracts the same velocity state even when yaw is uninformative.
+    m=filter.positionMoment;
+    if m.age>0 && isfinite(m.remainder)
+        v=(position(:)-m.point)/m.age;
+        radius=(positionRadius+m.radius+m.remainder)/m.age;
+        about=norm(v-filter.point(3:4))+radius;
+        filter.velocityRadius=min(filter.velocityRadius,about+64*eps(max(1,about)));
+        tau=sqrt(2*max(positionRadius,eps)/max(m.acceleration,eps));
+        weight=exp(-filter.samplePeriod/tau);
+        m.point=weight*m.point+(1-weight)*position(:);
+        m.radius=weight*m.radius+(1-weight)*positionRadius;
+        m.age=weight*m.age;m.remainder=weight*m.remainder;
+        filter.positionMoment=m;
+    end
+
 end
 
 function filter=localPredict(filter,acceleration,yaw,yawRadius,design,holdBounds)
     dt=filter.samplePeriod;
     filter.point=localPointPredict(filter.point,acceleration,yaw,dt);
     amax=holdBounds.acceleration;
+    if isfield(filter,'positionMoment')
+        m=filter.positionMoment;
+        if isfinite(amax)
+            m.remainder=m.remainder+(dt*m.age+dt^2/2)*amax;
+            m.age=m.age+dt;m.acceleration=amax;filter.positionMoment=m;
+        else
+            filter=rmfield(filter,'positionMoment');
+        end
+    end
     filter.time=filter.time+dt;
     % Compare the held world acceleration with the actual interval. IMU
     % noise, yaw uncertainty and intersample acceleration variation are all

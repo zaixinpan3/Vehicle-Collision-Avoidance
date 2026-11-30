@@ -112,31 +112,126 @@ function [runtime,output]=localEgoSample(runtime,y,input,member,cfg,knownInitial
     % The sampled observer also propagates to the next reading. Prove that
     % both intervals stay on the rolling branch before using its force cap.
     dt=2*runtime.samplePeriod;
+    body=[];
+    if ~isempty(prior),body=prior.body;
+    elseif ~isempty(knownInitialEgo),body=repmat(knownInitialEgo(4:6),1,2);end
+    bounded=~isempty(body) && all(isfinite(body),'all');
     rolling=false;
-    if ~isempty(prior)
-        rate=max(abs(prior.body(3,:)))+dt*limits.yawAcceleration;
-        speed=norm(max(abs(prior.body(1:2,:)),[],2))+dt*limits.acceleration;
-        rolling=prior.body(1,1)-dt*(limits.acceleration+rate*speed)>cfg.model.kinematicSpeedRange(2);
-    elseif ~isempty(knownInitialEgo)
-        rate=abs(knownInitialEgo(6))+dt*limits.yawAcceleration;
-        speed=norm(knownInitialEgo(4:5))+dt*limits.acceleration;
-        rolling=knownInitialEgo(4)-dt*(limits.acceleration+rate*speed)>cfg.model.kinematicSpeedRange(2);
+    vxBlend=cfg.model.kinematicSpeedRange(2);
+    kinRate=vxBlend*tan(cfg.outputFeedback.steeringMaximum)/cfg.vehicle.wheelbase;
+    vmax=runtime.observerDesign.operatingDomain.egoSpeedMaximum;
+    lateral=vmax;rate=cfg.model.yawRateMaximum;
+    if bounded
+        initialRate=max(abs(body(3,:)));
+        rate=min(rate,max(initialRate,kinRate)+dt*limits.yawAcceleration);
+        % The low-speed law relaxes toward lr*r_kin. The rolling law
+        % contributes at most the tire acceleration plus the rotating-frame term.
+        lateral=min(vmax,max(max(abs(body(2,:))),cfg.vehicle.lr*kinRate) ...
+            +dt*(limits.acceleration+rate*vmax));
+        forward=body(1,1)-dt*(limits.acceleration+rate*lateral);
+        rolling=forward>vxBlend;
+        if rolling
+            rate=initialRate+dt*limits.yawAcceleration;
+            speed=norm(max(abs(body(1:2,:)),[],2))+dt*limits.acceleration;
+            lateral=min(lateral,max(abs(body(2,:)))+dt*(limits.acceleration+rate*speed));
+        end
+        cone=max(cfg.model.sideslipMaximum,atan2(lateral,max(0,forward)));
+        runtime.observerDesign.yaw.courseModel.sideslipDomainMaximum=cone;
+        runtime.positionErrorBound.design.yaw.courseModel.sideslipDomainMaximum=cone;
     end
     if ~rolling
-        vx=cfg.model.kinematicSpeedRange(2);
-        vy=min(cfg.model.lateralVelocityMaximum,vx*tan(cfg.model.sideslipMaximum));
-        rate=vx*tan(cfg.outputFeedback.steeringMaximum)/(cfg.vehicle.lf+cfg.vehicle.lr);
         lag=cfg.model.kinematicLagSeconds;
-        ay=(cfg.vehicle.lr*rate+vy)/lag+vx*cfg.model.yawRateMaximum;
+        ay=(cfg.vehicle.lr*kinRate+lateral)/lag+vxBlend*rate;
         limits.acceleration=hypot(limits.acceleration,ay);
-        limits.yawAcceleration=max(limits.yawAcceleration,(rate+cfg.model.yawRateMaximum)/lag);
+        limits.yawAcceleration=max(limits.yawAcceleration,(kinRate+rate)/lag);
+    end
+    % Straight longitudinal motion is an invariant subspace of both bicycle
+    % laws for every admissible tire scale. An exact initial pose supplies
+    % this additional constraint until a nonzero steering input is applied.
+    if ~isempty(knownInitialEgo) && all(knownInitialEgo(5:6)==0)
+        runtime.straightHeading=knownInitialEgo(3);
+    elseif input(1)~=0 && isfield(runtime,'straightHeading')
+        runtime=rmfield(runtime,'straightHeading');
+    end
+    increment=[];measuredLimits=limits;
+    if ~isempty(prior) && isfield(runtime,'gyroFix')
+        h=y.time-prior.time;gyro=runtime.gyroFix;noise=cfg.outputFeedback.noiseBounds(3);
+        increment=[h*(gyro.rate+frame.yawRateMeasured)/2;noise*h+limits.yawAcceleration*h^2/4];
+        if rolling
+            measuredLimits=localRollingInterval(prior.body,gyro.rate,frame.yawRateMeasured, ...
+                noise,input,h,limits,cfg,runtime.observerDesign.egoModel.parameterUncertainty);
+            increment(2)=noise*h+measuredLimits.yawAcceleration*h^2/4;
+        end
+        % If the whole hold is kinematic the yaw ODE has an exponential
+        % kernel. The unknown forward speed enters only through the steering.
+        vmax=runtime.observerDesign.operatingDomain.egoSpeedMaximum;
+        rateMax=max(abs(prior.body(3,:)))+h*limits.yawAcceleration;
+        change=h*(runtime.rollingLimits.acceleration+vmax*rateMax);
+        slab=prior.body(1,:)+[-change,change];
+        if slab(2)<=cfg.model.kinematicSpeedRange(1)
+            mass=-cfg.model.kinematicLagSeconds*expm1(-h/cfg.model.kinematicLagSeconds);
+            drive=sort(slab*tan(input(1))/cfg.vehicle.wheelbase);
+            exact=[mass*gyro.rate+(h-mass)*mean(drive);mass*noise+(h-mass)*diff(drive)/2];
+            if exact(2)<increment(2),increment=exact;end
+        end
+        arc=nrmmSet.yaw("propagate",gyro.orientation,increment(1),increment(2));
+        bound=runtime.positionErrorBound;
+        bound.orientationSet=nrmmSet.yaw("intersect",bound.orientationSet,arc);
+        bound.yaw=nrmmSet.yaw("radiusAbout",bound.orientationSet,runtime.yawEstimate);
+        runtime.positionErrorBound=bound;
     end
     runtime.positionErrorBound.holdBounds=limits;
     [runtime,output]=localStep(runtime,frame,true,knownInitialEgo);
+    if isfield(runtime,'straightHeading')
+        noise=cfg.outputFeedback.noiseBounds;
+        assert(abs(frame.yawRateMeasured)<=noise(3)+1e-9 && (input(1)~=0 || abs(frame.lateralAcceleration)<=noise(2)+1e-9), ...
+            'onlineNrmmTrackingRuntime:inconsistentStraightMotion','The measured gyro or lateral acceleration contradicts straight motion.');
+        output.egoYawRate=0;output.egoYawRateErrorBound=0;
+        output.controllerStateErrorBound([3,5,6])=0;
+        output.controllerErrorBound.bounds([3,5,6])=0;
+        if isfield(output.controllerErrorBound,'generator')
+            output.controllerErrorBound.generator([3,5,6],:)=0;
+        end
+    end
+    orientation=output.egoInertialVelocitySet.orientation;
+    runtime.gyroFix=struct('rate',output.egoYawRate,'orientation',orientation);
+    output.heldYawIncrement=increment;output.measuredHoldBounds=measuredLimits;
     % input was applied on the interval ending at y.time. A command chosen
     % after this reading must not enter its correction.
     [runtime.rollingMomentum,output]=localRollingMomentum(prior,output,input,y.acceleration(:)-bias(3:4),cfg, ...
         runtime.positionErrorBound.holdBounds,runtime.observerDesign.egoModel.parameterUncertainty);
+end
+
+function limits=localRollingInterval(body,r0,r1,noise,u,h,limits,cfg,spread)
+% Bound forces over the preceding measured hold, including the opposing
+% front and rear moments. Each sweep intersects a known reachable slab.
+    v=cfg.vehicle;tire=nonlinearBicycleModel.tireParameters(cfg);
+    c=cos(u(1));s=sin(u(1));variation=[1-spread,1+spread];
+    fx=sort(u(2)*tire.longitudinalForceScale.*variation,2);
+    capacity=tire.longitudinalForceScale*sqrt(max(0,1-u(2)^2));
+    speed=norm(max(abs(body(1:2,:)),[],2))+h*limits.acceleration;
+    for pass=1:4
+        r=[min(r0,r1)-noise,max(r0,r1)+noise]+[-1,1]*h*limits.yawAcceleration/2;
+        rate=max(abs(r));dv=h*(limits.acceleration+rate*speed);
+        slab=body(1:2,:)+[-dv,dv];
+        if slab(1,1)<=cfg.model.kinematicSpeedRange(2),return;end
+        num=slab(2,:)+[v.lf*r;-v.lr*fliplr(r)];
+        quotient=[num./slab(1,1),num./slab(1,2)];
+        angle=atan([min(quotient,[],2),max(quotient,[],2)])-[u(1);0];
+        if any(abs(angle)>=pi/2,'all'),return;end
+        slip=tan(angle);magnitude=abs(slip);
+        % Fiala force magnitude increases with stiffness, slip and capacity.
+        % Scaling both tire parameters by one factor scales the force by it.
+        load=capacity.*(1-(1-min(1,tire.corneringStiffness.*magnitude./max(3*capacity,realmin))).^3);
+        force=-sign(slip).*load;
+        fy=[min(force.*(1-spread*sign(force)),[],2),max(force.*(1+spread*sign(force)),[],2)];
+        front=sort(s*fx(1,:))+c*fy(1,:);
+        yaw=(v.lf*front-v.lr*fliplr(fy(2,:)))/v.Iz;
+        ax=(c*fx(1,:)+fx(2,:)+sort(-s*fy(1,:))-fliplr(nonlinearBicycleModel.roadLoad(slab(1,:),cfg)))/v.m;
+        ay=(front+fy(2,:))/v.m;
+        limits.acceleration=min(limits.acceleration,hypot(max(abs(ax)),max(abs(ay)))+1e-9);
+        limits.yawAcceleration=min(limits.yawAcceleration,max(abs(yaw))+1e-9);
+    end
 end
 
 function [next,output]=localRollingMomentum(prior,output,input,acceleration,cfg,holdBounds,spread)
@@ -444,9 +539,8 @@ function [track,motion]=localTargetSample(track,time,position,egoHeading,~,relat
         track.positionDisk=[position;radius];
         track.positionBounds=[max(track.positionBounds(:,1),position-radius),min(track.positionBounds(:,2),position+radius)];
     end
-    % A fading first position moment gives a current velocity disk. Its
-    % Taylor remainder is propagated with the physical acceleration norm.
-    % The moment lives in the same ego gauge as the Cartesian jet.
+    % Transport the acquisition origin in the current ego gauge. On one
+    % physical orbit its chord and elapsed clock constrain the present jet.
     elapsed=h;
     if ~isfield(track,'positionMoment') || ~isfield(track.positionMoment,'halfAgeSquared')
         elapsed=0;
@@ -487,7 +581,9 @@ function [track,motion]=localTargetSample(track,time,position,egoHeading,~,relat
         if totalTurn<pi
             % Project the path integral on the bisector of its course arc.
             % On a still-moving member its mean travel is age*V-halfAgeSquared*A.
-            arcStrip=[lower,upper/cos(totalTurn/2)]/moment.age;
+            chordFactor=1;
+            if totalTurn>0,chordFactor=sin(totalTurn/2)/(totalTurn/2);end
+            arcStrip=[lower,upper/chordFactor]/moment.age;
             clockNormal=[1,-moment.halfAgeSquared/moment.age];
         end
         if lower>0 && totalTurn<=pi
@@ -503,8 +599,21 @@ function [track,motion]=localTargetSample(track,time,position,egoHeading,~,relat
                 end
             end
             halfWidth=halfWidth+totalTurn/2;
-            if halfWidth<track.courseArc(2)
+            halfWidth=min(pi,halfWidth);
+            old=track.courseArc;
+            if old(2)>=pi
                 track.courseArc=[course;halfWidth];
+            else
+                offset=atan2(sin(course-old(1)),cos(course-old(1)));
+                % When the intersection crosses the angle cut it can have
+                % two components. Keep an enclosing parent arc in that case.
+                if abs(offset)+old(2)+halfWidth<2*pi
+                    lo=max(-old(2),offset-halfWidth);
+                    hi=min(old(2),offset+halfWidth);
+                    if lo<=hi,track.courseArc=[old(1)+(lo+hi)/2;(hi-lo)/2];end
+                elseif halfWidth<old(2)
+                    track.courseArc=[course;halfWidth];
+                end
             end
         end
         resolved=norm(velocity)>velocityRadius;
@@ -513,15 +622,6 @@ function [track,motion]=localTargetSample(track,time,position,egoHeading,~,relat
             velocity=diskCenter;
             velocityRadius=diskRadius;
         end
-        % The normal acceleration bends a chord. Tangential acceleration
-        % changes its length and is retained in the clock strip.
-        tau=sqrt(2*max(radius,eps)/max(speedPath*turnPath,eps));
-        weight=exp(-h/tau);
-        moment.point=weight*moment.point+(1-weight)*position;
-        moment.radius=weight*moment.radius+(1-weight)*radius;
-        moment.extent=weight*moment.extent;
-        moment.age=weight*moment.age;moment.remainder=weight*moment.remainder;
-        moment.halfAgeSquared=weight*moment.halfAgeSquared;
     end
     track.positionMoment=moment;
     track.velocityDisk=[velocity;velocityRadius];
@@ -597,7 +697,12 @@ function [track,motion]=localTargetSample(track,time,position,egoHeading,~,relat
         end
     end
     if ~track.initialized
-        if track.observableOrder<3 && ~(yawMeasured && track.speedUpper<domain.speedMaximum),return;end
+        % A measured body heading also resolves the footprint of a slow
+        % track. Three distinct returns supply the quadratic Cartesian jet
+        % even when the bounded velocity disk still contains zero. All
+        % compatible moving and absorbed clocks remain in the enclosure.
+        headingReady=yawMeasured && (track.speedUpper<domain.speedMaximum || track.detections>=3);
+        if track.observableOrder<3 && ~headingReady,return;end
         track.initialized=true;
     end
     % Express the same enclosure about the high-gain point estimate.
@@ -858,6 +963,14 @@ function [runtime, output] = localStep(runtime, frame, publishCurrent, knownInit
     if publishCurrent
         outputRuntime = localRecordMeasurementTimes(runtime,observerInput);
         outputRuntime.currentTime = observerInput.time;
+        if isfield(runtime,'straightHeading')
+            % Publish all point and enclosure coordinates from the same
+            % constrained current state, including the joint snapshot.
+            outputRuntime.yawEstimate=runtime.straightHeading;
+            outputRuntime.bodyVelocityEstimate(2)=0;
+            outputRuntime.positionErrorBound.yaw=0;
+            outputRuntime.positionErrorBound.orientationSet=nrmmSet.yaw("initialize",runtime.straightHeading,0);
+        end
         output = localOutput(outputRuntime,observerInput);
     end
     runtime.positionVelocity=nrmmObserverVectorField("positionVelocity", "predict",runtime.positionVelocity, ...

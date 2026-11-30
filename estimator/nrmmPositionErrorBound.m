@@ -140,8 +140,9 @@ function bound = localMeasure(bound,input,state)
     % radius: l*(epsW + dSt) for the kinematic relation, the force-balance
     % interval half-width otherwise. Used for initial/measurement containment;
     % propagation below combines the common gyro column first.
-    velocityNoise = (sensors.velocityNoiseMaximum+lateral.radius) ...
-        /cos(model.sideslipDomainMaximum);
+    velocityNoise = localSpeedReconstructionBound(sensors.velocityNoiseMaximum+lateral.radius, ...
+        model.sideslipDomainMaximum,norm(velocityMeasurement),domain.egoSpeedMaximum);
+    bound.heldVelocityNorm=norm(velocityMeasurement);
     bound.velocityMeasurementNoise = velocityNoise;
     bound.lateralMeasurementRadius = lateral.radius;
     bound.velocityMeasurementSource = string(lateral.source);
@@ -221,8 +222,10 @@ function bound = localAdvance(bound,input,before,after,first,step)
             rateBound = abs(input.yawRate)+gyroError;
             speedBound = min(domain.egoSpeedMaximum,norm(input.gnssVelocity)+velocityError);
             lateralDrift = (accelerationEnvelope+rateBound*speedBound)*age;
-            measurementNoise = (velocityError+bound.lateralMeasurementRadius+lateralDrift) ...
-                /cos(design.yaw.courseModel.sideslipDomainMaximum);
+            heldNorm=Inf;
+            if isfield(bound,'heldVelocityNorm'),heldNorm=bound.heldVelocityNorm;end
+            measurementNoise = localSpeedReconstructionBound(velocityError+bound.lateralMeasurementRadius+lateralDrift, ...
+                design.yaw.courseModel.sideslipDomainMaximum,heldNorm,domain.egoSpeedMaximum);
             egoInput = accelerationError+gyroError*domain.egoSpeedMaximum ...
                 +design.velocity.gain*measurementNoise+defect.bodyVelocity;
         else
@@ -465,6 +468,17 @@ function value = localHoldBound(cfg,name)
         value = cfg.ego.domain.(name);
     end
     validateattributes(value,{'double'},{'real','scalar','nonnegative','nonnan'});
+end
+
+function radius=localSpeedReconstructionBound(error,halfAngle,measuredNorm,speedLimit)
+    % The inverse through longitudinal speed loses its finite slope at a
+    % right angle. The measured point and the physical speed ball still give
+    % a finite error radius there.
+    if halfAngle<pi/2
+        radius=error/cos(halfAngle);
+    else
+        radius=measuredNorm+speedLimit;
+    end
 end
 
 function value = localGuard(value)

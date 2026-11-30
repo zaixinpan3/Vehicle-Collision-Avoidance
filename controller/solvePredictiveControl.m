@@ -290,6 +290,11 @@ function [posterior,info,observers] = localOfCondition(hypotheses,block,cfg,init
     if ~initial && ~useEgoObserver,flow=localOfInferenceKernel(cfg,cfg.outputFeedback.sensorPeriod,sampleCount);end
     for s=1:numel(hypotheses)
         item=hypotheses(s);excess=-Inf;
+        fixes=zeros(4,0);
+        if useEgoObserver && observe && ~isempty(item.targetObserver) && ...
+                isfield(item.targetObserver,'positionDisk') && all(isfinite(item.targetObserver.positionDisk))
+            fixes=[item.targetObserver.positionDisk;item.targetObserver.time];
+        end
         if useEgoObserver && observe && ~isempty(item.targetObserver)
             item.targetGauge=struct('origin',item.ego(1:2),'image',item.ego(1:2), ...
                 'angle',0,'angleError',0,'positionError',0);
@@ -318,9 +323,9 @@ function [posterior,info,observers] = localOfCondition(hypotheses,block,cfg,init
                 assert(all(isfinite(item.egoError)),'collisionAvoidanceController:egoBoundUnavailable', ...
                     'The ego observer could not enclose its current state.');
                 if observe && ~isempty(item.targetObserver)
-                    [item.targetObserver,item.targetGauge]=localTransportTarget(item.targetObserver,item.targetGauge,previousEgo,previousError, ...
-                        item.ego,item.egoError,measured.time,observers{s}.positionErrorBound.holdBounds,bounds(3), ...
-                        physical,observers{s}.observerDesign.egoModel.parameterUncertainty);
+                    [item.targetObserver,item.targetGauge,fixes]=localTransportTarget(item.targetObserver,item.targetGauge,previousEgo,previousError, ...
+                        item.ego,item.egoError,measured.time,ego.measuredHoldBounds,bounds(3), ...
+                        physical,observers{s}.observerDesign.egoModel.parameterUncertainty,isfield(observers{s},'straightHeading'),ego.heldYawIncrement,fixes);
                 end
                 if ~initial && ~observe && ~isempty(item.target)
                     item.target=localCompactTargetNodes(item.target,cfg.outputFeedback.sensorPeriod);
@@ -348,6 +353,39 @@ function [posterior,info,observers] = localOfCondition(hypotheses,block,cfg,init
                 end
                 [item.targetObserver,motion]=updateTarget("targetPoint", ...
                     item.targetObserver,measured.time,measuredPosition,item.ego(3),cfg,relativeHeading,positionError);
+                if measured.radarAvailable && useEgoObserver
+                    % Keep a world-frame fix as well as the relative gauge. A
+                    % fresh GNSS measurement then bounds range during coasting.
+                    track=item.targetObserver;fixes=fixes(:,fixes(4,:)>=track.acquiredAt);
+                    if ~isempty(fixes)
+                        % Each pair within this raw block constrains the same
+                        % terminal course. The circular chord direction is
+                        % exactly halfway between its two tangent directions.
+                        d=measuredPosition-fixes(1:2,:);lengths=vecnorm(d);
+                        chordError=positionError+fixes(3,:);age=measured.time-fixes(4,:);
+                        turn=Inf(size(age));
+                        if isfield(cfg.target.observerDomain,'yawRateMaximum')
+                            turn=cfg.target.observerDomain.yawRateMaximum*age;
+                        end
+                        for k=find(lengths>chordError & age>0 & turn<pi)
+                            center=atan2(d(2,k),d(1,k));
+                            width=asin(chordError(k)/lengths(k))+turn(k)/2+64*eps(pi);
+                            old=track.courseArc;offset=atan2(sin(center-old(1)),cos(center-old(1)));
+                            if old(2)>=pi
+                                track.courseArc=[center;width];
+                            elseif abs(offset)+old(2)+width<2*pi
+                                lo=max(-old(2),offset-width);hi=min(old(2),offset+width);
+                                if lo<=hi,track.courseArc=[old(1)+(lo+hi)/2;(hi-lo)/2];end
+                            end
+                        end
+                        item.targetObserver.courseArc=track.courseArc;
+                    end
+                    fixes(:,end+1)=[measuredPosition;positionError;measured.time];
+                    fix=struct('time',measured.time,'position',measured.position-item.sensorBias(1:2)+rotation*rho, ...
+                        'radius',bounds(1)+positionError+2*norm(rho)*sin(min(pi,item.egoError(3))/2), ...
+                        'speed',track.speedUpper,'acceleration',track.motionBounds(2,1));
+                    item.targetObserver.worldFix=fix;
+                end
                 positionBox=item.targetObserver.positionBounds;
                 if ~isempty(positionBox) && any(positionBox(:,1)>positionBox(:,2)+tolerance)
                     excess=Inf;break
@@ -423,7 +461,7 @@ function [posterior,info,observers] = localOfCondition(hypotheses,block,cfg,init
     end
 end
 
-function [track,gauge]=localTransportTarget(track,gauge,old,errors,current,currentError,time,limits,gyroNoise,cfg,spread)
+function [track,gauge,fixes]=localTransportTarget(track,gauge,old,errors,current,currentError,time,limits,gyroNoise,cfg,spread,straight,measuredIncrement,fixes)
 % Transport the target through the measured ego increment in the old axes.
     dt=time-track.time;
     turn=dt*(old(6)+current(6))/2;
@@ -450,11 +488,19 @@ function [track,gauge]=localTransportTarget(track,gauge,old,errors,current,curre
         jerk=sum(arms.*slope.*slipRate)/cfg.vehicle.Iz;
         yawRadius=gyroNoise*dt+min(dt^2*angular/4,dt^3*jerk/12);
     end
+    if ~isempty(measuredIncrement)
+        yawRadius=min(yawRadius,abs(measuredIncrement(1)-turn)+measuredIncrement(2));
+    end
+    if straight,yawRadius=0;end
     chord=2*sin(min(pi,yawRadius)/2);
     origin=old(1:2)+dt/2*Q*(old(4:5)+Rt*current(4:5));
     shift=current(1:2)-R*origin;
     travel=dt/2*(norm(errors(4:5))+norm(currentError(4:5))+chord*norm(current(4:5))) ...
         +dt^2*a/4;
+    if ~isempty(fixes)
+        fixes(3,:)=fixes(3,:)+travel+chord*vecnorm(fixes(1:2,:)-origin);
+        fixes(1:2,:)=R*fixes(1:2,:)+shift;
+    end
     if ~isempty(gauge)
         gauge.positionError=gauge.positionError+travel+chord*norm(gauge.image-origin);
         gauge.image=R*gauge.image+shift;
@@ -621,6 +667,18 @@ function [result,info] = localCompactStep(request,cfg)
         end
         range=cfg.collision.encounterRangeMeters;
         if ~isfield(member,'targetObserver') || isempty(member.targetObserver),range=range+member.egoError(1);end
+        if ~block.samples(end).radarAvailable && isfield(member,'targetObserver') && ...
+                isstruct(member.targetObserver) && isfield(member.targetObserver,'worldFix')
+            fix=member.targetObserver.worldFix;dt=block.time-fix.time;
+            duration=dt;
+            if fix.acceleration<0,duration=min(dt,fix.speed/(-fix.acceleration));end
+            travel=fix.speed*duration+fix.acceleration*duration^2/2;
+            if fix.speed==0,travel=0;end
+            gnss=block.samples(end).position-member.sensorBias(1:2);
+            if norm(gnss-fix.position)>range+fix.radius+cfg.outputFeedback.noiseBounds(1)+travel
+                continue
+            end
+        end
         if norm(nearest-member.ego(1:2))<=range,inRange=true;break;end
     end
     firstRadarTime=[];
@@ -636,6 +694,10 @@ function [result,info] = localCompactStep(request,cfg)
     knownMotion=targetReady && (~isfield(hypotheses,'targetObserver') || all(cellfun(@isempty,{hypotheses.targetObserver})));
     engaged=knownMotion || detected || (~initial && prior.collisionTargetActive);
     active=targetReady && engaged && (block.samples(end).radarAvailable || inRange);
+    if active && ~initial && ~detected && isfield(prior,'successorOutsideRange') && ...
+            all(prior.successorOutsideRange(conditioning.retainedIndices))
+        active=false;
+    end
     if ~active,[planning.target]=deal([]);end
     % Acquisition adds collision obligations absent from a cruise-only suffix.
     if active && ~initial && ~prior.collisionTargetActive,inherited=0;end
@@ -696,7 +758,7 @@ function [members,consistent]=localCompactPlanningMembers(members,cfg,count,prio
         q=members(j).target;track=[];
         if isfield(members,'targetObserver'),track=members(j).targetObserver;end
         members(j).terminalForecast=[];members(j).rootHalfSize=[];members(j).observedFootprint=[];members(j).sweepBounds=[];
-        members(j).observerMotion=[];
+        members(j).arcPlanes=[];members(j).observerMotion=[];
         members(j).acquiredAt=NaN;
         if isempty(q),continue;end
         physicalHalfSize=q(8:9);members(j).rootHalfSize=physicalHalfSize;
@@ -800,6 +862,8 @@ function [members,consistent]=localCompactPlanningMembers(members,cfg,count,prio
                 end
             end
             members(j).cover=cover;
+            t=(0:count+1+localFlowCapacity(cfg))*cfg.controller.sampleTime;
+            members(j).arcPlanes=localArcPlanes(coverRoot,bounds,initialMotion,t,cfg);
             if ~consistent(j),continue;end
         end
         if ~isempty(obs.current) && isempty(members(j).motionLimits)
@@ -826,16 +890,100 @@ function [members,consistent]=localCompactPlanningMembers(members,cfg,count,prio
     if isfield(members,'targetObserver'),members=rmfield(members,'targetObserver');end
 end
 
+function [members,compatible]=localAdvanceJointPrediction(previous,indices,fresh,input,kernel,cfg,block)
+    members=previous(indices);compatible=false;h=cfg.controller.sampleTime;
+    count=sum(kernel.holds);domain=cfg.target.observerDomain;
+    for j=1:numel(members)
+        m=members(j);tail=m.terminalForecast;
+        if isempty(m.cover) || isempty(fresh(j).cover) || fresh(j).acquiredAt~=m.acquiredAt || ...
+                ~isequal(m.parameters,fresh(j).parameters) || ~isequal(m.sensorBias,fresh(j).sensorBias)
+            return
+        end
+        % Propagate the old ego root and its *same* generator columns through
+        % the command actually applied. Retain only the successor root.
+        [~,x]=localCompactHeldFlow(kernel,m.ego,input,m.parameters,[]);
+        m=localEgoForecast(m,[m.ego,x],input,kernel);m.ego=x;
+        if ~isempty(m.egoTube)
+            for field=["position","translation","poseDisk","velocity","speed","yaw"]
+                values=m.egoTube.(field);m.egoTube.(field)=values(end);
+            end
+        end
+        age=tail.age+h;t=age+(0:count+1)*h;
+        [boxes,centers]=predictiveSafetyGeometry.targetMotionEnvelope(tail.root,tail.bounds,t,[],domain,tail.motion);
+        pose=boxes(1:3,:);rangeBoxes=localRangeBoxes(pose,centers);
+        % Old and new forecasts here share a single inertial gauge. Preserve
+        % earlier restrictions over their temporal overlap, including the bridge.
+        oldBoxes=[m.cover.boxes,tail.boxes(:,2:end)];
+        oldRange=localRangeBoxes([m.cover.rangePose,tail.rangePose(:,2:end)],[m.cover.centers,tail.centers(:,2:end)]);
+        nextTail=localTerminalForecast(tail.root,tail.bounds,tail.motion,count,cfg,age);
+        allBoxes=[boxes,nextTail.boxes(:,2:end)];
+        [allBoxes,valid]=localRestrictTimedBoxes(oldBoxes,allBoxes,[]);
+        if ~all(valid),return;end
+        times=age+(0:size(allBoxes,2)-1)*h;
+        allBoxes=predictiveSafetyGeometry.restrictToTargetArcs(allBoxes,tail.root,tail.bounds,tail.motion,times,domain);
+        rangeBoxes=[rangeBoxes,localRangeBoxes(nextTail.rangePose(:,2:end),nextTail.centers(:,2:end))];
+        [rangeBoxes,valid]=localRestrictTimedBoxes(oldRange,rangeBoxes,[]);
+        if ~all(valid),return;end
+        % Both enclosures refer to this same target at the same absolute
+        % times. Express the measured successor in the preceding ego gauge
+        % before intersecting, including the uncertain successor pose.
+        measured=fresh(j);positionError=0;angleError=0;
+        if ~isempty(m.egoTube),positionError=m.egoTube.position;angleError=m.egoTube.yaw;end
+        gauge=struct('origin',measured.ego(1:2),'image',x(1:2),'angle',x(3)-measured.ego(3), ...
+            'positionError',positionError,'angleError',angleError);
+        measuredTail=measured.terminalForecast;
+        footprint=[measured.cover.boxes,measuredTail.boxes(:,2:end)];
+        locations=localRangeBoxes([measured.cover.rangePose,measuredTail.rangePose(:,2:end)], ...
+            [measured.cover.centers,measuredTail.centers(:,2:end)]);
+        [allBoxes,valid]=localRestrictTimedBoxes(footprint,allBoxes,gauge,0);
+        if ~all(valid),return;end
+        [rangeBoxes,valid]=localRestrictTimedBoxes(locations,rangeBoxes,gauge,0);
+        if ~all(valid),return;end
+        centers=[rangeBoxes(10,:)-rangeBoxes(8,:);rangeBoxes(10,:)+rangeBoxes(8,:); ...
+            rangeBoxes(11,:)-rangeBoxes(9,:);rangeBoxes(11,:)+rangeBoxes(9,:)];
+        % Compare the received relative position with the old joint prediction
+        % in the ego axes actually used by the sensor. A return never certifies
+        % an old predicted exit. A contradicted prior cannot provide a witness.
+        sample=block.samples(end);
+        if sample.radarAvailable
+            measured=sample.relativePosition-m.sensorBias(6:7);
+            R=predictiveSafetyGeometry.direction(x(3));point=x(1:2)+[R,[-R(2);R(1)]]*measured;
+            radius=cfg.outputFeedback.noiseBounds(4);
+            if isfield(sample,'radarPositionErrorMeters') && ~isempty(sample.radarPositionErrorMeters)
+                radius=min(radius,sample.radarPositionErrorMeters);
+            end
+            if ~isempty(m.egoTube)
+                radius=radius+m.egoTube.position+2*norm(measured)*sin(m.egoTube.yaw/2);
+            end
+            if predictiveSafetyGeometry.targetEnvelopeRange(point,rangeBoxes(1:3,1),centers(:,1))>radius+1e-9
+                return
+            end
+        end
+        k=count+2;m.cover.boxes=allBoxes(:,1:k);m.cover.freshBoxes=boxes;
+        m.cover.recheckNormals=false;m.cover.normals=zeros(2,k);
+        m.cover.rangePose=rangeBoxes(1:3,1:k);m.cover.centers=centers(:,1:k);
+        nextTail.boxes=allBoxes(:,k:end);nextTail.rangePose=rangeBoxes(1:3,k:end);
+        nextTail.centers=centers(:,k:end);m.terminalForecast=nextTail;
+        m.target=localCompactTargetNodes(m.target,h);m.observerMotion=[];
+        [~,~,~,speed]=predictiveSafetyGeometry.clockBounds(tail.root,tail.bounds,tail.motion,age);
+        m.arcPlanes=localArcPlanes(tail.root,tail.bounds,tail.motion,times,cfg);
+        m.cover.initialSpeedMaximum=speed;m.sweepBounds=localSweepBounds(m,cfg);
+        members(j)=m;
+    end
+    compatible=true;
+end
+
 function range=localRangeBoxes(pose,centers)
     range=zeros(11,size(pose,2));range(1:3,:)=pose;
     range(8:9,:)=(centers([2,4],:)-centers([1,3],:))/2;
     range(10:11,:)=(centers([2,4],:)+centers([1,3],:))/2;
 end
 
-function [current,valid]=localRestrictTimedBoxes(old,current,gauge)
-    last=min(size(current,2),size(old,2)-1);valid=true(1,size(current,2));
+function [current,valid]=localRestrictTimedBoxes(old,current,gauge,shift)
+    if nargin<4,shift=1;end
+    last=min(size(current,2),size(old,2)-shift);valid=true(1,size(current,2));
     if last<=0,return;end
-    previous=old(:,2:last+1);
+    previous=old(:,shift+(1:last));
     if ~isempty(gauge)
         offset=previous(1:2,:)-gauge.origin;
         lever=vecnorm(offset)+vecnorm(previous(10:11,:))+vecnorm(previous(8:9,:));
@@ -914,7 +1062,7 @@ function [result,info] = localCondensedSolve(request,cfg,hypotheses,conditioning
     bestPoint=[];bestResidual=Inf;trialInputs=[];
     rebalance=false;monitorProgress=false;restartPending=false;
     previousResidual=Inf;slowSteps=0;proposalIterations=cfg.outputFeedback.nlpMaximumIterations;
-    deadline=budget+startupBuildSeconds;
+    deadline=budget+startupBuildSeconds;proposalDeadline=Inf;
     budgetStopped=false;budgetStopPhase="";
     bestLoss=Inf;bestSlacks=[];priorCap=Inf;slackRoundoff=128*eps(max(1,cfg.outputFeedback.clearanceMeters))*count;
     contained=inherit && ~firstEncounter && cfg.outputFeedback.clearanceMeters==prior.configuration.outputFeedback.clearanceMeters ...
@@ -933,11 +1081,9 @@ function [result,info] = localCondensedSolve(request,cfg,hypotheses,conditioning
             rootGap=min(rootGap,localCompactNodeGap(hypotheses(j),roots(:,j),targets(:,j),1,shape));
         end
         lossFloor=max(0,cfg.outputFeedback.clearanceMeters-rootGap);
-        if rootGap<=0 || lossFloor>priorCap+slackRoundoff
-            error('collisionAvoidanceController:compactNoFeasiblePlan', ...
-                'Current node clearance %.9g m requires deficit %.9g m with remaining budget %.9g m.',rootGap,lossFloor,priorCap);
-        end
+
     end
+    usedPriorJoint=false;
     inheritedContact=false;fieldPending=false;fieldTried=false;
     if inherit && ~firstEncounter
         suffix=prior.fineControls(:,2:end);
@@ -982,6 +1128,28 @@ function [result,info] = localCondensedSolve(request,cfg,hypotheses,conditioning
                 if ~compare || ~strcmp(exception.identifier,'collisionAvoidanceController:condensedDeadline'),rethrow(exception);end
             end
         end
+    end
+    verifiedMembers=hypotheses;
+    if isempty(best) && sameEncounter && ~isempty(item.target) && isfield(prior,'jointPrediction')
+        % Re-evaluate the exact shifted controls in the joint coordinates of
+        % the preceding prediction. A measurement restricts this image. It
+        % need not make a freshly centered rectangular enclosure lie inside it.
+        [joint,compatible]=localAdvanceJointPrediction(prior.jointPrediction, ...
+            conditioning.retainedIndices,hypotheses,previous,kernel,cfg,request.block);
+        if compatible
+            clock=tic;
+            [ok,checked,v,~,sl]=localCompactValidate(inherited,joint,previous,kernel,cfg,true);
+            if ok && sum(sl)<=priorCap+slackRoundoff
+                best=inherited;traces=checked;bestSlacks=sl;bestLoss=sum(sl);violation=v;
+                verifiedMembers=joint;retained=true;usedPriorJoint=true;
+                initializationSource="shiftedJointPrediction";
+            end
+            validationSeconds=validationSeconds+toc(clock);
+        end
+    end
+    if isempty(best) && ~isempty(item.target) && (rootGap<=0 || lossFloor>priorCap+slackRoundoff)
+        error('collisionAvoidanceController:compactNoFeasiblePlan', ...
+            'Current node clearance %.9g m requires deficit %.9g m with remaining budget %.9g m.',rootGap,lossFloor,priorCap);
     end
     if bestLoss>lossFloor+slackRoundoff
         if isempty(item.target),initializationSource="nominalCruiseRollout";
@@ -1063,7 +1231,14 @@ function [result,info] = localCondensedSolve(request,cfg,hypotheses,conditioning
                     gradientCalls=gradientCalls+1;
                 end
                 if bestLoss>lossFloor+slackRoundoff || (preparing && seekZero)
+                    % A restoration merit can stall where the primary PCBF
+                    % still has a feasible descent direction. Reserve part of
+                    % the existing admission budget for its actual constraints.
+                    if firstEncounter && seekZero && ~preparing
+                        proposalDeadline=toc(timer)+max(0,deadline-toc(timer))/2;
+                    end
                     solveIpopt(start);
+                    proposalDeadline=Inf;
                 end
                 if fieldPending && bestLoss>lossFloor+slackRoundoff && toc(timer)<deadline
                     % Preserve the numerical family centered on the shifted
@@ -1091,7 +1266,7 @@ function [result,info] = localCondensedSolve(request,cfg,hypotheses,conditioning
                     seekZero=false;
                     % The primary NLP also needs Jacobians of satisfied constraints.
                     cache.derivatives=false;
-                    if ~isempty(bestPoint),start=bestPoint;end
+                    if ~firstEncounter && ~isempty(bestPoint),start=bestPoint;end
                     solveIpopt(start);
                 end
             end
@@ -1152,6 +1327,7 @@ function [result,info] = localCondensedSolve(request,cfg,hypotheses,conditioning
             'No validated PCBF plan within the %s search (initial peak deficit %.3g m, terminal residual %.3g, best residual %.3g).', ...
             budgetPhase,initialPeakDeficit,initialTerminal,bestResidual);
     end
+    if ~usedPriorJoint,verifiedMembers=hypotheses;end
     solveSeconds=toc(solveClock);
     retainedTrajectories=cell(1,numel(hypotheses));
     for s=1:numel(hypotheses)
@@ -1163,11 +1339,14 @@ function [result,info] = localCondensedSolve(request,cfg,hypotheses,conditioning
             footprints=[cover.boxes,tail.boxes(:,2:end)];
             rangeBoxes=localRangeBoxes([cover.rangePose,tail.rangePose(:,2:end)],[cover.centers,tail.centers(:,2:end)]);
         end
+        % Only the current-gauge forecast may seed next-frame geometry reuse.
+        integrationRule="tireDynamicsRefinedRK4";
+        if usedPriorJoint,integrationRule="precedingJointCoordinates";end
         retainedTrajectories{s}=struct('inputs',trace.inputs,'denseEgo',trace.denseEgo, ...
             'collisionEgo',trace.collisionEgo,'validationSubsteps',kernel.validationSubsteps, ...
             'parameters',hypotheses(s).parameters,'target',hypotheses(s).target, ...
             'footprints',footprints,'rangeBoxes',rangeBoxes,'acquiredAt',hypotheses(s).acquiredAt, ...
-            'observedFootprint',~isempty(hypotheses(s).observedFootprint),'integrationRule',"tireDynamicsRefinedRK4");
+            'observedFootprint',~isempty(hypotheses(s).observedFootprint),'integrationRule',integrationRule);
     end
     input=best(:,1);state=struct('kind',"compactOutputFeedback-v3",'time',request.block.time,'memory',zeros(0,1), ...
         'hypotheses',hypotheses,'appliedInput',input,'controls',best(:,boundaries(2:end)), ...
@@ -1175,6 +1354,21 @@ function [result,info] = localCondensedSolve(request,cfg,hypotheses,conditioning
         'reference',request.reference,'conditioning',conditioning,'terminal',traces{nominal}.terminal, ...
         'pcbfDeficit',bestLoss,'stageDeficits',bestSlacks, ...
         'retainedTrajectories',{retainedTrajectories});
+    state.successorOutsideRange=false(size(verifiedMembers));
+    for s=1:numel(verifiedMembers)
+        m=verifiedMembers(s);trace=traces{s};
+        if isempty(m.cover),continue;end
+        range=predictiveSafetyGeometry.targetEnvelopeRange(trace.collisionEgo(:,2), ...
+            m.cover.rangePose(:,2),m.cover.centers(:,2));
+        limit=cfg.collision.encounterRangeMeters+m.positionRadius;
+        if ~isempty(trace.egoTube),limit=limit+trace.egoTube.position(2);end
+        state.successorOutsideRange(s)=range>limit;
+    end
+    % Keep one sufficient prediction state, with no raw measurement history.
+    % The observer remains in its own current gauge, including after a recheck.
+    if all(arrayfun(@(m)~isempty(m.cover),verifiedMembers))
+        state.jointPrediction=verifiedMembers;
+    end
     info=struct('solver',"casadiIpoptCompactPcbf",'ipoptStatus',solverStatus,'ipoptSeconds',ipoptSeconds,'nlpStatus',"feasible", ...
         'nlpConverged',converged,'nlpIterations',iterationCount,'nlpSeconds',solveSeconds, ...
         'nlpAttempts',attempts,'nlpBuildSeconds',buildSeconds,'nlpCacheHit',cacheHit, ...
@@ -1213,7 +1407,7 @@ function [result,info] = localCondensedSolve(request,cfg,hypotheses,conditioning
     info.callBudgetOverrunSeconds=max(0,info.elapsedSeconds-budget-startupBuildSeconds);
     info.deadlineMissed=info.elapsedSeconds>h;
     command=struct('actuatorInput',input,'steeringAngle',input(1),'brakingRatio',input(2));
-    traces=localPublishObserverMotion(traces,hypotheses);
+    traces=localPublishObserverMotion(traces,verifiedMembers);
     prediction=struct('metadata',info,'scenarios',{traces},'memory',zeros(0,1),'information',hypotheses);
     result=struct('command',command,'inputs',best,'prediction',prediction,'state',state);
 
@@ -1237,7 +1431,7 @@ function [result,info] = localCondensedSolve(request,cfg,hypotheses,conditioning
             if delta>=0,return;end
             preferenceSteps=preferenceSteps+1;preferenceChange=preferenceChange+delta;
         end
-        selected=true;
+        selected=true;usedPriorJoint=false;
         best=inputs;traces=checked;violation=maximum;bestLoss=loss;bestSlacks=slacks;
     end
 
@@ -1377,7 +1571,8 @@ function [result,info] = localCondensedSolve(request,cfg,hypotheses,conditioning
         end
         % The offline prewarm uses realmax. Passing it through the CasADi
         % options converter can overflow; omit a wall limit for that case.
-        if deadline<flintmax,options.ipopt.max_wall_time=max(.001,deadline-toc(timer));end
+        searchEnd=min(deadline,proposalDeadline);
+        if searchEnd<flintmax,options.ipopt.max_wall_time=max(.001,searchEnd-toc(timer));end
         nlp=nlpsol('compact_pcbf','ipopt',struct('x',v,'f',objective,'g',constraints),options);
         solverLifetime=onCleanup(@()delete(nlp));
         attempts=attempts+1;
@@ -1404,7 +1599,7 @@ function [result,info] = localCondensedSolve(request,cfg,hypotheses,conditioning
     % Keep callback state in the controller frame. A callback must not retain
     % the solver workspace that owns it across an encounter or MATLAB exit.
     function stop=stopIpopt(args)
-        stop=double(toc(timer)>=deadline || (reducedSearch && ~isempty(reducedPoint)) || bestLoss<=lossFloor+slackRoundoff);
+        stop=double(toc(timer)>=min(deadline,proposalDeadline) || (reducedSearch && ~isempty(reducedPoint)) || bestLoss<=lossFloor+slackRoundoff);
         % Let IPOPT exercise its linear solver on the discarded startup call.
         if preparing && bestLoss<=lossFloor+slackRoundoff,stop=0;return;end
         if stop || ~seekZero || reducedSearch,return;end
@@ -2012,10 +2207,11 @@ end
 function [stages,side,detail]=localSweptStages(item,x,boxes,nodes,gap,shape,cfg,inputs)
     margin=cfg.outputFeedback.clearanceMeters;
     [stages,side]=max(margin-[gap(1:end-1);gap(2:end)],[],1);
-    % Infeasible endpoint rows already reject a trial. On positive endpoints
-    % the solver and dispatch both evaluate the swept relative footprints.
+    % Extend the same signed swept constraint through contact. Switching
+    % from an endpoint distance to the hull only on the positive side
+    % otherwise gives the feasibility objective a jump at zero clearance.
     detail=zeros(8,0);
-    check=find(isfinite(gap(1:end-1)) & isfinite(gap(2:end)) & min(gap(1:end-1),gap(2:end))>0);
+    check=find(isfinite(gap(1:end-1)) & isfinite(gap(2:end)));
     if isempty(check),return;end
     time=(nodes(check)-1)*cfg.controller.sampleTime;
     pad=localChordPad(x(:,check),time,item.sweepBounds);
@@ -2047,6 +2243,23 @@ function [stages,side,detail]=localSweptStages(item,x,boxes,nodes,gap,shape,cfg,
         near=near(bound<margin+pad(near));
     end
     obs=item.observedFootprint;
+    orbitBest=-inf(size(check));orbitAt=zeros(size(check));orbitFace=zeros(size(check));
+    if ~isempty(near) && isfield(item,'arcPlanes') && ~isempty(item.arcPlanes)
+        eligible=near(nodes(b(near))<=size(item.arcPlanes.x,2));
+        if ~isempty(eligible)
+            % One common normal must separate both ends. Reuse each endpoint
+            % projection across adjacent holds before calling the hull dual.
+            [used,~,location]=unique([a(eligible),b(eligible)]);
+            [projection,orbitNormals]=localOrbitGaps(item,x(:,used),nodes(used),shape);
+            pairs=reshape(location,[],2);
+            first=projection(:,pairs(:,1));last=projection(:,pairs(:,2));
+            [values,faces]=max(min(first,last),[],1);
+            at=sub2ind(size(first),faces,1:numel(faces));
+            orbitBest(eligible)=values;orbitFace(eligible)=faces;
+            orbitAt(eligible)=1+(last(at)<first(at));
+            near=near(orbitBest(near)<margin+pad(near));
+        end
+    end
     for j=near
         k=check(j);ends=k:k+1;idx=nodes(ends);
         [d,g0,g1]=predictiveSafetyGeometry.sweptRectangleDual(x(:,ends),boxes(:,ends),shape);
@@ -2060,6 +2273,18 @@ function [stages,side,detail]=localSweptStages(item,x,boxes,nodes,gap,shape,cfg,
                 if bound>d
                     d=bound;g0=derivative(:,1)*(at==1);g1=derivative(:,2)*(at==2);
                 end
+            end
+        end
+        if isfield(item,'arcPlanes') && ~isempty(item.arcPlanes) && idx(2)<=size(item.arcPlanes.x,2)
+            if orbitBest(j)>d
+                at=orbitAt(j);n=orbitNormals(orbitFace(j),:).';
+                dv=localPlaneGradient(x(:,ends(at)),n,shape);
+                d=orbitBest(j);g0=dv*(at==1);g1=dv*(at==2);
+            end
+            for face=1:2
+                [v,dv]=localArcPlaneGap(item,x(:,ends),idx,[idx(2),idx(2)],face,shape);
+                [lower,at]=min(v);
+                if lower>d,d=lower;g0=dv(:,1)*(at==1);g1=dv(:,2)*(at==2);end
             end
         end
         if ~isempty(obs) && all(isfinite(obs.radius(idx))) && any(obs.relevant(idx))
@@ -2128,6 +2353,93 @@ function boxes=localEgoPaddedBoxes(boxes,nodes,tube)
     end
 end
 
+function planes=localArcPlanes(root,bounds,motion,t,cfg)
+    % A forward circular chord points along the bisector of its endpoint
+    % courses. Both tangent planes of the resulting sector contain every
+    % possible target center, including all shorter arcs up to this time.
+    [~,arc]=predictiveSafetyGeometry.clockBounds(root,bounds,motion,t);
+    turn=max(abs(sin(bounds(:,2))))/root(7)*arc;
+    domain=cfg.target.observerDomain;
+    if isfield(domain,'yawRateMaximum'),turn=min(turn,domain.yawRateMaximum*t);end
+    span=diff(motion.courseOffsets)+turn;
+    theta=root(3)+motion.courseOffsets+[-1;1].*(pi/2+turn/2);
+    planes=struct('x',cos(theta),'y',sin(theta),'offset',zeros(size(theta)),'origin',root(1:2));
+    vertices=root(10:11)+root(8:9).*[-1,1,1,-1;-1,-1,1,1];
+    for side=1:2
+        angle=theta(side,:)-root(3);
+        delta=atan2(vertices(2,:),vertices(1,:)).'-angle;
+        closest=max(0,abs(atan2(sin(delta),cos(delta)))-motion.headingRadius-turn);
+        planes.offset(side,:)=max(vecnorm(vertices).'.*cos(closest),[],1);
+    end
+    planes.offset(:,span>=pi)=Inf;
+    planes.offset=planes.offset+128*eps(max(1,norm(root(1:2))+norm(root(8:9))+arc));
+    % Express a material point in chord coordinates before rotating the
+    % entire displacement: R(course+turn/2)*([chord;0]+R(turn/2-beta)*q).
+    % This retains the rotation shared by the position and the footprint.
+    [arcLo,arcHi]=predictiveSafetyGeometry.clockBounds(root,bounds,motion,t);
+    a=turn/2;factor=ones(size(a));short=a>0 & a<=pi;
+    factor(short)=sin(a(short))./a(short);factor(a>pi)=-1;
+    lower=min(arcLo.*factor,arcHi.*factor);
+    innerAngle=-mean(bounds(:,2));innerWidth=a+diff(bounds(:,2))/2;
+    vertexAngle=atan2(vertices(2,:),vertices(1,:)).';vertexRadius=vecnorm(vertices).';
+    limits=zeros(4,numel(t));
+    for d=1:4
+        phase=(d-1)*pi/2;
+        delta=abs(atan2(sin(vertexAngle+innerAngle-phase),cos(vertexAngle+innerAngle-phase)));
+        limits(d,:)=max(vertexRadius.*cos(max(0,delta-innerWidth)),[],1);
+    end
+    X=[lower-limits(3,:);arcHi+limits(1,:);arcHi+limits(1,:);lower-limits(3,:)];
+    Y=[-limits(4,:);-limits(4,:);limits(2,:);limits(2,:)];
+    theta=root(3)+mean(motion.courseOffsets);
+    directions=theta+2*pi*(0:31)'/32;
+    planes.directions=[cos(directions),sin(directions)];
+    span=diff(motion.courseOffsets)/2+a;
+    angles=atan2(Y,X)+theta;radii=hypot(X,Y);
+    support=-inf(numel(directions),numel(t));
+    for v=1:4
+        delta=angles(v,:)-directions;
+        deviation=abs(atan2(sin(delta),cos(delta)));
+        support=max(support,radii(v,:).*cos(max(0,deviation-span)));
+    end
+    planes.support=support+128*eps(max(1,norm(root(1:2))+norm(root(8:9))+arcHi));
+
+end
+
+function [gap,gradient]=localArcPlaneGap(item,x,nodes,planeNodes,side,shape)
+    planes=item.arcPlanes;n=[planes.x(side,planeNodes);planes.y(side,planeNodes)];
+    axis=[cos(x(3,:));sin(x(3,:))];left=[-axis(2,:);axis(1,:)];
+    arm=axis.*(shape(3)-shape(1)*sign(sum(n.*axis,1)))+left.*(shape(4)-shape(2)*sign(sum(n.*left,1)));
+    gap=sum(n.*(x(1:2,:)-planes.origin+arm),1)-planes.offset(side,planeNodes);
+    if ~isempty(item.egoTube)
+        gap=gap-item.egoTube.poseDisk(nodes);
+        for k=find(isfinite(gap))
+            gap(k)=gap(k)-sum(abs(n(:,k).'*item.egoTube.translation{nodes(k)}));
+        end
+    end
+    if nargout>1,gradient=[n;n(2,:).*arm(1,:)-n(1,:).*arm(2,:)];end
+end
+
+function [gaps,normals]=localOrbitGaps(item,x,idx,shape)
+    planes=item.arcPlanes;n=planes.directions;
+    axis=[cos(x(3,:));sin(x(3,:))];left=[-axis(2,:);axis(1,:)];
+    along=n*axis;across=n*left;
+    gaps=n*(x(1:2,:)-planes.origin)+shape(3)*along+shape(4)*across ...
+        -shape(1)*abs(along)-shape(2)*abs(across)-planes.support(:,idx);
+    if ~isempty(item.egoTube)
+        gaps=gaps-item.egoTube.poseDisk(idx);
+        for k=1:numel(idx)
+            gaps(:,k)=gaps(:,k)-sum(abs(n*item.egoTube.translation{idx(k)}),2);
+        end
+    end
+    normals=n;
+end
+
+function gradient=localPlaneGradient(x,n,shape)
+    axis=[cos(x(3,:));sin(x(3,:))];left=[-axis(2,:);axis(1,:)];
+    arm=axis.*(shape(3)-shape(1)*sign(sum(n.*axis,1)))+left.*(shape(4)-shape(2)*sign(sum(n.*left,1)));
+    gradient=[n;n(2,:).*arm(1,:)-n(1,:).*arm(2,:)];
+end
+
 function [gap,gradient]=localCompactNodeGap(item,states,targets,nodes,shape)
     padded=localEgoPaddedBoxes(targets,nodes,item.egoTube);
     if nargout>1,[gap,gradient]=predictiveSafetyGeometry.rectangleClearance(states,padded,shape);
@@ -2141,6 +2453,19 @@ function [gap,gradient]=localCompactNodeGap(item,states,targets,nodes,shape)
                 item.cover.freshBoxes(:,nodes(use)),shape,n(:,use),item.egoTube,nodes(use));
             improves=w>gap(use);gap(use(improves))=w(improves);
             if nargout>1,gradient(:,use(improves))=g(:,improves);end
+        end
+    end
+    if isfield(item,'arcPlanes') && ~isempty(item.arcPlanes)
+        valid=find(nodes<=size(item.arcPlanes.x,2));
+        [values,n]=localOrbitGaps(item,states(:,valid),nodes(valid),shape);
+        [v,at]=max(values,[],1);improved=v>gap(valid);use=valid(improved);
+        gap(use)=v(improved);
+        if nargout>1,gradient(:,use)=localPlaneGradient(states(:,use),n(at(improved),:).',shape);end
+        for side=1:2
+            [v,d]=localArcPlaneGap(item,states(:,valid),nodes(valid),nodes(valid),side,shape);
+            improved=v>gap(valid);
+            gap(valid(improved))=v(improved);
+            if nargout>1,gradient(:,valid(improved))=d(:,improved);end
         end
     end
     data=item.observedFootprint;
@@ -2473,10 +2798,11 @@ function [gap,boxes,remaining]=localCompactOccupied(item,states,times,shape,cfg,
     gap(1:last)=localCompactNodeGap(item,states(:,1:last),boxes(:,1:last),nodes(1:last),shape);
 end
 
-function forecast=localTerminalForecast(root,bounds,motion,count,cfg)
+function forecast=localTerminalForecast(root,bounds,motion,count,cfg,age)
     % Target data beyond the neutral bridge are independent of every IPOPT trial.
     h=cfg.controller.sampleTime;
-    times=(count+1+(0:localFlowCapacity(cfg)))*h;
+    if nargin<6,age=0;end
+    times=age+(count+1+(0:localFlowCapacity(cfg)))*h;
     if isempty(bounds)
         boxes=localCompactTargetNodes(root,times);
         centers=zeros(4,numel(times));
@@ -2500,7 +2826,7 @@ function forecast=localTerminalForecast(root,bounds,motion,count,cfg)
     if acceleration(2)>0,maximum(~stopped)=Inf;end
     forecast=struct('boxes',boxes,'rangePose',boxes(1:3,:),'centers',centers,'stopped',stopped,'straight',all(beta==0), ...
         'minSpeed',minimum,'maxSpeed',maximum,'course',course,'courseWidth',width,'travel',travel, ...
-        'orbit',terminalSafeSet.orbitBand(root,beta,course,width),'root',root,'bounds',bounds,'motion',motion);
+        'orbit',terminalSafeSet.orbitBand(root,beta,course,width),'age',age,'root',root,'bounds',bounds,'motion',motion);
 
 end
 
@@ -2571,14 +2897,12 @@ function [value,normal,gradient,exitSteps]=localCompactMovingValue(x,target,item
     lastCore=Inf;
     if isempty(outside)
         [lastCore,lastNormal,lastGradient]=localTerminalInvariant(states(:,last),last,nodes(last),item,shape,cfg);
-        % A clear prefix that is opening toward the perception boundary
-        % can be continued in a second block. The trend selects work; only
-        % the recomputed physical enclosure establishes a release.
-        signedRange=ranges-limit;
-        opening=signedRange(end)>signedRange(1+floor(count/2));
+        % A safe prefix can still end inside the encounter. The distance to
+        % a time-varying outer set need not increase monotonically before an
+        % exit, including along a previously accepted neutral continuation.
         if extend && all(prefix<=cfg.outputFeedback.nlpTolerance & prefix<margin) && ...
-                lastCore>cfg.outputFeedback.nlpTolerance && opening
-            item.terminalForecast=localTerminalForecast(tail.root,tail.bounds,tail.motion,nodes(last)-2,cfg);
+                lastCore>cfg.outputFeedback.nlpTolerance
+            item.terminalForecast=localTerminalForecast(tail.root,tail.bounds,tail.motion,nodes(last)-2,cfg,tail.age);
             nextTime=(nodes(last)-1)*h;q=localCompactTargetNodes(item.target,nextTime);
             [extra,n,g,steps]=localCompactMovingValue(states(:,last),q,item,nextTime,cfg,true,kernel,wantGradient,false);
             if extra<lastCore

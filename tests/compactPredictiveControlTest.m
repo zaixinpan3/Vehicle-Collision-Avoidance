@@ -202,6 +202,8 @@ classdef compactPredictiveControlTest < matlab.unittest.TestCase
             item.target=[-radius+.46;0;pi;1;0;0;1.6;2.4;.95;0;0];
             other=item;other.target(1)=item.target(1)-.02;
             block.initialHypotheses=[item,other];
+            % This fixture resolves a range crossing of only a few centimeters.
+            block.initialEgoState=block.initialHypotheses(1).ego;
             block.samples=solvePredictiveControl('outputFeedback',struct('operation',"sensor", ...
                 'cfg',cfg,'hypothesis',item,'input',block.heldInput,'time',0));
             [~,~,p,prior]=collisionAvoidanceController(block,[],[],cfg,[]);
@@ -226,23 +228,35 @@ classdef compactPredictiveControlTest < matlab.unittest.TestCase
         function reentryChecksTheRetainedTargetAgain(testCase)
             cfg=testCase.cfg;block=localBlock(cfg,8);
             edge=sqrt(cfg.collision.encounterRangeMeters^2-3^2);
-            target=[edge-.01;3;0;9;-20;0;1.6;2.4;.95;0;0];
+            % The braking target crosses the range edge twice. Its maximum
+            % excursion exceeds the noise in the ego position estimate.
+            target=[edge-.04;3;0;10;-4;0;1.6;2.4;.95;0;0];
             block.initialHypotheses.target=target;
+            block.initialEgoState=block.initialHypotheses.ego;
             block.samples=solvePredictiveControl('outputFeedback',struct('operation',"sensor", ...
                 'cfg',cfg,'hypothesis',block.initialHypotheses,'input',block.heldInput,'time',0));
             [~,~,p,prior]=collisionAvoidanceController(block,[],[],cfg,[]);
             testCase.verifyTrue(p.metadata.collisionTargetActive);
-            [~,~,p,prior]=collisionAvoidanceController(localNextBlock(prior,cfg),[],[],cfg,prior);
-            testCase.verifyFalse(p.metadata.collisionTargetActive);
-            next=localNextBlock(prior,cfg);
-            for seen=[true,false]
-                if ~seen,[next.samples.radarAvailable]=deal(false);end
-                [~,~,p,state]=collisionAvoidanceController(next,[],[],cfg,prior);
-                testCase.verifyTrue(p.metadata.collisionTargetActive);
-                testCase.verifyEqual(p.scenarios{1}.targets(:,1),state.hypotheses.target);
-                testCase.verifyTrue(p.scenarios{1}.terminal.member);
+            released=false;reentered=false;
+            for k=1:40
+                next=localNextBlock(prior,cfg);
+                if released && next.samples(end).radarAvailable
+                    for seen=[true,false]
+                        if ~seen,[next.samples.radarAvailable]=deal(false);end
+                        [~,~,p,state]=collisionAvoidanceController(next,[],[],cfg,prior);
+                        testCase.verifyTrue(p.metadata.collisionTargetActive);
+                        testCase.verifyEqual(p.scenarios{1}.targets(:,1),state.hypotheses.target);
+                        testCase.verifyTrue(p.scenarios{1}.terminal.member);
+                    end
+                    reentered=true;break
+                end
+                [~,~,p,prior]=collisionAvoidanceController(next,[],[],cfg,prior);
+                released=released || ~p.metadata.collisionTargetActive;
             end
+            testCase.verifyTrue(released);
+            testCase.verifyTrue(reentered);
         end
+
         function anUnseenTargetCannotChangeCruiseOrSurviveInControllerMemory(testCase)
             cfg=testCase.cfg;block=localBlock(cfg,8);
             [~,cruise,baseline]=collisionAvoidanceController(block,[],[],cfg,[]);
