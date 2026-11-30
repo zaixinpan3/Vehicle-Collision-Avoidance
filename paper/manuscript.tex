@@ -717,7 +717,7 @@ When the primary minimum is attained, we choose the control by
 \end{aligned}
 \end{equation}
 where $\mtx W\succ0$. If $\bar{\vct u}_t$ attains the primary minimum,
-its cost in \eqref{eq:secondary} is zero. 
+its cost in \eqref{eq:secondary} is zero.
 
 \subsection{The Primary Value as an Output-Feedback Predictive Barrier}
 Write $V(\Theta_t,T)=\mathcal V_t(T)$. We use the nonnegative deficit
@@ -744,8 +744,16 @@ On a domain where $V(\cdot,T)$ is continuous it is a continuous
 predictive control barrier in this nonincrease sense.
 Its zero level $\mathcal S_T=\{\Theta:V(\Theta,T)=0\}$ is robustly
 controlled invariant. Under the selected input every compatible physical trajectory from
-this set maintains clearance at least $d_*$ throughout each prefix. The finite-value domain is
-recursively feasible.
+this set maintains clearance at least $d_*$ throughout each prefix.
+The finite-value domain is recursively feasible.
+Hence from encounter admission $a$, under these inputs,
+\begin{equation}\label{eq:barriersafety}
+ V(\Theta_a,T)=0\ \Longrightarrow \begin{cases}
+ V(\Theta_t,T)=0,\\
+ \inf_{z\in\Theta_t}g(z)\ge d_*
+ \end{cases}
+\end{equation}
+at every covered time $t\ge a$.
 \end{theorem}
 \begin{proof}
 Start with any feasible input $\vct u$. Set $S=T-\Delta$. Keep the remaining input up to $S$ and extend it

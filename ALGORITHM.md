@@ -329,7 +329,12 @@ $$
  V(\Theta_{t+\delta},T')+\int_0^\delta c_t(h;u^\star)\,dh
  \le V(\Theta_t,T). \tag{9}
 $$
-In particular, for $T'=T$, $V$ has the robust barrier property. On a domain where $V(\cdot,T)$ is continuous it is a continuous predictive control barrier in this nonincrease sense. Its zero set $\mathcal S_T=\{\Theta:V(\Theta,T)=0\}$ is robustly controlled invariant, and every compatible vehicle pair maintains $g\ge d_*$ along the selected input from this set. The finite-value domain is recursively feasible. The CLF tie-break acts within the primary minimizers.
+In particular, for $T'=T$, $V$ has the robust barrier property. On a domain where $V(\cdot,T)$ is continuous it is a continuous predictive control barrier in this nonincrease sense. Its zero set $\mathcal S_T=\{\Theta:V(\Theta,T)=0\}$ is robustly controlled invariant, and every compatible vehicle pair maintains $g\ge d_*$ along the selected input from this set. The finite-value domain is recursively feasible. The CLF tie-break acts within the primary minimizers. In particular, from encounter admission $a$, under these inputs,
+$$
+ V(\Theta_a,T)=0\quad\Longrightarrow\quad
+ V(\Theta_t,T)=0,\qquad \inf_{z\in\Theta_t}g(z)\ge d_*
+$$
+at every covered time $t\ge a$.
 
 **Proof.** Start with any feasible $u$. Set $S_*=T-\delta$. Use $u'(h)=u(\delta+h)$ for $0\le h<S_*$ and $u'(h)=u_f$ for $S_*\le h\le T'$. On the common suffix, (4) yields
 $$
