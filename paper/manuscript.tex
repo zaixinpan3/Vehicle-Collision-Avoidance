@@ -726,37 +726,18 @@ common admissible input under which the value is nonincreasing for
 every compatible observation and the design clearance holds from its
 zero level.
 
-\begin{theorem}[Value-function barrier]\label{thm:shift}
-Suppose the joint information contains the truth, the motion and
-measurement models hold, and \eqref{eq:conditioning} holds under the
-applied input. Assume the common terminal continuation of
-Lemma~\ref{lem:terminal} is admissible, and the input class is closed
-under restriction and terminal concatenation. On the feasible domain
-assume the primary infimum is attained. Then any primary minimizer
-$\vct u^\star$ satisfies, for every $0<\Delta\le T$, every compatible
-observation history on that prefix, and every $T'>0$ with $T'\ge T-\Delta$,
-\begin{equation}\label{eq:descent}
- V(\Theta_{t+\Delta},T')+\int_0^\Delta c_t(h;\vct u^\star)\,dh
- \le V(\Theta_t,T).
-\end{equation}
-In particular, at fixed horizon $V$ has the robust barrier property.
-On a domain where $V(\cdot,T)$ is continuous it is a continuous
-predictive control barrier in this nonincrease sense.
-Its zero level $\mathcal S_T=\{\Theta:V(\Theta,T)=0\}$ is robustly
-controlled invariant. Under the selected input every compatible physical trajectory from
-this set maintains clearance at least $d_*$ throughout each prefix.
-The finite-value domain is recursively feasible.
-Hence from encounter admission $a$, under these inputs,
-\begin{equation}\label{eq:barriersafety}
- V(\Theta_a,T)=0\ \Longrightarrow \begin{cases}
- V(\Theta_t,T)=0,\\
- \inf_{z\in\Theta_t}g(z)\ge d_*
- \end{cases}
-\end{equation}
-at every covered time $t\ge a$.
+\begin{theorem}[Main result]\label{thm:shift}
+Under the stated model and error bounds, assume \eqref{eq:conditioning}
+holds from a prior containing the true state, admissible inputs are
+closed under restriction and the terminal continuation of
+Lemma~\ref{lem:terminal}, and \eqref{eq:barrier} attains its minimum
+on the feasible domain. Then $V(\cdot,T)$ is a predictive control
+barrier function on the joint information state.
 \end{theorem}
 \begin{proof}
-Start with any feasible input $\vct u$. Set $S=T-\Delta$. Keep the remaining input up to $S$ and extend it
+Take any feasible input $\vct u$, any prefix $0<\Delta\le T$, and any
+compatible observation history on that prefix. Set $S=T-\Delta$.
+For any $T'>0$ with $T'\ge S$, keep the remaining input up to $S$ and extend it
 with the terminal law,
 \begin{equation*}
  \vct u'(h)=\begin{cases}
@@ -789,9 +770,15 @@ Integration gives
  \end{aligned}
 \end{equation*}
 This establishes recursive feasibility for any feasible prefix.
-For $\vct u=\vct u^\star$, the right side gives \eqref{eq:descent}
-since $D_t(\vct u^\star)=V(\Theta_t,T)$. From value zero,
-nonnegativity forces every successor value to be zero. A strict
+For a primary minimizer $\vct u^\star$ we have
+$D_t(\vct u^\star)=V(\Theta_t,T)$, whence
+\begin{equation}\label{eq:descent}
+ V(\Theta_{t+\Delta},T')+\int_0^\Delta c_t(h;\vct u^\star)\,dh
+ \le V(\Theta_t,T).
+\end{equation}
+Take $T'=T$ and let $\mathcal S_T=\{\Theta:V(\Theta,T)=0\}$.
+From value zero, nonnegativity forces every successor value to be zero.
+A strict
 shortfall along any compatible continuous footprint trajectory would
 persist on an interval of positive length and give a positive cost.
 Conversely, a feasible common plan maintaining $d_*$ has zero cost.

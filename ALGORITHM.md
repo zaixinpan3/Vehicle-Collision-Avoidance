@@ -324,19 +324,9 @@ When the primary minimum is attained, choose among its minimizers the input mini
 
 Write $V(\Theta_t,T)=\mathcal V_t(T)$ for (8). For a fixed horizon the barrier is a function of the joint information state. We use the nonnegative deficit convention. Its robust barrier property is that a common admissible input keeps the value nonincreasing for every compatible observation and preserves the design clearance from the zero level.
 
-**Main theorem (value-function barrier).** Suppose the information state contains the truth, the motion and measurement models hold, (4) holds under the applied input, and (7) supplies an admissible common terminal continuation. Let the input class be closed under restriction and terminal concatenation. On the feasible domain assume the primary infimum is attained. From each such $\Theta_t$ one input $u^\star$ (any primary minimizer) satisfies, for every $0<\delta\le T$, every compatible measurement history on that prefix, and every $T'>0$ with $T'\ge T-\delta$,
-$$
- V(\Theta_{t+\delta},T')+\int_0^\delta c_t(h;u^\star)\,dh
- \le V(\Theta_t,T). \tag{9}
-$$
-In particular, for $T'=T$, $V$ has the robust barrier property. On a domain where $V(\cdot,T)$ is continuous it is a continuous predictive control barrier in this nonincrease sense. Its zero set $\mathcal S_T=\{\Theta:V(\Theta,T)=0\}$ is robustly controlled invariant, and every compatible vehicle pair maintains $g\ge d_*$ along the selected input from this set. The finite-value domain is recursively feasible. The CLF tie-break acts within the primary minimizers. In particular, from encounter admission $a$, under these inputs,
-$$
- V(\Theta_a,T)=0\quad\Longrightarrow\quad
- V(\Theta_t,T)=0,\qquad \inf_{z\in\Theta_t}g(z)\ge d_*
-$$
-at every covered time $t\ge a$.
+**Main theorem.** Under the stated model and error bounds, assume (4) holds from a prior containing the true state, admissible inputs are closed under restriction and the terminal continuation (7), and (8) attains its minimum on the feasible domain. Then $V(\cdot,T)$ is a predictive control barrier function on the joint information state.
 
-**Proof.** Start with any feasible $u$. Set $S_*=T-\delta$. Use $u'(h)=u(\delta+h)$ for $0\le h<S_*$ and $u'(h)=u_f$ for $S_*\le h\le T'$. On the common suffix, (4) yields
+**Proof.** Take any feasible $u$, any prefix $0<\delta\le T$ and any compatible observation on that prefix. Set $S_*=T-\delta$. For any $T'>0$ with $T'\ge S_*$, use $u'(h)=u(\delta+h)$ for $0\le h<S_*$ and $u'(h)=u_f$ for $S_*\le h\le T'$. On the common suffix, (4) yields
 $$
  G_{t+\delta}(h;u')\ge G_t(\delta+h;u),\qquad
  \mathcal X_{t+\delta}(S_*;u')\subseteq\mathcal X_t(T;u)\subseteq K_f .
@@ -346,7 +336,12 @@ $$
  V(\Theta_{t+\delta},T')\le D_{t+\delta}(u')
  \le D_t(u)-\int_0^\delta c_t(h;u)\,dh .
 $$
-This proves recursive feasibility for any feasible prefix. Taking $u=u^\star$ gives (9) because $D_t(u^\star)=V(\Theta_t,T)$. At value zero, nonnegativity forces every successor value to be zero. A strict clearance shortfall on any compatible continuous footprint trajectory would persist on a time interval and give a positive integral. Conversely, a feasible common plan maintaining the design clearance has zero deficit. Thus $\mathcal S_T$ consists exactly of the information states admitting such a plan to the terminal set. $\square$
+This proves recursive feasibility for any feasible prefix. For a primary minimizer $u^\star$, $D_t(u^\star)=V(\Theta_t,T)$, whence
+$$
+ V(\Theta_{t+\delta},T')+\int_0^\delta c_t(h;u^\star)\,dh
+ \le V(\Theta_t,T). \tag{9}
+$$
+Take $T'=T$ and write $\mathcal S_T=\{\Theta:V(\Theta,T)=0\}$. At value zero, nonnegativity forces every successor value to be zero. A strict clearance shortfall on any compatible continuous footprint trajectory would persist on a time interval and give a positive integral. Conversely, a feasible common plan maintaining the design clearance has zero deficit. Thus $\mathcal S_T$ consists exactly of the information states admitting such a plan to the terminal set. $\square$
 
 For fixed $T$, (9) also gives the upper right derivative *along each compatible information trajectory* driven by $u^\star$,
 $$
