@@ -182,13 +182,81 @@ $$
  G_t(h;u)\ \ge\ \inf_{z\in\Theta_t}\min_{i,j}n^\top D_{ij}(z)
  \ \ge\ \min_{i,j}\{n^\top\bar D_{ij}-h_{U_{ij}}(-n)\}. \tag{6a}
 $$
-The first inequality evaluates (5) at $n$. The second projects the *relative* vertex error, so any common translation cancels before taking its support. For example, if the future error lies in $U_{ij}=M_{ij}\{e:e^\top P e\le R^2\}\oplus\mathbb B_\eta$ with $P\succ0$ and a Euclidean remainder ball of radius $\eta$, its support at $-n$ is $R\|P^{-1/2}M_{ij}^\top n\|+\eta$ by Cauchy–Schwarz. Given these enclosures and a witness, sixteen scalar projections suffice at this time. The witness can vary with time. A failed lower bound leaves the sign of the exact gap undecided.
+Let $\mathcal D$ be the closed convex hull of the relative vertex differences over the compatible states. Taking a convex hull preserves the infimum of a linear functional. Projection of the origin onto $\mathcal D$ therefore gives
+$$
+\operatorname{dist}(0,\mathcal D)=\max_{\|n\|=1}\inf_{d\in\mathcal D} n^\top d,\qquad 0\notin\mathcal D .
+$$
+The unit vector toward the projection attains the maximum. When the hull contains the origin, a common strict separator may fail even for disjoint rectangles in every hypothesis.
+
+**From observer error to clearance.** Express each motion in axes fixed at its own initial ego pose. In these coordinates the initial ego pose is the origin with heading zero, and the target starts at $\rho$. Common translation and yaw cancel exactly. A unit direction in these axes provides a valid geometric witness in each hypothesis.
+
+Write the NRMM blocks as $(\rho,q,f)$, with $f$ the initial target inertial acceleration in these axes. The ISS ellipsoid gives their Euclidean error radii directly,
+$$
+ r_i=R(t)\,\omega^{i-1}\sqrt{(P^{-1})_{ii}},\qquad i=1,2,3 .
+$$
+Here $P$ is the observer metric factor. Each block support is the dual norm of the corresponding coordinate functional. On a moving initial section let $V,\hat V\ge v_->0$ and $|\kappa|,|\hat\kappa|\le k_+<1/l_T$. For $d=q/V$, both $A=d^\top f$ and $N=(Jd)^\top f$ have error at most $b_A$ below. The identity $\|q-\hat q\|^2=(V-\hat V)^2+V\hat V\|d-\hat d\|^2$ bounds the chord and angle errors by $b_d$ and $b_\gamma$. Applying the mean value theorem to $\kappa=N/V^2$ and $\beta=\arcsin(l_T\kappa)$ gives
+$$
+\begin{aligned}
+ b_d&=\min(2,r_2/v_-),\quad b_\gamma=2\arcsin(b_d/2),\\
+ b_A&=r_3+\|\hat f\|b_d,\\
+ b_\kappa&=b_A/v_-^2+2\|\hat f\|r_2/v_-^3,\\
+ b_\beta&=l_T b_\kappa/\sqrt{1-(l_T k_+)^2}.
+\end{aligned}
+$$
+The observer alone supplies $v_-=\hat V-r_2$ and $k_+=|\hat\kappa|+b_\kappa$ when these satisfy the two chart inequalities. Known physical bounds may tighten them.
+
+Let $\hat s$ be the nominal arc length at $h$. The positive part is 1-Lipschitz, so $|s-\hat s|\le b_s=hr_2+h^2 b_A/2$, including different future stopping times. At arc coordinate $x$ the course angles differ by at most $b_\gamma+x b_\kappa$. Integrating the direction difference up to $\hat s$ and bounding the unmatched length by $b_s$ gives a displacement allowance $b_p$. The body heading allowance follows from $\psi_T=\gamma+\kappa s-\beta$ with $\gamma$ the initial course,
+$$
+\begin{aligned}
+ b_p&=b_s+\hat s b_\gamma+\tfrac12\hat s^2 b_\kappa,\\
+ b_\psi&=b_\gamma+k_+b_s+\hat s b_\kappa+b_\beta .
+\end{aligned}
+$$
+Put $w(b)=2\sin(\min\{\pi,b\}/2)$. For a target vertex $c_j$ in body coordinates the allowance beyond initial translation is $a^T_j=b_p+\|c_j\|w(b_\psi)$. For an initially absorbed section use its position radius and heading allowance from its constant pose enclosure. A bound must cover each section present in the prior.
+
+For the ego motion, collect body velocity, yaw rate and uncertain parameters or actuator states in $y$ with $\dot y=f_y(y,u)$. Persistent parameters have zero derivative. In a fixed norm let $e_0$ enclose the initial error from the ego observer and the parameter and actuator priors. On a domain containing the predictions with incremental Lipschitz bound $L$ for $f_y$, Grönwall gives $e(h)=e_0\exp(Lh)$. A uniform Jacobian norm bound on connecting segments suffices on a smooth chart. Let $b_v,b_r$ be $e(h)$ times the operator norms of the velocity and yaw-rate projections. Then $b_\theta(h)=\int_0^h b_r(x)\,dx$ bounds the relative change in heading error from the frame origin. Integrating the difference of the two rotated velocities gives an allowance for each body vertex $e_i$,
+$$
+\begin{aligned}
+ a_i^E(h)={}&\int_0^h\big(b_v(x)+\|\hat v(x)\|w(b_\theta(x))\big)\,dx\\
+ &+\|e_i\|w(b_\theta(h)).
+\end{aligned}
+$$
+At time $h$ let $t_j$ be the nominal target vertex relative to its initial reference point, and $p_i$ the nominal ego vertex in the initial axes. For any unit $n$ the projection bound now reads
+$$
+\begin{aligned}
+ H(h,n)={}&n^\top\hat\rho-r_1+\min_j(n^\top t_j-a^T_j)\\
+ &-\max_i(n^\top p_i+a^E_i)\ \le G_t(h;u).
+\end{aligned}
+$$
+Four target and four ego projections suffice given the radii. The separate block bounds can lose correlations within the ISS ellipsoid. For design clearance $d_*>0$, if an admissible input satisfies terminal inclusion and a measurable witness yields $H(h,n(h))>0$ throughout, then the slack $\xi(h)=[d_*-H(h,n(h))]_+$ gives
+$$
+ \int_0^T[d_*-G_t(h;u)]_+\,dh\ \le\ \int_0^T\xi(h)\,dh .
+$$
+This bound applies to a fixed input and requires an ego incremental bound valid over the forecast. Its decrease under continuation is a separate condition derived below.
 
 For design clearance $d_*>0$, choose the realizable constant terminal input $u_f=(0,b_f)$, $|b_f|<1$. Let $\mathcal A_f$ contain states admitting the handoff to $u_f$ and an admissible forward flow under it. With $g(z)$ denoting (5) at the relative pose of $z$, define
 $$
  K_f=\{z\in\mathcal A_f:\ g(\Phi_h^{u_f}(z))\ge d_*\quad\forall h\ge0\}. \tag{7}
 $$
-For $z\in K_f$ and $s,h\ge0$, the suffix remains admissible and $g(\Phi_h^{u_f}(\Phi_s^{u_f}(z)))=g(\Phi_{s+h}^{u_f}(z))\ge d_*$. Hence $\Phi_s^{u_f}(K_f)\subseteq K_f$. Every nonempty information set contained in $K_f$ has this common continuation. The shift proof also holds for a terminal subset with the same clearance, admissible handoff and invariance under $u_f$, provided these properties hold on the joint model. In particular, let $K_0\subseteq K_f$ be any such invariant subset. If the admissible $u_f$ flow from $z$ reaches $K_0$ at a finite time $s$ and maintains $g\ge d_*$ on $[0,s]$, then $z\in K_f$. Concatenating that prefix with the invariant continuation proves the claim. The end of a finite safe prefix alone supplies no information about its infinite tail.
+For $z\in K_f$ and $s,h\ge0$, the suffix remains admissible and $g(\Phi_h^{u_f}(\Phi_s^{u_f}(z)))=g(\Phi_{s+h}^{u_f}(z))\ge d_*$. Hence $\Phi_s^{u_f}(K_f)\subseteq K_f$. Every nonempty information set contained in $K_f$ has this common continuation.
+
+**An explicit terminal component.** For neutral steering and drive, $u_f=0$, consider $v_y=r=0$, $v_x>0$. Both tire slip angles vanish. Hence the lateral and yaw accelerations vanish, and $m\dot v_x=-F_d(v_x)$ with passive longitudinal load $F_d$. For locally Lipschitz $F_d$ with $F_d(0)=0$ and $F_d(v)\ge0$ for $v>0$, uniqueness gives $0<v_x(h)\le v_x(0)$ at every finite time. Assume a compatible actuator handoff and admissibility of this straight motion down to arbitrarily small positive speed. When the rolling model has a positive speed floor, this last property is a terminal-model handoff assumption. The lateral unit vector $n=Je(\psi_E)$ is constant. So is the interval $I_E=n^\top\mathcal B_E$, where $\mathcal B_E$ is the current world-frame ego footprint.
+
+Let $I_T$ enclose the future target projections on this line. For an absorbed target take the projection of its fixed rectangle. For a straight moving target take the sum of the current footprint interval and $\{s\,n^\top e(\gamma):0\le s\le s_\infty,\ s<\infty\}$, where $s_\infty=V^2/(-2A)$ for $A<0$ and $s_\infty=+\infty$ otherwise. For $\kappa\ne0$, take
+$$
+\begin{aligned}
+ O&=p_T+Je(\gamma)/\kappa,\\
+ r_o&=\max_j\|c_j-Je(\beta)/\kappa\|,\\
+ I_T&=[n^\top O-r_o,\ n^\top O+r_o].
+\end{aligned}
+$$
+Indeed each vertex relative to $O$ is $R(\psi_T)(c_j-Je(\beta)/\kappa)$. The center and radii stay fixed until absorption. The fixed footprint at absorption projects inside the same interval.
+
+For $I_E=[l_E,u_E]$ and $I_T=[l_T',u_T']$, define
+$$
+ F(z)=\max\{l_T'-u_E,\ l_E-u_T'\}-d_* .
+$$
+On the stated admissible straight manifold $K_0=\{F\ge0\}$ is invariant. The ego interval remains fixed and the remaining target interval can only shrink. A positive interval gap lower-bounds the rectangle clearance by projection. Thus $K_0\subseteq K_f$. The full-circle projection is conservative for a short arc, particularly at small curvature. This component contains, for example, parallel straight vehicles whose lateral edge separation is at least $d_*$. An information set qualifies by this criterion only if every member lies in the component. An admissible terminal prefix with clearance at least $d_*$ reaching $K_0$ gives membership in $K_f$ by concatenation.
 
 ## 5. Predictive barrier
 
@@ -240,8 +308,12 @@ Let $a$ be the start of the encounter and $C(t)=\int_a^t[d_*-g(z(s))]_+\,ds$ the
 $$
  C(t+\tau)-C(t)\le\int_0^\tau\xi(h)\,dh.
 $$
-For any succession of feasible continuations satisfying (10), addition at $\tau=\delta$ gives
+Along any succession of continuations satisfying (10) with locally finite change times covering the encounter, put $\mathcal B(t+\tau)=B_t-\int_0^\tau\xi(h)\,dh$ inside each interval. Its left limit at the right endpoint is the remaining integral. For $\mathcal L=\mathcal B+C$,
 $$
- B_{t+\delta}+C(t+\delta)\le B_t+C(t). \tag{11}
+\begin{aligned}
+ \dot{\mathcal L}(t+\tau)&=[d_*-g(z(t+\tau))]_+-\xi(\tau)\le0
+             &&\text{a.e.},\\
+ \mathcal L(s^+)&\le\mathcal L(s^-) &&\text{at a change time }s .
+\end{aligned}\tag{11}
 $$
-Since $C(a)=0$ and $\int_0^\tau\xi(h)\,dh\le B_t$, summation and the same prefix bound give $C(t)\le B_a$ throughout the encounter. Thus the initial slack integral bounds the total realized clearance deficit in metre-seconds.
+The first inequality follows from true-state containment and the slack constraint. The second follows from (10) and continuity of $C$. Since $\mathcal B\ge0$ and $C(a)=0$, $C(t)\le B_a$ throughout the encounter. The initial budget bounds the realized clearance deficit in metre-seconds.
