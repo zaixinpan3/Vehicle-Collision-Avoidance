@@ -1,4 +1,4 @@
-function inputs=pcbfFieldInputs(x,previous,target,curve,boxes,centers,count,cfg)
+function inputs=pcbfFieldInputs(x,previous,target,curve,boxes,centers,count,cfg,rangePose)
 %pcbfFieldInputs Integrate the online vector field over the avoidance leg.
     lane=struct('referenceCurve',curve);
     frame=[curve.origin;curve.heading;curve.curvature];
@@ -7,5 +7,6 @@ function inputs=pcbfFieldInputs(x,previous,target,curve,boxes,centers,count,cfg)
         'lane',lane,'road',struct('lateralClearance',[]),'frame',frame,'nominalReference',nominal, ...
         'uncertainty',struct('collisionGenerator',zeros(6,0),'target',[]));
     model.motionCover=struct('boxes',boxes,'centers',centers);
+    if nargin==9,model.motionCover.rangePose=rangePose;end
     inputs=predictiveSafetyGeometry.avoidanceInputs(model,count);
 end

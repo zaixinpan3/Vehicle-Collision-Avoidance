@@ -76,7 +76,8 @@ classdef collisionAvoidanceControllerConfigTest < matlab.unittest.TestCase
         end
         function compactTimingUsesTheWholeCallBudget(testCase)
             cfg=collisionAvoidanceControllerConfig();
-            testCase.verifyEqual(cfg.outputFeedback.maximumSolveSeconds,1);
+            testCase.verifyEqual(cfg.outputFeedback.maximumSolveSeconds,.1);
+            testCase.verifyEqual(cfg.outputFeedback.initializationSolveSeconds,.1);
             testCase.verifyEqual(cfg.outputFeedback.method,"ipopt");
             testCase.verifyError(@()collisionAvoidanceControllerConfig(struct( ...
                 'outputFeedback',struct('method',"dynamicMemoryIpopt"))), ...

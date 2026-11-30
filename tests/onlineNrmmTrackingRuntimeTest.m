@@ -106,7 +106,7 @@ classdef onlineNrmmTrackingRuntimeTest < matlab.unittest.TestCase
 
         function egoImuEnclosesLowSpeedSteeringTransient(testCase)
             cfg=localPointTestConfiguration();x=[0;0;0;2.25;-.4;-.25];u=[.6;.43];
-            member=struct('ego',x,'sensorBias',zeros(7,1));runtime=[];
+            member=struct('ego',x,'sensorBias',zeros(7,1));runtime=[];controllerRuntime=[];
             for j=0:3
                 initial=[];
                 if j==0,initial=x;else
@@ -117,6 +117,14 @@ classdef onlineNrmmTrackingRuntimeTest < matlab.unittest.TestCase
                 if j==0,testCase.verifyGreaterThan(imu(2),9);end
                 y=struct('time',j*cfg.outputFeedback.sensorPeriod,'position',x(1:2),'acceleration',imu,'yawRate',x(6));
                 [runtime,out]=onlineNrmmTrackingRuntime("egoSample",runtime,y,u,member,cfg,initial);
+                [controllerRuntime,control]=onlineNrmmTrackingRuntime("egoSample",controllerRuntime,y,u,member,cfg,initial,true);
+                testCase.verifyEqual(control.egoPositionInertial,out.egoPositionInertial);
+                testCase.verifyEqual([control.egoYaw;control.egoBodyVelocity;control.egoYawRate], ...
+                    [out.egoYaw;out.egoBodyVelocity;out.egoYawRate]);
+                testCase.verifyEqual(control.controllerStateErrorBound,out.controllerStateErrorBound);
+                testCase.verifyEqual(control.controllerErrorBound.generator,out.controllerErrorBound.generator);
+                testCase.verifyEqual(control.heldYawIncrement,out.heldYawIncrement);
+                testCase.verifyEqual(control.measuredHoldBounds,out.measuredHoldBounds);
                 testCase.assertTrue(out.controllerErrorBound.available);
                 testCase.verifyLessThanOrEqual(abs(out.egoBodyVelocity-x(4:5)),out.controllerStateErrorBound(4:5)+1e-9);
             end

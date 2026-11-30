@@ -315,7 +315,7 @@ function [posterior,info,observers] = localOfCondition(hypotheses,block,cfg,init
                     if excess>tolerance,break;end
                 end
                 [observers{s},ego]=onlineNrmmTrackingRuntime("egoSample",observers{s},measured, ...
-                    block.heldInput,item,physical,knownInitialEgo);
+                    block.heldInput,item,physical,knownInitialEgo,true);
                 item.ego=[ego.egoPositionInertial;ego.egoYaw;ego.egoBodyVelocity;ego.egoYawRate];
                 item.egoError=ego.controllerStateErrorBound;
                 item.egoGenerator=diag(item.egoError);
@@ -752,7 +752,7 @@ function [members,consistent]=localCompactPlanningMembers(members,cfg,count,prio
             end
             members(j).egoTube=struct('generator',G,'arm',radius, ...
                 'yaw',e(3),'speed',e(4),'position',e(1),'poseDisk',e(1)+2*radius*sin(e(3)/2), ...
-                'translation',{{zeros(2,0)}}, ...
+                'translation',zeros(2,size(G,2)), ...
                 'velocity',e(4)+2*abs(members(j).ego(4))*sin(e(3)/2));
         end
         q=members(j).target;track=[];
@@ -828,7 +828,10 @@ function [members,consistent]=localCompactPlanningMembers(members,cfg,count,prio
             members(j).rootHalfSize=members(j).rootHalfSize+2*materialRadius*sin(obs.headingRadius/2);
         end
         physical=members(j).target;physical(8:9)=physicalHalfSize;
-        if ~isempty(members(j).motionLimits)
+        % Keep the same inertial footprint coordinates when the tracked
+        % speed interval collapses to its absorbing stop. This preserves the
+        % preceding forecast through a moving-to-stopped update.
+        if ~isempty(members(j).motionLimits) || (initialMotion.speed(2)==0 && isfinite(members(j).acquiredAt))
             radius=members(j).positionRadius;
             if ~isempty(obs.current),radius=min(radius,norm(physical(1:2)-obs.current)+obs.radius);end
             coverRoot=physical;coverRoot(8:9)=physicalHalfSize+radius;
@@ -871,6 +874,7 @@ function [members,consistent]=localCompactPlanningMembers(members,cfg,count,prio
             % Translation invariance carries this disk through a known motion.
             origin=physical;origin(1:2)=obs.current;
             times=(0:count+1)*cfg.controller.sampleTime;
+            if physical(4)==0,times=0;end
             boxes=localCompactTargetNodes(origin,times);
             members(j).observedFootprint=struct('boxes',boxes,'radius',obs.radius+zeros(size(times)), ...
                 'relevant',true(size(times)));
@@ -904,7 +908,8 @@ function [members,compatible]=localAdvanceJointPrediction(previous,indices,fresh
         [~,x]=localCompactHeldFlow(kernel,m.ego,input,m.parameters,[]);
         m=localEgoForecast(m,[m.ego,x],input,kernel);m.ego=x;
         if ~isempty(m.egoTube)
-            for field=["position","translation","poseDisk","velocity","speed","yaw"]
+            m.egoTube.translation=localTranslationPages(m.egoTube,numel(m.egoTube.position));
+            for field=["position","poseDisk","velocity","speed","yaw"]
                 values=m.egoTube.(field);m.egoTube.(field)=values(end);
             end
         end
@@ -1113,6 +1118,11 @@ function [result,info] = localCondensedSolve(request,cfg,hypotheses,conditioning
         % If the guide splice passes, compare the shifted driving plan while
         % there is time. A validated incumbent survives an interrupted replay.
         compare=~isempty(best) && ~isempty(item.target) && toc(timer)<deadline;
+        if compare && bestLoss==0
+            % With zero deficit only the secondary cost can improve. Its
+            % command-space difference is available before any physical replay.
+            compare=preferenceDelta(inherited)<0;
+        end
         if bestLoss>lossFloor+slackRoundoff || compare
             try
                 clockCheck=[];
@@ -1138,10 +1148,11 @@ function [result,info] = localCondensedSolve(request,cfg,hypotheses,conditioning
             conditioning.retainedIndices,hypotheses,previous,kernel,cfg,request.block);
         if compatible
             clock=tic;
-            [ok,checked,v,~,sl]=localCompactValidate(inherited,joint,previous,kernel,cfg,true);
+            [ok,checked,v,~,sl]=localCompactValidate(inherited,joint,previous,kernel,cfg,true,[],[],priorCap+slackRoundoff);
             if ok && sum(sl)<=priorCap+slackRoundoff
                 best=inherited;traces=checked;bestSlacks=sl;bestLoss=sum(sl);violation=v;
                 verifiedMembers=joint;retained=true;usedPriorJoint=true;
+                if ~preparing && bestLoss>lossFloor+slackRoundoff,deadline=min(deadline,h);end
                 initializationSource="shiftedJointPrediction";
             end
             validationSeconds=validationSeconds+toc(clock);
@@ -1204,6 +1215,36 @@ function [result,info] = localCondensedSolve(request,cfg,hypotheses,conditioning
                     seekZero=false;
                 end
                 restoration=true;
+                if seekZero && (preparing || (bestLoss>lossFloor+slackRoundoff && any(e.stage>0))) && count>1
+                    % The reference rollout supplies every separating direction.
+                    % A stationary ego that the target can reach needs steering
+                    % authority throughout the encounter. Use the Fiala shooting
+                    % graph there. Both proposals use the same nonlinear gate.
+                    [trial,stats,seconds,stationaryGap]=localArcProposal(item,guideInputs,previous,shape,cfg,preparing);
+                    if ~isempty(stats)
+                        attempts=attempts+1;iterationCount=iterationCount+stats.iter_count;
+                        ipoptSeconds=ipoptSeconds+seconds;solverStatus=string(stats.return_status);
+                        if ~preparing && all(isfinite(trial),'all'),validatePlan(trial,[]);end
+                    end
+                    if preparing || ((stationaryGap<=cfg.outputFeedback.clearanceMeters || max(e.stage)>max(e.terminal)) && bestLoss>lossFloor+slackRoundoff)
+                        flow=rollouts.trajectories{nominal}.oracle;
+                        if preparing
+                            localProjectedShooting(guideInputs,item,flow,shape,cfg,6);
+                            localProjectedShooting(guideInputs,item,flow,shape,cfg,20);
+                            [trial,stats,seconds]=localProjectedShooting(guideInputs,item,flow,shape,cfg,7);
+                        else
+                            [trial,stats,seconds]=localProjectedShooting(guideInputs,item,flow,shape,cfg);
+                        end
+                        if ~isempty(stats)
+                            attempts=attempts+1;iterationCount=iterationCount+stats.iter_count;
+                            ipoptSeconds=ipoptSeconds+seconds;solverStatus=string(stats.return_status);
+                            if ~preparing && all(isfinite(trial),'all')
+                                trial=localCompactRateLimit(trial,previous,ones(1,count),cfg);
+                                validatePlan(trial,[]);
+                            end
+                        end
+                    end
+                end
                 fullModel=model;
                 if seekZero && bestLoss>lossFloor+slackRoundoff && numel(hypotheses)>1
                     working=false(1,numel(hypotheses));
@@ -1234,7 +1275,7 @@ function [result,info] = localCondensedSolve(request,cfg,hypotheses,conditioning
                     % A restoration merit can stall where the primary PCBF
                     % still has a feasible descent direction. Reserve part of
                     % the existing admission budget for its actual constraints.
-                    if firstEncounter && seekZero && ~preparing
+                    if firstEncounter && seekZero && ~preparing && budget>2*h
                         proposalDeadline=toc(timer)+max(0,deadline-toc(timer))/2;
                     end
                     solveIpopt(start);
@@ -1414,25 +1455,34 @@ function [result,info] = localCondensedSolve(request,cfg,hypotheses,conditioning
     function [selected,peak]=validatePlan(inputs,flows,clockCheck)
         if nargin<3,clockCheck=[];end
         clock=tic;
-        [valid,checked,maximum,~,slacks]=localCompactValidate(inputs,hypotheses,previous,kernel,cfg,true,flows,clockCheck);
+        [valid,checked,maximum,~,slacks]=localCompactValidate(inputs,hypotheses,previous,kernel,cfg,true,flows,clockCheck,min(bestLoss,priorCap+slackRoundoff));
         validationSeconds=validationSeconds+toc(clock);
         selected=false;peak=max(slacks);
         loss=sum(slacks);
         if ~valid || loss>bestLoss || loss>priorCap+slackRoundoff,return;end
         if ~isempty(best) && loss==bestLoss
-            changed=find(any(inputs~=best,1));
-            if isempty(changed),return;end
-            % All equal commands cancel in the difference of the two costs.
-            % Generate the nominal trajectory only up to its last needed input.
-            last=changed(end);free=item;free.target=[];free.cover=[];
-            nominalInputs=localCompactSeed(free,previous,ones(1,last),lane,cfg);
-            u0=nominalInputs(:,changed);weights=[1/cfg.outputFeedback.steeringMaximum^2;1];
-            delta=h/2*sum(weights.*(inputs(:,changed)-best(:,changed)).*(inputs(:,changed)+best(:,changed)-2*u0),'all');
+            delta=preferenceDelta(inputs);
             if delta>=0,return;end
             preferenceSteps=preferenceSteps+1;preferenceChange=preferenceChange+delta;
         end
         selected=true;usedPriorJoint=false;
         best=inputs;traces=checked;violation=maximum;bestLoss=loss;bestSlacks=slacks;
+        if ~preparing && loss>lossFloor+slackRoundoff
+            % The accepted plan meets the remaining PCBF budget. Optional
+            % refinement gets only the time left within the control period.
+            deadline=min(deadline,h);
+        end
+    end
+
+    function delta=preferenceDelta(inputs)
+        changed=find(any(inputs~=best,1));
+        if isempty(changed),delta=0;return;end
+        % All equal commands cancel in the difference of the two costs.
+        % Generate the nominal trajectory only up to its last needed input.
+        last=changed(end);free=item;free.target=[];free.cover=[];
+        nominalInputs=localCompactSeed(free,previous,ones(1,last),lane,cfg);
+        u0=nominalInputs(:,changed);weights=[1/cfg.outputFeedback.steeringMaximum^2;1];
+        delta=h/2*sum(weights.*(inputs(:,changed)-best(:,changed)).*(inputs(:,changed)+best(:,changed)-2*u0),'all');
     end
 
     function solveIpopt(start)
@@ -1456,13 +1506,13 @@ function [result,info] = localCondensedSolve(request,cfg,hypotheses,conditioning
         % effect on every violated clearance. All bounds use the same map.
         controlScale=physicalScale;
         meritTransition=0;
-        if seekZero
+        if seekZero || priorCap==0
             seed=evaluate(start,false);
             terminalRow=seed.terminal>tolerance;
             violated=seed.stage>0;
             terminalOnly=nnz(terminalRow)==1 && ~any(violated);
             marginOnly=~any(terminalRow) && any(violated) && max(seed.stage)<cfg.outputFeedback.clearanceMeters;
-            if ~preparing && all(seed.forward<=0) && (terminalOnly || marginOnly)
+            if ~preparing && all(seed.forward<=0) && ((seekZero && terminalOnly) || marginOnly)
                 % Reflect the current knots across the tangent of the remaining
                 % deficit in normalized actuator coordinates. A margin-only
                 % correction uses the gradient of the norm of its positive rows.
@@ -1478,7 +1528,14 @@ function [result,info] = localCondensedSolve(request,cfg,hypotheses,conditioning
                 normSquared=normal.'*normal;
                 if normSquared>eps
                     reflected=start-2*residual/normSquared*(physicalScale.*normal);
-                    if all(reflected>=lower & reflected<=upper) && all(a*reflected<=b)
+                    admissible=all(reflected>=lower & reflected<=upper) && all(a*reflected<=b);
+                    if terminalOnly && ~admissible && all(isfinite(reflected))
+                        physical=reshape(reflected,2,[])*model.map.'+model.offset;
+                        clipped=localCompactRateLimit(physical,previous,ones(1,count),cfg);
+                        validatePlan(clipped,[]);
+                        if bestLoss<=lossFloor+slackRoundoff,return;end
+                    end
+                    if admissible
                         trial=evaluate(reflected,false);
                         if bestLoss<=lossFloor+slackRoundoff || (reducedSearch && ~isempty(reducedPoint)),return;end
                         % Use the new expansion point only if its original
@@ -1492,9 +1549,11 @@ function [result,info] = localCondensedSolve(request,cfg,hypotheses,conditioning
                     end
                 end
             end
+        end
+        if seekZero
             active=seed.stage>0;
             monitorProgress=~preparing && ~reducedSearch && ~rebalance && any(active) && ...
-                (any(seed.terminal>tolerance) || (inheritedContact && ~fieldTried));
+                (firstEncounter || any(seed.terminal>tolerance) || (inheritedContact && ~fieldTried));
             previousResidual=Inf;slowSteps=0;
             if rebalance
                 % Equilibrate the active residual Jacobian at the original guide.
@@ -1611,7 +1670,7 @@ function [result,info] = localCondensedSolve(request,cfg,hypotheses,conditioning
             if slowSteps>=2
                 if inheritedContact && ~fieldTried
                     fieldPending=true;
-                else
+                elseif ~firstEncounter
                     restartPending=true;
                 end
                 stop=1;return
@@ -1688,7 +1747,11 @@ function [result,info] = localCondensedSolve(request,cfg,hypotheses,conditioning
             reducedCalls=reducedCalls+reducedSearch;
             if restoration,considerSolution(u);end
         elseif derivatives && ~cache.derivatives
-            if seekZero && numel(model.hypotheses)==1 && all(cache.forward<=0) && all(cache.terminal<=0)
+            flow=rollouts.trajectories{1}.oracle;
+            if seekZero && numel(model.hypotheses)==1 && all(cache.forward<=0) && all(cache.stage<=0) ...
+                    && cache.terminal>0 && cache.terminal==flow.terminal
+                cache=localTerminalMeritDerivatives(cache,flow,model);
+            elseif seekZero && numel(model.hypotheses)==1 && all(cache.forward<=0) && all(cache.terminal<=0)
                 cache=localClearanceMeritDerivatives(cache,rollouts.trajectories{1}.oracle,model);
             else
                 [cache,rollouts]=localCondensedOracle(u,model,true,rollouts,[],false,seekZero && numel(model.hypotheses)==1);
@@ -1719,6 +1782,177 @@ function [result,info] = localCondensedSolve(request,cfg,hypotheses,conditioning
             validatePlan(inputs,rollouts);reuseCount=reuseCount+1;
         end
     end
+end
+
+function [inputs,stats,seconds]=localProjectedShooting(guide,item,flow,shape,cfg,prepareIterations)
+    % Solve for interpolated actuator corrections along the single guide.
+    % When the conflict is early, only knots in its causal prefix vary. The
+    % full Fiala rollout, dual clearance and terminal test decide admission.
+    import casadi.*
+    persistent preparedSolvers
+    knotCount=8;
+    inputs=[];stats=[];seconds=0;
+    if size(guide,2)<2,return;end
+    count=size(guide,2);
+    lastNearStage=find(flow.activeStages(1:count) & flow.localStage(1:count)>-max(shape(1:2)),1,'last');
+    localCorrection=~isempty(lastNearStage) && lastNearStage<count/2 && flow.terminal<0;
+    iterations=7;
+    if localCorrection
+        iterations=20;
+        if any(flow.terminalGradient),iterations=6;end
+    end
+    if nargin>=6,iterations=prepareIterations;localCorrection=iterations~=7;end
+    total=flow.total;last=count;
+    if localCorrection && ~isempty(lastNearStage)
+        last=min(count,lastNearStage+max(2,ceil((lastNearStage-1)/2)));
+    end
+    if localCorrection
+        capacity=64;
+        if nargin>=6,last=min(last,capacity);end
+    else
+        capacity=224;
+    end
+    if last<count,total=last;end
+    if total>capacity,return;end
+    damping=.004;
+    if localCorrection,damping=.0002;end
+    if isempty(preparedSolvers),preparedSolvers={};end
+    key={iterations,capacity,cfg.model,cfg.vehicle,cfg.tire,cfg.roadLoad,cfg.controller.sampleTime,cfg.outputFeedback.steeringMaximum, ...
+        cfg.outputFeedback.nlpJit,cfg.outputFeedback.nlpCompiler,cfg.outputFeedback.nlpCompilerOptimization};
+    cacheIndex=0;
+    for i=1:size(preparedSolvers,1)
+        if isequaln(preparedSolvers{i,1},key)
+            cacheIndex=i;
+            break
+        end
+    end
+    if cacheIndex==0
+        correction=MX.sym('correction',2,knotCount);params=MX.sym('physical',4);root=MX.sym('root',6);
+        data=MX.sym('geometry',8+knotCount,capacity);scale=MX.sym('scale',2);t=MX.sym('terminal',7);
+        sx=SX.sym('x',6);su=SX.sym('u',2);sp=SX.sym('p',4);
+        midstate=localRk4(sx,su,sp,cfg.controller.sampleTime/2,cfg);
+        half=Function('halfstep',{sx,su,sp},{midstate});endstate=half(midstate,su,sp);
+        stopped=(su(2)<=0)&(endstate(4)<.2*cfg.model.brakeHoldSpeed);
+        step=Function('coarse_step',{sx,su,sp},{[endstate(1:3);if_else(stopped,SX.zeros(3,1),endstate(4:6))]});
+        q=MX.sym('x',6);command=MX.sym('u',2);active=MX.sym('active');
+        advance=Function('step',{q,command,params,active},{if_else(active,step(q,command,params),q,true)});
+        rollout=advance.mapaccum(capacity);
+        candidate=data(1:2,:)+diag(scale)*correction*data(9:end,:);
+        upper=repmat([cfg.outputFeedback.steeringMaximum;1],1,capacity);
+        controls=fmax(-upper,fmin(upper,candidate));
+        states=rollout(root,controls,repmat(params,1,capacity),data(8,:));
+        d=data(6,:)+sum1(data(3:5,:).*states(1:3,:));
+        distances=fmax(0,d).*data(7,:);
+        terminal=fmax(0,t(7)+dot(t(1:6),states(:,end)));
+        f=sum2(sqrt(1+distances.^2)-1)+10*(sqrt(1+terminal^2)-1) + damping*sumsqr(correction);
+        problem=struct('x',correction(:),'p',[root;params;scale;data(:);t],'f',f);
+        options=struct('print_time',false,'error_on_fail',false,'calc_lam_p',false, ...
+            'ipopt',struct('print_level',0,'sb','yes','max_iter',iterations,'tol',1e-4, ...
+            'hessian_approximation','limited-memory','mu_init',1e-5,'bound_relax_factor',0));
+        if cfg.outputFeedback.nlpJit
+            folder=tempname;mkdir(folder);options.jit=true;options.compiler='shell';
+            % IPOPT emits its generated dependency source into the process
+            % working directory even when the compiler has an output directory.
+            sourceDirectory=pwd;restoreDirectory=onCleanup(@()cd(sourceDirectory));
+            cd(folder);
+            options.jit_options=struct('flags',sprintf('-O%d',cfg.outputFeedback.nlpCompilerOptimization), ...
+                'compiler',char(cfg.outputFeedback.nlpCompiler),'directory',[folder filesep]);
+        end
+        solver=nlpsol('projected_fiala','ipopt',problem,options);
+        if cfg.outputFeedback.nlpJit,clear restoreDirectory;end
+        preparedSolvers(end+1,:)={key,solver};
+    else
+        solver=preparedSolvers{cacheIndex,2};
+    end
+    states=[item.ego,flow.ends];
+    % Reconcile all active swept constraints at their influencing end pose.
+    data=zeros(8+knotCount,capacity);data(1:2,1:total)=flow.allInputs(:,1:total);
+    activeStages=find(flow.activeStages & flow.nodeIndices>1 & flow.nodeIndices<=total+1);
+    sample=flow.nodeIndices(activeStages);chart=item;chart.egoTube=flow.egoTube;
+    normalGradient=zeros(3,0);
+    if ~isempty(sample),[~,normalGradient]=localCompactNodeGap(chart,states(:,sample),flow.boxes(:,sample),sample,shape);end
+    for i=1:numel(activeStages)
+        holdIndex=sample(i)-1;deficit=flow.localStage(activeStages(i));
+        if data(7,holdIndex) && deficit<=flow.localStage(data(7,holdIndex)),continue;end
+        data(3:5,holdIndex)=-normalGradient(:,i);
+        data(6,holdIndex)=deficit+6*cfg.outputFeedback.clearanceMeters+normalGradient(:,i).'*states(1:3,holdIndex+1);
+        data(7,holdIndex)=activeStages(i);
+    end
+    data(7,:)=data(7,:)>0;data(8,1:total)=1;
+    knots=linspace(0,1,knotCount).^1.4;
+    if localCorrection && ~isempty(lastNearStage)
+        knots=linspace(0,1,knotCount);
+    end
+    map=zeros(knotCount,count);map(:,1:last)=interp1(knots,eye(knotCount),linspace(0,1,last)).';
+    data(9:end,1:last)=map(:,1:last);
+    steerScale=atan2(cfg.vehicle.wheelbase*min(cfg.tire.frictionCoefficient)*cfg.vehicle.gravity,max(1,item.ego(4)^2));scale=[steerScale;1];
+    g=flow.terminalGradient(:);term=[g;flow.terminal+6*cfg.outputFeedback.clearanceMeters-g.'*states(:,end)];
+    if last<count,term=zeros(7,1);end
+    parameters=[item.ego;item.parameters;scale;data(:);term];
+    if any(~isfinite(parameters)),return;end
+    clock=tic;
+    solution=solver('x0',zeros(2*knotCount,1),'lbx',-3*ones(2*knotCount,1),'ubx',3*ones(2*knotCount,1),'p',parameters);
+    seconds=toc(clock);stats=solver.stats();correction=reshape(full(solution.x),2,knotCount);
+    inputs=guide+scale.*(correction*map);
+end
+
+function [inputs,stats,seconds,stationaryGap]=localArcProposal(item,guide,previous,shape,cfg,preparing)
+    import casadi.*
+    persistent solver
+    N=24;
+    if isempty(solver)
+        % The columns are a relative time, a unit normal and the target's
+        % support in that direction. All observation data are NLP parameters.
+        w=SX.sym('actuation',3);p=SX.sym('geometry',4*N+13);
+        speed=p(1);slip=p(2);yaw=p(3);wheelbase=p(4);gain=p(5);load=p(6);
+        body=p(7:10);steerScale=p(11);reference=p(12:13);
+        data=reshape(p(14:end),4,N);time=data(1,:);axis=data(2:3,:);
+        ratio=w(2);delta=steerScale*w(1)*sqrt(fmax(1e-12,1-ratio^2));
+        accel=gain*ratio-load;
+        duration=if_else(accel<0,fmin(time,-speed/fmin(-1e-8,accel)),time);
+        distance=speed*duration+.5*accel*duration.^2;
+        turn=tan(delta)/wheelbase*distance;half=turn/2;
+        small=abs(half)<1e-4;
+        chord=distance.*if_else(small,1-half.^2/6,sin(half)./if_else(small,1,half));
+        center=[chord.*cos(yaw+slip+half);chord.*sin(yaw+slip+half)];
+        along=axis(1,:).*cos(yaw+turn)+axis(2,:).*sin(yaw+turn);
+        across=axis(2,:).*cos(yaw+turn)-axis(1,:).*sin(yaw+turn);
+        gap=sum1(axis.*center)+body(3)*along+body(4)*across-body(1)*abs(along)-body(2)*abs(across)-data(4,:);
+        problem=struct('x',w,'p',p,'f',-w(3)+.015*sumsqr(w(1:2)-reference),'g',w(3)-gap(:));
+        options=struct('print_time',false,'error_on_fail',false,'ipopt',struct('print_level',0,'sb','yes', ...
+            'max_iter',35,'tol',1e-4,'mu_init',1e-4,'bound_push',1e-6,'bound_relax_factor',0));
+        solver=nlpsol('pcbf_arc_proposal','ipopt',problem,options);
+    end
+    count=size(guide,2);nodes=1+round(linspace(0,count,N));time=(nodes-1)*cfg.controller.sampleTime;
+    if isempty(item.cover),boxes=localCompactTargetNodes(item.target,time);
+    else,boxes=item.cover.boxes(:,nodes);end
+    chart=item;chart.egoTube=[];x=item.ego;
+    course=predictiveSafetyGeometry.direction(x(3));
+    targetCourse=predictiveSafetyGeometry.direction(item.target(3)+item.target(6));
+    alignment=max(0,course.'*targetCourse)^2;
+    if item.target(4)==0,alignment=0;end
+    velocity=[course,[-course(2);course(1)]]*x(4:5);
+    anchor=repmat(x,1,N);anchor(1:2,:)=x(1:2)+alignment*velocity*time;
+    [gap,g]=localCompactNodeGap(chart,anchor,boxes,nodes,shape);
+    stationaryGap=min(gap);inputs=[];stats=[];seconds=0;
+    if ~preparing && alignment<eps && stationaryGap<=cfg.outputFeedback.clearanceMeters,return;end
+    normals=g(1:2,:);direction=predictiveSafetyGeometry.direction(x(3));
+    axes=[direction,[-direction(2);direction(1)]].'*normals;
+    support=sum(normals.*(anchor(1:2,:)-x(1:2)),1)+shape(3:4).'*axes-shape(1:2).'*abs(axes)-gap;
+    speed=hypot(x(4),x(5));physical=localOfPhysicalConfiguration(item,cfg);
+    gain=nonlinearBicycleModel.tireAccelerationGain(physical);
+    scale=atan2(cfg.vehicle.wheelbase*min(physical.tire.frictionCoefficient)*cfg.vehicle.gravity,max(1,speed^2));
+    load=nonlinearBicycleModel.roadLoad(x(4),cfg)/cfg.vehicle.m;
+    reference=mean(guide,2)./[scale;1];
+    data=[time;normals;support];params=[speed;atan2(x(5),max(.01,x(4)));x(3);cfg.vehicle.wheelbase;gain;load;shape;scale;reference;data(:)];
+    maximum=cfg.outputFeedback.steeringMaximum/scale;
+    limit=min(maximum,.25+alignment*maximum);
+    clock=tic;
+    answer=solver('x0',[reference;0],'lbx',[-limit;cfg.actuation.brakingRatioMinimum;-inf], ...
+        'ubx',[limit;cfg.actuation.brakingRatioMaximum;inf],'p',params,'lbg',-inf(N,1),'ubg',zeros(N,1));
+    seconds=toc(clock);stats=solver.stats();w=full(answer.x);
+    input=[w(1)*scale*sqrt(max(0,1-w(2)^2));w(2)];
+    inputs=localCompactRateLimit(repmat(input,1,count),previous,ones(1,count),cfg);
 end
 
 function [value,weights]=localFeasibilityMerit(residual,transition,tolerance)
@@ -1864,6 +2098,7 @@ function [kernel,hit] = localCompactKernel(cfg,holds,hasTarget,tangentSteps)
     stopped=(command(2)<=0)&(varying(4,end)<.2*cfg.model.brakeHoldSpeed)&~starting;
     E=[E(1:3,:);if_else(stopped,MX.zeros(3,8),E(4:6,:))];
     derivative=Function('pcbf_sensitivity',{root,command,parameters,index},{E,sample},options);
+    boundary=Function('pcbf_boundary_sensitivity',{root,command,parameters},{E},options);
     identity=Function('pcbf_identity',{x,u,p},{x,repmat(x,1,K)});
     switchFlow=Function.if_else('pcbf_active',hold,identity);
     root=MX.sym('root',6);input=MX.sym('input',2);scale=MX.sym('scale',4);active=MX.sym('active');
@@ -1875,7 +2110,7 @@ function [kernel,hit] = localCompactKernel(cfg,holds,hasTarget,tangentSteps)
     finish=hold(root,command,parameters);
     stateJacobian=Function('ego_initial_state_derivative',{root,command,parameters}, ...
         {densify(jacobian(finish,root))},options);
-    kernel=struct('stateJacobian',stateJacobian,'hold',hold,'refinedRollout',rollout,'sensitivity',derivative,'capacity',capacity, ...
+    kernel=struct('stateJacobian',stateJacobian,'boundarySensitivity',boundary,'hold',hold,'refinedRollout',rollout,'sensitivity',derivative,'capacity',capacity, ...
         'mappedSensitivity',containers.Map('KeyType','double','ValueType','any'), ...
         'holds',holds,'validationSubsteps',K,'integrationSubsteps',K,'sensitivitySubsteps',M,'hasTarget',hasTarget);
     keys{end+1}=key;kernels{end+1}=kernel;
@@ -2056,6 +2291,24 @@ function [e,rollouts]=localCondensedOracle(u,model,derivatives,rollouts,checkBud
     end
 end
 
+function e=localTerminalMeritDerivatives(e,flow,model)
+    % A single terminal residual owns the entire merit gradient.
+    % Pull its covector backwards instead of propagating a dense
+    % matrix of derivatives for every control knot and every hold.
+    roots=[model.hypotheses(1).ego,flow.ends(:,1:end-1)];
+    J=full(model.kernel.boundarySensitivity(roots,flow.allInputs,repmat(model.hypotheses(1).parameters,1,flow.total)));
+    row=flow.terminalGradient;
+    commandGradient=zeros(2,numel(e.stage));
+    for k=flow.total:-1:1
+        columns=8*k-7:8*k;
+        if k<=size(commandGradient,2),commandGradient(:,k)=(row*J(:,columns(7:8))).';end
+        row=row*J(:,columns(1:6));
+    end
+    e.stageGradient=zeros(size(model.controlMap,2),numel(e.stage));e.forwardGradient=zeros(size(e.stageGradient));
+    e.terminalGradient=model.controlMap.'*commandGradient(:);
+    e.derivatives=true;
+end
+
 function e=localClearanceMeritDerivatives(e,flow,model)
     % The full rollout identifies which node determines each stage deficit.
     % Only positive deficits contribute to the zero-deficit search gradient.
@@ -2089,18 +2342,23 @@ end
 
 function [selected,ends]=localCondensedSensitivities(roots,inputs,parameters,index,required,model)
     N=size(inputs,2);nu=size(model.controlMap,2);
-    maps=model.kernel.mappedSensitivity;
-    if isKey(maps,N)
-        mapped=maps(N);
+    if any(required)
+        maps=model.kernel.mappedSensitivity;
+        if isKey(maps,N)
+            mapped=maps(N);
+        else
+            mapped=model.kernel.sensitivity.map(N);
+            % Horizons can vary with the terminal continuation. Bound the cache
+            % per compiled model while reusing maps across hypotheses and iterates.
+            if maps.Count>=16,remove(maps,keys(maps));end
+            maps(N)=mapped;
+        end
+        [allEnd,allSelected]=mapped(roots,inputs,repmat(parameters,1,N),index);
+        allEnd=full(allEnd);allSelected=full(allSelected);
     else
-        mapped=model.kernel.sensitivity.map(N);
-        % Horizons can vary with the terminal continuation. Bound the cache
-        % per compiled model while reusing maps across hypotheses and iterates.
-        if maps.Count>=16,remove(maps,keys(maps));end
-        maps(N)=mapped;
+        allEnd=full(model.kernel.boundarySensitivity(roots,inputs,repmat(parameters,1,N)));
+        allSelected=allEnd; % No within-hold rows are consumed.
     end
-    [allEnd,allSelected]=mapped(roots,inputs,repmat(parameters,1,N),index);
-    allEnd=full(allEnd);allSelected=full(allSelected);
     native=[];
     if model.cfg.outputFeedback.nlpJit,native=localCompactSensitivityKernel();end
     if ~isempty(native)
@@ -2260,9 +2518,33 @@ function [stages,side,detail]=localSweptStages(item,x,boxes,nodes,gap,shape,cfg,
             near=near(orbitBest(near)<margin+pad(near));
         end
     end
-    for j=near
+    % The two sector normals at the end of a hold also bound both of its
+    % endpoints. Project all such holds in one pass before invoking Qhull.
+    sectorGap=-inf(size(check));sectorLeft=zeros(3,numel(check));sectorRight=sectorLeft;
+    if ~isempty(near) && isfield(item,'arcPlanes') && ~isempty(item.arcPlanes)
+        eligible=near(nodes(b(near))<=size(item.arcPlanes.x,2));
+        if ~isempty(eligible)
+            ends=[a(eligible);b(eligible)];ends=ends(:).';
+            planeNodes=repelem(nodes(b(eligible)),2);
+            for face=1:2
+                [value,gradient]=localArcPlaneGap(item,x(:,ends),nodes(ends),planeNodes,face,shape);
+                [lower,at]=min(reshape(value,2,[]),[],1);
+                wins=find(lower>sectorGap(eligible));
+                if isempty(wins),continue;end
+                use=eligible(wins);
+                sectorGap(use)=lower(wins);
+                sectorLeft(:,use)=gradient(:,2*wins-1).*(at(wins)==1);
+                sectorRight(:,use)=gradient(:,2*wins).*(at(wins)==2);
+            end
+        end
+        near=near(sectorGap(near)<margin+pad(near));
+    end
+    if isempty(near),return;end
+    [swept,left,right]=predictiveSafetyGeometry.sweptRectangleBatch(x,boxes,shape,a(near));
+    for sweepIndex=1:numel(near)
+        j=near(sweepIndex);
         k=check(j);ends=k:k+1;idx=nodes(ends);
-        [d,g0,g1]=predictiveSafetyGeometry.sweptRectangleDual(x(:,ends),boxes(:,ends),shape);
+        d=swept(sweepIndex);g0=left(:,sweepIndex);g1=right(:,sweepIndex);
         if ~isempty(item.cover) && item.cover.recheckNormals
             [~,fresh]=predictiveSafetyGeometry.rectangleClearance(x(:,ends),item.cover.freshBoxes(:,idx),shape);
             for n=[item.cover.normals(:,idx),fresh(1:2,:)]
@@ -2281,16 +2563,18 @@ function [stages,side,detail]=localSweptStages(item,x,boxes,nodes,gap,shape,cfg,
                 dv=localPlaneGradient(x(:,ends(at)),n,shape);
                 d=orbitBest(j);g0=dv*(at==1);g1=dv*(at==2);
             end
-            for face=1:2
-                [v,dv]=localArcPlaneGap(item,x(:,ends),idx,[idx(2),idx(2)],face,shape);
-                [lower,at]=min(v);
-                if lower>d,d=lower;g0=dv(:,1)*(at==1);g1=dv(:,2)*(at==2);end
+            if sectorGap(j)>d
+                d=sectorGap(j);g0=sectorLeft(:,j);g1=sectorRight(:,j);
             end
         end
-        if ~isempty(obs) && all(isfinite(obs.radius(idx))) && any(obs.relevant(idx))
-            measuredBoxes=localEgoPaddedBoxes(obs.boxes(:,idx),idx,item.egoTube);
+        if ~isempty(obs)
+            sample=idx;
+            if size(obs.boxes,2)==1,sample=ones(size(idx));end
+        end
+        if ~isempty(obs) && sample(end)<=numel(obs.radius) && all(isfinite(obs.radius(sample))) && any(obs.relevant(sample))
+            measuredBoxes=localEgoPaddedBoxes(obs.boxes(:,sample),idx,item.egoTube);
             [measured,m0,m1]=predictiveSafetyGeometry.sweptRectangleDual(x(:,ends),measuredBoxes,shape);
-            measured=measured-max(obs.radius(idx));
+            measured=measured-max(obs.radius(sample));
             if measured>d,d=measured;g0=m0;g1=m1;end
         end
         loss=margin+pad(j)-d;
@@ -2324,40 +2608,81 @@ function [item,matrices]=localEgoForecast(item,states,inputs,kernel)
     if isempty(item.target) || isempty(item.egoTube) || isempty(inputs),return;end
     tube=item.egoTube;G=tube.generator;
     count=size(inputs,2);
-    matrices=full(kernel.stateJacobian(states(:,1:count),inputs,repmat(item.parameters,1,count)));
-    radii=zeros(5,count);translations=cell(1,count);
-    for k=1:count
-        G=matrices(:,6*k-5:6*k)*G;
-        p=min(norm(sum(abs(G(1:2,:)),2)),sum(vecnorm(G(1:2,:))));
-        yaw=min(pi,sum(abs(G(3,:))));
-        chord=2*sin(yaw/2);
-        translations{k}=G(1:2,:);
-        radii(:,k)=[p;tube.arm*chord;sum(abs(G(4,:)))+abs(states(4,k+1))*chord;yaw;sum(abs(G(4,:)))];
+    % World translation and yaw do not drive the body dynamics. Once no
+    % body-velocity generator remains, differentiate the SE(2) action
+    % directly: a yaw perturbation rotates the displacement from that root.
+    integrated=count;
+    if ~any(G(4:6,:),'all')
+        integrated=0;
+    else
+        stop=find(inputs(2,:)<=0 & all(states(4:6,2:end)==0,1),1);
+        if ~isempty(stop),integrated=stop;end
     end
+    generators=zeros(6,size(G,2),count);
+    if integrated>0
+        matrices=full(kernel.stateJacobian(states(:,1:integrated),inputs(:,1:integrated),repmat(item.parameters,1,integrated)));
+        for k=1:integrated
+            G=matrices(:,6*k-5:6*k)*G;
+            generators(:,:,k)=G;
+        end
+    end
+    if integrated<count
+        suffix=integrated+1:count;
+        if any(G(4:6,:),'all')
+            rest=full(kernel.stateJacobian(states(:,suffix),inputs(:,suffix),repmat(item.parameters,1,numel(suffix))));
+            matrices=[matrices,rest];
+            for k=suffix
+                G=matrices(:,6*k-5:6*k)*G;
+                generators(:,:,k)=G;
+            end
+        else
+            displacement=states(1:2,suffix+1)-states(1:2,integrated+1);
+            generators(:,:,suffix)=repmat(G,1,1,numel(suffix));
+            rotation=reshape([-displacement(2,:);displacement(1,:)],2,1,[]);
+            generators(1:2,:,suffix)=G(1:2,:)+rotation.*G(3,:);
+            G=generators(:,:,end);
+            matrices=[]; % Terminal pullbacks request their own active prefix.
+        end
+    end
+    bounds=reshape(sum(abs(generators(1:4,:,:)),2),4,count);
+    xy=generators(1:2,:,:);
+    p=min(hypot(bounds(1,:),bounds(2,:)),reshape(sum(vecnorm(xy,2,1),2),1,count));
+    yaw=min(pi,bounds(3,:));chord=2*sin(yaw/2);speed=bounds(4,:);
     tube.generator=G;
-    tube.position=[tube.position,radii(1,:)];
-    tube.poseDisk=[tube.poseDisk,radii(2,:)];
-    tube.translation=[tube.translation,translations];
-    tube.velocity=[tube.velocity,radii(3,:)];
-    tube.yaw=[tube.yaw,radii(4,:)];tube.speed=[tube.speed,radii(5,:)];
+    translation=localTranslationPages(tube,1:numel(tube.position));
+    tube.position=[tube.position,p];
+    tube.poseDisk=[tube.poseDisk,tube.arm*chord];
+    tube.translation=cat(3,translation,xy);
+    tube.velocity=[tube.velocity,speed+abs(states(4,2:end)).*chord];
+    tube.yaw=[tube.yaw,yaw];tube.speed=[tube.speed,speed];
     item.egoTube=tube;
 end
 
-function boxes=localEgoPaddedBoxes(boxes,nodes,tube)
-    if isempty(tube),return;end
-    for k=1:numel(nodes)
-        j=nodes(k);theta=boxes(3,k);
-        axes=[cos(theta),sin(theta);-sin(theta),cos(theta)];
-        widths=sum(abs(axes*tube.translation{j}),2);
-        boxes(8:9,k)=boxes(8:9,k)+widths+tube.poseDisk(j);
+function G=localTranslationPages(tube,nodes)
+    if ~iscell(tube.translation)
+        G=tube.translation(:,:,nodes);return
     end
+    cells=tube.translation(nodes);
+    if isempty(cells),G=zeros(2,size(tube.generator,2),0);return;end
+    % Earlier saved roots used an empty matrix for the zero translation.
+    empty=cellfun('isempty',cells);
+    if any(empty),cells(empty)={zeros(2,size(tube.generator,2))};end
+    G=cat(3,cells{:});
+end
+
+function boxes=localEgoPaddedBoxes(boxes,nodes,tube)
+    if isempty(tube) || isempty(nodes),return;end
+    c=cos(boxes(3,:));s=sin(boxes(3,:));
+    axes=reshape([c;-s;s;c],2,2,[]);
+    widths=reshape(sum(abs(pagemtimes(axes,localTranslationPages(tube,nodes))),2),2,[]);
+    boxes(8:9,:)=boxes(8:9,:)+widths+tube.poseDisk(nodes);
 end
 
 function planes=localArcPlanes(root,bounds,motion,t,cfg)
     % A forward circular chord points along the bisector of its endpoint
     % courses. Both tangent planes of the resulting sector contain every
     % possible target center, including all shorter arcs up to this time.
-    [~,arc]=predictiveSafetyGeometry.clockBounds(root,bounds,motion,t);
+    [arcLo,arc]=predictiveSafetyGeometry.clockBounds(root,bounds,motion,t);
     turn=max(abs(sin(bounds(:,2))))/root(7)*arc;
     domain=cfg.target.observerDomain;
     if isfield(domain,'yawRateMaximum'),turn=min(turn,domain.yawRateMaximum*t);end
@@ -2376,7 +2701,7 @@ function planes=localArcPlanes(root,bounds,motion,t,cfg)
     % Express a material point in chord coordinates before rotating the
     % entire displacement: R(course+turn/2)*([chord;0]+R(turn/2-beta)*q).
     % This retains the rotation shared by the position and the footprint.
-    [arcLo,arcHi]=predictiveSafetyGeometry.clockBounds(root,bounds,motion,t);
+    arcHi=arc;
     a=turn/2;factor=ones(size(a));short=a>0 & a<=pi;
     factor(short)=sin(a(short))./a(short);factor(a>pi)=-1;
     lower=min(arcLo.*factor,arcHi.*factor);
@@ -2394,12 +2719,20 @@ function planes=localArcPlanes(root,bounds,motion,t,cfg)
     directions=theta+2*pi*(0:31)'/32;
     planes.directions=[cos(directions),sin(directions)];
     span=diff(motion.courseOffsets)/2+a;
-    angles=atan2(Y,X)+theta;radii=hypot(X,Y);
+    % Project each corner over its allowed rotation. If the direction lies
+    % inside the arc its support is the corner radius. Otherwise an endpoint
+    % attains it. Every support uses the same time-dependent aperture.
+    aperture=min(pi,span);co=cos(aperture);si=sin(aperture);
+    axis=2*pi*(0:31)'/32;along=cos(axis);across=sin(axis);
     support=-inf(numel(directions),numel(t));
     for v=1:4
-        delta=angles(v,:)-directions;
-        deviation=abs(atan2(sin(delta),cos(delta)));
-        support=max(support,radii(v,:).*cos(max(0,deviation-span)));
+        projection=along.*X(v,:)+across.*Y(v,:);
+        transverse=across.*X(v,:)-along.*Y(v,:);
+        radius=hypot(X(v,:),Y(v,:));
+        atEndpoint=projection.*co+abs(transverse).*si;
+        inside=projection>=radius.*co;
+        values=atEndpoint+(radius-atEndpoint).*inside;
+        support=max(support,values);
     end
     planes.support=support+128*eps(max(1,norm(root(1:2))+norm(root(8:9))+arcHi));
 
@@ -2412,9 +2745,9 @@ function [gap,gradient]=localArcPlaneGap(item,x,nodes,planeNodes,side,shape)
     gap=sum(n.*(x(1:2,:)-planes.origin+arm),1)-planes.offset(side,planeNodes);
     if ~isempty(item.egoTube)
         gap=gap-item.egoTube.poseDisk(nodes);
-        for k=find(isfinite(gap))
-            gap(k)=gap(k)-sum(abs(n(:,k).'*item.egoTube.translation{nodes(k)}));
-        end
+        G=localTranslationPages(item.egoTube,nodes);
+        widths=pagemtimes(reshape(n,1,2,[]),G);
+        gap=gap-reshape(sum(abs(widths),2),1,[]);
     end
     if nargout>1,gradient=[n;n(2,:).*arm(1,:)-n(1,:).*arm(2,:)];end
 end
@@ -2427,9 +2760,8 @@ function [gaps,normals]=localOrbitGaps(item,x,idx,shape)
         -shape(1)*abs(along)-shape(2)*abs(across)-planes.support(:,idx);
     if ~isempty(item.egoTube)
         gaps=gaps-item.egoTube.poseDisk(idx);
-        for k=1:numel(idx)
-            gaps(:,k)=gaps(:,k)-sum(abs(n*item.egoTube.translation{idx(k)}),2);
-        end
+        widths=pagemtimes(n,localTranslationPages(item.egoTube,idx));
+        gaps=gaps-reshape(sum(abs(widths),2),size(n,1),[]);
     end
     normals=n;
 end
@@ -2470,9 +2802,12 @@ function [gap,gradient]=localCompactNodeGap(item,states,targets,nodes,shape)
     end
     data=item.observedFootprint;
     if isempty(data),return;end
-    use=find(data.relevant(nodes));
+    sample=nodes;
+    if size(data.boxes,2)==1,sample=ones(size(nodes));end
+    available=find(sample<=numel(data.relevant));
+    use=available(data.relevant(sample(available)));
     if isempty(use),return;end
-    indices=nodes(use);boxes=localEgoPaddedBoxes(data.boxes(:,indices),indices,item.egoTube);
+    indices=sample(use);boxes=localEgoPaddedBoxes(data.boxes(:,indices),nodes(use),item.egoTube);
     if nargout>1
         [distance,measurementGradient]=predictiveSafetyGeometry.rectangleClearance(states(:,use),boxes,shape);
     else
@@ -2522,7 +2857,36 @@ function [controls,guideInputs] = localCompactSeed(item,previous,holds,lane,cfg,
             if i<count,x=nonlinearBicycleModel.sample(x,prior,cfg);end
         end
     else
-        fieldInputs=predictiveSafetyGeometry.avoidanceInputs(model,avoidance);
+        fieldInputs=[];
+        if ~isempty(item.cover) && (isfield(lane,'referenceCurve') || all(abs(lane.tangent-lane.tangent(1,:))<1e-12,'all'))
+            if isfield(lane,'referenceCurve'),lengthMeters=lane.referenceCurve.length;
+            else,lengthMeters=sum(lane.segmentLength);end
+            curve=struct('origin',frame(1:2),'heading',frame(3),'curvature',frame(4),'length',lengthMeters);
+            persistent fieldKernel checkedField
+            if isempty(checkedField)
+                checkedField=true;
+                folder=fullfile(fileparts(fileparts(mfilename('fullpath'))),'solver','controller');
+                if isfile(fullfile(folder,['fieldInputsKernelMex.',mexext]))
+                    oldPath=addpath(folder);restorePath=onCleanup(@()path(oldPath));
+                    candidate=@fieldInputsKernelMex;
+                    fieldCfg=predictiveSafetyGeometry.fieldConfiguration(cfg);
+                    len=min(4,avoidance);
+                    reference=predictiveSafetyGeometry.avoidanceInputs(model,len);
+                    try
+                        probe=candidate(x,previous,item.target,curve,item.cover.boxes,item.cover.rangePose,item.cover.centers,len,fieldCfg);
+                        if norm(reference-probe,'fro')<1e-11,fieldKernel=candidate;end
+                    catch
+                        % A binary from another MATLAB release may have a stale interface.
+                        fieldKernel=[];
+                    end
+                end
+            end
+            if ~isempty(fieldKernel)
+                fieldInputs=fieldKernel(x,previous,item.target,curve,item.cover.boxes, ...
+                    item.cover.rangePose,item.cover.centers,avoidance,predictiveSafetyGeometry.fieldConfiguration(cfg));
+            end
+        end
+        if isempty(fieldInputs),fieldInputs=predictiveSafetyGeometry.avoidanceInputs(model,avoidance);end
         % Only the first leg comes from the planner. Trim initializes the
         % remaining actuator variables, which are free in the same NLP.
         inputs=[fieldInputs,repmat(terminalSafeSet.movingControl(cfg),1,count-avoidance)];
@@ -2607,7 +2971,7 @@ function [cache,reusedHolds]=localCompactShiftedCache(prior,hypotheses,condition
     end
 end
 
-function [valid,traces,violation,nodeStates,slacks] = localCompactValidate(controls,hypotheses,previous,kernel,cfg,fine,rollouts,checkBudget)
+function [valid,traces,violation,nodeStates,slacks] = localCompactValidate(controls,hypotheses,previous,kernel,cfg,fine,rollouts,checkBudget,admissibleLoss)
     if nargin<6,fine=false;end
     if nargin<7,rollouts=[];end
     if nargin<8,checkBudget=[];end
@@ -2664,6 +3028,11 @@ function [valid,traces,violation,nodeStates,slacks] = localCompactValidate(contr
             'egoTube',item.egoTube,'targets',q,'remainingParameterCells',remaining,'targetMotionParameters',parameters,'validationSubsteps',kernel.validationSubsteps);
     end
     valid=separated && isfinite(violation) && violation<=cfg.outputFeedback.nlpTolerance;
+    % Admission callers need no terminal rollout after the driving prefix
+    % already fails a hard constraint or exceeds the remaining PCBF budget.
+    if nargin>=9 && (~valid || sum(slacks)>admissibleLoss)
+        valid=false;return
+    end
     if isfinite(violation)
         for s=1:numel(hypotheses)
             if ~isempty(checkBudget),checkBudget();end
@@ -2860,7 +3229,10 @@ function [value,normal,gradient,exitSteps]=localCompactMovingValue(x,target,item
     if parked
         states=repmat(x,1,count+1);
         if ~isempty(item.egoTube)
-            fields={'position','poseDisk','translation','velocity','yaw','speed'};
+            lastPage=localTranslationPages(item.egoTube,numel(item.egoTube.position));
+            prefix=localTranslationPages(item.egoTube,1:numel(item.egoTube.position));
+            item.egoTube.translation=cat(3,prefix,repmat(lastPage,1,1,count));
+            fields={'position','poseDisk','velocity','yaw','speed'};
             for f=1:numel(fields)
                 field=fields{f};values=item.egoTube.(field);
                 item.egoTube.(field)=[values,repmat(values(end),1,count)];

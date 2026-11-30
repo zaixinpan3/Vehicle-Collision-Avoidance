@@ -66,18 +66,25 @@ function varargout = onlineNrmmTrackingRuntime(action, varargin)
     end
 end
 
-function [runtime,output]=localEgoSample(runtime,y,input,member,cfg,knownInitialEgo)
+function [runtime,output]=localEgoSample(runtime,y,input,member,cfg,knownInitialEgo,egoOutputOnly)
 % Update the same GNSS/IMU observer used by the standalone estimator.
     if nargin<6,knownInitialEgo=[];end
+    if nargin<7,egoOutputOnly=false;end
     assert(isempty(knownInitialEgo) || isempty(runtime),'onlineNrmmTrackingRuntime:initialEgoReset', ...
         'An exact ego prior applies only at initialization.');
     bias=member.sensorBias;
     position=y.position-bias(1:2);
     if isempty(runtime)
-        persistent key settings design
+        persistent calibrations designs observerSettings
         calibration={cfg.vehicle,cfg.tire,cfg.model,cfg.roadLoad,cfg.target,cfg.outputFeedback.noiseBounds, ...
             cfg.outputFeedback.sensorPeriod,cfg.collision.encounterRangeMeters};
-        if ~isequaln(key,calibration)
+        % Preparation can cover several vehicle calibrations in one campaign.
+        % Cache only immutable designs. Every encounter initializes fresh state.
+        index=[];
+        for i=1:numel(calibrations)
+            if isequaln(calibrations{i},calibration),index=i;break;end
+        end
+        if isempty(index)
             integration=estimatorConfigurationFromController(estimatorControllerIntegrationConfig(),cfg);
             settings=integration.observer;
             settings.runtime.samplePeriod=cfg.outputFeedback.sensorPeriod;
@@ -87,7 +94,12 @@ function [runtime,output]=localEgoSample(runtime,y,input,member,cfg,knownInitial
             settings.measurement.gyroscope.noiseMaximum=bounds(3);
             settings.measurement.radar.noiseMaximum=bounds(4);
             design=synthesizeNrmmObserverGains(settings);
-            key=calibration;
+            calibrations{end+1}=calibration;
+            designs{end+1}=design;
+            observerSettings{end+1}=settings;
+        else
+            design=designs{index};
+            settings=observerSettings{index};
         end
         options=struct('initialTime',y.time,'egoInitialPosition',position, ...
             'egoInitialYaw',member.ego(3),'egoInitialBodyVelocity',member.ego(4:5), ...
@@ -181,7 +193,7 @@ function [runtime,output]=localEgoSample(runtime,y,input,member,cfg,knownInitial
         runtime.positionErrorBound=bound;
     end
     runtime.positionErrorBound.holdBounds=limits;
-    [runtime,output]=localStep(runtime,frame,true,knownInitialEgo);
+    [runtime,output]=localStep(runtime,frame,true,knownInitialEgo,egoOutputOnly);
     if isfield(runtime,'straightHeading')
         noise=cfg.outputFeedback.noiseBounds;
         assert(abs(frame.yawRateMeasured)<=noise(3)+1e-9 && (input(1)~=0 || abs(frame.lateralAcceleration)<=noise(2)+1e-9), ...
@@ -947,9 +959,10 @@ function settings = localIntegrationSettings(samplePeriod,requestedStep,design)
         'scope',"Necessary nominal sampling check and gain-aware RK4 resolution; no nonlinear digital certificate");
 end
 
-function [runtime, output] = localStep(runtime, frame, publishCurrent, knownInitialEgo)
+function [runtime, output] = localStep(runtime, frame, publishCurrent, knownInitialEgo, egoOutputOnly)
     if nargin<3,publishCurrent = false;end
     if nargin<4,knownInitialEgo=[];end
+    if nargin<5,egoOutputOnly=false;end
     observerInput = localSynchronizedInput(frame, runtime, knownInitialEgo);
 
     runtime.positionVelocity=observerInput.positionVelocity;
@@ -971,28 +984,51 @@ function [runtime, output] = localStep(runtime, frame, publishCurrent, knownInit
             outputRuntime.positionErrorBound.yaw=0;
             outputRuntime.positionErrorBound.orientationSet=nrmmSet.yaw("initialize",runtime.straightHeading,0);
         end
-        output = localOutput(outputRuntime,observerInput);
+        if egoOutputOnly
+            % The PCBF consumes this ego generator directly. Its target
+            % observer receives radar separately and never reads the auxiliary
+            % target state of this GNSS/IMU observer.
+            output=struct('stateTime',outputRuntime.currentTime,'egoPositionInertial',outputRuntime.positionEstimate, ...
+                'egoBodyVelocity',outputRuntime.bodyVelocityEstimate,'egoYaw',outputRuntime.yawEstimate, ...
+                'egoYawRate',observerInput.yawRate,'targetEstimate',[], ...
+                'egoInertialVelocitySet',struct('orientation',outputRuntime.positionErrorBound.orientationSet));
+            output=nrmmControllerErrorBounds("publish",output,outputRuntime.positionErrorBound,observerInput,outputRuntime.observerDesign);
+        else
+            output = localOutput(outputRuntime,observerInput);
+        end
     end
     runtime.positionVelocity=nrmmObserverVectorField("positionVelocity", "predict",runtime.positionVelocity, ...
         observerInput.bodyAcceleration,runtime.yawEstimate,runtime.positionErrorBound.yaw, ...
         runtime.observerDesign,runtime.positionErrorBound.holdBounds);
     [state, intervalAudit, runtime.positionErrorBound] = localRungeKuttaInterval( ...
-        localPackState(runtime), observerInput, runtime);
+        localPackState(runtime), observerInput, runtime, ~egoOutputOnly);
     [runtime.bodyVelocityEstimate, ...
         runtime.positionEstimate, runtime.gnssPositionPredictor, ...
         runtime.targetState, runtime.targetOutputPredictor, runtime.yawEstimate] = ...
         localUnpackState(state);
-    runtime.targetCertifiedSpeedDomainValid = ...
-        runtime.targetCertifiedSpeedDomainValid ...
-        && intervalAudit.speedValid;
-    runtime.minimumReconstructedTargetSpeed = min( ...
-        runtime.minimumReconstructedTargetSpeed, ...
-        intervalAudit.minimumTargetSpeed);
-    runtime.lastIntervalTargetCertifiedSpeedDomainValid = ...
-        intervalAudit.speedValid;
-    runtime.estimatedDomainAudit = localMergeDomainAudits( ...
-        runtime.estimatedDomainAudit, intervalAudit);
-    runtime.lastIntervalDomainAudit = intervalAudit;
+    if egoOutputOnly
+        % The separate, unmeasured auxiliary target has no role in the
+        % active target observer. Mark its optional sampled audit unavailable.
+        runtime.estimatedDomainAudit.estimatedStateChecked=false;
+        runtime.estimatedDomainAudit.valid=false;
+        runtime.estimatedDomainAudit.speedValid=false;
+        runtime.lastIntervalDomainAudit=runtime.estimatedDomainAudit;
+        runtime.minimumReconstructedTargetSpeed=NaN;
+        runtime.targetCertifiedSpeedDomainValid=false;
+        runtime.lastIntervalTargetCertifiedSpeedDomainValid=false;
+    else
+        runtime.targetCertifiedSpeedDomainValid = ...
+            runtime.targetCertifiedSpeedDomainValid ...
+            && intervalAudit.speedValid;
+        runtime.minimumReconstructedTargetSpeed = min( ...
+            runtime.minimumReconstructedTargetSpeed, ...
+            intervalAudit.minimumTargetSpeed);
+        runtime.lastIntervalTargetCertifiedSpeedDomainValid = ...
+            intervalAudit.speedValid;
+        runtime.estimatedDomainAudit = localMergeDomainAudits( ...
+            runtime.estimatedDomainAudit, intervalAudit);
+        runtime.lastIntervalDomainAudit = intervalAudit;
+    end
     runtime.currentTime = observerInput.time+runtime.samplePeriod;
     runtime.positionErrorBound.time = runtime.currentTime;
     runtime = localRecordMeasurementTimes(runtime, observerInput);
@@ -1017,10 +1053,12 @@ function output = localCurrentOutput(runtime, frame)
 end
 
 function [nextState, intervalAudit, positionErrorBound] = localRungeKuttaInterval( ...
-        state, observerInput, runtime)
+        state, observerInput, runtime, auditRequested)
     nextState = state;
-    intervalAudit = localOperatingDomainAudit( ...
-        nextState, runtime, "interval-start", observerInput);
+    intervalAudit = [];
+    if auditRequested
+        intervalAudit=localOperatingDomainAudit(nextState,runtime,"interval-start",observerInput);
+    end
     step = runtime.integrationStep;
     positionErrorBound = runtime.positionErrorBound;
     design = runtime.observerDesign;
@@ -1059,12 +1097,14 @@ function [nextState, intervalAudit, positionErrorBound] = localRungeKuttaInterva
             observerInput,localBoundState(previousState), ...
             localBoundState(nextState), ...
             localBoundState(first),step);
-        substepAudit = localOperatingDomainAudit( ...
-            nextState, runtime, ...
-            "substep-" + string(substepIdx) + "-accepted", ...
-            observerInput);
-        intervalAudit = localMergeDomainAudits( ...
-            intervalAudit, substepAudit);
+        if auditRequested
+            substepAudit = localOperatingDomainAudit( ...
+                nextState, runtime, ...
+                "substep-" + string(substepIdx) + "-accepted", ...
+                observerInput);
+            intervalAudit = localMergeDomainAudits( ...
+                intervalAudit, substepAudit);
+        end
     end
 end
 

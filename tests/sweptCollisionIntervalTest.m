@@ -7,6 +7,19 @@ classdef sweptCollisionIntervalTest < matlab.unittest.TestCase
         end
     end
     methods (Test)
+        function batchedSweepsPreserveDistanceAndBothPoseDerivatives(testCase)
+            shape=[2.4;.9;.2;-.1];
+            x=[0,1,3,4;0,.3,.5,.6;.1,-.3,.2,.4];
+            q=zeros(11,4);q(1:3,:)=[-2,4,9,11;-1,.3,2,1;-.2,.1,.4,-.3];
+            q(8:11,:)=repmat(shape,1,4);
+            order=[3,1,2,1];
+            [gap,left,right]=predictiveSafetyGeometry.sweptRectangleBatch(x,q,shape,order);
+            for j=1:numel(order)
+                cols=order(j)+(0:1);
+                [d,g0,g1]=predictiveSafetyGeometry.sweptRectangleDual(x(:,cols),q(:,cols),shape);
+                testCase.verifyEqual([gap(j);left(:,j);right(:,j)],[d;g0;g1],AbsTol=1e-10);
+            end
+        end
         function sweptDualFindsOverlapAndGivesAnEndpointGradient(testCase)
             shape=[.2;.1;.025;-.01];target=repmat([0;0;.17;0;0;0;1.6;.15;.09;.02;-.01],1,2);
             x=[-1,1;.03,-.02;-.2,.4];d=predictiveSafetyGeometry.sweptRectangleDual(x,target,shape);

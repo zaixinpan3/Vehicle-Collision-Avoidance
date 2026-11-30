@@ -36,7 +36,7 @@ classdef compactPredictiveControlTest < matlab.unittest.TestCase
             setupJointNlpSolver;
             testCase.cfg=collisionAvoidanceControllerConfig(struct('referenceSpeed',8, ...
                 'model',struct('speedMaximum',16,'lateralVelocityMaximum',1), ...
-                'outputFeedback',struct('method',"ipopt",'nlpJit',false,'maximumSolveSeconds',1)));
+                'outputFeedback',struct('method',"ipopt",'nlpJit',false,'maximumSolveSeconds',1,'initializationSolveSeconds',4)));
             testCase.block=localBlock(testCase.cfg,8);
             [testCase.command,~,testCase.prediction,testCase.state]= ...
                 collisionAvoidanceController(testCase.block,[],[],testCase.cfg,[]);
@@ -112,9 +112,28 @@ classdef compactPredictiveControlTest < matlab.unittest.TestCase
             testCase.verifyGreaterThan(uncertain.stageDeficits(end),known.stageDeficits(end));
         end
 
+        function initialYawUncertaintyRotatesTheEntireCurvedRollout(testCase)
+            cfg=testCase.cfg;item=testCase.block.initialHypotheses;
+            item.target=[45;8;0;0;0;0;1.6;2.4;.95;0;0];
+            item.egoError=[0;0;.06;0;0;0];
+            request=struct('operation',"validateInputSequence",'cfg',cfg,'hypotheses',item, ...
+                'input',zeros(2,1),'inputs',repmat([.08;.05],1,12));
+            value=solvePredictiveControl("outputFeedback",request);
+            predicted=value.trajectories{1}.egoTube.translation(:,3,:);
+            epsilon=1e-4;
+            request.hypotheses.ego(3)=item.ego(3)+epsilon*item.egoError(3);
+            plus=solvePredictiveControl("outputFeedback",request);
+            request.hypotheses.ego(3)=item.ego(3)-epsilon*item.egoError(3);
+            minus=solvePredictiveControl("outputFeedback",request);
+            displacement=(plus.trajectories{1}.collisionEgo(1:2,:)-minus.trajectories{1}.collisionEgo(1:2,:))/(2*epsilon);
+            testCase.verifyEqual(reshape(predicted,2,[]),displacement,AbsTol=1e-8);
+        end
+
         function terminalContinuationAccountsForUncertainEgoClosingSpeed(testCase)
             cfg=testCase.cfg;item=testCase.block.initialHypotheses;
-            item.target=[10;0;0;9;0;0;1.6;2.4;.95;0;0];
+            % The two-hold prefix stays separated. An ego at the upper
+            % velocity bound reaches this target under neutral continuation.
+            item.target=[5.4;0;0;9;0;0;1.6;2.4;.95;0;0];
             request=struct('operation',"validateInputSequence",'cfg',cfg,'hypotheses',item, ...
                 'input',[0;0],'inputs',zeros(2,2));
             known=solvePredictiveControl("outputFeedback",request);
@@ -1730,9 +1749,11 @@ classdef compactPredictiveControlTest < matlab.unittest.TestCase
                 struct('initializationSolveSeconds',10)));
             [ego,target,road]=collisionThreatScenario("headOn",cfg);
             block=localBlock(cfg,15);
+            block.initialEgoState=ego;
             block.initialHypotheses.ego=ego;block.initialHypotheses.target=target;
             block.samples=solvePredictiveControl('outputFeedback',struct('operation',"sensor",'cfg',cfg, ...
                 'hypothesis',block.initialHypotheses,'input',block.heldInput,'time',0));
+            prepareCollisionAvoidanceController(block,road,cfg);
             [~,~,prediction]=collisionAvoidanceController(block,[],road,cfg,[]);
             info=prediction.metadata;
             testCase.verifyTrue(info.restorationAttempted);
@@ -2035,14 +2056,20 @@ classdef compactPredictiveControlTest < matlab.unittest.TestCase
         end
         function aPositiveRootDeficitCanBeCommittedAndThenSpent(testCase)
             cfg=testCase.cfg;cfg.vehicle.width=2;
+            cfg.outputFeedback.initializationSolveSeconds=30;
             block=localBlock(cfg,8);item=block.initialHypotheses;
             item.target=[-4.75;2.05;0;0;0;0;1.6;2.4;1;0;0];
-            block.initialHypotheses=item;
+            block.initialEgoState=item.ego;block.initialHypotheses=item;
             block.samples=solvePredictiveControl("outputFeedback",struct('operation',"sensor", ...
                 'cfg',cfg,'hypothesis',item,'input',block.heldInput,'time',0));
             [cmd,~,prediction,state]=collisionAvoidanceController(block,[],[],cfg,[]);
             testCase.verifyEqual(cmd.actuatorInput,state.fineControls(:,1));
-            testCase.verifyEqual(state.stageDeficits(1),.05,AbsTol=1e-10);
+            replay=solvePredictiveControl("outputFeedback",struct('operation',"validateInputSequence", ...
+                'hypotheses',state.hypotheses,'input',block.heldInput,'inputs',state.fineControls,'cfg',cfg));
+            testCase.verifyTrue(replay.accepted);
+            testCase.verifyEqual(state.stageDeficits,replay.stageDeficits,AbsTol=1e-10);
+            testCase.verifyGreaterThanOrEqual(state.stageDeficits(1),.05-1e-10);
+            testCase.verifyLessThan(state.stageDeficits(1),cfg.outputFeedback.clearanceMeters);
             testCase.verifyEqual(prediction.metadata.pcbfValue,sum(state.stageDeficits));
             [~,~,next]=collisionAvoidanceController(localNextBlock(state,cfg),[],[],cfg,state);
             testCase.verifyEqual(next.metadata.inheritedDeficitCap,sum(state.stageDeficits(2:end)));

@@ -34,6 +34,23 @@ classdef ordinaryDistanceDualTest < matlab.unittest.TestCase
             testCase.verifyEqual(gradient(3),(f(x+dx)-f(x-dx))/(2e-6),AbsTol=1e-8);
         end
 
+        function batchedTranslationProjectsTheSameJointGenerators(testCase)
+            shape=[2.4;.95;.2;-.1];
+            q=repmat([0;0;.3;0;0;0;1.6;shape],1,3);
+            x=[8,6,4;7,-3,2;.27,-.2,1.1];
+            n=[3,1,-2;4,-2,0];nodes=[3,1,3];
+            pages=reshape(sin(1:18),2,3,3);
+            tube=struct('translation',pages,'poseDisk',[.1,.2,.3]);
+            [gap,gradient]=predictiveSafetyGeometry.jointWitnessGap(x,q,q,shape,n,tube,nodes);
+            for k=1:numel(nodes)
+                normal=n(:,k)/norm(n(:,k));
+                [base,poseGradient]=predictiveSafetyGeometry.jointWitnessGap(x(:,k),q(:,k),q(:,k),shape,normal,[],1);
+                width=sum(abs(normal.'*pages(:,:,nodes(k))));
+                testCase.verifyEqual(gap(k),base-width-tube.poseDisk(nodes(k)),AbsTol=1e-12);
+                testCase.verifyEqual(gradient(:,k),poseGradient,AbsTol=1e-12);
+            end
+        end
+
         function foldedCongruentRectanglesAgreeWithTheGeneralSignedDual(testCase)
             half=[2.4;.95];shape=[half;0;0];positions=[-7,-2.5,.25,0,3,5.8;3,2,-.3,0,-2,-4];
             for angle=[-pi/2,-.3,0,.41,pi/2,pi]

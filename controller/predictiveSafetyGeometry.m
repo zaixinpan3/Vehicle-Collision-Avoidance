@@ -104,6 +104,15 @@ classdef predictiveSafetyGeometry
             [~,guide]=predictiveSafetyGeometry.avoidanceInputs(model,count,holds);
         end
 
+        function c=fieldConfiguration(cfg)
+            c=struct('solver',cfg.solver,'referenceSpeed',cfg.referenceSpeed,'controller',cfg.controller, ...
+                'model',cfg.model,'vehicle',cfg.vehicle,'collision',cfg.collision,'planner',cfg.planner, ...
+                'actuation',cfg.actuation,'roadLoad',cfg.roadLoad,'tire',cfg.tire, ...
+                'nominalClf',cfg.nominalClf,'nonlinear',cfg.nonlinear, ...
+                'outputFeedback',struct('steeringMaximum',cfg.outputFeedback.steeringMaximum, ...
+                'clearanceMeters',cfg.outputFeedback.clearanceMeters));
+        end
+
         function [inputs,guide] = avoidanceInputs(model,count,holds)
             % The field supplies the held controls for one initialization.
             % Request the second output to inspect the field trajectory.
@@ -631,8 +640,13 @@ classdef predictiveSafetyGeometry
             gap=ego-support;
             if ~isempty(tube)
                 gap=gap-tube.poseDisk(nodes);
-                for k=1:numel(nodes)
-                    gap(k)=gap(k)-sum(abs(n(:,k).'*tube.translation{nodes(k)}));
+                if iscell(tube.translation)
+                    for k=1:numel(nodes)
+                        gap(k)=gap(k)-sum(abs(n(:,k).'*tube.translation{nodes(k)}));
+                    end
+                else
+                    support=pagemtimes(reshape(n,1,2,[]),tube.translation(:,:,nodes));
+                    gap=gap-reshape(sum(abs(support),2),1,[]);
                 end
             end
             function value=upper(q)
@@ -1150,6 +1164,19 @@ classdef predictiveSafetyGeometry
             rows=[rows+correction;rows-correction];bounds=[bounds;bounds];
         end
 
+        function [gap,left,right]=sweptRectangleBatch(x,q,shape,indices)
+            kernel=localSweptKernel();
+            if ~isempty(kernel)
+                [gap,left,right]=kernel(x(1:3,:),q,shape,indices);
+                return
+            end
+            gap=zeros(size(indices));left=zeros(3,numel(indices));right=left;
+            for j=1:numel(indices)
+                cols=indices(j)+(0:1);
+                [gap(j),left(:,j),right(:,j)]=predictiveSafetyGeometry.sweptRectangleDual(x(:,cols),q(:,cols),shape);
+            end
+        end
+
         function [gap,left,right]=sweptRectangleDual(x,q,shape)
             % Signed distance from zero to the convex hull of the two relative
             % footprint sets. Each of its vertices is a material corner pair.
@@ -1410,6 +1437,33 @@ function [best,compatible]=localAccelerationProjection(preferred,normal,lower)
         if individual && deficit<leastDeficit,leastDeficit=deficit;least=candidate;end
         if deficit<=1e-8 && cost<bestCost,best=candidate;bestCost=cost;end
     end
+end
+
+function kernel=localSweptKernel()
+    persistent handle checked
+    if isempty(checked)
+        checked=true;
+        folder=fullfile(fileparts(fileparts(mfilename('fullpath'))),'solver','controller');
+        if isfile(fullfile(folder,['sweptBatchKernelMex.',mexext]))
+            previous=addpath(folder);cleanup=onCleanup(@()path(previous));
+            candidate=@sweptBatchKernelMex;
+            shape=[2.4;.95;.3;-.1];x=[0,1,4;0,.2,.3;.2,-.3,.1];
+            q=zeros(11,3);q(1:3,:)=[-2,4,9;-1,.3,2;-.2,.1,.4];q(8:11,:)=repmat(shape,1,3);
+            try
+                [gap,left,right]=candidate(x,q,shape,1:2);
+                for j=1:2
+                    cols=j+(0:1);
+                    [d,g0,g1]=predictiveSafetyGeometry.sweptRectangleDual(x(:,cols),q(:,cols),shape);
+                    residual=[gap(j)-d;left(:,j)-g0;right(:,j)-g1];
+                    if any(~isfinite(residual)) || max(abs(residual))>1e-10,kernel=[];return;end
+                end
+                handle=candidate;
+            catch
+                % Keep the scalar evaluation when the binary is incompatible.
+            end
+        end
+    end
+    kernel=handle;
 end
 
 function kernel=localClearanceKernel()

@@ -56,15 +56,15 @@ slack equals its positive clearance deficit after algebraic elimination.
 `nlpCompilerOptimization` selects levels 0--3. `nlpJit=false` permits execution
 without a C compiler. Record these choices when comparing timings.
 Compilation and virtual startup warmup are reported separately. The driver
-warms initialization and continuation with four discarded virtual holds; no
-warmup command is applied to the recorded plant.
+warms initialization and continuation using private stopped and moving targets
+before initializing the recorded plant.
 
 `solverTiming` measures accepted NLP solves, including all solve attempts in
 an accepted call. `timing` measures full controller calls, including rejected
 calls. Both exclude startup warmup and offline plant simulation. Full-call
-measurements include inference, preparation, solve and acceptance. The 100 ms
-mean-solve target is distinct from the configured 50 ms control period and
-from a worst-case deadline. The solver wall-time limit is not a hard interrupt.
+measurements include inference, preparation, solve and acceptance. The acceptance target is a maximum of
+100 ms per complete call. The driver also counts misses of the 50 ms control
+period. The solver checks its time limit at interruptible points.
 Simulation does not inject computation delay into the plant.
 The compact controller uses `initializationSolveSeconds` for startup and
 encounter admission and `maximumSolveSeconds` for continuation.

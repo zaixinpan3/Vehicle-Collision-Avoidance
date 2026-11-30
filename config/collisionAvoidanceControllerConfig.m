@@ -3,6 +3,11 @@ function cfg = collisionAvoidanceControllerConfig(userCfg)
 % Unknown fields are rejected so retired algorithm settings cannot silently
 % change the interpretation of a controller run.
     if nargin<1,userCfg=[];end
+    persistent validated
+    if ~isempty(validated) && isequaln(userCfg,validated)
+        cfg=validated;
+        return
+    end
     cfg=localDefaults();
     if ~isempty(userCfg)
         if ~isstruct(userCfg) || ~isscalar(userCfg)
@@ -17,6 +22,7 @@ function cfg = collisionAvoidanceControllerConfig(userCfg)
     end
     cfg.actuation.brakingRatioMinimum=double(cfg.actuation.brakingRatioMinimum);
     cfg.actuation.brakingRatioMaximum=double(cfg.actuation.brakingRatioMaximum);
+    validated=cfg;
 end
 
 function cfg=localDefaults()
@@ -36,7 +42,7 @@ function cfg=localDefaults()
         'previewSettlingSeconds',.5,'horizonResolutionSeconds',1, ...
         'clearanceMeters',.1,'steeringMaximum',deg2rad(35),'steeringRateMaximum',Inf, ...
         'maximumHypotheses',64, ...
-        'maximumSolveSeconds',1,'initializationSolveSeconds',4, ...
+        'maximumSolveSeconds',.1,'initializationSolveSeconds',.1, ...
         'controlNodes',24,'nearControlNodes',4, ...
         'validationSubsteps',4); % Base integration intervals per hold; collisions use control boundaries.
     % Compact maximumSolveSeconds covers the whole warmed controller call.
