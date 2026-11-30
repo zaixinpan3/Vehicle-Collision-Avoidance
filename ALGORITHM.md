@@ -246,40 +246,55 @@ $$
 $$
 For $z\in K_f$ and $s,h\ge0$, the suffix remains admissible and $g(\Phi_h^{u_f}(\Phi_s^{u_f}(z)))=g(\Phi_{s+h}^{u_f}(z))\ge d_*$. Hence $\Phi_s^{u_f}(K_f)\subseteq K_f$. Every nonempty information set contained in $K_f$ has this common continuation.
 
-**A terminal component with interior.** Consider the common neutral input $u_f=0$. For the terminal handoff use the coasting model on $0<v_x\le v_\ell$,
+**Terminal dissipation under neutral input.** Put $x=(v_y,r)^\top$, $D=\operatorname{diag}(m,I_z)$, $d=\sqrt{I_z/m}$ and $y=\sqrt{x^\top D x/m}$. Then $E=my^2/2$ is the lateral and yaw kinetic energy. With $u_f=0$, the wheel lateral velocities are $w_i=b_i^\top x$ with $b_{\rm front}=(1,l_f)^\top$ and $b_{\rm rear}=(1,-l_r)^\top$. Multiplying the two Fiala equations by $v_y$ and $r$ gives
 $$
- \dot v_x=-b(v_x)+v_y r,\qquad \dot v_y=-v_y/\tau,\qquad \dot r=-r/\tau .
+ \dot E=\sum_i w_i F_{yi}-m v_x v_y r .
 $$
-Here $\tau>0$, $b=F_d/m$ is the road-load deceleration, and pose follows the same rigid-body kinematics. Assume compatible actuation and that this terminal model applies on the handoff domain. The moving observer is required only on its own stated domain. Suppose $0\le b(v)\le\ell v$ there with $\ell<2/\tau$. Define
+The last term can have either sign. To bound it, fix a terminal region $0<v_x\le V_+$, $y\le Y$ with $Y>0$. Let $C_i$ and $D_i$ denote cornering stiffness and neutral lateral force capacity. At slip magnitude $s=|w_i|/v_x$ the modified Fiala force opposes $w_i$ with magnitude
 $$
- S=v_x+\tfrac{\tau}{2}|v_y r|,\qquad Q_f=v_x-\frac{|v_y r|}{2/\tau-\ell}.
+ f_i(s)=D_i\left[1-\big(1-\min\{C_i s/(3D_i),1\}\big)^3\right].
 $$
-Since $|v_y r|$ decays at rate $2/\tau$, $\dot S\le0$ and $\dot Q_f\ge-\ell Q_f$. Hence $S\le v_\ell$ and $Q_f>0$ keep the coast in $0<v_x\le v_\ell$ at every finite time. Lateral speed and yaw-rate caps persist by exponential decay. If a body-sideslip limit $|v_y|\le k v_x$ is required, $|v_y|\le k Q_f$ suffices and persists when $\ell\le1/\tau$.
+This function is increasing up to saturation and concave with $f_i(0)=0$. Thus $f_i(s)/s$ is nonincreasing. With $l_i$ the respective axle distance, put $p_i=Y\sqrt{1+l_i^2/d^2}$ and $k_i=f_i(p_i/V_+)/p_i$. Since $|w_i|\le p_i$, one has $w_iF_{yi}\le-k_iw_i^2$, including at saturation. Consequently $\dot E\le-x^\top A(v_x)x$ with
+$$
+ A(v)=\sum_i k_i b_i b_i^\top+
+          \tfrac12 m v\begin{bmatrix}0&1\\1&0\end{bmatrix}.
+$$
+It suffices to check $A(0),A(V_+)\succeq\lambda D$ for some $\lambda>0$, since $A$ is affine in $v$. The endpoint $v=0$ only evaluates the affine matrix bound. They give $\dot E\le-2\lambda E$ wherever the rolling field applies. In the declared low-speed extension neutral input gives $\dot x=-x/\tau$. When $\lambda\le1/\tau$, the same inequality holds for that field and its convex blend with the rolling field because $\dot E$ is linear in $\dot x$. The extension is a separate physical modeling choice. A parameter family requires the inequalities uniformly for its members.
 
-The angle $\psi_\infty=\psi_E+\tau r$ is constant because $\dot\psi_E=r$. Set $n=Je(\psi_\infty)$ and let $I_E=[l_E,u_E]$ be the projection of the current ego rectangle on $n$. For any ego material point $x=p_E+R(\psi_E)c$, with $a=\max_{c\in B_E}\|c\|$ measured from the dynamics reference point,
+The speed region itself admits a finite invariance test. Across the neutral fields $\dot v_x=-b(v_x)+v_y r$, where $b=F_d/m$. Bound $0\le b(v)\le\ell v$ on $[0,V_+]$ with $\ell<2\lambda$. Since $|v_y r|\le c y^2$, $c=1/(2d)$, define
 $$
- |n^\top\dot x|\le |v_y|+(v_\ell\tau+a)|r| .
+ S=v_x+\frac{cy^2}{2\lambda},\qquad Q=v_x-\frac{cy^2}{2\lambda-\ell}.
 $$
-Indeed the longitudinal component contributes at most $v_x|\sin(\tau r)|$, and rotation contributes at most $a|r|$. The remaining integral of the right-hand side is exactly
-$$
- W=\tau|v_y|+\tau(v_\ell\tau+a)|r|.
-$$
-Thus $u_E+W$ cannot increase and $l_E-W$ cannot decrease. The expanded interval $[l_E-W,u_E+W]$ contains all future ego projections and is nested along the coast.
+Substitution gives $\dot S\le0$, $\dot Q\ge-\ell Q$ and $y(h)\le y(0)e^{-\lambda h}$. Thus $S\le V_+$, $Q>0$, $y\le Y$ keep the motion in the region at every finite time. A sideslip bound $|v_y|\le k v_x$ is preserved by $y\le kQ$ if $\lambda\ge\ell$. Other actuator and physical limits must admit this continuation. If the physical model ends at a positive speed floor, the infinite continuation requires an admissible model below it.
 
-Let $I_T=[l_T',u_T']$ be the interval of all future target projections on the same fixed $n$. For a stopped target it is the footprint projection. For a straight moving target add the projected remaining path segment or ray to that projection. Its remaining length is $V^2/(-2A)$ for $A<0$ and unbounded otherwise. For $\kappa\ne0$ each vertex $c_j$ follows
+**Separation without forecasting the limiting heading.** Work with a continuous lift of $\psi_E$. Since $|r|\le y/d$, the interval
+$$
+ I=[\psi_E-\Gamma,\psi_E+\Gamma],\qquad \Gamma=y/(d\lambda)
+$$
+is nested along the coast since $|\dot\psi_E|\le-\dot\Gamma$ almost everywhere. Its limit is the single heading $\Psi_\infty=\psi_E+\int_0^\infty r(s)\,ds$, with $\Psi_\infty(\Phi_h^{u_f}(z))=\Psi_\infty(z)$ by additivity of the yaw integral. Take $\Gamma<\pi/2$. For any $\phi\in I$ and $n=\pm Je(\phi)$, the instantaneous projected speed of an ego material point $p$ satisfies
+$$
+ |n^\top\dot p|\le V_+\Gamma+|v_y|+a|r|\le K y,
+ \qquad W=K y/\lambda ,
+$$
+where $a$ is the largest vertex radius and $K=V_+/(d\lambda)+\sqrt{1+a^2/d^2}$. Here $V_+\Gamma$ bounds the longitudinal projection and Cauchy--Schwarz gives the second term of $K$. Since $-\dot W\ge Ky$, the loss of projected clearance over $[0,h]$ is at most $W(0)-W(h)$ for every fixed $\phi\in I(h)$, since nesting makes the speed bound valid throughout.
+
+Write $u_E(n)$ for the current upper ego footprint projection. Let $I_T=[l_T',u_T']$ be the interval of all future target projections on a fixed unit $n$. For a stopped target it is the footprint projection. For a straight moving target add the projected remaining path segment or ray to that projection. Its remaining length is $V^2/(-2A)$ for $A<0$ and unbounded otherwise. For $\kappa\ne0$ each vertex $c_j$ follows
 $$
  x_j(s)=O+R(\psi_T+\kappa s)\big(c_j-Je(\beta)/\kappa\big),
  \qquad O=p_T+Je(\gamma)/\kappa .
 $$
 On a finite arc the extremes of $n^\top x_j$ occur at endpoints or at alignment of the rotating radius with $\pm n$. On a full turn they are $n^\top O\pm\|c_j-Je(\beta)/\kappa\|$. Taking the extrema over four vertices gives $I_T$, which shrinks by restriction of the future.
 
-On the admissible coasting domain define
+For any unit $n$ let $q_z(n)=l_T'(n)-u_E(n)$, the lower endpoint of the future target projection minus the upper endpoint of the current ego projection. Write $n_\pm=Je(\psi_E\pm\Gamma)$. The terminal condition is
 $$
- F(z)=\max\{l_T'-u_E,\ l_E-u_T'\}-W-d_* .
+ F(z)=\max_{\sigma\in\{-1,1\}}
+       \min_{j\in\{-,+\}}q_z(\sigma n_j)-W-d_*\ge0 .
 $$
-Both projected envelopes are nested. Consequently $F$ is nondecreasing and $F\ge0$ guarantees rectangle clearance at least $d_*$. This proves positive invariance of $K_0=\{S\le v_\ell,\ Q_f>0,\ F\ge0\}$ with the stated handoff conditions. The straight rolling case has $W=0$.
+Only the two endpoint directions are needed for each common sign. Every intervening unit normal is a nonnegative combination of the endpoint normals with coefficient sum at least one. Hence a positive lower bound on both endpoint projections of every relative material-point difference holds throughout the sector. For $\Gamma=0$ the two normals coincide.
 
-The component has interior in the vehicle motion coordinates. For example, take $0<v_x<v_\ell$, a braking target with $V>0$, and enough lateral separation that $F>0$. The finite-arc extrema are continuous in the initial state, including at zero curvature by the arc-length flow. All three strict inequalities persist in a neighborhood with nonzero $v_y$ and $r$ of either sign. Small terminal uncertainty sets can therefore fit inside $K_0$. An admissible finite prefix reaching it with clearance at least $d_*$ gives membership in $K_f$ by concatenation. A uniform strict prefix margin and an endpoint in the interior persist for nearby initial states by continuous dependence. In particular, a faster straight neutral coast with zero lateral slip preserves its lateral footprint. If its original lateral separation certificate holds and the passive load is strictly positive on the compact speed interval down to $v_\ell$, it reaches the coasting component in finite time. Reachability from a specified initial information set still requires a feasible common input.
+To prove invariance, keep a sign witnessing $F(z(0))\ge0$. Each endpoint of $I(h)$ belonged to the original sector. Along that fixed direction the target's remaining projection can only shrink, and the ego advances by at most $W(0)-W(h)$. Therefore $F(z(h))\ge F(z(0))$. This proves terminal membership on the invariant speed region. Strict inequalities give interior, for instance for a braking target sufficiently far to one side of a nearly straight ego vehicle. The finite-arc extrema vary continuously there. Information sets must fit within the certified domain, and reachability from a particular encounter remains a separate feasibility condition.
+
+On a coast confined to the pure relaxation field, $\psi_E+\tau r$ is the exact limiting heading. The same projection proof then uses this single heading and the sharper allowance $\tau|v_y|+\tau(V_+\tau+a)|r|$ from direct integration. A pose-preserving transition to absorbing ego rest also preserves separation because the footprint is then fixed and any separating witness against the remaining target sweep remains valid.
 
 ## 5. Predictive barrier
 
