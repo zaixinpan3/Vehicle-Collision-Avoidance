@@ -483,37 +483,36 @@ The latter follows from restricting the propagated prior.
 
 \section{Controller Design}\label{sec:control}
 \subsection{Robust Rectangle Clearance}\label{subsec:robust}
-For one member $z\in\Theta_t$ and a future input $\vct u$, evaluate the
-two footprints at the same time $t+h$. Let $B_0=[-L,L]\times[-W,W]$
-be the centered rectangle and $B_i=\vct o_i+B_0$ the footprint about
-vehicle $i$'s reference point. The displacement between centers in ego
-axes is $\vct c=\vct\rho+\mtx Q\vct o_T-\vct o_E$ by \eqref{eq:relativepose}.
-Since $-B_0=B_0$, contact or overlap is equivalent to
+Let $B_E$ and $B_T$ denote the rectangular footprints in their respective
+body frames. In ego axes the target occupies $\vct\rho+\mtx Q B_T$, where
+$\mtx Q=\mtx R_E^\top\mtx R(\psi_T)$. Thus
 \begin{equation*}
- B_0\cap(\vct c+\mtx Q B_0)\ne\varnothing
+ B_E\cap(\vct\rho+\mtx Q B_T)\ne\varnothing
  \quad\Longleftrightarrow\quad
- \vct c\in Z(\mtx Q):=B_0\oplus\mtx Q B_0 .
+ \vct\rho\in Z(\mtx Q):=B_E\oplus(-\mtx Q B_T).
 \end{equation*}
-For a compact set $S$ write $h_S(\vct n)=\sup_{\vct x\in S}\vct n^\top\vct x$
-and $h_0=h_{B_0}$. The support of the sum $Z(\mtx Q)$ gives the signed
-clearance
+The polygon $Z(\mtx Q)$ has at most eight edges. Its support in a unit
+direction $\vct n$ is the sum of the two footprint supports, giving
+the signed clearance
 \begin{equation}\label{eq:distance}
 \begin{aligned}
- g(\vct c,\mtx Q)
- &=\max_{\|\vct n\|=1}
-   \{\vct n^\top\vct c-h_0(\vct n)-h_0(\mtx Q^\top\vct n)\},\\
- h_0(\vct n)&=L|n_1|+W|n_2| .
+ g(\vct\rho,\mtx Q)=\max_{\|\vct n\|=1}\big\{
+ &\vct n^\top\vct\rho-h_{B_E}(\vct n)\\
+ &-h_{B_T}(-\mtx Q^\top\vct n)\big\},
 \end{aligned}
 \end{equation}
-For $\vct c$ outside $Z$, the normal from its projection onto $Z$ to
-$\vct c$ attains the distance. In the interior, the least supporting-plane
-slack is the radius of the largest disk about $\vct c$ contained in $Z$,
-so $g$ is negative. At contact $g=0$. For $B_0=\{\vct x:\mtx D\vct x
-\le\vct k\}$ each support in \eqref{eq:distance} has the equivalent
-dual form \cite{ZhangLinigerBorrelli2021}
+where $h_B(\vct n)=\max_{\vct x\in B}\vct n^\top\vct x$.
+Outside $Z(\mtx Q)$, projection of $\vct\rho$ onto the polygon gives
+the maximizing normal and the Euclidean distance. Inside, the smallest
+supporting-plane slack gives the distance to the boundary with the
+opposite sign. At contact $g=0$.
+Writing the four face inequalities as $B_i=\{\vct x:\mtx D_i\vct x\le\vct k_i\}$,
+linear programming duality \cite{ZhangLinigerBorrelli2021} gives the equivalent objective
+$\vct n^\top\vct\rho-\vct k_E^\top\vct\lambda-\vct k_T^\top\vct\mu$,
+maximized subject to
 \begin{equation*}
- h_0(\vct n)=\min_{\vct\ell\ge0,\ \mtx D^\top\vct\ell=\vct n}
-                  \vct k^\top\vct\ell .
+ \|\vct n\|=1,\quad \mtx D_E^\top\vct\lambda=\vct n,\quad
+ \mtx D_T^\top\vct\mu=-\mtx Q^\top\vct n,\quad \vct\lambda,\vct\mu\ge0 .
 \end{equation*}
 
 The same candidate input $\vct u$ must serve every member of the
@@ -521,7 +520,7 @@ joint information set $\Theta_t$. Evaluating \eqref{eq:distance} on
 each member and taking the worst clearance gives
 \begin{equation}\label{eq:gap}
  G_t(h;\vct u)=\inf_{z\in\Theta_t}
- \underbrace{g(\vct c_z(t+h),\mtx Q_z(t+h))}_{g_{t,z}(h;\vct u)} .
+ \underbrace{g(\vct\rho_z(t+h),\mtx Q_z(t+h))}_{g_{t,z}(h;\vct u)} .
 \end{equation}
 Each member in \eqref{eq:gap} admits its own normal in \eqref{eq:distance}.
 For a sufficient bound, fix $h,\vct u$ and any unit witness $\vct n$.

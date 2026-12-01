@@ -2,7 +2,7 @@
 
 ## 1. Problem and physical dynamics
 
-A vehicle follows a prescribed path at reference speed $V_{\rm ref}>0$. During an encounter it observes the other vehicle's relative position continuously within sensing radius $R_d$. The objective is one causal steering and longitudinal command that preserves physical separation and allows nominal cruise whenever compatible with safety. The two footprints are congruent closed rectangles. Their dynamics reference points may be offset from their geometric centers. The analysis concerns forward rolling ego motion and identifies target motion on positive-speed arcs.
+A vehicle follows a prescribed path at reference speed $V_{\rm ref}>0$. During an encounter it observes the other vehicle's relative position continuously within sensing radius $R_d$. The objective is one causal steering and longitudinal command that preserves physical separation and allows nominal cruise whenever compatible with safety. The two footprints are congruent closed rectangles. The analysis concerns forward rolling ego motion and identifies target motion on positive-speed arcs.
 
 Write $e(\theta)=(\cos\theta,\sin\theta)^\top$, $J(x,y)=(-y,x)$, $R(\theta)=[e(\theta),Je(\theta)]$ and $[x]_+=\max(x,0)$. Norms are Euclidean. Time is continuous.
 
@@ -158,21 +158,21 @@ The ISS bound establishes containment of the true moving target in (3). Restrict
 
 ## 4. Robust clearance and terminal continuation
 
-Write $B_i=o_i+B_0$ with $B_0=[-a_L,a_L]\times[-a_W,a_W]$ for $i=E,T$. In ego axes the center displacement is $c=\rho+Qo_T-o_E$. The set of center displacements giving contact or overlap is $Z(Q)=B_0\oplus QB_0$, since $-B_0=B_0$. It is the sum of four segments along the two body frames, generically an octagon. Its support in direction $n$ is $h_0(n)+h_0(Q^\top n)$, where $h_0(n)=a_L|n_1|+a_W|n_2|$. Hence the signed Euclidean clearance is
+Let $B_E$ and $B_T$ be the two rectangular footprints in their respective body frames. In ego axes they occupy $B_E$ and $\rho+QB_T$. Hence they intersect exactly when $\rho\in Z(Q)=B_E\oplus(-QB_T)$. This polygon has at most eight edges. With $h_B(n)=\max_{x\in B}n^\top x$, its support is $h_{B_E}(n)+h_{B_T}(-Q^\top n)$. The signed clearance is therefore
 $$
- g(c,Q)=\max_{\|n\|=1}
- \big\{n^\top c-h_0(n)-h_0(Q^\top n)\big\}. \tag{5}
+ g(\rho,Q)=\max_{\|n\|=1}
+ \big\{n^\top\rho-h_{B_E}(n)-h_{B_T}(-Q^\top n)\big\}. \tag{5}
 $$
-Outside $Z$, the projection of $c$ onto $Z$ gives an attaining unit normal. Inside $Z$, the minimum supporting-plane slack equals the radius of the largest disk centered at $c$ in $Z$, giving the negative distance to the boundary. Contact gives zero.
+Outside $Z(Q)$, projection of $\rho$ onto the polygon gives the maximizing normal and the Euclidean distance. Inside, the smallest supporting-plane slack gives the distance to the boundary with the opposite sign. At contact $g=0$.
 
-Explicitly let $P$ have rows $e_1^\top,-e_1^\top,e_2^\top,-e_2^\top$ for the Cartesian basis, and $k=(a_L,a_L,a_W,a_W)^\top$. Linear-program support duality gives the equivalent maximization of $n^\top c-k^\top(\lambda+\mu)$ over
+Write $B_i=\{x:P_i x\le k_i\}$ using the four faces of rectangle $i$. By linear programming duality, (5) equivalently maximizes $n^\top\rho-k_E^\top\lambda-k_T^\top\mu$ subject to
 $$
- \|n\|=1,\quad P^\top\lambda=n,\quad P^\top\mu=Q^\top n,\quad
+ \|n\|=1,\qquad P_E^\top\lambda=n,\qquad P_T^\top\mu=-Q^\top n,\qquad
  \lambda,\mu\ge0 .
 $$
-For a candidate common input $u$, let $(c_z(h;u),Q_z(h;u))$ be the relative pose at time $t+h$ expressed by its center displacement and orientation. The robust gap is
+For a common input $u$, each joint state $z$ predicts a relative pose $(\rho_z(h;u),Q_z(h;u))$. The robust gap is
 $$
- G_t(h;u)=\inf_{z\in\Theta_t} g(c_z(h;u),Q_z(h;u)). \tag{6}
+ G_t(h;u)=\inf_{z\in\Theta_t}g(\rho_z(h;u),Q_z(h;u)). \tag{6}
 $$
 
 Each joint state and time admits its own separating normal. The actuator input is common to every state in $\Theta_t$.
