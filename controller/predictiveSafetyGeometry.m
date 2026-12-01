@@ -655,10 +655,10 @@ classdef predictiveSafetyGeometry
             end
         end
 
-        function [box,compatible]=restrictFootprints(previous,current)
+        function [box,compatible]=restrictFootprints(previous,current,keepPreviousOrigin)
             % Intersect supports on both axes of each inherited rectangle.
             % The result contains the physical intersection and lies in the
-            % old rectangle. Keep the current dynamics reference positions.
+            % old rectangle. The caller can retain the inherited origin as well.
             d=current(1:2,:)-previous(1:2,:);
             c=cos(previous(3,:));s=sin(previous(3,:));
             shift=[c.*d(1,:)+s.*d(2,:);-s.*d(1,:)+c.*d(2,:)];
@@ -670,8 +670,15 @@ classdef predictiveSafetyGeometry
             lo=max(previous(10:11,:)-previous(8:9,:),center-extent-pad);
             hi=min(previous(10:11,:)+previous(8:9,:),center+extent+pad);
             compatible=all(lo<=hi,'all');
-            box=current;box(3,:)=previous(3,:);
-            box(8:9,:)=(hi-lo)/2;box(10:11,:)=(hi+lo)/2-shift;
+            if nargin>2 && keepPreviousOrigin
+                box=previous;
+                box(10:11,:)=(hi+lo)/2;
+            else
+                box=current;
+                box(3,:)=previous(3,:);
+                box(10:11,:)=(hi+lo)/2-shift;
+            end
+            box(8:9,:)=(hi-lo)/2;
         end
 
         function [arcLow,arcHigh,vLow,vHigh]=clockBounds(root,limits,motion,time)
@@ -698,7 +705,7 @@ classdef predictiveSafetyGeometry
             vHigh=min(vHigh,max(0,max(speed,[],1))+guard);
         end
 
-        function [box,centers] = targetMotionEnvelope(root,limits,time,nominal,domain,initialMotion)
+        function [box,centers,clock] = targetMotionEnvelope(root,limits,time,nominal,domain,initialMotion)
             % Enclose the continuous constant-A, constant-beta footprint in
             % axes centered on the possible body headings at each node.
             time=reshape(time,1,[]);
@@ -707,6 +714,12 @@ classdef predictiveSafetyGeometry
             if nargin<6
                 initialMotion=struct('speed',[root(4);root(4)],'headingRadius',0,'courseOffsets',limits(:,2));
             end
+            % Keep the raw clock separate from the geometric domain tightening.
+            % The terminal speed bounds and arc supports use this same clock.
+            if nargout>2
+                [arcLow,arcHigh,vLow,vHigh]=predictiveSafetyGeometry.clockBounds(root,limits,initialMotion,time);
+                clock=[arcLow;arcHigh;vLow;vHigh];
+            end
             if initialMotion.speed(2)==0 && initialMotion.headingRadius==0
                 box=repmat(root,1,numel(time));centers=zeros(4,numel(time));return
             end
@@ -714,8 +727,9 @@ classdef predictiveSafetyGeometry
             box=nominal;
             centers=zeros(4,numel(time));
             if pointForecast,return;end
-            % Forward arc length is monotone in A, including absorption.
-            [arcLow,arcHigh]=predictiveSafetyGeometry.clockBounds(root,limits,initialMotion,time);
+            if nargout<3
+                [arcLow,arcHigh]=predictiveSafetyGeometry.clockBounds(root,limits,initialMotion,time);
+            end
             curvature=sin(limits(:,2))/root(7);
             if nargin>=5 && isstruct(domain) && isfield(domain,'yawRateMaximum')
                 % On a persistent-curvature arc, |kappa|*V is the physical

@@ -835,8 +835,8 @@ function [members,consistent]=localCompactPlanningMembers(members,cfg,count,prio
             radius=members(j).positionRadius;
             if ~isempty(obs.current),radius=min(radius,norm(physical(1:2)-obs.current)+obs.radius);end
             coverRoot=physical;coverRoot(8:9)=physicalHalfSize+radius;
-            cover=localCompactCover(coverRoot,bounds,cfg,count+1,initialMotion);
-            members(j).terminalForecast=localTerminalForecast(coverRoot,bounds,initialMotion,count,cfg);
+            [tail,cover,clock]=localTerminalForecast(coverRoot,bounds,initialMotion,count,cfg);
+            members(j).terminalForecast=tail;
             cover.boxes(:,1)=members(j).target;cover.boxes(8:9,1)=members(j).rootHalfSize;
             hasGauge=isfield(members,'targetGauge') && ~isempty(members(j).targetGauge);
             if nargin>=5 && ~isempty(prior) && (isempty(members(j).egoTube) || hasGauge) && prior.collisionTargetActive && isfield(prior,'retainedTrajectories')
@@ -866,7 +866,7 @@ function [members,consistent]=localCompactPlanningMembers(members,cfg,count,prio
             end
             members(j).cover=cover;
             t=(0:count+1+localFlowCapacity(cfg))*cfg.controller.sampleTime;
-            members(j).arcPlanes=localArcPlanes(coverRoot,bounds,initialMotion,t,cfg);
+            members(j).arcPlanes=localArcPlanes(coverRoot,bounds,initialMotion,t,cfg,clock);
             if ~consistent(j),continue;end
         end
         if ~isempty(obs.current) && isempty(members(j).motionLimits)
@@ -913,14 +913,13 @@ function [members,compatible]=localAdvanceJointPrediction(previous,indices,fresh
                 values=m.egoTube.(field);m.egoTube.(field)=values(end);
             end
         end
-        age=tail.age+h;t=age+(0:count+1)*h;
-        [boxes,centers]=predictiveSafetyGeometry.targetMotionEnvelope(tail.root,tail.bounds,t,[],domain,tail.motion);
-        pose=boxes(1:3,:);rangeBoxes=localRangeBoxes(pose,centers);
+        age=tail.age+h;
+        [nextTail,cover,clock]=localTerminalForecast(tail.root,tail.bounds,tail.motion,count,cfg,age);
+        boxes=cover.boxes;rangeBoxes=localRangeBoxes(cover.rangePose,cover.centers);
         % Old and new forecasts here share a single inertial gauge. Preserve
         % earlier restrictions over their temporal overlap, including the bridge.
         oldBoxes=[m.cover.boxes,tail.boxes(:,2:end)];
         oldRange=localRangeBoxes([m.cover.rangePose,tail.rangePose(:,2:end)],[m.cover.centers,tail.centers(:,2:end)]);
-        nextTail=localTerminalForecast(tail.root,tail.bounds,tail.motion,count,cfg,age);
         allBoxes=[boxes,nextTail.boxes(:,2:end)];
         [allBoxes,valid]=localRestrictTimedBoxes(oldBoxes,allBoxes,[]);
         if ~all(valid),return;end
@@ -970,17 +969,17 @@ function [members,compatible]=localAdvanceJointPrediction(previous,indices,fresh
         nextTail.boxes=allBoxes(:,k:end);nextTail.rangePose=rangeBoxes(1:3,k:end);
         nextTail.centers=centers(:,k:end);m.terminalForecast=nextTail;
         m.target=localCompactTargetNodes(m.target,h);m.observerMotion=[];
-        [~,~,~,speed]=predictiveSafetyGeometry.clockBounds(tail.root,tail.bounds,tail.motion,age);
+        speed=clock(4,1);
         % The same inertial orbit and clock define every overlapping plane.
         % Construct supports only for newly appended forecast times.
         planes=m.arcPlanes;
         if isempty(planes)
-            planes=localArcPlanes(tail.root,tail.bounds,tail.motion,times,cfg);
+            planes=localArcPlanes(tail.root,tail.bounds,tail.motion,times,cfg,clock);
         else
             overlap=min(size(planes.x,2)-1,numel(times));
             added=[];
             if overlap<numel(times)
-                added=localArcPlanes(tail.root,tail.bounds,tail.motion,times(overlap+1:end),cfg);
+                added=localArcPlanes(tail.root,tail.bounds,tail.motion,times(overlap+1:end),cfg,clock(:,overlap+1:end));
             end
             for field={'x','y','offset','support'}
                 key=field{1};planes.(key)=planes.(key)(:,2:overlap+1);
@@ -1013,7 +1012,13 @@ function [current,valid]=localRestrictTimedBoxes(old,current,gauge,shift)
         previous(3,:)=previous(3,:)+gauge.angle;
         previous(8:9,:)=previous(8:9,:)+gauge.positionError+2*sin(min(pi,gauge.angleError)/2)*lever;
     end
-    clipped=predictiveSafetyGeometry.restrictFootprints(previous,current(:,1:last));
+    if shift==0
+        % The transported observation restricts an already shifted certificate.
+        % Clip in its inherited axes so a rotated observation cannot widen it.
+        clipped=predictiveSafetyGeometry.restrictFootprints(current(:,1:last),previous,true);
+    else
+        clipped=predictiveSafetyGeometry.restrictFootprints(previous,current(:,1:last));
+    end
     valid(1:last)=all(clipped(8:9,:)>=0,1);
     use=find(valid(1:last));current(:,use)=clipped(:,use);
 end
@@ -1062,7 +1067,7 @@ function [result,info] = localCondensedSolve(request,cfg,hypotheses,conditioning
     validationModel=localPerformanceModel(cfg,hypotheses,previous,holds,lane,nominal,kernel);
     item=hypotheses(nominal);
     tolerance=cfg.outputFeedback.nlpTolerance;
-    best=[];traces={};violation=Inf;validationSeconds=0;retained=false;
+    best=[];traces={};violation=Inf;validationSeconds=0;replaySeconds=0;retained=false;
     inheritedReusedHolds=zeros(1,numel(hypotheses));solveClock=tic;
     startupBuildSeconds=0;
     firstEncounter=~initial && ~prior.collisionTargetActive && ~isempty(item.target);
@@ -1180,14 +1185,15 @@ function [result,info] = localCondensedSolve(request,cfg,hypotheses,conditioning
             conditioning.retainedIndices,hypotheses,previous,kernel,cfg,request.block);
         if compatible
             clock=tic;
-            [ok,checked,v,~,sl]=localCompactValidate(inherited,joint,previous,kernel,cfg,true,[],[],priorCap+slackRoundoff,coastProof);
+            [shifted,reused]=localCompactShiftedCache(prior,joint,conditioning,inherited,kernel,cfg,[]);
+            [ok,checked,v,~,sl]=localCompactValidate(inherited,joint,previous,kernel,cfg,true,shifted,[],priorCap+slackRoundoff,coastProof);
             if ok && sum(sl)<=priorCap+slackRoundoff
                 best=inherited;traces=checked;bestSlacks=sl;bestLoss=sum(sl);violation=v;
-                verifiedMembers=joint;retained=true;usedPriorJoint=true;
+                verifiedMembers=joint;retained=true;usedPriorJoint=true;inheritedReusedHolds=reused;
                 if ~preparing && bestLoss>lossFloor+slackRoundoff,deadline=min(deadline,h);end
                 initializationSource="shiftedJointPrediction";
             end
-            validationSeconds=validationSeconds+toc(clock);
+            replaySeconds=toc(clock);validationSeconds=validationSeconds+replaySeconds;
         end
     end
     if isempty(best) && ~isempty(item.target) && (rootGap<=0 || lossFloor>priorCap+slackRoundoff)
@@ -1511,7 +1517,10 @@ function [result,info] = localCondensedSolve(request,cfg,hypotheses,conditioning
     if sameEncounter && isfield(prior,'trackingFraction')
         fraction=prior.trackingFraction;
     end
-    if bestLoss==0 && ~isempty(item.target) && ~preparing && toc(timer)<min(h,deadline)
+    % After a continuation needs a new constraint linearization to recover
+    % feasibility, submit that plan. The next update can refine tracking.
+    recoveredContinuation=sameEncounter && restoration && gradientCalls>0;
+    if bestLoss==0 && ~isempty(item.target) && ~recoveredContinuation && ~preparing && toc(timer)+replaySeconds<min(h,deadline)
         try
             improveCruise();
         catch exception
@@ -1609,7 +1618,7 @@ function [result,info] = localCondensedSolve(request,cfg,hypotheses,conditioning
         if nargin<3,clockCheck=[];end
         clock=tic;
         [valid,checked,maximum,~,slacks]=localCompactValidate(inputs,hypotheses,previous,kernel,cfg,true,flows,clockCheck,min(bestLoss,priorCap+slackRoundoff),coastProof);
-        validationSeconds=validationSeconds+toc(clock);
+        replaySeconds=toc(clock);validationSeconds=validationSeconds+replaySeconds;
         selected=false;peak=max(slacks);
         loss=sum(slacks);
         if ~valid || loss>bestLoss || loss>priorCap+slackRoundoff,return;end
@@ -1650,6 +1659,7 @@ function [result,info] = localCondensedSolve(request,cfg,hypotheses,conditioning
                     step=fraction.^(1+transverse^2*(1-1.5*relativeError));
                 end
             end
+            if toc(timer)+replaySeconds>=min(h,deadline),return;end
             trial=best+step.*difference;
             replayStart=tic;
             [ok,checked,mx,~,sl]=localCompactValidate(trial,verifiedMembers,previous,kernel,cfg,true,[],@checkClock,0,coastProof);
@@ -2882,11 +2892,11 @@ function boxes=localEgoPaddedBoxes(boxes,nodes,tube)
     boxes(8:9,:)=boxes(8:9,:)+widths+tube.poseDisk(nodes);
 end
 
-function planes=localArcPlanes(root,bounds,motion,t,cfg)
+function planes=localArcPlanes(root,bounds,motion,t,cfg,clock)
     % A forward circular chord points along the bisector of its endpoint
     % courses. Both tangent planes of the resulting sector contain every
     % possible target center, including all shorter arcs up to this time.
-    [arcLo,arc]=predictiveSafetyGeometry.clockBounds(root,bounds,motion,t);
+    arcLo=clock(1,:);arc=clock(2,:);
     turn=max(abs(sin(bounds(:,2))))/root(7)*arc;
     domain=cfg.target.observerDomain;
     if isfield(domain,'yawRateMaximum'),turn=min(turn,domain.yawRateMaximum*t);end
@@ -3174,7 +3184,10 @@ function [cache,reusedHolds]=localCompactShiftedCache(prior,hypotheses,condition
                 {'inputs','denseEgo','collisionEgo','validationSubsteps','parameters'}));
             if compatible
                 oldCount=size(old.inputs,2);
-                compatible=isfield(old,'integrationRule') && isequal(old.integrationRule,"tireDynamicsRefinedRK4") ...
+                % Both coordinate frames use the same hold integrator. Exact
+                % equality of the successor root is required in either frame.
+                compatible=isfield(old,'integrationRule') && ...
+                    any(old.integrationRule==["tireDynamicsRefinedRK4","precedingJointCoordinates"]) ...
                     && old.validationSubsteps==substeps && oldCount>=1 ...
                     && isequal(size(old.inputs),[2,oldCount]) ...
                     && isequal(size(old.collisionEgo),[6,oldCount+1]) ...
@@ -3187,6 +3200,10 @@ function [cache,reusedHolds]=localCompactShiftedCache(prior,hypotheses,condition
                 mismatch=find(any(inputs(:,1:prefix)~=old.inputs(:,2:prefix+1),1),1);
                 if ~isempty(mismatch),prefix=mismatch-1;end
             end
+        end
+        if prefix==0 && isscalar(hypotheses) && isempty(checkBudget)
+            % The ordinary validator already integrates this trajectory.
+            cache=[];return
         end
         if prefix>0
             dense=old.denseEgo(:,substeps+1:substeps*(prefix+1)+1);
@@ -3388,16 +3405,6 @@ function [dense,ends,inputs]=localCompactCruiseRollout(kernel,x,item,start,cfg,c
     dense=[x,points];
 end
 
-function cover=localCompactCover(target,bounds,cfg,count,initialMotion)
-    h=cfg.controller.sampleTime;
-    times=(0:count)*h;
-    [boxes,centers]=predictiveSafetyGeometry.targetMotionEnvelope(target,bounds,times,[],cfg.target.observerDomain,initialMotion);
-    cover=struct('h',h,'boxes',boxes,'freshBoxes',boxes,'normals',zeros(2,numel(times)),'recheckNormals',false, ...
-        'centers',centers,'rangePose',boxes(1:3,:), ...
-        'initialSpeedMaximum',initialMotion.speed(2));
-
-end
-
 function [gap,boxes,remaining]=localCompactOccupied(item,states,times,shape,cfg,remaining,threshold)
     if nargin<7,threshold=Inf;end
     cover=item.cover;nodes=round(times/cover.h)+1;
@@ -3413,11 +3420,16 @@ function [gap,boxes,remaining]=localCompactOccupied(item,states,times,shape,cfg,
     gap(1:last)=localCompactNodeGap(item,states(:,1:last),boxes(:,1:last),nodes(1:last),shape,threshold);
 end
 
-function forecast=localTerminalForecast(root,bounds,motion,count,cfg,age)
+function [forecast,cover,clock]=localTerminalForecast(root,bounds,motion,count,cfg,age)
     % Target data beyond the neutral bridge are independent of every IPOPT trial.
     h=cfg.controller.sampleTime;
     if nargin<6,age=0;end
-    times=age+(count+1+(0:localFlowCapacity(cfg)))*h;
+    bridge=count+2;capacity=localFlowCapacity(cfg);
+    if nargout>1
+        times=age+(0:count+1+capacity)*h;
+    else
+        times=age+(count+1+(0:capacity))*h;
+    end
     if isempty(bounds)
         boxes=localCompactTargetNodes(root,times);
         centers=zeros(4,numel(times));
@@ -3425,8 +3437,19 @@ function forecast=localTerminalForecast(root,bounds,motion,count,cfg,age)
         acceleration=[root(5);root(5)];beta=[root(6);root(6)];
         width=0;course=root(3)+root(6);
     else
-        [boxes,centers]=predictiveSafetyGeometry.targetMotionEnvelope(root,bounds,times,[],cfg.target.observerDomain,motion);
-        [~,~,minimum,maximum]=predictiveSafetyGeometry.clockBounds(root,bounds,motion,times);
+        [boxes,centers,clock]=predictiveSafetyGeometry.targetMotionEnvelope(root,bounds,times,[],cfg.target.observerDomain,motion);
+        if nargout>1
+            % The neutral handoff node belongs to both forecasts.
+            prefix=1:bridge;
+            cover=struct('h',h,'boxes',boxes(:,prefix),'freshBoxes',boxes(:,prefix), ...
+                'normals',zeros(2,bridge),'recheckNormals',false,'centers',centers(:,prefix), ...
+                'rangePose',boxes(1:3,prefix),'initialSpeedMaximum',motion.speed(2));
+            nodes=bridge:numel(times);
+            boxes=boxes(:,nodes);centers=centers(:,nodes);times=times(nodes);
+        else
+            nodes=1:numel(times);
+        end
+        minimum=clock(3,nodes);maximum=clock(4,nodes);
         acceleration=bounds(:,1);beta=bounds(:,2);
         stopped=motion.speed(2)==0 | (acceleration(2)<0 & motion.speed(2)+acceleration(2)*times<=0);
         width=diff(motion.courseOffsets)/2;course=root(3)+mean(motion.courseOffsets);

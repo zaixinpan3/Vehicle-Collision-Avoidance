@@ -952,7 +952,10 @@ classdef compactPredictiveControlTest < matlab.unittest.TestCase
             end
         end
         function aChangedLaterInputReusesOnlyTheUnchangedPrefix(testCase)
-            [cfg,prior]=localRetainedPlan(testCase.cfg,3);
+            cfg=testCase.cfg;cfg.actuation.brakingRatioMaximum=0;
+            cfg.outputFeedback.maximumSolveSeconds=1e-12;
+            block=localBlock(cfg,0);block.initialEgoState=block.initialHypotheses.ego;
+            [~,~,~,prior]=collisionAvoidanceController(block,[],[],cfg,[]);
             prior.fineControls(1,8)=.03;
             block=localNextBlock(prior,cfg);
             [~,inputs,prediction]=collisionAvoidanceController(block,[],[],cfg,prior);
@@ -965,12 +968,21 @@ classdef compactPredictiveControlTest < matlab.unittest.TestCase
         end
         function posteriorPruningUsesTheSurvivingTrajectory(testCase)
             cfg=testCase.cfg;cfg.outputFeedback.maximumSolveSeconds=1e-12;
-            cfg.outputFeedback.initializationSolveSeconds=2;
-            block=localBlock(cfg,3);other=block.initialHypotheses;other.ego(1)=.03;
-            block.initialHypotheses=[block.initialHypotheses,other];
+            cfg.outputFeedback.initializationSolveSeconds=60;
+            cfg.actuation.brakingRatioMaximum=0;
+            block=localBlock(cfg,0);first=block.initialHypotheses;block.initialEgoState=first.ego;
+            first.target=[20;4;0;0;0;0;1.6;2;.9;0;0];second=first;
+            second.target(3)=pi/2;
+            second.parameters(1)=.95;
+            block.samples=solvePredictiveControl("outputFeedback",struct('operation',"sensor", ...
+                'cfg',cfg,'hypothesis',first,'input',block.heldInput,'time',block.time));
+            block.initialHypotheses=[first,second];
             [~,~,~,prior]=collisionAvoidanceController(block,[],[],cfg,[]);
+            testCase.assertNumElements(prior.hypotheses,2);
             block=localNextBlock(prior,cfg);
-            for j=1:numel(block.samples),block.samples(j).position(1)=block.samples(j).position(1)+.05;end
+            for j=1:numel(block.samples)
+                block.samples(j).relativeHeading=second.target(3)-second.ego(3);
+            end
             [~,inputs,prediction,state]=collisionAvoidanceController(block,[],[],cfg,prior);
             [~,expectedInputs,expected]=collisionAvoidanceController(block,[],[],cfg, ...
                 rmfield(prior,'retainedTrajectories'));

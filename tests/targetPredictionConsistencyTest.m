@@ -75,6 +75,45 @@ classdef targetPredictionConsistencyTest < matlab.unittest.TestCase
             testCase.verifyFalse(compatible);
         end
 
+        function aRotatedObservationPreservesACertifiedRangeExit(testCase)
+            % The whole prior box lies past the 50 m perception boundary.
+            prior=[53;0;0;4;0;0;1.6;1;5;0;0];
+            measured=prior;measured(1:3)=[54;1;pi/4];measured(8:9)=[8;8];
+            [cut,compatible]=predictiveSafetyGeometry.restrictFootprints(prior,measured,true);
+            testCase.assertTrue(compatible);
+            testCase.verifyEqual(cut(1:3),prior(1:3));
+            localVerifyCornerContainment(testCase,cut,prior,0);
+            truth=prior;truth(8:9)=[.5;1];
+            localVerifyCornerContainment(testCase,truth,cut,0);
+            centers=cut([10,10,11,11])+[-1;1;-1;1].*cut([8,8,9,9]);
+            range=predictiveSafetyGeometry.targetEnvelopeRange([0;0],cut,centers);
+            testCase.verifyGreaterThan(range,50);
+            measured(1)=80;
+            [~,compatible]=predictiveSafetyGeometry.restrictFootprints(prior,measured,true);
+            testCase.verifyFalse(compatible);
+        end
+
+        function theTerminalClockAgreesAcrossAnOverlappingForecast(testCase)
+            root=[18;4;.1;5;-2;.04;1.6;2;.9;.2;.1];
+            limits=[-3,-.02;-.5,.07];
+            motion=struct('speed',[3;7],'clock',[3,7,4;-3,-1,-.5], ...
+                'headingRadius',.05,'courseOffsets',[-.08;.13]);
+            domain=struct('speedMaximum',12,'yawRateMaximum',.07);
+            times=.35+(0:40)*.25;bridge=14;
+            [boxes,centers,clock]=predictiveSafetyGeometry.targetMotionEnvelope(root,limits,times,[],domain,motion);
+            for nodes={1:bridge,bridge:numel(times)}
+                idx=nodes{1};
+                [q,c]=predictiveSafetyGeometry.targetMotionEnvelope(root,limits,times(idx),[],domain,motion);
+                [lo,hi,vmin,vmax]=predictiveSafetyGeometry.clockBounds(root,limits,motion,times(idx));
+                testCase.verifyEqual(boxes(:,idx),q,AbsTol=1e-12);
+                testCase.verifyEqual(centers(:,idx),c,AbsTol=1e-12);
+                testCase.verifyEqual(clock(:,idx),[lo;hi;vmin;vmax],AbsTol=1e-12);
+            end
+            motion.speed(:)=0;motion.clock=[0;-2];motion.headingRadius=0;root(4)=0;
+            [~,~,clock]=predictiveSafetyGeometry.targetMotionEnvelope(root,limits,times,[],domain,motion);
+            testCase.verifyEqual(clock,zeros(4,numel(times)));
+        end
+
         function movingVelocityBoxKeepsTheCourseAcrossTheAngleCut(testCase)
             q=[2;0;pi-.01;5;0;0;1.6;2;.9;0;0];
             track=struct('state',[2;0;-5;0;0;0],'speedUpper',8, ...
