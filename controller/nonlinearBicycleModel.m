@@ -103,23 +103,31 @@ classdef nonlinearBicycleModel
             stiffness=cfg.tire.corneringStiffness(:).*scales(1:2);
             load=nonlinearBicycleModel.symbolicRoadLoad(v,cfg);
             vx=fmax(v,cfg.model.scheduleSpeedFloor);
-            slip=atan2([vy+lf*r;vy-lr*r],vx)-[delta;0];
-            slip=fmin(pi/2-1e-6,fmax(-pi/2+1e-6,slip));
+            % The Fiala law needs the tangent of slip. Resolve velocity in
+            % wheel axes to obtain it directly, including the trial-point
+            % extension at and beyond a perpendicular front-wheel velocity.
+            c=cos(delta);s=sin(delta);frontLateral=vy+lf*r;
+            along=vx*c+frontLateral*s;
+            across=frontLateral*c-vx*s;
+            tangentLimit=tan(pi/2-1e-6);
+            frontTangent=if_else(along>0 & abs(delta)<pi, ...
+                across./if_else(along>0,along,1),-sign(delta)*tangentLimit);
+            tangent=fmin(tangentLimit,fmax(-tangentLimit,[frontTangent;(vy-lr*r)/vx]));
             eta=if_else(abs(brake)<1,sqrt(fmax(1e-16,1-brake^2)),0);
-            scale=capacity*eta;tangent=tan(slip);
+            scale=capacity*eta;
             q=stiffness.*abs(tangent)./(3*fmax(scale,1e-12));
             force=if_else(abs(tangent)<3*scale./stiffness, ...
-                -stiffness.*tangent.*(1-q+q.^2/3),-scale.*sign(slip));
+                -stiffness.*tangent.*(1-q+q.^2/3),-scale.*sign(tangent));
             fx=brake*capacity;
-            frontX=fx(1)*cos(delta)-force(1)*sin(delta);
-            frontY=fx(1)*sin(delta)+force(1)*cos(delta);
+            frontX=fx(1)*c-force(1)*s;
+            frontY=fx(1)*s+force(1)*c;
             dynamic=[(frontX+fx(2)-load)/mass+vy*r; ...
                 (frontY+force(2))/mass-v*r; ...
                 (lf*frontY-lr*force(2))/cfg.vehicle.Iz];
             rate=v*tan(delta)/(lf+lr);lag=cfg.model.kinematicLagSeconds;
             % Same force values, with the acceleration-side derivative at zero.
             drive=if_else(brake>=0,brake,brake*tanh(v/cfg.model.brakeHoldSpeed)) ...
-                *(capacity(1)*cos(delta)+capacity(2));
+                *(capacity(1)*c+capacity(2));
             kinematic=[(drive-load)/mass+vy*r;(lr*rate-vy)/lag;(rate-r)/lag];
             range=cfg.model.kinematicSpeedRange;
             blend=fmin(1,fmax(0,(v-range(1))/(range(2)-range(1))));

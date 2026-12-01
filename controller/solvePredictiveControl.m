@@ -31,7 +31,8 @@ function [result,diagnostics,problem] = solvePredictiveControl(interface,request
             variables=[root;command];
             exact=casadi.Function('pcbf_exact_tangent',{root,command,scales,index}, ...
                 {densify(jacobian(finish,variables)),densify(jacobian(sample,variables))});
-            result=struct('imu',imu,'exactTangent',exact,'hold',kernel.hold,'rollout',kernel.refinedRollout,'sensitivity',kernel.sensitivity, ...
+            result=struct('imu',imu,'exactTangent',exact,'hold',kernel.hold,'rollout',kernel.refinedRollout, ...
+                'neutralRollout',kernel.neutralRollout,'sensitivity',kernel.sensitivity, ...
                 'inference',localOfInferenceKernel(cfg,period,samples));
         case "warmUp"
             result=localWarmIpopt(cfg,request.reference);
@@ -202,17 +203,27 @@ function flow=localOfInferenceKernel(cfg,duration,sampleCount)
     flow=flows{index};
 end
 
-function step=localIntegrationStep(x,u,p,dt,cfg,options)
+function step=localIntegrationStep(x,u,p,dt,cfg,options,neutralTangent)
     import casadi.*
-    nominal=localRk4(x,u,p,dt,cfg);
+    if nargin<7,neutralTangent=false;end
+    applied=u;
+    if neutralTangent,applied=SX.zeros(2,1);end
+    nominal=localRk4(x,applied,p,dt,cfg);
+    coarse={nominal};
+    if neutralTangent,coarse{2}=jacobian(nominal,x);end
     if dt<=cfg.outputFeedback.sensorPeriod/2
-        step=Function('pcbf_rk4',{x,u,p},{nominal},options);
+        step=Function('pcbf_rk4',{x,u,p},coarse,options);
         return
     end
-    coarseStep=Function('pcbf_full_step',{x,u,p},{nominal});
-    halfStep=Function('pcbf_half_step',{x,u,p},{localRk4(x,u,p,dt/2,cfg)});
+    coarseStep=Function('pcbf_full_step',{x,u,p},coarse);
+    half=localRk4(x,applied,p,dt/2,cfg);fineOutputs={half};
+    if neutralTangent,fineOutputs{2}=jacobian(half,x);end
+    halfStep=Function('pcbf_half_step',{x,u,p},fineOutputs);
     root=MX.sym('root',6);command=MX.sym('command',2);scale=MX.sym('scale',4);
-    fine=Function('pcbf_two_halves',{root,command,scale},{halfStep(halfStep(root,command,scale),command,scale)});
+    first=halfStep.call({root,command,scale});
+    second=halfStep.call({first{1},command,scale});
+    if neutralTangent,second{2}=second{2}*first{2};end
+    fine=Function('pcbf_two_halves',{root,command,scale},second);
     choose=Function.if_else('pcbf_select_step',fine,coarseStep);
     % Extrapolate the current body coupling and road load by one substep.
     % Allow either tire-force direction when selecting the integration mesh.
@@ -226,8 +237,8 @@ function step=localIntegrationStep(x,u,p,dt,cfg,options)
     yaw=[cfg.vehicle.lf^2,cfg.vehicle.lr^2]*stiffness/cfg.vehicle.Iz;
     upper=fmax(range(2),2*dt*fmax(lateral,yaw));
     refine=(fmax(vx,vx+drift+tireSpan)>=range(1)) & (fmin(vx,vx+drift-tireSpan)<=upper);
-    next=choose(refine,root,command,scale);
-    step=Function('pcbf_transition_step',{root,command,scale},{next},options);
+    outputs=choose.call({refine,root,command,scale});
+    step=Function('pcbf_transition_step',{root,command,scale},outputs,options);
 end
 
 function [next,k1,k2,k3,k4]=localRk4(x,u,p,dt,cfg)
@@ -1110,7 +1121,7 @@ function [result,info] = localCondensedSolve(request,cfg,hypotheses,conditioning
         lossFloor=max(0,cfg.outputFeedback.clearanceMeters-rootGap);
 
     end
-    usedPriorJoint=false;
+    usedPriorJoint=false;precise=[];checkedInheritedWitness=false;
     inheritedContact=false;fieldPending=false;fieldTried=false;
     deferredGuide=[];
     if inherit && ~firstEncounter
@@ -1246,6 +1257,14 @@ function [result,info] = localCondensedSolve(request,cfg,hypotheses,conditioning
                 initialPeakDeficit=max(0,max(e.stage));
                 initialDeficit=sum(max(0,e.stage));initialTerminal=max(e.terminal);
                 considerSolution(start);
+                % A positive gap can miss the design margin under the outer
+                % boxes. Check the same shifted inputs with the joint support
+                % before differentiating a maneuver that may already pass.
+                if ~preparing && isempty(best) && sameEncounter && priorCap==0 && ...
+                        initialPeakDeficit>0 && initialPeakDeficit<cfg.outputFeedback.clearanceMeters && ...
+                        all(e.forward<=tolerance) && initialTerminal<=tolerance
+                    recheckWitness(inherited,true);
+                end
                 if ~preparing && priorCap==0 && max(e.stage)>0 && ...
                         max(e.stage)<cfg.outputFeedback.clearanceMeters && all([e.forward;e.terminal]<=tolerance)
                     % Positive separation already holds. Solve the remaining
@@ -1365,51 +1384,12 @@ function [result,info] = localCondensedSolve(request,cfg,hypotheses,conditioning
         end
     end
     if isempty(best) && ~isempty(item.target)
-        % A box may fail even though a joint directional support passes.
-        % Recheck existing controls before discarding them. Old directions
-        % are only geometric witnesses, recomputed on demand in the new frame.
-        precise=hypotheses;hasCover=false;
-        for j=1:numel(precise)
-            if isempty(precise(j).cover),continue;end
-            hasCover=true;precise(j).cover.recheckNormals=true;
-            cover=precise(j).cover;tail=precise(j).terminalForecast;
-            bridgeNode=size(cover.boxes,2);
-            joint=[cover.boxes,tail.boxes(:,2:end)];
-            time=(0:size(joint,2)-1)*cover.h;
-            joint=predictiveSafetyGeometry.restrictToTargetArcs(joint,tail.root,tail.bounds,tail.motion,time,cfg.target.observerDomain);
-            precise(j).cover.boxes=joint(:,1:bridgeNode);
-            precise(j).terminalForecast.boxes=joint(:,bridgeNode:end);
-            if ~sameEncounter || ~isfield(prior,'retainedTrajectories'),continue;end
-            old=prior.retainedTrajectories{conditioning.retainedIndices(j)};
-            if ~isfield(old,'footprints') || isempty(old.footprints) || ~isfield(old,'acquiredAt') || ...
-                    old.acquiredAt~=precise(j).acquiredAt,continue;end
-            n=min([size(old.collisionEgo,2)-1,size(old.footprints,2)-1,size(precise(j).cover.boxes,2)]);
-            idx=2:n+1;
-            [~,g]=predictiveSafetyGeometry.rectangleClearance(old.collisionEgo(:,idx),old.footprints(:,idx),shape);
-            normals=g(1:2,:);
-            if isfield(precise,'targetGauge') && ~isempty(precise(j).targetGauge)
-                d=predictiveSafetyGeometry.direction(precise(j).targetGauge.angle);
-                normals=[d,[-d(2);d(1)]]*normals;
-            end
-            precise(j).cover.normals(:,1:n)=normals;
+        if sameEncounter && ~checkedInheritedWitness
+            recheckWitness(inherited,true);
         end
-        if hasCover
-            candidates={};
-            if sameEncounter,candidates={inherited};end
-            if ~isempty(trialInputs) && (isempty(candidates) || ~isequal(candidates{1},trialInputs))
-                candidates{end+1}=trialInputs;
-            end
-            clock=tic;
-            for j=1:numel(candidates)
-                [ok,checked,v,~,sl]=localCompactValidate(candidates{j},precise,previous,kernel,cfg,true);
-                if ok && sum(sl)<=priorCap+slackRoundoff && sum(sl)<bestLoss
-                    best=candidates{j};traces=checked;bestSlacks=sl;bestLoss=sum(sl);violation=v;
-                    hypotheses=precise;
-                    retained=sameEncounter && j==1;initializationSource="recheckedSeparationWitness";
-                    if bestLoss<=lossFloor+slackRoundoff,break;end
-                end
-            end
-            validationSeconds=validationSeconds+toc(clock);
+        if ~isempty(trialInputs) && (isempty(best) || bestLoss>lossFloor+slackRoundoff) && ...
+                (~sameEncounter || ~isequal(trialInputs,inherited))
+            recheckWitness(trialInputs,false);
         end
     end
     if isempty(best) && ~isempty(item.target) && ~coastProof
@@ -1519,7 +1499,8 @@ function [result,info] = localCondensedSolve(request,cfg,hypotheses,conditioning
     end
     % After a continuation needs a new constraint linearization to recover
     % feasibility, submit that plan. The next update can refine tracking.
-    recoveredContinuation=sameEncounter && restoration && gradientCalls>0;
+    recoveredContinuation=sameEncounter && ((restoration && gradientCalls>0) || ...
+        initializationSource=="recheckedSeparationWitness");
     if bestLoss==0 && ~isempty(item.target) && ~recoveredContinuation && ~preparing && toc(timer)+replaySeconds<min(h,deadline)
         try
             improveCruise();
@@ -1613,6 +1594,24 @@ function [result,info] = localCondensedSolve(request,cfg,hypotheses,conditioning
     traces=localPublishObserverMotion(traces,verifiedMembers);
     prediction=struct('metadata',info,'scenarios',{traces},'memory',zeros(0,1),'information',hypotheses);
     result=struct('command',command,'inputs',best,'prediction',prediction,'state',state);
+
+    function recheckWitness(inputs,isInherited)
+        if isInherited,checkedInheritedWitness=true;end
+        if isempty(precise)
+            indices=[];
+            if sameEncounter,indices=conditioning.retainedIndices;end
+            precise=localJointWitnessMembers(hypotheses,prior,indices,shape,cfg);
+            if isempty(precise),return;end
+        end
+        clock=tic;
+        [ok,checked,v,~,sl]=localCompactValidate(inputs,precise,previous,kernel,cfg,true,[],[],priorCap+slackRoundoff);
+        replaySeconds=toc(clock);validationSeconds=validationSeconds+replaySeconds;
+        loss=sum(sl);
+        if ok && loss<=priorCap+slackRoundoff && loss<bestLoss
+            best=inputs;traces=checked;bestSlacks=sl;bestLoss=loss;violation=v;
+            hypotheses=precise;retained=isInherited;initializationSource="recheckedSeparationWitness";
+        end
+    end
 
     function [selected,peak]=validatePlan(inputs,flows,clockCheck)
         if nargin<3,clockCheck=[];end
@@ -1997,6 +1996,35 @@ function [result,info] = localCondensedSolve(request,cfg,hypotheses,conditioning
     end
 end
 
+function precise=localJointWitnessMembers(members,prior,indices,shape,cfg)
+    if ~any(arrayfun(@(m)~isempty(m.cover),members)),precise=[];return;end
+    precise=members;
+    for j=1:numel(precise)
+        if isempty(precise(j).cover),continue;end
+        precise(j).cover.recheckNormals=true;
+        cover=precise(j).cover;tail=precise(j).terminalForecast;
+        bridgeNode=size(cover.boxes,2);
+        joint=[cover.boxes,tail.boxes(:,2:end)];
+        time=(0:size(joint,2)-1)*cover.h;
+        joint=predictiveSafetyGeometry.restrictToTargetArcs(joint,tail.root,tail.bounds,tail.motion,time,cfg.target.observerDomain);
+        precise(j).cover.boxes=joint(:,1:bridgeNode);
+        precise(j).terminalForecast.boxes=joint(:,bridgeNode:end);
+        if isempty(indices) || ~isfield(prior,'retainedTrajectories'),continue;end
+        old=prior.retainedTrajectories{indices(j)};
+        if ~isfield(old,'footprints') || isempty(old.footprints) || ~isfield(old,'acquiredAt') || ...
+                old.acquiredAt~=precise(j).acquiredAt,continue;end
+        n=min([size(old.collisionEgo,2)-1,size(old.footprints,2)-1,size(precise(j).cover.boxes,2)]);
+        idx=2:n+1;
+        [~,g]=predictiveSafetyGeometry.rectangleClearance(old.collisionEgo(:,idx),old.footprints(:,idx),shape);
+        normals=g(1:2,:);
+        if isfield(precise,'targetGauge') && ~isempty(precise(j).targetGauge)
+            d=predictiveSafetyGeometry.direction(precise(j).targetGauge.angle);
+            normals=[d,[-d(2);d(1)]]*normals;
+        end
+        precise(j).cover.normals(:,1:n)=normals;
+    end
+end
+
 function [inputs,stats,seconds]=localProjectedShooting(guide,item,flow,shape,cfg,prepareIterations)
     % Solve for interpolated actuator corrections along the single guide.
     % When the conflict is early, only knots in its causal prefix vary. The
@@ -2323,7 +2351,22 @@ function [kernel,hit] = localCompactKernel(cfg,holds,hasTarget,tangentSteps)
     finish=hold(root,command,parameters);
     stateJacobian=Function('ego_initial_state_derivative',{root,command,parameters}, ...
         {densify(jacobian(finish,root))},options);
+    % Under the terminal command every substep needs the same force values
+    % for the trajectory and its state derivative. Evaluate them together.
+    neutralStep=localIntegrationStep(x,u,p,h/K,cfg,options,true);
+    neutralMap=neutralStep.mapaccum(K);
+    [samples,jacs]=neutralMap(root,DM.zeros(2,K),repmat(parameters,1,K));
+    J=jacs(:,1:6);
+    for j=2:K,J=jacs(:,6*j-5:6*j)*J;end
+    last=samples(:,end);stopped=last(4)<.2*cfg.model.brakeHoldSpeed;
+    endpoint=[last(1:3);if_else(stopped,MX.zeros(3,1),last(4:6))];
+    J=[J(1:3,:);if_else(stopped,MX.zeros(3,6),J(4:6,:))];
+    neutralHold=Function('pcbf_neutral_hold',{root,parameters},{endpoint,samples,densify(J)});
+    neutralMap=neutralHold.mapaccum(capacity);
+    [ends,points,jacs]=neutralMap(root,repmat(parameters,1,capacity));
+    neutralRollout=Function('pcbf_neutral_rollout',{root,parameters},{ends,points,jacs},options);
     kernel=struct('stateJacobian',stateJacobian,'boundarySensitivity',boundary,'hold',hold,'refinedRollout',rollout,'sensitivity',derivative,'capacity',capacity, ...
+        'neutralRollout',neutralRollout, ...
         'mappedSensitivity',containers.Map('KeyType','double','ValueType','any'), ...
         'holds',holds,'validationSubsteps',K,'integrationSubsteps',K,'sensitivitySubsteps',M,'hasTarget',hasTarget);
     keys{end+1}=key;kernels{end+1}=kernel;
@@ -2814,10 +2857,11 @@ function gradient=localSweepGradient(data,j,states,SE,member,start)
     gradient=SE(:,:,k).'*[-data(2:4,j);extra]-SE(1:3,:,k+1).'*data(5:7,j);
 end
 
-function [item,matrices,bodyRadii]=localEgoForecast(item,states,inputs,kernel)
+function [item,matrices,bodyRadii]=localEgoForecast(item,states,inputs,kernel,matrices)
 % First variation of the held nonlinear flow with respect to its initial
 % state. The same generator columns evolve through the complete trial.
-    matrices=[];bodyRadii=[];
+    if nargin<5,matrices=[];end
+    bodyRadii=[];
     if isempty(item.target) || isempty(item.egoTube) || isempty(inputs),return;end
     tube=item.egoTube;G=tube.generator;
     count=size(inputs,2);
@@ -2833,7 +2877,9 @@ function [item,matrices,bodyRadii]=localEgoForecast(item,states,inputs,kernel)
     end
     generators=zeros(6,size(G,2),count);
     if integrated>0
-        matrices=full(kernel.stateJacobian(states(:,1:integrated),inputs(:,1:integrated),repmat(item.parameters,1,integrated)));
+        if isempty(matrices)
+            matrices=full(kernel.stateJacobian(states(:,1:integrated),inputs(:,1:integrated),repmat(item.parameters,1,integrated)));
+        end
         for k=1:integrated
             G=matrices(:,6*k-5:6*k)*G;
             generators(:,:,k)=G;
@@ -2842,8 +2888,10 @@ function [item,matrices,bodyRadii]=localEgoForecast(item,states,inputs,kernel)
     if integrated<count
         suffix=integrated+1:count;
         if any(G(4:6,:),'all')
-            rest=full(kernel.stateJacobian(states(:,suffix),inputs(:,suffix),repmat(item.parameters,1,numel(suffix))));
-            matrices=[matrices,rest];
+            if size(matrices,2)<6*count
+                rest=full(kernel.stateJacobian(states(:,suffix),inputs(:,suffix),repmat(item.parameters,1,numel(suffix))));
+                matrices=[matrices,rest];
+            end
             for k=suffix
                 G=matrices(:,6*k-5:6*k)*G;
                 generators(:,:,k)=G;
@@ -2854,7 +2902,7 @@ function [item,matrices,bodyRadii]=localEgoForecast(item,states,inputs,kernel)
             rotation=reshape([-displacement(2,:);displacement(1,:)],2,1,[]);
             generators(1:2,:,suffix)=G(1:2,:)+rotation.*G(3,:);
             G=generators(:,:,end);
-            matrices=[]; % Terminal pullbacks request their own active prefix.
+            if size(matrices,2)<6*count,matrices=[];end
         end
     end
     bounds=reshape(sum(abs(generators(1:4,:,:)),2),4,count);
@@ -3509,9 +3557,14 @@ function [value,normal,gradient,exitSteps]=localCompactMovingValue(x,target,item
             end
         end
     else
-        [dense,ends]=localCompactHeldFlow(kernel,x,commands,item.parameters,[]);
+        if count==kernel.capacity && ~any(commands,'all') && ~isempty(item.egoTube) && any(item.egoTube.generator(4:6,:),'all')
+            [ends,dense,jacobians]=kernel.neutralRollout(x,item.parameters);
+            ends=full(ends);dense=full(dense);jacobians=full(jacobians);
+        else
+            [dense,ends]=localCompactHeldFlow(kernel,x,commands,item.parameters,[]);
+        end
         states=[x,ends];
-        [item,jacobians,bodyRadii]=localEgoForecast(item,states,commands,kernel);
+        [item,jacobians,bodyRadii]=localEgoForecast(item,states,commands,kernel,jacobians);
     end
     centers=tail.centers;boxes=tail.boxes;
     limit=R+item.positionRadius;
