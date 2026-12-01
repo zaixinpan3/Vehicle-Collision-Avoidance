@@ -92,7 +92,7 @@
 \draw[relativeVector] (egoOrigin) -- (obstacleOrigin)
     node[mathLabel,pos=0.52,above=1.4mm,sloped,
          text=relativecolor!85!black]
-    {$\bm r$};
+    {$\bm\rho$};
 
 % ---- Ego vehicle -------------------------------------------------------
 \path[fill=black] (egoOrigin) circle (1.35pt);
@@ -123,26 +123,26 @@
 \path[fill=black] (obstacleOrigin) circle (1.35pt);
 
 \draw[bodyAxis] (obstacleOrigin) -- ++(\obstacleHeading:1.85)
-    node[mathLabel,above right=-0.9mm] {$X_C$};
+    node[mathLabel,above right=-0.9mm] {$X_T$};
 \draw[bodyAxis] (obstacleOrigin) -- ++(\obstacleHeading+90:1.40)
-    node[mathLabel,above right=-0.6mm] {$Y_C$};
+    node[mathLabel,above right=-0.6mm] {$Y_T$};
 \draw[black,dash pattern=on 1.5mm off 1.0mm]
     (obstacleOrigin) -- ++(0:2.75);
 \draw[yawArc]
     ($(obstacleOrigin)+(0:1.15)$)
     arc[start angle=0,end angle=\obstacleHeading,radius=1.15];
-\node[yawLabel] at ($(obstacleOrigin)+(-7:1.55)$) {$\psi_C$};
+\node[yawLabel] at ($(obstacleOrigin)+(-7:1.55)$) {$\psi_T$};
 \draw[courseArc]
     ($(obstacleOrigin)+(0:2.55)$)
     arc[start angle=0,end angle=\obstacleCourse,radius=2.55];
-\node[courseLabel] at ($(obstacleOrigin)+(-12:2.95)$) {$\gamma_C$};
+\node[courseLabel] at ($(obstacleOrigin)+(-12:2.95)$) {$\gamma$};
 \draw[slipArc]
     ($(obstacleOrigin)+(\obstacleHeading:1.95)$)
     arc[start angle=\obstacleHeading,end angle=\obstacleCourse,radius=1.95];
-\node[slipLabel] at ($(obstacleOrigin)+(-23:2.30)$) {$\beta_C$};
+\node[slipLabel] at ($(obstacleOrigin)+(-23:2.30)$) {$\beta$};
 \draw[velocityVector] (obstacleOrigin) -- ++(\obstacleCourse:2.80)
     node[mathLabel,below right=-0.9mm,text=velocitycolor!85!black]
-    {$V_C$};
+    {$V$};
 
 % ---- Inertial frame ----------------------------------------------------
 \draw[inertialAxis] (inertialOrigin) -- ++(1.45,0)
