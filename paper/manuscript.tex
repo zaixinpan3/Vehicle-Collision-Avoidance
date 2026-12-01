@@ -217,17 +217,16 @@ prescribed path once the target is clear.
 \end{figure}
 
 \subsection{Ego-Vehicle Model}
-Figure~\ref{fig:vehiclePoses} shows the two vehicles from
-Fig.~\ref{fig:junction} in a common inertial frame, with each vehicle's
-heading aligned with its longitudinal body axis and its course aligned
-with its velocity.
+Figure~\ref{fig:egoBicycle} shows the planar bicycle model used for the
+ego vehicle, with the body velocity resolved at the center of mass and
+the front wheel steered through angle $\delta$.
 
 \begin{figure}[!ht]
     \centering
-    \includegraphics[width=0.90\columnwidth]{figures/ego_obstacle_dynamics_v04.pdf}
-    \caption{Ego and target vehicle poses. The angle between each vehicle's
-    heading and course is its sideslip angle.}
-    \label{fig:vehiclePoses}
+    \includegraphics[width=0.9\columnwidth]{figures/ego_bicycle.pdf}
+    \caption{Ego-vehicle bicycle model. The distances $l_f$ and $l_r$ are
+    measured from the center of mass to the front and rear axles.}
+    \label{fig:egoBicycle}
 \end{figure}
 
 Let $\vct x_E=[\vct p_E^\top,\psi_E,\vct v^\top,r]^\top$ and
@@ -282,6 +281,19 @@ over arc length gives the exact world-frame displacement
 where $\operatorname{sinc}(x)=\sin(x)/x$ by continuity at zero.
 The body heading is $\gamma+\kappa s(h)-\beta$. For each joint
 initial state the entire target flow is independent of the ego input.
+
+Figure~\ref{fig:vehiclePoses} shows the two vehicles from
+Fig.~\ref{fig:junction} in a common inertial frame, with each vehicle's
+heading aligned with its longitudinal body axis and its course aligned
+with its velocity.
+
+\begin{figure}[!ht]
+    \centering
+    \includegraphics[width=0.90\columnwidth]{figures/ego_obstacle_dynamics_v04.pdf}
+    \caption{Ego and target vehicle poses. The angle between each vehicle's
+    heading and course is its sideslip angle.}
+    \label{fig:vehiclePoses}
+\end{figure}
 
 In the ego frame, the target has relative position
 $\vct\rho=\mtx R_E^\top(\vct p_T-\vct p_E)$. Its inertial velocity and

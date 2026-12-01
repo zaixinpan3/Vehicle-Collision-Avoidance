@@ -1,0 +1,53 @@
+% Adapted from Vehicle Localization, Fig. 2 (vehicle_motion_geometry.tex).
+\documentclass[tikz,border=4pt]{standalone}
+\usepackage{amsmath,amssymb}
+\usetikzlibrary{arrows.meta,calc}
+\begin{document}
+\begin{tikzpicture}[line cap=round,line join=round,>=Stealth,
+  axis/.style={-{Stealth[length=2.5mm,width=1.8mm]},line width=.9pt},
+  dim/.style={{Stealth[length=1.5mm]}-{Stealth[length=1.5mm]},line width=.55pt},
+  guide/.style={black!65,densely dashed,line width=.5pt}]
+\def\heading{23}
+\def\sideslip{20}
+\def\steering{32}
+\pgfmathsetmacro\course{\heading+\sideslip}
+\coordinate (O) at (0,0);
+\coordinate (C) at (3.80,2.55);
+% Global frame and coordinate projections.
+\draw[axis] (O)--(8.35,0) node[below right=-1pt] {$X$};
+\draw[axis] (O)--(0,5.40) node[above left=-1pt] {$Y$};
+\draw[guide] (0,2.55)--(C)--(3.80,0);
+\draw[guide] (C)--++(1.65,0);
+% The two-track vehicle is represented by a single-track bicycle model.
+\begin{scope}[shift={(C)},rotate=\heading]
+  \draw[line width=1pt] (-2.10,0)--(2.35,0);
+  \begin{scope}[shift={(-2.10,0)}]
+    \filldraw[fill=black!18,draw=black,line width=.55pt,rounded corners=.10cm]
+      (-.68,-.18) rectangle (.68,.18);
+    \fill (0,0) circle (2.1pt);
+  \end{scope}
+  \begin{scope}[shift={(2.35,0)},rotate=\steering]
+    \filldraw[fill=black!18,draw=black,line width=.55pt,rounded corners=.10cm]
+      (-.68,-.18) rectangle (.68,.18);
+    \fill (0,0) circle (2.1pt);
+    \draw[guide] (.70,0)--(1.48,0);
+  \end{scope}
+  \draw[guide] (2.35,0)--(3.73,0);
+  \draw[line width=.55pt] (3.38,0) arc[start angle=0,end angle=\steering,radius=1.03];
+  \node at (3.61,.39) {$\delta$};
+  % Dimensions are measured along the vehicle longitudinal axis.
+  \draw[guide] (-2.10,-.20)--(-2.10,-1.07)
+    (0,-.10)--(0,-1.07) (2.35,-.20)--(2.35,-1.07);
+  \draw[dim] (-2.10,-1.00)--(0,-1.00) node[midway,below=3pt] {$l_r$};
+  \draw[dim] (0,-1.00)--(2.35,-1.00) node[midway,below=3pt] {$l_f$};
+\end{scope}
+% Velocity and body-frame components at the center of mass I.
+\draw[axis,line width=1.05pt] (C)--++(\course:1.83) node[above=1pt] {$\dot{\boldsymbol p}_E$};
+\draw[axis,line width=.8pt] (C)--++(\heading:1.45) node[above=2pt] {$v_x$};
+\draw[axis,line width=.8pt] (C)--++(\heading+90:1.05) node[above left=1pt] {$v_y$};
+\draw[line width=.5pt] ($(C)+(0:1.30)$) arc[start angle=0,end angle=\heading,radius=1.30];
+\node at ($(C)+(11.5:1.58)$) {$\psi_E$};
+\fill (C) circle (4.2pt);
+\node[below left=7pt] at (C) {CM};
+\end{tikzpicture}
+\end{document}
