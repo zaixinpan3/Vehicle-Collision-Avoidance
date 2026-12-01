@@ -570,6 +570,25 @@ classdef compactPredictiveControlTest < matlab.unittest.TestCase
                 'collisionAvoidanceController:unsupportedCompactRoadConstraint');
             testCase.verifyEmpty(dir(fullfile(folder.Folder,'*.json')));
         end
+        function transverseCruiseCorrectionKeepsThePassingFootprintOnTheRoad(testCase)
+            dirFixture=testCase.applyFixture(matlab.unittest.fixtures.TemporaryFolderFixture());
+            cfg=collisionAvoidanceControllerConfig();
+            cfg.target.observerDomain=collisionThreatContract(strings(1,0),[8,15,20], ...
+                WindowSeconds=20,ControllerConfiguration=cfg);
+            campaign=runJointOutputFeedbackScenario(Frames=160,Speeds=8,Scenarios="intersectionCrossing", ...
+                RandomSeed=20261107,ControllerConfiguration=cfg,OutputDirectory=string(dirFixture.Folder));
+            testCase.assertEqual(campaign.results.outcome,"completed");
+            data=jsondecode(fileread(campaign.results.source));
+            [~,~,road,physical]=collisionThreatScenario("intersectionCrossing",struct('referenceSpeed',8));
+            shape=[physical.vehicle.length/2;physical.vehicle.width/2;physical.vehicle.rectangleOffset];
+            margin=arrayfun(@(f)scenarioRoadFootprintMargin(f.stateAfterHold(1:3),shape, ...
+                road,road.scenarioHalfWidthMeters),data.trace);
+            testCase.verifyGreaterThanOrEqual(min(margin),0);
+            testCase.verifyFalse(data.sampledCollisionDetected);
+            meta=[data.trace.metadata];
+            testCase.verifyTrue(all([meta.deficitDescentMet]));
+        end
+
         function firstStoppedLeadEncounterReachesZeroDeficitWithIpopt(testCase)
             folder=testCase.applyFixture(matlab.unittest.fixtures.TemporaryFolderFixture());
             campaign=runJointOutputFeedbackScenario(Frames=8,Speeds=15,Scenarios="stoppedLead", ...

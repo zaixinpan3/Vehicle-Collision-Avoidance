@@ -574,7 +574,7 @@ function [track,motion]=localTargetSample(track,time,position,egoHeading,~,relat
     velocity=center(:,2);velocityRadius=radii(2);
     if ~isfield(track,'courseArc'),track.courseArc=[0;pi];end
     track.courseArc(2)=min(pi,track.courseArc(2)+turnPath*h);
-    arcStrip=[];
+    arcStrip=[];chordDirection=0;chordHalfWidth=pi;
     if seen && moment.age>0
         positionError=radius+moment.radius+norm(moment.extent);
         diskRadius=(positionError+moment.remainder)/moment.age;
@@ -606,6 +606,8 @@ function [track,motion]=localTargetSample(track,time,position,egoHeading,~,relat
                     course=course+(max(offsets)+min(offsets))/2;halfWidth=width;
                 end
             end
+            chordDirection=course;
+            chordHalfWidth=halfWidth;
             halfWidth=halfWidth+totalTurn/2;
             halfWidth=min(pi,halfWidth);
             old=track.courseArc;
@@ -728,6 +730,26 @@ function [track,motion]=localTargetSample(track,time,position,egoHeading,~,relat
         b=asin(max(-1,min(1,domain.rearAxleDistance*curvature)));
         track.motionBounds=[max(track.motionBounds(1,:),[a(1),b(1)]); ...
             min(track.motionBounds(2,:),[a(2),b(2)])];
+    end
+    if moving && chordHalfWidth<pi
+        % On a circular arc, kappa*chordLength equals twice the sine of
+        % the signed angle from the chord to the final velocity. The line
+        % limit gives zero. Both quantities are expressed in the same axes.
+        course=track.courseArc(1);courseWidth=track.courseArc(2);
+        velocityWidth=asin(min(1,velocityRadius/norm(velocity)));
+        if velocityWidth<courseWidth
+            course=atan2(velocity(2),velocity(1));courseWidth=velocityWidth;
+        end
+        angleOffset=course-chordDirection;
+        halfWidth=min(pi,courseWidth+chordHalfWidth);
+        % The sine reaches its extrema at +/- pi/2 modulo a full turn.
+        offsets=angleOffset+[pi/2;-pi/2];
+        distances=max(0,abs(atan2(sin(offsets),cos(offsets)))-halfWidth);
+        sineBounds=[-1;1].*cos(distances);
+        curvature=2*sineBounds./[lower,upper];
+        beta=asin(max(-1,min(1,domain.rearAxleDistance*[min(curvature(:));max(curvature(:))])));
+        track.motionBounds(:,2)=[max(track.motionBounds(1,2),beta(1)-64*eps); ...
+            min(track.motionBounds(2,2),beta(2)+64*eps)];
     end
     if any(track.motionBounds(1,:)>track.motionBounds(2,:)),return;end
     ego=struct('bodyVelocity',zeros(2,1),'yawRate',0);

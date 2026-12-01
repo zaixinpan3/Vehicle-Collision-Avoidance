@@ -971,7 +971,23 @@ function [members,compatible]=localAdvanceJointPrediction(previous,indices,fresh
         nextTail.centers=centers(:,k:end);m.terminalForecast=nextTail;
         m.target=localCompactTargetNodes(m.target,h);m.observerMotion=[];
         [~,~,~,speed]=predictiveSafetyGeometry.clockBounds(tail.root,tail.bounds,tail.motion,age);
-        m.arcPlanes=localArcPlanes(tail.root,tail.bounds,tail.motion,times,cfg);
+        % The same inertial orbit and clock define every overlapping plane.
+        % Construct supports only for newly appended forecast times.
+        planes=m.arcPlanes;
+        if isempty(planes)
+            planes=localArcPlanes(tail.root,tail.bounds,tail.motion,times,cfg);
+        else
+            overlap=min(size(planes.x,2)-1,numel(times));
+            added=[];
+            if overlap<numel(times)
+                added=localArcPlanes(tail.root,tail.bounds,tail.motion,times(overlap+1:end),cfg);
+            end
+            for field={'x','y','offset','support'}
+                key=field{1};planes.(key)=planes.(key)(:,2:overlap+1);
+                if ~isempty(added),planes.(key)=[planes.(key),added.(key)];end
+            end
+        end
+        m.arcPlanes=planes;
         m.cover.initialSpeedMaximum=speed;m.sweepBounds=localSweepBounds(m,cfg);
         members(j)=m;
     end
@@ -1618,14 +1634,30 @@ function [result,info] = localCondensedSolve(request,cfg,hypotheses,conditioning
         if norm(scale.*(first-best(:,1)),Inf)>cfg.outputFeedback.nlpTolerance
             cruise=nominalForecast(count);
             difference=cruise-best;
-            trial=best+fraction*difference;
+            step=fraction;
+            if fraction<1 && ~isempty(item.terminalForecast.motion)
+                path=traces{nominal}.collisionEgo;road=predictiveSafetyGeometry.project(path(1:2,:),lane);
+                width=cfg.planner.guideHalfWidthMeters-shape(2)-abs(shape(4));
+                forecast=item.terminalForecast;motion=forecast.motion;
+                if max(abs(road.lateralPosition))>width && motion.speed(1)>0
+                    % On transverse motion, timing and lateral position can
+                    % be corrected independently. Weight the search by the
+                    % minimum transverse component of the target's unit course.
+                    angle=forecast.root(3)+mean(motion.courseOffsets)-road.heading(1);
+                    halfWidth=diff(motion.courseOffsets)/2;
+                    transverse=sin(max(0,asin(min(1,abs(sin(angle))))-halfWidth));
+                    commandError=abs(scale.*difference(:,1));relativeError=commandError/max(commandError);
+                    step=fraction.^(1+transverse^2*(1-1.5*relativeError));
+                end
+            end
+            trial=best+step.*difference;
             replayStart=tic;
             [ok,checked,mx,~,sl]=localCompactValidate(trial,verifiedMembers,previous,kernel,cfg,true,[],@checkClock,0,coastProof);
             validationSeconds=validationSeconds+toc(replayStart);
             if ok && all(sl==0)
                 best=trial;traces=checked;violation=mx;bestSlacks=sl;retained=false;
                 preferenceSteps=preferenceSteps+1;
-                preferenceChange=preferenceChange-h/2*fraction*(2-fraction)*sum((scale.*difference).^2,'all');
+                preferenceChange=preferenceChange-h/2*sum(step.*(2-step).*(scale.*difference).^2,'all');
                 initializationSource="interpolatedCruiseWithCertifiedContinuation";
                 fraction=min(1,2*fraction);
             else
@@ -2944,7 +2976,10 @@ function gradient=localPlaneGradient(x,n,shape)
     gradient=[n;n(2,:).*arm(1,:)-n(1,:).*arm(2,:)];
 end
 
-function [gap,gradient]=localCompactNodeGap(item,states,targets,nodes,shape)
+function [gap,gradient]=localCompactNodeGap(item,states,targets,nodes,shape,threshold)
+    % A feasibility replay only needs a sufficient node separation. The
+    % optimization oracle and its derivatives request the full lower bound.
+    if nargin<6,threshold=Inf;end
     padded=localEgoPaddedBoxes(targets,nodes,item.egoTube);
     if nargout>1,[gap,gradient]=predictiveSafetyGeometry.rectangleClearance(states,padded,shape);
     else,gap=predictiveSafetyGeometry.rectangleClearance(states,padded,shape);end
@@ -2960,16 +2995,22 @@ function [gap,gradient]=localCompactNodeGap(item,states,targets,nodes,shape)
         end
     end
     if isfield(item,'arcPlanes') && ~isempty(item.arcPlanes)
-        valid=find(nodes<=size(item.arcPlanes.x,2));
-        [values,n]=localOrbitGaps(item,states(:,valid),nodes(valid),shape);
-        [v,at]=max(values,[],1);improved=v>gap(valid);use=valid(improved);
-        gap(use)=v(improved);
-        if nargout>1,gradient(:,use)=localPlaneGradient(states(:,use),n(at(improved),:).',shape);end
-        for side=1:2
-            [v,d]=localArcPlaneGap(item,states(:,valid),nodes(valid),nodes(valid),side,shape);
-            improved=v>gap(valid);
-            gap(valid(improved))=v(improved);
-            if nargout>1,gradient(:,valid(improved))=d(:,improved);end
+        valid=find(nodes<=size(item.arcPlanes.x,2) & gap<=threshold);
+        if ~isempty(valid)
+            [values,n]=localOrbitGaps(item,states(:,valid),nodes(valid),shape);
+            [v,at]=max(values,[],1);improved=v>gap(valid);use=valid(improved);
+            gap(use)=v(improved);
+            if nargout>1,gradient(:,use)=localPlaneGradient(states(:,use),n(at(improved),:).',shape);end
+            for side=1:2
+                if nargout>1
+                    [v,d]=localArcPlaneGap(item,states(:,valid),nodes(valid),nodes(valid),side,shape);
+                else
+                    v=localArcPlaneGap(item,states(:,valid),nodes(valid),nodes(valid),side,shape);
+                end
+                improved=v>gap(valid);
+                gap(valid(improved))=v(improved);
+                if nargout>1,gradient(:,valid(improved))=d(:,improved);end
+            end
         end
     end
     data=item.observedFootprint;
@@ -3211,7 +3252,7 @@ function [valid,traces,violation,nodeStates,slacks] = localCompactValidate(contr
                     boxes=q;boxes(8:9,1)=item.rootHalfSize;
                     separation=localCompactNodeGap(item,collisionStates,boxes,1:size(boxes,2),shape);
                 else
-                    [separation,boxes,remaining]=localCompactOccupied(item,collisionStates,times,shape,cfg);
+                    [separation,boxes,remaining]=localCompactOccupied(item,collisionStates,times,shape,cfg,[],cfg.outputFeedback.clearanceMeters);
                 end
                 stageLoss=localSweptStages(item,collisionStates,boxes,1:numel(times),separation,shape,cfg,inputs);
             end
@@ -3263,6 +3304,10 @@ function [points,ends]=localCompactHeldFlow(kernel,x,inputs,parameters,checkBudg
         points=repmat(x,1,substeps*count);ends=repmat(x,1,count);
         return
     end
+    if count==1
+        [ends,points]=kernel.hold(x,inputs,parameters);
+        ends=full(ends);points=full(points);return
+    end
     points=zeros(6,substeps*count);ends=zeros(6,count);
     for first=1:capacity:count
         if first>1 && ~isempty(checkBudget),checkBudget();end
@@ -3297,7 +3342,7 @@ function [terminalValue,terminal]=localCompactTerminalCheck(x,item,start,previou
         if isempty(item.cover)
             boxes=q;gaps=localCompactNodeGap(item,[x,tailEnds],boxes,round(times/h)+1,shape);
         else
-            [gaps,boxes,remaining]=localCompactOccupied(item,[x,tailEnds],times,shape,cfg,remaining);
+            [gaps,boxes,remaining]=localCompactOccupied(item,[x,tailEnds],times,shape,cfg,remaining,cfg.outputFeedback.clearanceMeters);
         end
         if isstruct(backup) && isfield(backup,'core') && (~item.coastProof || backup.core.value<=cfg.outputFeedback.nlpTolerance)
             core=backup.core.value;normalWitness=backup.core.normal;coreSteps=backup.core.exitSteps;
@@ -3353,7 +3398,8 @@ function cover=localCompactCover(target,bounds,cfg,count,initialMotion)
 
 end
 
-function [gap,boxes,remaining]=localCompactOccupied(item,states,times,shape,cfg,remaining)
+function [gap,boxes,remaining]=localCompactOccupied(item,states,times,shape,cfg,remaining,threshold)
+    if nargin<7,threshold=Inf;end
     cover=item.cover;nodes=round(times/cover.h)+1;
     boxes=cover.boxes(:,nodes);gap=inf(1,numel(nodes));
     if nargin<6 || isempty(remaining),remaining=true;end
@@ -3364,7 +3410,7 @@ function [gap,boxes,remaining]=localCompactOccupied(item,states,times,shape,cfg,
     last=find(ranges>limit,1);
     remaining=isempty(last);
     if remaining,last=numel(nodes);end
-    gap(1:last)=localCompactNodeGap(item,states(:,1:last),boxes(:,1:last),nodes(1:last),shape);
+    gap(1:last)=localCompactNodeGap(item,states(:,1:last),boxes(:,1:last),nodes(1:last),shape,threshold);
 end
 
 function forecast=localTerminalForecast(root,bounds,motion,count,cfg,age)

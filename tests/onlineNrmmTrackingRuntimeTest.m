@@ -454,6 +454,24 @@ classdef onlineNrmmTrackingRuntimeTest < matlab.unittest.TestCase
             end
         end
 
+        function aNoisyTurningChordRulesOutTheOppositeCurvature(testCase)
+            cfg=localPointTestConfiguration();dt=cfg.outputFeedback.sensorPeriod;
+            for sideslip=[-.01,.01]
+                % The course crosses the angular cut for one of the turns.
+                target=[3;-7;pi-.01;15;-.6;sideslip;1.6;2.4;.95;0;0];
+                track=[];
+                for k=0:150
+                    time=k*dt;q=predictiveSafetyGeometry.predictTarget(target,time);
+                    y=q(1:2)+.016*[cos(3*k);sin(3*k)];
+                    track=onlineNrmmTrackingRuntime("targetPoint",track,time,y,0,cfg,[],.02);
+                    interval=track.motionBounds(:,2);
+                    testCase.assertLessThanOrEqual(interval(1),sideslip);
+                    testCase.assertGreaterThanOrEqual(interval(2),sideslip);
+                end
+                testCase.verifyFalse(interval(1)<=-sideslip && -sideslip<=interval(2));
+            end
+        end
+
         function fiveNoisyReturnsInitializeWithinThePhysicalAccelerationBound(testCase)
             cfg=localPointTestConfiguration();
             domain=onlineNrmmTrackingRuntime("prepareTarget",cfg).domain;
