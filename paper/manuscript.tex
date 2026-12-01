@@ -231,10 +231,15 @@ with its velocity.
 \end{figure}
 
 Let $\vct x_E=[\vct p_E^\top,\psi_E,\vct v^\top,r]^\top$ and
-$\vct u=[\delta,b]^\top$, where $\vct p_E\in\mathbb R^2$ is the inertial
+$\vct u=[\delta,\beta_r]^\top$, where $\vct p_E\in\mathbb R^2$ is the inertial
 position, $\psi_E$ is the body heading, $\vct v=[v_x,v_y]^\top$ is the
 body velocity, $r$ is the yaw rate, $\delta$ is the front steering angle,
-and $b\in[-1,1]$ is the longitudinal force demand. With
+and $\beta_r\in[-1,1]$ is the dimensionless braking ratio of
+Fahmy \emph{et al.}~\cite{FahmyGhanyBaumann2018}. In the single-track
+model, this ratio sets the longitudinal force at each axle through
+$F_{x,i}=\beta_r\mu_i F_{z,i}$, $i\in\{f,r\}$, where $\mu_i$ is the
+tire--road friction coefficient and $F_{z,i}$ is the static axle load.
+Negative values command braking and positive values command traction. With
 $\vct e(\theta)=[\cos\theta,\sin\theta]^\top$,
 $\mtx J=\left[\begin{smallmatrix}0&-1\\1&0\end{smallmatrix}\right]$ and
 $\mtx R(\theta)=[\vct e(\theta),\mtx J\vct e(\theta)]$, the planar
@@ -613,7 +618,7 @@ Thus $\min(H_a,H_b)-M_2(b-a)^2/8$ bounds clearance on the whole interval. This a
 
 \subsection{Terminal Continuation}
 Fix a design clearance $d_*>0$ and a realizable common terminal
-command $\vct u_f=[0,b_f]^\top$, $|b_f|<1$. Write $g(z)$ for
+command $\vct u_f=[0,\beta_{r,\mathrm{term}}]^\top$, $|\beta_{r,\mathrm{term}}|<1$. Write $g(z)$ for
 \eqref{eq:distance} at the relative pose of $z$.
 
 \begin{definition}[Terminal set]\label{def:terminal}
