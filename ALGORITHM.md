@@ -228,7 +228,7 @@ $$
  &-\max_i(n^\top p_i+a^E_i)\ \le G_t(h;u).
 \end{aligned}
 $$
-Four target and four ego projections suffice given the radii. The separate block bounds can lose correlations within the ISS ellipsoid. For design clearance $d_*>0$, if an admissible input satisfies terminal inclusion and a measurable witness yields $H(h,n(h))>0$ throughout, then the slack $\xi(h)=[d_*-H(h,n(h))]_+$ gives
+Four target and four ego projections suffice given the radii. The separate block bounds can lose correlations within the ISS ellipsoid. For design clearance $d_*>0$, if an admissible input satisfies terminal inclusion and a measurable witness supplies an integrable clearance lower bound $H(h,n(h))$, then the slack $\xi(h)=[d_*-H(h,n(h))]_+$ gives
 $$
  \int_0^T[d_*-G_t(h;u)]_+\,dh\ \le\ \int_0^T\xi(h)\,dh .
 $$
@@ -300,9 +300,9 @@ On a coast confined to the pure relaxation field, $\psi_E+\tau r$ is the exact l
 
 For a horizon $T>0$, let $\mathcal U_t(T)$ consist of common inputs admissible for every $z\in\Theta_t$ such that
 $$
- G_t(h;u)>0\quad(0\le h\le T),\qquad \mathcal X_t(T;u)\subseteq K_f .
+ \mathcal X_t(T;u)\subseteq K_f .
 $$
-Physical noncontact is required throughout. The nonnegative slack $\xi(h)$ allows loss of the design clearance while the footprints remain separated.
+The single clearance condition is $G_t(h;u)+\xi(h)\ge d_*$, with $\xi(h)\ge0$. A zero deficit certifies the design clearance. A positive deficit can include contact or overlap.
 
 The guarantee covers the active encounter. A departure ends it once the measurements and joint information establish that the target is outside sensing range. A later detection requires feasible admission for the new encounter. While the encounter is active, (7) supplies a common continuation even for trajectories on which departure has yet to be established.
 
@@ -316,7 +316,7 @@ $$
              =\inf_{u\in\mathcal U_t(T)}D_t(u).
  \end{aligned} \tag{8}
 $$
-The equality follows by taking $\xi=c_t$ for each input. The feasible family enforces physical noncontact, $g>0$. Slack spends the design margin. An empty family has value $+\infty$. The primary criterion uses the accumulated safety deficit in the predictive-barrier construction of Huang, Wang, Margellos and Goulart. [Predictive Control Barrier Functions](https://arxiv.org/abs/2502.08400)
+The equality follows by taking $\xi=c_t$ for each input. An empty family has value $+\infty$. The primary criterion uses the accumulated safety deficit in the predictive-barrier construction of Huang, Wang, Margellos and Goulart. [Predictive Control Barrier Functions](https://arxiv.org/abs/2502.08400)
 
 When the primary minimum is attained, choose among its minimizers the input minimizing $\int_0^T(u-\bar u_t)^\top W(u-\bar u_t)\,dh$, where $W\succ0$ and $\bar u_t$ is the nominal path-following CLF command forecast. This tie-break preserves the minimum deficit.
 

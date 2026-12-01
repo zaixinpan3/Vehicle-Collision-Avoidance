@@ -1207,7 +1207,7 @@ function [result,info] = localCondensedSolve(request,cfg,hypotheses,conditioning
             replaySeconds=toc(clock);validationSeconds=validationSeconds+replaySeconds;
         end
     end
-    if isempty(best) && ~isempty(item.target) && (rootGap<=0 || lossFloor>priorCap+slackRoundoff)
+    if isempty(best) && ~isempty(item.target) && lossFloor>priorCap+slackRoundoff
         error('collisionAvoidanceController:compactNoFeasiblePlan', ...
             'Current node clearance %.9g m requires deficit %.9g m with remaining budget %.9g m.',rootGap,lossFloor,priorCap);
     end
@@ -1628,9 +1628,9 @@ function [result,info] = localCondensedSolve(request,cfg,hypotheses,conditioning
         end
         selected=true;usedPriorJoint=false;
         best=inputs;traces=checked;violation=maximum;bestLoss=loss;bestSlacks=slacks;
-        if ~preparing && loss>lossFloor+slackRoundoff
-            % The accepted plan meets the remaining PCBF budget. Optional
-            % refinement gets only the time left within the control period.
+        if ~initial && ~preparing && loss>lossFloor+slackRoundoff
+            % During online operation a feasible incumbent can be dispatched
+            % this period. Cold initialization may use its preparation budget.
             deadline=min(deadline,h);
         end
     end
@@ -1809,7 +1809,7 @@ function [result,info] = localCondensedSolve(request,cfg,hypotheses,conditioning
                 % The primary value is fixed at zero on the feasible set.
                 objective=sumsqr(v-start./controlScale)/nu;
             else
-                constraints=[mmax(stage)-cfg.outputFeedback.clearanceMeters;hard];
+                constraints=hard;
                 if isfinite(priorCap),constraints=[constraints;objective-priorCap];end
             end
         end
@@ -1981,7 +1981,7 @@ function [result,info] = localCondensedSolve(request,cfg,hypotheses,conditioning
             end
         end
         loss=sum(max(0,cache.stage));
-        if loss>bestLoss+tolerance || loss>priorCap+slackRoundoff || max(cache.stage)>=cfg.outputFeedback.clearanceMeters || ...
+        if loss>bestLoss+tolerance || loss>priorCap+slackRoundoff || ...
                 max([cache.forward;cache.terminal;a*u-b;lower-u;u-upper])>tolerance
             return
         end
@@ -3283,7 +3283,7 @@ function [valid,traces,violation,nodeStates,slacks] = localCompactValidate(contr
     slacks=zeros(sum(durations),1);
     clipped=localCompactRateLimit(controls,previous,durations,cfg);
     violation=max(violation,max(abs(controls-clipped),[],'all'));
-    stateViolation=violation;separated=true;
+    stateViolation=violation;
     for s=1:numel(hypotheses)
         if ~isempty(checkBudget),checkBudget();end
         item=hypotheses(s);
@@ -3321,15 +3321,16 @@ function [valid,traces,violation,nodeStates,slacks] = localCompactValidate(contr
                 end
                 stageLoss=localSweptStages(item,collisionStates,boxes,1:numel(times),separation,shape,cfg,inputs);
             end
-            separated=separated && all(separation>0) && all(stageLoss<cfg.outputFeedback.clearanceMeters);
-            violation=max([violation,-min(separation),max(stageLoss)-cfg.outputFeedback.clearanceMeters]);
+            if any(isnan(separation) | separation==-Inf) || any(isnan(stageLoss) | stageLoss==Inf)
+                valid=false;violation=Inf;return
+            end
             slacks=max(slacks,stageLoss.');
         end
         parameters=[];if ~isempty(item.target),parameters=item.target(5:6);end
         traces{s}=struct('ego',[item.ego,states],'inputs',inputs,'denseEgo',dense,'collisionEgo',collisionStates,'collisionTimes',times, ...
             'egoTube',item.egoTube,'targets',q,'remainingParameterCells',remaining,'targetMotionParameters',parameters,'validationSubsteps',kernel.validationSubsteps);
     end
-    valid=separated && isfinite(violation) && violation<=cfg.outputFeedback.nlpTolerance;
+    valid=isfinite(violation) && violation<=cfg.outputFeedback.nlpTolerance;
     % Admission callers need no terminal rollout after the driving prefix
     % already fails a hard constraint or exceeds the remaining PCBF budget.
     if nargin>=9 && ~isempty(admissibleLoss) && (~valid || sum(slacks)>admissibleLoss)

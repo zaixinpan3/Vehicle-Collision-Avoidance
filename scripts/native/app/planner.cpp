@@ -114,7 +114,7 @@ Eval Context::evaluate(const M &inputs, bool wantJac) const {
             if (m.covered && m.range(x, node) > c.R + m.radius) {
                 remaining = false;
             }
-            if (!(result.value > 0)) {
+            if (!std::isfinite(result.value)) {
                 e.feasible = false;
             }
             return result;
@@ -211,7 +211,7 @@ Eval Context::evaluate(const M &inputs, bool wantJac) const {
                     }
                     maxRow(terminalRow, std::abs(inputs(a, N - 1)) - c.h * c.rates[a], ds);
                 }
-                if (!(core < c.margin) || e.values[terminalRow] > c.tol) {
+                if (!(limiting.value > 0) || !(core < c.margin) || e.values[terminalRow] > c.tol) {
                     e.feasible = false;
                 }
             }
@@ -563,7 +563,7 @@ Decision plan(const std::vector<Member> &members, bool active, bool previousActi
             double gap;
             V<3> grad;
             pcbfNodeClearance(m.ego.data(), root.data(), c.shape.data(), &gap, grad.data());
-            require(gap > 0, "Current estimated footprints overlap");
+            require(std::isfinite(gap), "Invalid current footprint clearance");
             floor = std::max(floor, c.margin - gap);
         }
     }

@@ -580,7 +580,7 @@ At time $h$ let $t_j$ be the nominal target vertex relative to its initial refer
  &-\max_i(n^\top p_i+a^E_i)\ \le G_t(h;u).
 \end{aligned}
 \end{equation*}
-Four target and four ego projections suffice given the radii. The separate block bounds can lose correlations within the ISS ellipsoid. For design clearance $d_*>0$, if an admissible input satisfies terminal inclusion and a measurable witness yields $H(h,n(h))>0$ throughout, then the slack $\xi(h)=[d_*-H(h,n(h))]_+$ gives
+Four target and four ego projections suffice given the radii. The separate block bounds can lose correlations within the ISS ellipsoid. For design clearance $d_*>0$, if an admissible input satisfies terminal inclusion and a measurable witness supplies an integrable clearance lower bound $H(h,n(h))$, then the slack $\xi(h)=[d_*-H(h,n(h))]_+$ gives
 \begin{equation*}
  \int_0^T[d_*-G_t(h;u)]_+\,dh\ \le\ \int_0^T\xi(h)\,dh .
 \end{equation*}
@@ -676,11 +676,10 @@ joint physical states reached from $\Theta_t$ at $t+h$. Among inputs
 admissible for every member, let $\mathcal U_t(T)$ consist of those
 satisfying
 \begin{equation*}
- G_t(h;\vct u)>0\quad(0\le h\le T),\qquad
  X_t(T;\vct u)\subseteq\mathcal K_f .
 \end{equation*}
-Strict separation is required throughout. A slack $\xi(h)$ measures
-any shortfall from the larger design clearance $d_*$. Once the
+The slack $\xi(h)$ measures the shortfall from the design clearance $d_*$.
+A zero deficit certifies the design clearance. A positive deficit can include contact or overlap. Once the
 observations and joint information establish departure from sensing
 range, the encounter ends. A later detection requires feasible
 admission for a new encounter. Until departure is established,

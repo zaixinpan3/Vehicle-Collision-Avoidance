@@ -8,6 +8,7 @@ classdef compactPredictiveControlTest < matlab.unittest.TestCase
         state
     end
     properties (TestParameter)
+        rootSideGap={-.02,.05}
         rectangleYaw={0,.2,pi/4,pi/2}
         refinedHolds={24,60}
         requestedSpeed={4,12}
@@ -687,7 +688,7 @@ classdef compactPredictiveControlTest < matlab.unittest.TestCase
             testCase.verifyLessThanOrEqual(info.terminalValue,cfg.outputFeedback.nlpTolerance);
             testCase.verifyTrue(data.trace(3).metadata.deficitDescentMet);
         end
-        function aShiftedPlanCanRecoverZeroDeficitInOneSolve(testCase)
+        function aShiftedPlanPreservesAnInheritedZeroDeficit(testCase)
             folder=testCase.applyFixture(matlab.unittest.fixtures.TemporaryFolderFixture());
             cfg=collisionAvoidanceControllerConfig();
             cfg.target.observerDomain=collisionThreatContract(strings(1,0),[8,15,20], ...
@@ -697,16 +698,11 @@ classdef compactPredictiveControlTest < matlab.unittest.TestCase
             testCase.assertEqual(run.results.outcome,"completed");
             data=jsondecode(fileread(run.results.source));
             frames=[data.trace.metadata];
-            repair=find([frames.nlpAttempts]>0 & string({frames.budgetPhase})=="continuation",1);
-            testCase.assertNotEmpty(repair);
-            step=frames(repair);
-            testCase.verifyGreaterThan(step.initialPeakClearanceDeficitMeters,0);
-            testCase.verifyEqual(step.inheritedDeficitCap,0);
-            testCase.verifyLessThan(step.sensitivitySubsteps,step.validationSubsteps);
-            testCase.verifyEqual(step.validationSubsteps,cfg.outputFeedback.validationSubsteps);
-            testCase.verifyEqual(step.nlpAttempts,1);
-            testCase.verifyEqual(step.pcbfValue,0);
-            testCase.verifyTrue(step.deficitDescentMet && step.terminalSetEnforced);
+            active=frames([frames.collisionTargetActive] & string({frames.budgetPhase})=="continuation");
+            testCase.assertNotEmpty(active);
+            testCase.verifyEqual([active.inheritedDeficitCap],zeros(size(active)));
+            testCase.verifyEqual([active.pcbfValue],zeros(size(active)));
+            testCase.verifyTrue(all([active.deficitDescentMet] & [active.terminalSetEnforced]));
             testCase.verifyFalse(data.nodeCollisionDetected || data.sampledCollisionDetected);
         end
         function aStalledLeadAvoidanceSearchRetainsAFeasibleContinuation(testCase)
@@ -1806,12 +1802,13 @@ classdef compactPredictiveControlTest < matlab.unittest.TestCase
             testCase.verifyEqual(result.trajectories{1}.inputs,inputs,AbsTol=1e-14);
             testCase.verifyEqual(result.trajectories{1}.ego(:,end),[expected(1:3,end);expected(4:6,end)],AbsTol=1e-10);
         end
-        function anUnsafeSequenceCannotPassReplayAcceptance(testCase)
+        function passingThroughTheTargetAccumulatesPositiveDeficit(testCase)
             item=testCase.block.initialHypotheses;item.target=[8;0;0;0;0;0;1.6;2.4;.95;0;0];
             result=solvePredictiveControl('outputFeedback',struct('operation',"validateInputSequence", ...
                 'cfg',testCase.cfg,'hypotheses',item,'input',zeros(2,1),'inputs',zeros(2,60)));
-            testCase.verifyFalse(result.accepted);
-            testCase.verifyGreaterThan(result.maximumViolation,0);
+            testCase.assertTrue(result.accepted);
+            testCase.verifyTrue(result.trajectories{1}.terminal.member);
+            testCase.verifyGreaterThan(max(result.stageDeficits),testCase.cfg.outputFeedback.clearanceMeters);
         end
         function aFeasiblePrimaryOptimumCanDispatchWithHardTerminalMembership(testCase)
             % A previously tracked opposing vehicle exercises the nonzero
@@ -2083,16 +2080,6 @@ classdef compactPredictiveControlTest < matlab.unittest.TestCase
             end
             testCase.verifyEqual(steering(:,1),-steering(:,2),AbsTol=1e-6);
         end
-        function elasticRestorationCannotAuthorizeAnOverlappingTrajectory(testCase)
-            cfg=testCase.cfg;cfg.outputFeedback.initializationSolveSeconds=.1;
-            block=localBlock(cfg,0);item=block.initialHypotheses;
-            item.target=[0;0;0;0;0;0;1.6;2.4;.95;0;0];
-            block.initialHypotheses=item;
-            block.samples=solvePredictiveControl('outputFeedback',struct('operation',"sensor", ...
-                'cfg',cfg,'hypothesis',item,'input',block.heldInput,'time',0));
-            testCase.verifyError(@()collisionAvoidanceController(block,[],[],cfg,[]), ...
-                'collisionAvoidanceController:compactNoFeasiblePlan');
-        end
         function thePlanningMarginCanRelaxAtNodesAndRemainsHardAtTheHandoff(testCase)
             cfg=testCase.cfg;cfg.vehicle.width=2;
             margin=cfg.outputFeedback.clearanceMeters;
@@ -2106,7 +2093,7 @@ classdef compactPredictiveControlTest < matlab.unittest.TestCase
                     request.hypotheses.target=[station;2+gap;0;0;0;0;1.6;2.4;1;0;0];
                     result=solvePredictiveControl("outputFeedback",request);
                     if station<0
-                        testCase.verifyEqual(result.accepted,gap>0);
+                        testCase.verifyTrue(result.accepted);
                         testCase.verifyEqual(result.pcbfDeficit,max(0,margin-gap),AbsTol=1e-10);
                     else
                         testCase.verifyEqual(result.accepted,gap>=margin);
@@ -2125,11 +2112,11 @@ classdef compactPredictiveControlTest < matlab.unittest.TestCase
             value=solvePredictiveControl("outputFeedback",request);
             testCase.verifyEqual(value.stage,.3-.25,AbsTol=1e-10);
         end
-        function aPositiveRootDeficitCanBeCommittedAndThenSpent(testCase)
+        function aPositiveRootDeficitCanBeCommittedAndThenSpent(testCase,rootSideGap)
             cfg=testCase.cfg;cfg.vehicle.width=2;
             cfg.outputFeedback.initializationSolveSeconds=30;
             block=localBlock(cfg,8);item=block.initialHypotheses;
-            item.target=[-4.75;2.05;0;0;0;0;1.6;2.4;1;0;0];
+            item.target=[-4.75;2+rootSideGap;0;0;0;0;1.6;2.4;1;0;0];
             block.initialEgoState=item.ego;block.initialHypotheses=item;
             block.samples=solvePredictiveControl("outputFeedback",struct('operation',"sensor", ...
                 'cfg',cfg,'hypothesis',item,'input',block.heldInput,'time',0));
@@ -2139,8 +2126,8 @@ classdef compactPredictiveControlTest < matlab.unittest.TestCase
                 'hypotheses',state.hypotheses,'input',block.heldInput,'inputs',state.fineControls,'cfg',cfg));
             testCase.verifyTrue(replay.accepted);
             testCase.verifyEqual(state.stageDeficits,replay.stageDeficits,AbsTol=1e-10);
-            testCase.verifyGreaterThanOrEqual(state.stageDeficits(1),.05-1e-10);
-            testCase.verifyLessThan(state.stageDeficits(1),cfg.outputFeedback.clearanceMeters);
+            % The entire first hold includes the instantaneous root shortfall.
+            testCase.verifyGreaterThanOrEqual(state.stageDeficits(1),cfg.outputFeedback.clearanceMeters-rootSideGap-1e-10);
             testCase.verifyEqual(prediction.metadata.pcbfValue,sum(state.stageDeficits));
             [~,~,next]=collisionAvoidanceController(localNextBlock(state,cfg),[],[],cfg,state);
             testCase.verifyEqual(next.metadata.inheritedDeficitCap,sum(state.stageDeficits(2:end)));
@@ -2242,13 +2229,18 @@ classdef compactPredictiveControlTest < matlab.unittest.TestCase
             testCase.verifyTrue(replay.accepted);
             testCase.verifyEqual(replay.trajectories{1}.denseEgo,trace.denseEgo,AbsTol=1e-10);
         end
-        function anInconsistentMemberCannotBeDroppedDuringPlanValidation(testCase)
+        function aMemberPredictingOverlapContributesItsFullDeficit(testCase)
             safe=testCase.block.initialHypotheses;safe.target=[80;0;0;0;0;0;1.6;2.4;.95;0;0];
             unsafe=safe;unsafe.target(1)=8;
             result=solvePredictiveControl('outputFeedback',struct('operation',"validateInputSequence", ...
                 'cfg',testCase.cfg,'hypotheses',[safe,unsafe],'input',zeros(2,1),'inputs',zeros(2,60)));
-            testCase.verifyFalse(result.accepted);
+            testCase.assertTrue(result.accepted);
             testCase.verifyEqual(numel(result.trajectories),2);
+            testCase.verifyGreaterThan(max(result.stageDeficits),testCase.cfg.outputFeedback.clearanceMeters);
+            request=struct('operation',"validateInputSequence",'cfg',testCase.cfg, ...
+                'hypotheses',unsafe,'input',zeros(2,1),'inputs',zeros(2,60));
+            alone=solvePredictiveControl('outputFeedback',request);
+            testCase.verifyEqual(result.stageDeficits,alone.stageDeficits,AbsTol=1e-10);
         end
         function parkedMembershipUsesClearanceWithoutClaimingRangeExit(testCase)
             item=testCase.block.initialHypotheses;item.ego(4:6)=0;
@@ -2279,7 +2271,7 @@ classdef compactPredictiveControlTest < matlab.unittest.TestCase
             testCase.verifyGreaterThan(expected(1,end),item.ego(1));
             testCase.verifyEqual(result.trajectories{1}.ego(4:6,end),zeros(3,1),AbsTol=1e-14);
         end
-        function sweptOverlapRejectsSeparatedControlNodes(testCase)
+        function overlapBetweenSeparatedNodesSpendsClearanceSlack(testCase)
             item=testCase.block.initialHypotheses;item.ego(4:6)=[.1;0;0];
             % The target crosses the slowly moving ego between two control
             % boundaries, then leaves sensing range.
@@ -2287,7 +2279,9 @@ classdef compactPredictiveControlTest < matlab.unittest.TestCase
             request=struct('operation',"validateInputSequence",'cfg',testCase.cfg, ...
                 'hypotheses',item,'input',zeros(2,1),'inputs',zeros(2,1));
             result=solvePredictiveControl('outputFeedback',request);
-            testCase.verifyFalse(result.accepted);
+            testCase.assertTrue(result.accepted);
+            testCase.verifyTrue(result.trajectories{1}.terminal.member);
+            testCase.verifyGreaterThan(result.pcbfDeficit,testCase.cfg.outputFeedback.clearanceMeters);
             testCase.verifySize(result.trajectories{1}.collisionEgo,[6,2]);
             testCase.verifyEqual(result.trajectories{1}.collisionTimes,[0,testCase.cfg.controller.sampleTime]);
             testCase.verifyEqual(result.trajectories{1}.validationSubsteps,testCase.cfg.outputFeedback.validationSubsteps);
@@ -2298,13 +2292,15 @@ classdef compactPredictiveControlTest < matlab.unittest.TestCase
             shape=[testCase.cfg.vehicle.length/2;testCase.cfg.vehicle.width/2;testCase.cfg.vehicle.rectangleOffset];
             testCase.verifyLessThanOrEqual(predictiveSafetyGeometry.rectangle(item.ego(1:3),shape,crossing(1:3),crossing(8:11)),0);
         end
-        function collisionAtAnIntermediateControlNodeStillRejectsThePlan(testCase)
+        function overlapAtAnInteriorNodeSpendsClearanceSlack(testCase)
             item=testCase.block.initialHypotheses;item.ego(4:6)=0;
             item.target=[0;-12;pi/2;240;0;0;1.6;2.4;.95;0;0];
             request=struct('operation',"validateInputSequence",'cfg',testCase.cfg, ...
                 'hypotheses',item,'input',zeros(2,1),'inputs',zeros(2,2));
             result=solvePredictiveControl('outputFeedback',request);
-            testCase.verifyFalse(result.accepted);
+            testCase.assertTrue(result.accepted);
+            testCase.verifyTrue(result.trajectories{1}.terminal.member);
+            testCase.verifyGreaterThan(result.pcbfDeficit,testCase.cfg.outputFeedback.clearanceMeters);
             % A single control knot spans both holds. Its interior control
             % boundary must remain a collision node in the condensed oracle.
             request.operation="evaluateControlSequence";request.holds=2;request.inputs=zeros(2,1);

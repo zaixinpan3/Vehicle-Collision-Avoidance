@@ -23,12 +23,13 @@ static int jacobian(void *context,const double *x,double *g)
 }
 int main(void)
 {
+    /* Mode 1 requires a 0.05 deficit against a 0.01 design clearance. */
     for (int mode=0;mode<3;mode++) {
         fixture f={mode==2,0,0};
         double start=0,lo=-1,hi=mode==1 ? .75 : 1,a=1,b=1,x=NAN;
         char status[1024];
         pcbf_ipopt_problem p={.knots=1,.stages=1,.members=1,.input_rows=1,.seek_zero=f.merit,
-            .max_iterations=100,.prior_cap=mode==1 ? .06 : 0,.clearance=.1,.tolerance=1e-7,
+            .max_iterations=100,.prior_cap=mode==1 ? .06 : 0,.clearance=.01,.tolerance=1e-7,
             .wall_seconds=INFINITY,.mu_init=1e-6,.start=&start,.lower=&lo,.upper=&hi,
             .input_matrix=&a,.input_upper=&b,.context=&f,.values=values,.jacobian=jacobian};
         int rc=pcbf_ipopt_trial(&p,&x,status,sizeof(status));

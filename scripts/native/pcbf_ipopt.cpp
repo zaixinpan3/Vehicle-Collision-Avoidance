@@ -78,7 +78,7 @@ int pcbf_ipopt_trial(const pcbf_ipopt_problem *problem,double *trial,char *messa
             MX hard=vertcat(value(Slice(p.stages,rows)),g);
             if (p.prior_cap==0) g=vertcat(stage,hard);
             else {
-                g=vertcat(mmax(stage)-p.clearance,hard);
+                g=hard;
                 if (std::isfinite(p.prior_cap)) g=vertcat(g,objective-p.prior_cap);
             }
         }
