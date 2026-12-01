@@ -197,6 +197,27 @@ classdef terminalSafeSet
             gradient(1:4)=-[normal.',[frameSlope,0]+angleSlope*angleGradient(:,k).'*[x(4)*J*e,e]];
         end
 
+        function swept=neutralCoastFootprint(x,shape,bodyError,yawError,cfg)
+            % The low-speed coast dissipates each signed longitudinal speed.
+            % With w = [+-v_x]_+ + tau*|v_y*r|/2, D+w <= -a*tanh([+-v_x]_+/v0).
+            % Since z/tanh(z/v0) <= z+v0, F(w)=(w^2/2+v0*w)/a
+            % bounds the remaining travel in the respective body direction.
+            lag=cfg.model.kinematicLagSeconds;
+            lateral=abs(x(5))+bodyError(2);yawRate=abs(x(6))+bodyError(3);
+            coupling=lag*lateral*yawRate/2;
+            w=max(0,[x(4);-x(4)]+bodyError(1))+coupling;
+            a=cfg.vehicle.gravity*cfg.roadLoad.rollingCoefficient;
+            travel=w.*(.5*w+cfg.roadLoad.rollingTransitionSpeed)/a;
+            angle=min(pi,yawError+lag*yawRate);sine=sin(min(angle,pi/2));
+            cross=lag*lateral*sine;reverse=max(0,-cos(angle));
+            longitudinal=travel+reverse*flipud(travel)+cross;
+            across=lag*lateral+sum(travel)*sine;
+            arm=norm(shape(1:2))+norm(shape(3:4));
+            rotation=2*arm*sin(angle/2);
+            swept=shape+[sum(longitudinal)/2+rotation;across+rotation; ...
+                (longitudinal(1)-longitudinal(2))/2;0];
+        end
+
         function band=orbitBand(root,beta,course,width)
             % All material points of a persistent-curvature target conserve
             % F(p) = (J e_course)'(p-p0) - kappa*||p-p0||^2/2. In the

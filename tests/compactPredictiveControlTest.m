@@ -1676,6 +1676,30 @@ classdef compactPredictiveControlTest < matlab.unittest.TestCase
             testCase.verifyEqual(testCase.state.terminal.input, ...
                 terminalSafeSet.movingControl(testCase.cfg));
         end
+        function neutralCoastEnclosesTheFootprintDuringLateralRelaxation(testCase)
+            cfg=testCase.cfg;shape=[2.1;.9;.4;-.12];
+            x=[5;-3;.6;1.6;-.24;.32];bodyError=[.08;.05;.04];yawError=.06;
+            swept=terminalSafeSet.neutralCoastFootprint(x,shape,bodyError,yawError,cfg);
+            fixedAxes=[cos(x(3)),-sin(x(3));sin(x(3)),cos(x(3))];
+            vertices=shape(3:4)+shape(1:2).*[-1,1,1,-1;-1,-1,1,1];
+            worst=-Inf;
+            for sign=[-1,1]
+                actual=x;actual(3)=x(3)+sign*yawError;
+                actual(4:6)=x(4:6)+sign*bodyError;
+                for k=1:600
+                    axes=[cos(actual(3)),-sin(actual(3));sin(actual(3)),cos(actual(3))];
+                    points=fixedAxes.'*(actual(1:2)-x(1:2)+axes*vertices);
+                    worst=max(worst,max(abs(points-swept(3:4))-swept(1:2),[],'all'));
+                    actual=nonlinearBicycleModel.sample(actual,[0;0],cfg);
+                end
+            end
+            testCase.verifyLessThanOrEqual(worst,1e-11);
+            straight=[x(1:4);0;0];
+            strip=terminalSafeSet.neutralCoastFootprint(straight,shape,zeros(3,1),0,cfg);
+            testCase.verifyEqual(strip([2 4]),shape([2 4]),AbsTol=1e-12);
+            testCase.verifyEqual(strip(3)-strip(1),shape(3)-shape(1),AbsTol=1e-12);
+        end
+
         function theActiveTerminalContinuationUsesNeutralDrive(testCase)
             item=testCase.block.initialHypotheses;item.ego=[0;0;.1;3;.4;.2];item.target=[0;20;pi/2;10;0;0;1.6;2.4;.95;0;0];
             request=struct('operation',"validateInputSequence",'cfg',testCase.cfg, ...

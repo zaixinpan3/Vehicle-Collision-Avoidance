@@ -58,7 +58,7 @@ function [result,diagnostics,problem] = solvePredictiveControl(interface,request
             boundaries=localCompactBoundaries(count,cfg,avoidance);
             kernel=localCompactKernel(cfg,diff(boundaries),~isempty(hypotheses(1).target));
             hypotheses=localCompactPlanningMembers(hypotheses,cfg,size(request.inputs,2));
-            [valid,traces,violation,~,slacks]=localCompactValidate(request.inputs,hypotheses,request.input,kernel,cfg,true);
+            [valid,traces,violation,~,slacks]=localCompactValidate(request.inputs,hypotheses,request.input,kernel,cfg,true,[],[],[],true);
             traces=localPublishObserverMotion(traces,hypotheses);
             result=struct('accepted',valid,'maximumViolation',violation,'trajectories',{traces}, ...
                 'stageDeficits',slacks,'pcbfDeficit',sum(slacks));
@@ -1056,12 +1056,13 @@ function [result,info] = localCondensedSolve(request,cfg,hypotheses,conditioning
         if ~cacheHit,startupBuildSeconds=buildSeconds;end
     end
     preparing=strcmp(request.operation,"prepareStep");
+    coastProof=~initial && isfield(prior,'coastProof') && prior.coastProof && ~firstEncounter;
     if preparing,budget=realmax;end
     inherit=~initial;
     attempts=0;iterationCount=0;calls=0;reuseCount=0;restoration=false;seedCount=0;gradientCalls=0;
     solverStatus="notCalled";converged=false;ipoptSeconds=0;constraintCount=0;
     cacheU=[];cache=[];rollouts=[];initialDeficit=NaN;initialTerminal=NaN;initialPeakDeficit=NaN;
-    preferenceSteps=0;preferenceChange=0;
+    preferenceSteps=0;preferenceChange=0;cruiseForecast=[];
     reducedSearch=false;reducedPoint=[];reducedCalls=0;reducedAccepted=false;
     domainKnots=[];midpointReplays=0;meritTransition=0;
     bestPoint=[];bestResidual=Inf;trialInputs=[];
@@ -1163,7 +1164,7 @@ function [result,info] = localCondensedSolve(request,cfg,hypotheses,conditioning
             conditioning.retainedIndices,hypotheses,previous,kernel,cfg,request.block);
         if compatible
             clock=tic;
-            [ok,checked,v,~,sl]=localCompactValidate(inherited,joint,previous,kernel,cfg,true,[],[],priorCap+slackRoundoff);
+            [ok,checked,v,~,sl]=localCompactValidate(inherited,joint,previous,kernel,cfg,true,[],[],priorCap+slackRoundoff,coastProof);
             if ok && sum(sl)<=priorCap+slackRoundoff
                 best=inherited;traces=checked;bestSlacks=sl;bestLoss=sum(sl);violation=v;
                 verifiedMembers=joint;retained=true;usedPriorJoint=true;
@@ -1230,7 +1231,7 @@ function [result,info] = localCondensedSolve(request,cfg,hypotheses,conditioning
                     seekZero=false;
                 end
                 restoration=true;
-                if seekZero && (preparing || (bestLoss>lossFloor+slackRoundoff && any(e.stage>0))) && count>1
+                if seekZero && (preparing || (bestLoss>lossFloor+slackRoundoff && (any(e.stage>0) || any(e.terminal>tolerance)))) && count>1
                     % The reference rollout supplies every separating direction.
                     % A stationary ego that the target can reach needs steering
                     % authority throughout the encounter. Use the Fiala shooting
@@ -1382,25 +1383,80 @@ function [result,info] = localCondensedSolve(request,cfg,hypotheses,conditioning
             validationSeconds=validationSeconds+toc(clock);
         end
     end
+    if isempty(best) && ~isempty(item.target) && ~coastProof
+        % Try the stronger inner certificate on the existing candidate only
+        % after the ordinary search found no continuation.
+        candidate=trialInputs;
+        if isempty(candidate) && exist('guideInputs','var'),candidate=guideInputs;end
+        if isempty(candidate) && exist('inherited','var'),candidate=inherited;end
+        if ~isempty(candidate) && size(candidate,2)==count && all(isfinite(candidate),'all')
+            coastProof=true;
+            validatePlan(candidate,[]);
+        end
+    end
     if isempty(best)
         error('collisionAvoidanceController:compactNoFeasiblePlan', ...
             'No validated PCBF plan within the %s search (initial peak deficit %.3g m, terminal residual %.3g, best residual %.3g).', ...
             budgetPhase,initialPeakDeficit,initialTerminal,bestResidual);
     end
-    if firstEncounter && bestLoss==0 && initialPeakDeficit==0 && initialTerminal>2*max(shape(1:2)) && toc(timer)<h
-        % With a separated driving prefix, a remote terminal constraint may
-        % bend the whole maneuver. Compare the lower-order IPOPT correction
-        % against the incumbent using the same primary and secondary costs.
-        [trial,stats,seconds]=localArcProposal(item,guideInputs,previous,shape,cfg,false);
-        if ~isempty(stats)
-            attempts=attempts+1;iterationCount=iterationCount+stats.iter_count;
-            ipoptSeconds=ipoptSeconds+seconds;
-            if all(isfinite(trial),'all') && preferenceDelta(trial)<0 && toc(timer)<h
+    if firstEncounter && bestLoss==0 && initialPeakDeficit==0 && toc(timer)<deadline-validationSeconds
+        % A feasible maneuver can still carry lateral velocity past the
+        % obstacle. Use its closest approach and minimum forward progress
+        % as coordinates for a route-following correction of the same plan.
+        trace=traces{nominal};path=trace.collisionEgo;road=predictiveSafetyGeometry.project(path(1:2,:),lane);
+        width=cfg.planner.guideHalfWidthMeters-shape(2)-abs(shape(4));
+        if width>0 && max(abs(road.lateralPosition))>width && (isfield(lane,'referenceCurve') || all(abs(lane.tangent-lane.tangent(1,:))<1e-12,'all'))
+            [~,k]=min(vecnorm(path(1:2,:)-trace.targets(1:2,:)));
+            offset=max(-width,min(width,road.lateralPosition(k)));
+            frame=predictiveSafetyGeometry.roadFrame(lane,[]);stretch=1-frame(4)*offset;
+            if stretch>0
+                if isfield(lane,'referenceCurve'),len=lane.referenceCurve.length;else,len=sum(lane.segmentLength);end
+                curve=struct('origin',frame(1:2)+offset*[-sin(frame(3));cos(frame(3))], ...
+                    'heading',frame(3),'curvature',frame(4)/stretch,'length',len*stretch);
+                free=item;free.target=[];free.cover=[];cc=cfg;
+                angle=path(3,:)-road.heading;
+                cc.referenceSpeed=max(0,min(path(4,:).*cos(angle)-path(5,:).*sin(angle)));
+                originalProof=coastProof;
                 try
-                    validatePlan(trial,[],@checkClock);
+                    trial=localCompactSeed(free,previous,ones(1,count),struct('referenceCurve',curve),cc);
+                    if preferenceDelta(trial)<0 && toc(timer)<deadline-validationSeconds
+                        coastProof=true;
+                        if validatePlan(trial,[],@checkClock)
+                            initializationSource="routeCorrectionWithCertifiedContinuation";
+                        else
+                            coastProof=originalProof;
+                        end
+                    end
                 catch exception
-                    if ~strcmp(exception.identifier,'collisionAvoidanceController:condensedDeadline'),rethrow(exception);end
+                    coastProof=originalProof;
+                    if ~any(strcmp(exception.identifier,{'collisionAvoidanceController:condensedDeadline', ...
+                            'collisionAvoidanceController:invalidTireOperatingPoint'})),rethrow(exception);end
                 end
+            end
+        end
+    end
+    if sameEncounter && ~isempty(item.target) && bestLoss==0 && ~preparing && toc(timer)<min(h,deadline)
+        trace=traces{nominal};
+        tail=item.terminalForecast;
+        route=predictiveSafetyGeometry.project(item.ego(1:2),lane);
+        axis=predictiveSafetyGeometry.direction(route.heading);
+        speed=item.target(4);course=item.target(3)+item.target(6);width=0;
+        if ~isempty(tail.motion)
+            speed=tail.motion.speed(1);course=tail.root(3)+mean(tail.motion.courseOffsets);
+            width=diff(tail.motion.courseOffsets)/2;
+        end
+        angle=abs(atan2(sin(course-route.heading),cos(course-route.heading)));
+        advances=speed*cos(min(pi,angle+width))>cfg.referenceSpeed;
+        ahead=axis.'*(item.target(1:2)-item.ego(1:2))>0;
+        if ahead && advances && abs(trace.collisionEgo(4,end))<cfg.model.kinematicSpeedRange(1)
+            try
+                [~,trial]=localCompactSeed(item,previous,holds,lane,cfg,window.avoidanceSteps);
+                if preferenceDelta(trial)<0 && toc(timer)<min(h,deadline) && validatePlan(trial,[],@checkClock)
+                    retained=false;initializationSource="currentFieldWithTerminalContinuation";
+                end
+            catch exception
+                if ~any(strcmp(exception.identifier,{'collisionAvoidanceController:condensedDeadline', ...
+                        'collisionAvoidanceController:invalidTireOperatingPoint'})),rethrow(exception);end
             end
         end
     end
@@ -1500,7 +1556,7 @@ function [result,info] = localCondensedSolve(request,cfg,hypotheses,conditioning
         'budgetScope',"completeWarmControllerCall",'budgetStopped',budgetStopped,'budgetStopPhase',budgetStopPhase);
     info.callBudgetOverrunSeconds=max(0,info.elapsedSeconds-budget-startupBuildSeconds);
     info.deadlineMissed=info.elapsedSeconds>h;
-    state.trackingFraction=fraction;
+    state.trackingFraction=fraction;state.coastProof=coastProof;
     command=struct('actuatorInput',input,'steeringAngle',input(1),'brakingRatio',input(2));
     traces=localPublishObserverMotion(traces,verifiedMembers);
     prediction=struct('metadata',info,'scenarios',{traces},'memory',zeros(0,1),'information',hypotheses);
@@ -1509,7 +1565,7 @@ function [result,info] = localCondensedSolve(request,cfg,hypotheses,conditioning
     function [selected,peak]=validatePlan(inputs,flows,clockCheck)
         if nargin<3,clockCheck=[];end
         clock=tic;
-        [valid,checked,maximum,~,slacks]=localCompactValidate(inputs,hypotheses,previous,kernel,cfg,true,flows,clockCheck,min(bestLoss,priorCap+slackRoundoff));
+        [valid,checked,maximum,~,slacks]=localCompactValidate(inputs,hypotheses,previous,kernel,cfg,true,flows,clockCheck,min(bestLoss,priorCap+slackRoundoff),coastProof);
         validationSeconds=validationSeconds+toc(clock);
         selected=false;peak=max(slacks);
         loss=sum(slacks);
@@ -1533,11 +1589,11 @@ function [result,info] = localCondensedSolve(request,cfg,hypotheses,conditioning
         first=localCompactSeed(cruiseMember,previous,1,lane,cfg);
         scale=[1/cfg.outputFeedback.steeringMaximum;1];
         if norm(scale.*(first-best(:,1)),Inf)>cfg.outputFeedback.nlpTolerance
-            cruise=localCompactSeed(cruiseMember,previous,ones(1,count),lane,cfg);
+            cruise=nominalForecast(count);
             difference=cruise-best;
             trial=best+fraction*difference;
             replayStart=tic;
-            [ok,checked,mx,~,sl]=localCompactValidate(trial,verifiedMembers,previous,kernel,cfg,true,[],@checkClock,0);
+            [ok,checked,mx,~,sl]=localCompactValidate(trial,verifiedMembers,previous,kernel,cfg,true,[],@checkClock,0,coastProof);
             validationSeconds=validationSeconds+toc(replayStart);
             if ok && all(sl==0)
                 best=trial;traces=checked;violation=mx;bestSlacks=sl;retained=false;
@@ -1554,14 +1610,21 @@ function [result,info] = localCondensedSolve(request,cfg,hypotheses,conditioning
         end
     end
 
+    function inputs=nominalForecast(last)
+        if size(cruiseForecast,2)<last
+            free=item;free.target=[];free.cover=[];
+            cruiseForecast=localCompactSeed(free,previous,ones(1,last),lane,cfg);
+        end
+        inputs=cruiseForecast(:,1:last);
+    end
+
     function delta=preferenceDelta(inputs,incumbent)
         if nargin<2,incumbent=best;end
         changed=find(any(inputs~=incumbent,1));
         if isempty(changed),delta=0;return;end
         % All equal commands cancel in the difference of the two costs.
         % Generate the nominal trajectory only up to its last needed input.
-        last=changed(end);free=item;free.target=[];free.cover=[];
-        nominalInputs=localCompactSeed(free,previous,ones(1,last),lane,cfg);
+        nominalInputs=nominalForecast(changed(end));
         u0=nominalInputs(:,changed);weights=[1/cfg.outputFeedback.steeringMaximum^2;1];
         delta=h/2*sum(weights.*(inputs(:,changed)-incumbent(:,changed)).*(inputs(:,changed)+incumbent(:,changed)-2*u0),'all');
     end
@@ -3076,7 +3139,8 @@ function [cache,reusedHolds]=localCompactShiftedCache(prior,hypotheses,condition
     end
 end
 
-function [valid,traces,violation,nodeStates,slacks] = localCompactValidate(controls,hypotheses,previous,kernel,cfg,fine,rollouts,checkBudget,admissibleLoss)
+function [valid,traces,violation,nodeStates,slacks] = localCompactValidate(controls,hypotheses,previous,kernel,cfg,fine,rollouts,checkBudget,admissibleLoss,coastProof)
+    if nargin<10,coastProof=false;end
     if nargin<6,fine=false;end
     if nargin<7,rollouts=[];end
     if nargin<8,checkBudget=[];end
@@ -3135,7 +3199,7 @@ function [valid,traces,violation,nodeStates,slacks] = localCompactValidate(contr
     valid=separated && isfinite(violation) && violation<=cfg.outputFeedback.nlpTolerance;
     % Admission callers need no terminal rollout after the driving prefix
     % already fails a hard constraint or exceeds the remaining PCBF budget.
-    if nargin>=9 && (~valid || sum(slacks)>admissibleLoss)
+    if nargin>=9 && ~isempty(admissibleLoss) && (~valid || sum(slacks)>admissibleLoss)
         valid=false;return
     end
     if isfinite(violation)
@@ -3143,7 +3207,7 @@ function [valid,traces,violation,nodeStates,slacks] = localCompactValidate(contr
             if ~isempty(checkBudget),checkBudget();end
             trace=traces{s};
             backup=[];if reuse,backup=rollouts.trajectories{s}.backup;end
-            item=hypotheses(s);item.egoTube=trace.egoTube;
+            item=hypotheses(s);item.egoTube=trace.egoTube;item.coastProof=coastProof;
             [terminalValue,terminal]=localCompactTerminalCheck(trace.ego(:,end),item,trace.collisionTimes(end),trace.inputs(:,end),kernel,cfg,backup,checkBudget,trace.remainingParameterCells);
             traces{s}.terminal=terminal;violation=max(violation,terminalValue);
             valid=valid && terminal.member;
@@ -3168,6 +3232,10 @@ function [points,ends]=localCompactHeldFlow(kernel,x,inputs,parameters,checkBudg
     % The compiled integrator owns a block of holds. A longer online horizon
     % continues at its post-reset endpoint with the same parameters and inputs.
     count=size(inputs,2);capacity=kernel.capacity;substeps=kernel.validationSubsteps;
+    if all(x(4:6)==0) && all(inputs(2,:)<=0)
+        points=repmat(x,1,substeps*count);ends=repmat(x,1,count);
+        return
+    end
     points=zeros(6,substeps*count);ends=zeros(6,count);
     for first=1:capacity:count
         if first>1 && ~isempty(checkBudget),checkBudget();end
@@ -3204,7 +3272,7 @@ function [terminalValue,terminal]=localCompactTerminalCheck(x,item,start,previou
         else
             [gaps,boxes,remaining]=localCompactOccupied(item,[x,tailEnds],times,shape,cfg,remaining);
         end
-        if isstruct(backup) && isfield(backup,'core')
+        if isstruct(backup) && isfield(backup,'core') && (~item.coastProof || backup.core.value<=cfg.outputFeedback.nlpTolerance)
             core=backup.core.value;normalWitness=backup.core.normal;coreSteps=backup.core.exitSteps;
         else
             [core,normalWitness,~,coreSteps]=localCompactMovingValue(tailEnds(:,end),q(:,end),item,times(end),cfg,remaining,kernel,false);
@@ -3311,7 +3379,8 @@ function capacity=localFlowCapacity(cfg)
 end
 
 function [value,normal,gradient,exitSteps]=localCompactMovingValue(x,target,item,start,cfg,remaining,kernel,wantGradient,extend)
-    if nargin<9,extend=true;end
+    if nargin<9,extend=1;end
+    certifyCoast=isfield(item,'coastProof') && item.coastProof;
     R=cfg.collision.encounterRangeMeters;h=cfg.controller.sampleTime;
     value=-R;normal=zeros(2,1);gradient=zeros(1,6);exitSteps=0;
     if isempty(target) || isequal(remaining,false),return;end
@@ -3321,7 +3390,7 @@ function [value,normal,gradient,exitSteps]=localCompactMovingValue(x,target,item
 
     tail=item.terminalForecast;shape=[cfg.vehicle.length/2;cfg.vehicle.width/2;cfg.vehicle.rectangleOffset];
     margin=cfg.outputFeedback.clearanceMeters;exitSteps=Inf;
-    [core,entryNormal,entryGradient]=localTerminalInvariant(x,1,node,item,shape,cfg);
+    [core,entryNormal,entryGradient]=localTerminalInvariant(x,1,node,item,shape,cfg,[],certifyCoast);
     if core<=cfg.outputFeedback.nlpTolerance && core<margin
         value=core;normal=entryNormal;gradient=entryGradient;return
     end
@@ -3373,15 +3442,20 @@ function [value,normal,gradient,exitSteps]=localCompactMovingValue(x,target,item
     discharge=release(2:end);
     lastCore=Inf;
     if isempty(outside)
-        [lastCore,lastNormal,lastGradient]=localTerminalInvariant(states(:,last),last,nodes(last),item,shape,cfg);
+        [lastCore,lastNormal,lastGradient]=localTerminalInvariant(states(:,last),last,nodes(last),item,shape,cfg,[],certifyCoast);
         % A safe prefix can still end inside the encounter. The distance to
         % a time-varying outer set need not increase monotonically before an
         % exit, including along a previously accepted neutral continuation.
-        if extend && all(prefix<=cfg.outputFeedback.nlpTolerance & prefix<margin) && ...
+        % Only extend a second clear block when its speed decrease can
+        % reach the low-speed invariant component in the next block.
+        low=cfg.model.kinematicSpeedRange(1);
+        approaching=extend==0 && certifyCoast && states(4,last)>low && ...
+            states(4,last)-low<=x(4)-states(4,last);
+        if (extend>0 || approaching) && all(prefix<=cfg.outputFeedback.nlpTolerance & prefix<margin) && ...
                 lastCore>cfg.outputFeedback.nlpTolerance
             item.terminalForecast=localTerminalForecast(tail.root,tail.bounds,tail.motion,nodes(last)-2,cfg,tail.age);
             nextTime=(nodes(last)-1)*h;q=localCompactTargetNodes(item.target,nextTime);
-            [extra,n,g,steps]=localCompactMovingValue(states(:,last),q,item,nextTime,cfg,true,kernel,wantGradient,false);
+            [extra,n,g,steps]=localCompactMovingValue(states(:,last),q,item,nextTime,cfg,true,kernel,wantGradient,extend-1);
             if extra<lastCore
                 lastCore=extra;lastNormal=n;lastGradient=g;
                 if isfinite(steps),exitSteps=last-1+steps;end
@@ -3401,7 +3475,7 @@ function [value,normal,gradient,exitSteps]=localCompactMovingValue(x,target,item
             join=good+1;body=[];
             if ~isempty(bodyRadii),body=bodyRadii(:,good);end
             [joinValue,joinNormal,joinGradient]=localTerminalInvariant(states(:,join), ...
-                join,nodes(join),item,shape,cfg,body);
+                join,nodes(join),item,shape,cfg,body,certifyCoast);
             discharge(good)=min(discharge(good),joinValue);
         end
     end
@@ -3467,11 +3541,11 @@ function [cost,normal]=localTerminalRelease(states,boxes,centers,limit,cfg)
     normal=[c.*d(1,:)-s.*d(2,:);s.*d(1,:)+c.*d(2,:)];
 end
 
-function [value,normal,gradient]=localTerminalInvariant(x,j,node,item,shape,cfg,bodyError)
+function [value,normal,gradient]=localTerminalInvariant(x,j,node,item,shape,cfg,bodyError,certifyCoast)
     value=Inf;normal=zeros(2,1);gradient=zeros(1,6);
     tail=item.terminalForecast;box=tail.boxes(:,j);tube=item.egoTube;
     margin=cfg.outputFeedback.clearanceMeters;
-    if nargin<7 || isempty(bodyError)
+    if isempty(bodyError)
         if isempty(tube),bodyError=zeros(3,1);else,bodyError=sum(abs(tube.generator(4:6,:)),2);end
     end
     yaw=0;
@@ -3503,6 +3577,17 @@ function [value,normal,gradient]=localTerminalInvariant(x,j,node,item,shape,cfg,
         end
         gradient(4:6)=[sign(x(4))/rate,sign(x(5))*lag*(1+speed(3)/(2*rate)), ...
             sign(x(6))*lag*(speed(2)/(2*rate)+arm*cos(angle/2)*(angle<pi))];
+    end
+    if certifyCoast && reserve<=low && rate>0 && ~tail.stopped(j) && value>cfg.outputFeedback.nlpTolerance
+        swept=terminalSafeSet.neutralCoastFootprint(x,shape,bodyError,yaw,cfg);
+        pad=item.positionRadius;
+        if ~isempty(tube),pad=pad+tube.position(node);end
+        gap=terminalSafeSet.orbitClearance(x(1:3),swept,tail.orbit);
+        if gap>=margin+pad
+            [~,g]=terminalSafeSet.orbitClearance(x(1:3),swept,tail.orbit);
+            value=margin+pad-gap;normal=g(1:2)/max(realmin,norm(g(1:2)));
+            return
+        end
     end
     if x(4)<0 || any(speed(2:3)>0),return;end
     parked=speed(1)==0;
