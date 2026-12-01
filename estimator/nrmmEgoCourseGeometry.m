@@ -268,9 +268,30 @@ function course = localCourse(observerInput, design)
         return;
     end
 
-    lateral = localModelLateralVelocity(observerInput.gnssVelocity,observerInput.yawRate, ...
-        observerInput.bodyAcceleration,observerInput.heldInput,design.egoModel,sensors, ...
-        model.sideslipDomainMaximum);
+    persistent nativeInterval checkedInterval
+    if isempty(checkedInterval)
+        checkedInterval=true;
+        if exist('nrmmLateralIntervalMex','file')==3,nativeInterval=@nrmmLateralIntervalMex;end
+    end
+    if ~isempty(nativeInterval) && isfield(design.egoModel,'kinematicSpeedRange')
+        m=design.egoModel;
+        calibration=struct('mass',m.mass,'lf',m.lf,'lr',m.lr,'gravity',m.gravity, ...
+            'corneringStiffness',m.corneringStiffness(:),'frictionCoefficient',m.frictionCoefficient(:), ...
+            'parameterUncertainty',m.parameterUncertainty,'kinematicSpeedRange',reshape(m.kinematicSpeedRange,1,2), ...
+            'kinematicLagSeconds',m.kinematicLagSeconds);
+        limits=struct('velocityNoiseMaximum',sensors.velocityNoiseMaximum, ...
+            'gyroscopeNoiseMaximum',sensors.gyroscopeNoiseMaximum,'accelerometerNoiseMaximum',sensors.accelerometerNoiseMaximum);
+        v=nativeInterval(observerInput.gnssVelocity(:),observerInput.yawRate,observerInput.bodyAcceleration(:), ...
+            observerInput.heldInput(:),calibration,limits,model.sideslipDomainMaximum);
+        speed=norm(observerInput.gnssVelocity);
+        lateral=struct('center',v(1),'lower',v(2),'upper',v(3),'radius',v(4), ...
+            'consistent',logical(v(5)),'informative',logical(v(6)),'source',"force-balance", ...
+            'measuredSpeed',speed,'trueSpeedLowerBound',speed-sensors.velocityNoiseMaximum);
+    else
+        lateral=localModelLateralVelocity(observerInput.gnssVelocity,observerInput.yawRate, ...
+            observerInput.bodyAcceleration,observerInput.heldInput,design.egoModel,sensors, ...
+            model.sideslipDomainMaximum);
+    end
     measuredSpeed = norm(observerInput.gnssVelocity);
     speedLow = measuredSpeed-sensors.velocityNoiseMaximum;
     speedHigh = measuredSpeed+sensors.velocityNoiseMaximum;
@@ -582,6 +603,7 @@ function lateral = localModelLateralVelocity(gnssVelocity, yawRate, bodyAccelera
     spread = model.parameterUncertainty*[-1,1]+1;
     wheelbase = model.lf+model.lr;
     blended=isfield(model,'kinematicSpeedRange');
+    kinRange=[0,0];range=[0,0];lag=1;kinPossible=false;
     if blended
         range=model.kinematicSpeedRange;
         lag=model.kinematicLagSeconds;
@@ -606,9 +628,9 @@ function lateral = localModelLateralVelocity(gnssVelocity, yawRate, bodyAccelera
         return;
     end
     % Corner grids: rate x speed x stiffness x friction (2x2x2x2 per axle).
-    [rateGrid,speedIndex,stiffnessGrid,frictionGrid] = ndgrid(rates,[1,2],spread,spread);
-    rateGrid = rateGrid(:).';speedIndex = speedIndex(:).';
-    stiffnessGrid = stiffnessGrid(:).';frictionGrid = frictionGrid(:).';
+    [rates4,speeds4,stiffness4,frictions4] = ndgrid(rates,[1,2],spread,spread);
+    rateGrid = rates4(:).';speedIndex = speeds4(:).';
+    stiffnessGrid = stiffness4(:).';frictionGrid = frictions4(:).';
     longitudinal = braking*model.frictionCoefficient(1)*spread*load(1)*sin(steering);
     longitudinalRange = [min(longitudinal),max(longitudinal)];
 

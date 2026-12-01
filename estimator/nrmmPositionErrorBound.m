@@ -21,6 +21,8 @@ function bound = nrmmPositionErrorBound(action, varargin)
             bound = localMeasure(varargin{:});
         case "inertialTarget"
             bound=localInertialTarget(varargin{:});
+        case "egoInterval"
+            bound=localEgoInterval(varargin{:});
         case "advance"
             bound = localAdvance(varargin{:});
         case "reset"
@@ -170,6 +172,39 @@ function bound = localMeasure(bound,input,state)
         bound.targetLyapunov = min(bound.targetLyapunov, ...
             localMetricBound(bound.targetComponents,design));
     end
+end
+
+function bound=localEgoInterval(bound,input,states,first,step)
+    % In the force-balance observer the ego row of the comparison system
+    % is scalar and independent of all target rows. Propagate that row on
+    % the original RK mesh. The separate radar observer owns the target.
+    design=bound.design;domain=design.operatingDomain;sensors=design.sensors;
+    k=design.velocity.gain;v=states(1:2,:);d=diff(v,1,2);
+    drift=-input.yawRate*[-d(2,:);d(1,:)]-k*d;
+    defects=localGuard(vecnorm(d/step-first(1:2,:)-drift/2)+vecnorm(drift)/2);
+    age=max(0,bound.time-input.time)+(1:size(d,2))*step;
+    gyro=min(domain.egoYawRateMaximum+abs(input.yawRate), ...
+        sensors.gyroscopeNoiseMaximum+bound.holdBounds.yawAcceleration*age);
+    A=bound.holdBounds.acceleration;am=norm(input.bodyAcceleration);
+    envelope=min(A,am+sensors.accelerometerNoiseMaximum+bound.holdBounds.bodyAccelerationRate*age);
+    ae=min(A+am,sensors.accelerometerNoiseMaximum+bound.holdBounds.bodyAccelerationRate*age);
+    measured=norm(input.gnssVelocity);
+    ve=min(domain.egoSpeedMaximum+measured,input.velocityErrorMaximum+envelope.*age);
+    lateral=(envelope+(abs(input.yawRate)+gyro).*min(domain.egoSpeedMaximum,measured+ve)).*age;
+    noise=localSpeedReconstructionBound(ve+bound.lateralMeasurementRadius+lateral, ...
+        design.yaw.courseModel.sideslipDomainMaximum,bound.heldVelocityNorm,domain.egoSpeedMaximum);
+    forcing=ae+gyro*domain.egoSpeedMaximum+k*noise+defects;
+    decay=exp(-k*step);mass=-expm1(-k*step)/k;
+    caps=localGuard(domain.egoSpeedMaximum+vecnorm(v(:,2:end)));
+    for j=1:numel(age)
+        bound.bodyVelocity=min(caps(j),localGuard(decay*bound.bodyVelocity+mass*forcing(j)));
+    end
+    bound.orientationSet=nrmmSet.yaw("propagate",bound.orientationSet, ...
+        input.yawRate*step*numel(age),sum(gyro)*step);
+    bound.yaw=nrmmSet.yaw("radiusAbout",bound.orientationSet,states(end,end));
+    bound.time=bound.time+step*numel(age);
+    bound.lastGyroscopeHoldError=gyro(end);bound.usesAccelerationEnvelope=true;
+    bound.valid=false;bound.reason="ego-only-interval";
 end
 
 function bound = localAdvance(bound,input,before,after,first,step)

@@ -35,6 +35,21 @@ classdef controllerKernelTest < matlab.unittest.TestCase
                 testCase.verifyEqual(nonlinearBicycleModel.sample(x,u,cfg,[],duration),next,AbsTol=0);
             end
         end
+        function compiledCruiseGuidancePreservesTheHeldInputSequence(testCase)
+            testCase.assumeTrue(exist('cruiseInputsKernelMex','file')==3);
+            root=fileparts(fileparts(mfilename('fullpath')));
+            testCase.applyFixture(matlab.unittest.fixtures.PathFixture(fullfile(root,'scripts','native')));
+            cfg=collisionAvoidanceControllerConfig();
+            compact=predictiveSafetyGeometry.fieldConfiguration(cfg);
+            compact.outputFeedback.steeringRateMaximum=.8;
+            x=[10;2;.2;9;.1;-.04];previous=[-.15;.2];trim=[.012;.018];
+            for k=[0,.005,-.008]
+                curve=struct('origin',[-3;4],'heading',.12,'curvature',k,'length',300);
+                expected=pcbfCruiseInputs(x,previous,curve,trim,40,compact);
+                result=cruiseInputsKernelMex(x,previous,curve,trim,40,compact);
+                testCase.verifyEqual(result,expected,AbsTol=1e-10);
+            end
+        end
         function geometryKernelReproducesTheInterpretedDistance(testCase)
             stream=RandStream('mt19937ar','Seed',11);shape=[2.4;.95;.3;-.1];target=[2.4;.95;0;0];overlaps=0;
             for trial=1:400

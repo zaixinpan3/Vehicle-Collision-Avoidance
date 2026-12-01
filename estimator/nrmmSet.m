@@ -676,7 +676,10 @@ function intervals = localArc(lower,upper)
 end
 
 function set = localSet(intervals,fallback)
-    intervals = sortrows(intervals,1);
+    if size(intervals,1)>1 && any(diff(intervals(:,1))<0)
+        [~,order]=sort(intervals(:,1));
+        intervals=intervals(order,:);
+    end
     merged = zeros(0,2);
     for index = 1:size(intervals,1)
         if isempty(merged) || intervals(index,1) > merged(end,2)+256*eps(2*pi)

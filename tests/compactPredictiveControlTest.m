@@ -590,6 +590,22 @@ classdef compactPredictiveControlTest < matlab.unittest.TestCase
             testCase.verifyLessThanOrEqual(info.maximumConstraintViolation,data.configuration.outputFeedback.nlpTolerance);
             testCase.verifyLessThanOrEqual(info.terminalValue,data.configuration.outputFeedback.nlpTolerance);
         end
+        function cruiseRefinementPreservesTheMinimumSafetyDeficit(testCase)
+            folder=testCase.applyFixture(matlab.unittest.fixtures.TemporaryFolderFixture());
+            cfg=collisionAvoidanceControllerConfig();
+            cfg.target.observerDomain=collisionThreatContract(strings(1,0),[8 15 20], ...
+                WindowSeconds=20,ControllerConfiguration=cfg);
+            campaign=runJointOutputFeedbackScenario(Frames=10,Speeds=15,Scenarios="stoppedLead", ...
+                RandomSeed=20261107,ControllerConfiguration=cfg,OutputDirectory=string(folder.Folder));
+            testCase.assertEqual(campaign.results.outcome,"completed");
+            data=jsondecode(fileread(campaign.results.source));
+            frames=[data.trace.metadata];
+            improved=frames([frames.interventionCostChange]<0 & [frames.pcbfValue]==0);
+            testCase.assertNotEmpty(improved);
+            testCase.verifyTrue(all([improved.deficitDescentMet]));
+            testCase.verifyLessThanOrEqual(max([improved.terminalValue]),cfg.outputFeedback.nlpTolerance);
+            testCase.verifyTrue(all([improved.nonlinearValidationPerformed]));
+        end
         function aCrossingReachesZeroDeficitWithinFiveIpoptIterations(testCase,crossingSpeed,crossingEncounter)
             folder=testCase.applyFixture(matlab.unittest.fixtures.TemporaryFolderFixture());
             cfg=collisionAvoidanceControllerConfig();

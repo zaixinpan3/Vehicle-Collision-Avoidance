@@ -274,12 +274,12 @@ function [posterior,info,observers] = localOfCondition(hypotheses,block,cfg,init
     observe=isempty(hypotheses(1).target) || ...
         (isfield(hypotheses,'targetObserver') && ~isempty(hypotheses(1).targetObserver));
     if observe && ~isfield(hypotheses,'targetObserver'),[hypotheses.targetObserver]=deal([]);end
-    persistent updateTarget
-    if (useEgoObserver || observe) && exist('onlineNrmmTrackingRuntime','file')~=2
-        addpath(fullfile(fileparts(fileparts(mfilename('fullpath'))),'estimator'));
-    end
-    if isempty(updateTarget) && observe && (any([block.samples.radarAvailable]) || any(~cellfun(@isempty,{hypotheses.targetObserver})))
-        updateTarget=@onlineNrmmTrackingRuntime;
+    persistent updateObserver
+    if isempty(updateObserver) && (useEgoObserver || observe)
+        if exist('onlineNrmmTrackingRuntime','file')~=2
+            addpath(fullfile(fileparts(fileparts(mfilename('fullpath'))),'estimator'));
+        end
+        updateObserver=@onlineNrmmTrackingRuntime;
     end
     keep=false(1,numel(hypotheses));residual=Inf(numel(hypotheses),1);
     next=hypotheses;bounds=cfg.outputFeedback.noiseBounds;
@@ -314,7 +314,7 @@ function [posterior,info,observers] = localOfCondition(hypotheses,block,cfg,init
                     excess=max(excess,max(innovation-bounds([1,3])));
                     if excess>tolerance,break;end
                 end
-                [observers{s},ego]=onlineNrmmTrackingRuntime("egoSample",observers{s},measured, ...
+                [observers{s},ego]=updateObserver("egoSample",observers{s},measured, ...
                     block.heldInput,item,physical,knownInitialEgo,true);
                 item.ego=[ego.egoPositionInertial;ego.egoYaw;ego.egoBodyVelocity;ego.egoYawRate];
                 item.egoError=ego.controllerStateErrorBound;
@@ -351,7 +351,7 @@ function [posterior,info,observers] = localOfCondition(hypotheses,block,cfg,init
                 if isfield(measured,'radarPositionErrorMeters') && ~isempty(measured.radarPositionErrorMeters)
                     positionError=min(positionError,measured.radarPositionErrorMeters);
                 end
-                [item.targetObserver,motion]=updateTarget("targetPoint", ...
+                [item.targetObserver,motion]=updateObserver("targetPoint", ...
                     item.targetObserver,measured.time,measuredPosition,item.ego(3),cfg,relativeHeading,positionError);
                 if measured.radarAvailable && useEgoObserver
                     % Keep a world-frame fix as well as the relative gauge. A
@@ -1090,6 +1090,7 @@ function [result,info] = localCondensedSolve(request,cfg,hypotheses,conditioning
     end
     usedPriorJoint=false;
     inheritedContact=false;fieldPending=false;fieldTried=false;
+    deferredGuide=[];
     if inherit && ~firstEncounter
         suffix=prior.fineControls(:,2:end);
         extra=count-size(suffix,2);
@@ -1106,8 +1107,14 @@ function [result,info] = localCondensedSolve(request,cfg,hypotheses,conditioning
                 proposal=inherited;proposal(:,1)=guide;
                 proposal=localCompactRateLimit(proposal,previous,ones(1,count),cfg);
                 if ~isequal(proposal,inherited)
-                    validatePlan(proposal,[]);
-                    if ~isempty(best),initializationSource="guideWithDrivingSuffix";end
+                    if priorCap==0 && ~isempty(item.target) && preferenceDelta(proposal,inherited)>=0
+                        % Both candidates need zero deficit. Check the one
+                        % with less cruise intervention first.
+                        deferredGuide=proposal;
+                    else
+                        validatePlan(proposal,[]);
+                        if ~isempty(best),initializationSource="guideWithDrivingSuffix";end
+                    end
                 end
             catch exception
                 % An optional field splice can leave the Fiala domain.
@@ -1136,6 +1143,14 @@ function [result,info] = localCondensedSolve(request,cfg,hypotheses,conditioning
                 end
             catch exception
                 if ~compare || ~strcmp(exception.identifier,'collisionAvoidanceController:condensedDeadline'),rethrow(exception);end
+            end
+        end
+        if ~isempty(deferredGuide) && bestLoss>0
+            try
+                [selected,~]=validatePlan(deferredGuide,[]);
+                if selected,retained=false;initializationSource="guideWithDrivingSuffix";end
+            catch exception
+                if ~strcmp(exception.identifier,'collisionAvoidanceController:invalidTireOperatingPoint'),rethrow(exception);end
             end
         end
     end
@@ -1271,7 +1286,11 @@ function [result,info] = localCondensedSolve(request,cfg,hypotheses,conditioning
                     [cache,rollouts]=localCondensedOracle(start,model,true,rollouts,[],false);
                     gradientCalls=gradientCalls+1;
                 end
-                if bestLoss>lossFloor+slackRoundoff || (preparing && seekZero)
+                % Once a certified proposal is available, use the time of
+                % the preceding proposal as the estimate for another solve.
+                % Its derivative callbacks cannot be preempted inside IPOPT.
+                timeForImprovement=isempty(best) || toc(timer)+ipoptSeconds/max(1,attempts)<deadline;
+                if (bestLoss>lossFloor+slackRoundoff && timeForImprovement) || (preparing && seekZero)
                     % A restoration merit can stall where the primary PCBF
                     % still has a feasible descent direction. Reserve part of
                     % the existing admission budget for its actual constraints.
@@ -1303,7 +1322,7 @@ function [result,info] = localCondensedSolve(request,cfg,hypotheses,conditioning
                     rebalance=true;
                     solveIpopt(start);
                 end
-                if seekZero && bestLoss>lossFloor+slackRoundoff && toc(timer)<deadline
+                if seekZero && timeForImprovement && bestLoss>lossFloor+slackRoundoff && toc(timer)<deadline
                     seekZero=false;
                     % The primary NLP also needs Jacobians of satisfied constraints.
                     cache.derivatives=false;
@@ -1368,7 +1387,41 @@ function [result,info] = localCondensedSolve(request,cfg,hypotheses,conditioning
             'No validated PCBF plan within the %s search (initial peak deficit %.3g m, terminal residual %.3g, best residual %.3g).', ...
             budgetPhase,initialPeakDeficit,initialTerminal,bestResidual);
     end
+    if firstEncounter && bestLoss==0 && initialPeakDeficit==0 && initialTerminal>2*max(shape(1:2)) && toc(timer)<h
+        % With a separated driving prefix, a remote terminal constraint may
+        % bend the whole maneuver. Compare the lower-order IPOPT correction
+        % against the incumbent using the same primary and secondary costs.
+        [trial,stats,seconds]=localArcProposal(item,guideInputs,previous,shape,cfg,false);
+        if ~isempty(stats)
+            attempts=attempts+1;iterationCount=iterationCount+stats.iter_count;
+            ipoptSeconds=ipoptSeconds+seconds;
+            if all(isfinite(trial),'all') && preferenceDelta(trial)<0 && toc(timer)<h
+                try
+                    validatePlan(trial,[],@checkClock);
+                catch exception
+                    if ~strcmp(exception.identifier,'collisionAvoidanceController:condensedDeadline'),rethrow(exception);end
+                end
+            end
+        end
+    end
     if ~usedPriorJoint,verifiedMembers=hypotheses;end
+    % At a primary minimizer, the CLF tracking cost is quadratic along
+    % the segment from the incumbent to the nominal command forecast.
+    % Warm-start the segment length from the previous feasibility test.
+    fraction=1;
+    if sameEncounter && isfield(prior,'trackingFraction')
+        fraction=prior.trackingFraction;
+    end
+    if bestLoss==0 && ~isempty(item.target) && ~preparing && toc(timer)<min(h,deadline)
+        try
+            improveCruise();
+        catch exception
+            if ~any(strcmp(exception.identifier,{'collisionAvoidanceController:condensedDeadline', ...
+                    'collisionAvoidanceController:invalidTireOperatingPoint','collisionAvoidanceController:nonlinearDomain'}))
+                rethrow(exception);
+            end
+        end
+    end
     solveSeconds=toc(solveClock);
     retainedTrajectories=cell(1,numel(hypotheses));
     for s=1:numel(hypotheses)
@@ -1447,6 +1500,7 @@ function [result,info] = localCondensedSolve(request,cfg,hypotheses,conditioning
         'budgetScope',"completeWarmControllerCall",'budgetStopped',budgetStopped,'budgetStopPhase',budgetStopPhase);
     info.callBudgetOverrunSeconds=max(0,info.elapsedSeconds-budget-startupBuildSeconds);
     info.deadlineMissed=info.elapsedSeconds>h;
+    state.trackingFraction=fraction;
     command=struct('actuatorInput',input,'steeringAngle',input(1),'brakingRatio',input(2));
     traces=localPublishObserverMotion(traces,verifiedMembers);
     prediction=struct('metadata',info,'scenarios',{traces},'memory',zeros(0,1),'information',hypotheses);
@@ -1474,15 +1528,42 @@ function [result,info] = localCondensedSolve(request,cfg,hypotheses,conditioning
         end
     end
 
-    function delta=preferenceDelta(inputs)
-        changed=find(any(inputs~=best,1));
+    function improveCruise()
+        cruiseMember=item;cruiseMember.target=[];cruiseMember.cover=[];
+        first=localCompactSeed(cruiseMember,previous,1,lane,cfg);
+        scale=[1/cfg.outputFeedback.steeringMaximum;1];
+        if norm(scale.*(first-best(:,1)),Inf)>cfg.outputFeedback.nlpTolerance
+            cruise=localCompactSeed(cruiseMember,previous,ones(1,count),lane,cfg);
+            difference=cruise-best;
+            trial=best+fraction*difference;
+            replayStart=tic;
+            [ok,checked,mx,~,sl]=localCompactValidate(trial,verifiedMembers,previous,kernel,cfg,true,[],@checkClock,0);
+            validationSeconds=validationSeconds+toc(replayStart);
+            if ok && all(sl==0)
+                best=trial;traces=checked;violation=mx;bestSlacks=sl;retained=false;
+                preferenceSteps=preferenceSteps+1;
+                preferenceChange=preferenceChange-h/2*fraction*(2-fraction)*sum((scale.*difference).^2,'all');
+                initializationSource="interpolatedCruiseWithCertifiedContinuation";
+                fraction=min(1,2*fraction);
+            else
+                fraction=fraction/2;
+                if fraction*max(abs(scale.*difference),[],'all')<=cfg.outputFeedback.nlpTolerance
+                    fraction=1;
+                end
+            end
+        end
+    end
+
+    function delta=preferenceDelta(inputs,incumbent)
+        if nargin<2,incumbent=best;end
+        changed=find(any(inputs~=incumbent,1));
         if isempty(changed),delta=0;return;end
         % All equal commands cancel in the difference of the two costs.
         % Generate the nominal trajectory only up to its last needed input.
         last=changed(end);free=item;free.target=[];free.cover=[];
         nominalInputs=localCompactSeed(free,previous,ones(1,last),lane,cfg);
         u0=nominalInputs(:,changed);weights=[1/cfg.outputFeedback.steeringMaximum^2;1];
-        delta=h/2*sum(weights.*(inputs(:,changed)-best(:,changed)).*(inputs(:,changed)+best(:,changed)-2*u0),'all');
+        delta=h/2*sum(weights.*(inputs(:,changed)-incumbent(:,changed)).*(inputs(:,changed)+incumbent(:,changed)-2*u0),'all');
     end
 
     function solveIpopt(start)
@@ -2601,10 +2682,10 @@ function gradient=localSweepGradient(data,j,states,SE,member,start)
     gradient=SE(:,:,k).'*[-data(2:4,j);extra]-SE(1:3,:,k+1).'*data(5:7,j);
 end
 
-function [item,matrices]=localEgoForecast(item,states,inputs,kernel)
+function [item,matrices,bodyRadii]=localEgoForecast(item,states,inputs,kernel)
 % First variation of the held nonlinear flow with respect to its initial
 % state. The same generator columns evolve through the complete trial.
-    matrices=[];
+    matrices=[];bodyRadii=[];
     if isempty(item.target) || isempty(item.egoTube) || isempty(inputs),return;end
     tube=item.egoTube;G=tube.generator;
     count=size(inputs,2);
@@ -2645,6 +2726,7 @@ function [item,matrices]=localEgoForecast(item,states,inputs,kernel)
         end
     end
     bounds=reshape(sum(abs(generators(1:4,:,:)),2),4,count);
+    if nargout>2,bodyRadii=reshape(sum(abs(generators(4:6,:,:)),2),3,count);end
     xy=generators(1:2,:,:);
     p=min(hypot(bounds(1,:),bounds(2,:)),reshape(sum(vecnorm(xy,2,1),2),1,count));
     yaw=min(pi,bounds(3,:));chord=2*sin(yaw/2);speed=bounds(4,:);
@@ -2847,6 +2929,29 @@ function [controls,guideInputs] = localCompactSeed(item,previous,holds,lane,cfg,
         'uncertainty',struct('collisionGenerator',zeros(6,0),'target',[]));
     if isempty(item.target)
         trimOffset=localCompactCruiseOffset(cfg,frame(4));
+        inputs=[];
+        if count>1 && (isfield(lane,'referenceCurve') || all(abs(lane.tangent-lane.tangent(1,:))<1e-12,'all'))
+            persistent cruiseKernel checkedCruise
+            if isempty(checkedCruise)
+                checkedCruise=true;
+                folder=fullfile(fileparts(fileparts(mfilename('fullpath'))),'solver','controller');
+                if isfile(fullfile(folder,['cruiseInputsKernelMex.',mexext]))
+                    oldPath=addpath(folder);restoreCruisePath=onCleanup(@()path(oldPath));
+                    cruiseKernel=@cruiseInputsKernelMex;
+                end
+            end
+            if ~isempty(cruiseKernel)
+                if isfield(lane,'referenceCurve'),lengthMeters=lane.referenceCurve.length;
+                else,lengthMeters=sum(lane.segmentLength);end
+                curve=struct('origin',frame(1:2),'heading',frame(3),'curvature',frame(4),'length',lengthMeters);
+                cc=predictiveSafetyGeometry.fieldConfiguration(cfg);
+                cc.outputFeedback.steeringRateMaximum=cfg.outputFeedback.steeringRateMaximum;
+                inputs=cruiseKernel(x,previous,curve,trimOffset,count,cc);
+            end
+        end
+        if ~isempty(inputs)
+            guideInputs=inputs;controls=guideInputs(:,cumsum(holds));return
+        end
         inputs=zeros(2,count);prior=previous;
         for i=1:count
             projection=predictiveSafetyGeometry.project(x(1:2),lane);
@@ -3225,7 +3330,7 @@ function [value,normal,gradient,exitSteps]=localCompactMovingValue(x,target,item
     count=size(tail.boxes,2)-1;
     commands=repmat(terminalSafeSet.continuationControl(cfg,true),1,count);
     parked=all(x(4:6)==0) && (isempty(item.egoTube) || ~any(item.egoTube.generator(4:6,:),'all'));
-    nodes=node+(0:count);jacobians=[];
+    nodes=node+(0:count);jacobians=[];bodyRadii=[];
     if parked
         states=repmat(x,1,count+1);
         if ~isempty(item.egoTube)
@@ -3241,7 +3346,7 @@ function [value,normal,gradient,exitSteps]=localCompactMovingValue(x,target,item
     else
         [dense,ends]=localCompactHeldFlow(kernel,x,commands,item.parameters,[]);
         states=[x,ends];
-        [item,jacobians]=localEgoForecast(item,states,commands,kernel);
+        [item,jacobians,bodyRadii]=localEgoForecast(item,states,commands,kernel);
     end
     centers=tail.centers;boxes=tail.boxes;
     limit=R+item.positionRadius;
@@ -3286,10 +3391,28 @@ function [value,normal,gradient,exitSteps]=localCompactMovingValue(x,target,item
     else
         discharge(end)=-Inf;
     end
+    % A neutral continuation may enter the invariant set before the
+    % forecast ends. When an enclosure later loses clearance, test handoff
+    % at the last safe prefix using the body uncertainty at that same time.
+    join=[];joinValue=Inf;
+    if min(max(discharge,prefix))>cfg.outputFeedback.nlpTolerance
+        good=find(prefix<=cfg.outputFeedback.nlpTolerance & prefix<margin,1,'last');
+        if ~isempty(good) && good<numel(prefix)
+            join=good+1;body=[];
+            if ~isempty(bodyRadii),body=bodyRadii(:,good);end
+            [joinValue,joinNormal,joinGradient]=localTerminalInvariant(states(:,join), ...
+                join,nodes(join),item,shape,cfg,body);
+            discharge(good)=min(discharge(good),joinValue);
+        end
+    end
     [value,at]=min(max(discharge,prefix));row=zeros(1,6);after=zeros(1,6);
+    useJoin=~isempty(join) && at+1==join && joinValue<=release(join);
+    if useJoin,exitSteps=Inf;end
     if discharge(at)>prefix(at)
         k=at+1;
-        if isempty(outside) && k==last && lastCore<=release(k)
+        if useJoin
+            normal=joinNormal;row=joinGradient;
+        elseif isempty(outside) && k==last && lastCore<=release(k)
             normal=lastNormal;row=lastGradient;
         else
             normal=releaseNormal(:,k);row(1:2)=-normal.';
@@ -3344,13 +3467,16 @@ function [cost,normal]=localTerminalRelease(states,boxes,centers,limit,cfg)
     normal=[c.*d(1,:)-s.*d(2,:);s.*d(1,:)+c.*d(2,:)];
 end
 
-function [value,normal,gradient]=localTerminalInvariant(x,j,node,item,shape,cfg)
+function [value,normal,gradient]=localTerminalInvariant(x,j,node,item,shape,cfg,bodyError)
     value=Inf;normal=zeros(2,1);gradient=zeros(1,6);
     tail=item.terminalForecast;box=tail.boxes(:,j);tube=item.egoTube;
     margin=cfg.outputFeedback.clearanceMeters;
-    bodyError=zeros(3,1);yaw=0;
+    if nargin<7 || isempty(bodyError)
+        if isempty(tube),bodyError=zeros(3,1);else,bodyError=sum(abs(tube.generator(4:6,:)),2);end
+    end
+    yaw=0;
     if ~isempty(tube)
-        bodyError=sum(abs(tube.generator(4:6,:)),2);yaw=tube.yaw(node);
+        yaw=tube.yaw(node);
         box=localEgoPaddedBoxes(box,node,tube);
     end
     speed=abs(x(4:6))+bodyError;

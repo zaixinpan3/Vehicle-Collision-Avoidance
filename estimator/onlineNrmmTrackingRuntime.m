@@ -428,11 +428,7 @@ function [design,kernelDesign,settings,boundDesign,integrator]=localPointDesign(
     if changed || prepare
         % Resolve the implementation at preparation or design change, before
         % the sensor loop. A saved handle does not search the MATLAB path.
-        if exist('nrmmObserverIntegrationKernelV2Mex','file')==3
-            nativeIntegrator=@nrmmObserverIntegrationKernelV2Mex;
-        else
-            nativeIntegrator=[];
-        end
+        nativeIntegrator=localObserverIntegrator(true);
     end
     design=target;kernelDesign=kernel;settings=integration;boundDesign=bound;integrator=nativeIntegrator;
 end
@@ -1052,6 +1048,18 @@ function output = localCurrentOutput(runtime, frame)
     output = localOutput(outputRuntime, observerInput);
 end
 
+function integrator=localObserverIntegrator(refresh)
+    persistent selected resolved
+    if isempty(resolved) || refresh
+        selected=[];
+        if exist('nrmmObserverIntegrationKernelV2Mex','file')==3
+            selected=@nrmmObserverIntegrationKernelV2Mex;
+        end
+        resolved=true;
+    end
+    integrator=selected;
+end
+
 function [nextState, intervalAudit, positionErrorBound] = localRungeKuttaInterval( ...
         state, observerInput, runtime, auditRequested)
     nextState = state;
@@ -1084,10 +1092,17 @@ function [nextState, intervalAudit, positionErrorBound] = localRungeKuttaInterva
         "radarDetectionAvailable",observerInput.radarDetectionAvailable, ...
         "correspondence",struct("rotationVector",correspondence.rotationVector), ...
         "lateralVelocity",lateralVelocity);
-    if exist("nrmmObserverIntegrationKernelV2Mex","file")==3
-        [states,firstDerivatives] = nrmmObserverIntegrationKernelV2Mex(state,measurement,kernelDesign,step,runtime.integrationSubstepCount);
+    integrator=localObserverIntegrator(false);
+    if ~isempty(integrator)
+        [states,firstDerivatives] = integrator(state,measurement,kernelDesign,step,runtime.integrationSubstepCount);
     else
         [states,firstDerivatives] = nrmmObserverVectorField("integrate",state,measurement,kernelDesign,step,runtime.integrationSubstepCount);
+    end
+    if ~auditRequested && positionErrorBound.velocityMeasurementSource=="force-balance" && ...
+            isfinite(positionErrorBound.holdBounds.acceleration)
+        positionErrorBound=nrmmPositionErrorBound("egoInterval",positionErrorBound,observerInput,states,firstDerivatives,step);
+        nextState=states(:,end);
+        return
     end
     for substepIdx = 1:runtime.integrationSubstepCount
         previousState = states(:,substepIdx);
