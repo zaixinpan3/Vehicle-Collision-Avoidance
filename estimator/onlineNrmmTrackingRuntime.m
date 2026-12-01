@@ -66,10 +66,11 @@ function varargout = onlineNrmmTrackingRuntime(action, varargin)
     end
 end
 
-function [runtime,output]=localEgoSample(runtime,y,input,member,cfg,knownInitialEgo,egoOutputOnly)
+function [runtime,output]=localEgoSample(runtime,y,input,member,cfg,knownInitialEgo,egoOutputOnly,publishGenerator)
 % Update the same GNSS/IMU observer used by the standalone estimator.
     if nargin<6,knownInitialEgo=[];end
     if nargin<7,egoOutputOnly=false;end
+    if nargin<8,publishGenerator=true;end
     assert(isempty(knownInitialEgo) || isempty(runtime),'onlineNrmmTrackingRuntime:initialEgoReset', ...
         'An exact ego prior applies only at initialization.');
     bias=member.sensorBias;
@@ -118,6 +119,18 @@ function [runtime,output]=localEgoSample(runtime,y,input,member,cfg,knownInitial
         'heldSteeringAngle',input(1),'heldBrakingRatio',input(2), ...
         'radarRelativePosition',[NaN;NaN],'radarDetectionAvailable',false);
     if ~isfield(runtime,'rollingLimits'),runtime.rollingLimits=runtime.positionErrorBound.holdBounds;end
+    if ~isfield(runtime,'rollingCalibration')
+        runtime.rollingCalibration=nrmmRollingBounds.calibration(cfg);
+    end
+    persistent intervalKernel momentumKernel
+    if isempty(intervalKernel)
+        intervalKernel=@nrmmRollingBounds.interval;
+        momentumKernel=@nrmmRollingBounds.momentum;
+        if exist('nrmmRollingIntervalMex','file')==3 && exist('nrmmRollingMomentumMex','file')==3
+            intervalKernel=@nrmmRollingIntervalMex;
+            momentumKernel=@nrmmRollingMomentumMex;
+        end
+    end
     limits=runtime.rollingLimits;
     prior=[];
     if isfield(runtime,'rollingMomentum'),prior=runtime.rollingMomentum;end
@@ -170,8 +183,8 @@ function [runtime,output]=localEgoSample(runtime,y,input,member,cfg,knownInitial
         h=y.time-prior.time;gyro=runtime.gyroFix;noise=cfg.outputFeedback.noiseBounds(3);
         increment=[h*(gyro.rate+frame.yawRateMeasured)/2;noise*h+limits.yawAcceleration*h^2/4];
         if rolling
-            measuredLimits=localRollingInterval(prior.body,gyro.rate,frame.yawRateMeasured, ...
-                noise,input,h,limits,cfg,runtime.observerDesign.egoModel.parameterUncertainty);
+            measuredLimits=intervalKernel(prior.body,gyro.rate,frame.yawRateMeasured, ...
+                noise,input,h,limits,runtime.rollingCalibration,runtime.observerDesign.egoModel.parameterUncertainty);
             increment(2)=noise*h+measuredLimits.yawAcceleration*h^2/4;
         end
         % If the whole hold is kinematic the yaw ODE has an exponential
@@ -193,7 +206,7 @@ function [runtime,output]=localEgoSample(runtime,y,input,member,cfg,knownInitial
         runtime.positionErrorBound=bound;
     end
     runtime.positionErrorBound.holdBounds=limits;
-    [runtime,output]=localStep(runtime,frame,true,knownInitialEgo,egoOutputOnly);
+    [runtime,output]=localStep(runtime,frame,true,knownInitialEgo,egoOutputOnly,publishGenerator);
     if isfield(runtime,'straightHeading')
         noise=cfg.outputFeedback.noiseBounds;
         assert(abs(frame.yawRateMeasured)<=noise(3)+1e-9 && (input(1)~=0 || abs(frame.lateralAcceleration)<=noise(2)+1e-9), ...
@@ -210,163 +223,19 @@ function [runtime,output]=localEgoSample(runtime,y,input,member,cfg,knownInitial
     output.heldYawIncrement=increment;output.measuredHoldBounds=measuredLimits;
     % input was applied on the interval ending at y.time. A command chosen
     % after this reading must not enter its correction.
-    [runtime.rollingMomentum,output]=localRollingMomentum(prior,output,input,y.acceleration(:)-bias(3:4),cfg, ...
-        runtime.positionErrorBound.holdBounds,runtime.observerDesign.egoModel.parameterUncertainty);
-end
-
-function limits=localRollingInterval(body,r0,r1,noise,u,h,limits,cfg,spread)
-% Bound forces over the preceding measured hold, including the opposing
-% front and rear moments. Each sweep intersects a known reachable slab.
-    v=cfg.vehicle;tire=nonlinearBicycleModel.tireParameters(cfg);
-    c=cos(u(1));s=sin(u(1));variation=[1-spread,1+spread];
-    fx=sort(u(2)*tire.longitudinalForceScale.*variation,2);
-    capacity=tire.longitudinalForceScale*sqrt(max(0,1-u(2)^2));
-    speed=norm(max(abs(body(1:2,:)),[],2))+h*limits.acceleration;
-    for pass=1:4
-        r=[min(r0,r1)-noise,max(r0,r1)+noise]+[-1,1]*h*limits.yawAcceleration/2;
-        rate=max(abs(r));dv=h*(limits.acceleration+rate*speed);
-        slab=body(1:2,:)+[-dv,dv];
-        if slab(1,1)<=cfg.model.kinematicSpeedRange(2),return;end
-        num=slab(2,:)+[v.lf*r;-v.lr*fliplr(r)];
-        quotient=[num./slab(1,1),num./slab(1,2)];
-        angle=atan([min(quotient,[],2),max(quotient,[],2)])-[u(1);0];
-        if any(abs(angle)>=pi/2,'all'),return;end
-        slip=tan(angle);magnitude=abs(slip);
-        % Fiala force magnitude increases with stiffness, slip and capacity.
-        % Scaling both tire parameters by one factor scales the force by it.
-        load=capacity.*(1-(1-min(1,tire.corneringStiffness.*magnitude./max(3*capacity,realmin))).^3);
-        force=-sign(slip).*load;
-        fy=[min(force.*(1-spread*sign(force)),[],2),max(force.*(1+spread*sign(force)),[],2)];
-        front=sort(s*fx(1,:))+c*fy(1,:);
-        yaw=(v.lf*front-v.lr*fliplr(fy(2,:)))/v.Iz;
-        ax=(c*fx(1,:)+fx(2,:)+sort(-s*fy(1,:))-fliplr(nonlinearBicycleModel.roadLoad(slab(1,:),cfg)))/v.m;
-        ay=(front+fy(2,:))/v.m;
-        limits.acceleration=min(limits.acceleration,hypot(max(abs(ax)),max(abs(ay)))+1e-9);
-        limits.yawAcceleration=min(limits.yawAcceleration,max(abs(yaw))+1e-9);
-    end
-end
-
-function [next,output]=localRollingMomentum(prior,output,input,acceleration,cfg,holdBounds,spread)
-    % S = vx + tan(delta)*Z, Z = (lr*vy + Iz*r/m)/L. Eliminating the two
-    % lateral axle forces leaves drive, road load and a rotating-frame term.
-    vehicle=cfg.vehicle;
-    weights=[vehicle.lr,vehicle.Iz/vehicle.m]/(vehicle.lf+vehicle.lr);
     velocity=[output.egoBodyVelocity;output.egoYawRate];
     box=velocity+output.controllerStateErrorBound(4:6)*[-1,1];
-    tire=nonlinearBicycleModel.tireParameters(cfg);
-    if output.controllerErrorBound.available && all(isfinite(box),'all')
-        % Longitudinal IMU force is monotone in speed, up to the bounded
-        % front lateral tire projection, friction variation and sensor error.
-        capacity=tire.longitudinalForceScale(:)/vehicle.m;
-        drive=input(2)*([cos(input(1)),1]*capacity);
-        noise=cfg.outputFeedback.noiseBounds(2);
-        variation=noise+abs(drive)*spread;
-        if box(1,2)>cfg.model.kinematicSpeedRange(1)
-            fade=1-tanh(cfg.model.kinematicSpeedRange(1)/cfg.model.brakeHoldSpeed);
-            lateral=abs(sin(input(1)))*capacity(1)*sqrt(max(0,1-input(2)^2));
-            variation=variation+(1+spread)*(lateral+abs(min(0,drive))*fade);
-        end
-        speed=box(1,:);
-        measured=acceleration(1)+variation*[1,-1];
-        force=@(v) max(0,drive)+min(0,drive)*tanh(v/cfg.model.brakeHoldSpeed) ...
-            -nonlinearBicycleModel.roadLoad(v,cfg)/vehicle.m;
-        values=force(speed);
-        roundoff=64*eps(max([1,abs(values),abs(measured)]));
-        measured=measured+roundoff*[1,-1];
-        assert(values(2)<=measured(1) && values(1)>=measured(2), ...
-            'onlineNrmmTrackingRuntime:inconsistentLongitudinalForce','The IMU and longitudinal force intervals are disjoint.');
-        active=[values(1)>measured(1),values(2)<measured(2)];
-        if any(active)
-            % Retain the outer brackets, including at a flat portion of the law.
-            lo=repmat(speed(1),1,2);hi=repmat(speed(2),1,2);
-            for k=1:16
-                mid=(lo+hi)/2;above=force(mid)>measured;
-                lo(above)=mid(above);hi(~above)=mid(~above);
-            end
-            if active(1),speed(1)=lo(1);end
-            if active(2),speed(2)=hi(2);end
-            box(1,:)=speed;
-        end
-        if box(1,2)<=cfg.model.kinematicSpeedRange(1)
-            lag=cfg.model.kinematicLagSeconds;
-            coefficient=vehicle.lr*tan(input(1))/(vehicle.lf+vehicle.lr)+lag*box(3,:);
-            product=box(1,:).'*coefficient;
-            lateralSpeed=[min(product(:)),max(product(:))]-lag*acceleration(2)+lag*noise*[-1,1];
-            box(2,:)=[max(box(2,1),lateralSpeed(1)-roundoff),min(box(2,2),lateralSpeed(2)+roundoff)];
-        end
-        assert(all(box(:,1)<=box(:,2)),'onlineNrmmTrackingRuntime:inconsistentBodyFlow', ...
-            'The measured braking force and predicted body velocity are disjoint.');
+    hasPrior=~isempty(prior);
+    if ~hasPrior
+        prior=struct('time',y.time,'body',box,'tangent',0,'momentum',box(1,:));
     end
-    tangent=tan(input(1));
-    next=struct('time',output.stateTime,'body',box,'tangent',0,'momentum',box(1,:));
-    if isempty(prior) || ~output.controllerErrorBound.available || ...
-            any(~isfinite(prior.body),'all') || abs(input(1))>=pi/2
-        if output.controllerErrorBound.available,output=localPublishBodyInterval(output,box,velocity);end
-        return
+    available=output.controllerErrorBound.available;
+    runtime.rollingMomentum=momentumKernel(prior,hasPrior,output.stateTime,box,available, ...
+        input,y.acceleration(:)-bias(3:4),runtime.rollingCalibration, ...
+        runtime.positionErrorBound.holdBounds,runtime.observerDesign.egoModel.parameterUncertainty);
+    if available
+        output=localPublishBodyInterval(output,runtime.rollingMomentum.body,velocity);
     end
-    dt=next.time-prior.time;
-    yawSlab=prior.body(3,:)+dt*holdBounds.yawAcceleration*[-1,1];
-    speedMax=norm(max(abs(prior.body(1:2,:)),[],2))+dt*holdBounds.acceleration;
-    drift=dt*(holdBounds.acceleration+max(abs(yawSlab))*speedMax);
-    slab=prior.body(1:2,:)+drift*[-1,1];
-    if slab(1,1)<=max([cfg.model.kinematicSpeedRange(2),cfg.model.scheduleSpeedFloor,.2*cfg.model.brakeHoldSpeed])
-        % In the transition, integrate the body velocity itself. The two
-        % acceleration laws mix convexly, so their endpoint bounds suffice.
-        capacity=tire.longitudinalForceScale(:)/vehicle.m;
-        drive=input(2)*([cos(input(1)),1]*capacity);
-        traction=drive+abs(drive)*spread*[-1,1];
-        lateral=(1+spread)*sqrt(max(0,1-input(2)^2))*capacity;
-        along=traction+abs(sin(input(1)))*lateral(1)*[-1,1];
-        across=input(2)*capacity(1)*sin(input(1));
-        across=across+(abs(across)*spread+[abs(cos(input(1))),1]*lateral)*[-1,1];
-        lateralTurn=slab(2,:).'*yawSlab;forwardTurn=slab(1,:).'*yawSlab;
-        axleRate=sort(slab(1,:)*tangent/(vehicle.lf+vehicle.lr));
-        relaxed=(vehicle.lr*axleRate-fliplr(slab(2,:)))/cfg.model.kinematicLagSeconds;
-        kinDrive=traction;
-        if input(2)<0
-            fade=traction.'*tanh(slab(1,:)/cfg.model.brakeHoldSpeed);
-            kinDrive=[min(fade(:)),max(fade(:))];
-        end
-        roll=[along;across-[max(forwardTurn(:)),min(forwardTurn(:))]];
-        kin=[kinDrive;relaxed];
-        speedRange=cfg.model.kinematicSpeedRange;
-        blend=min(1,max(0,(slab(1,:)-speedRange(1))/diff(speedRange)));
-        blend=blend.^2.*(3-2*blend);
-        first=blend(1)*roll+(1-blend(1))*kin;last=blend(2)*roll+(1-blend(2))*kin;
-        rate=[min(first(:,1),last(:,1)),max(first(:,2),last(:,2))];
-        rate(1,:)=rate(1,:)+[min(lateralTurn(:)),max(lateralTurn(:))] ...
-            -fliplr(nonlinearBicycleModel.roadLoad(slab(1,:),cfg))/vehicle.m;
-        predicted=prior.body(1:2,:)+dt*rate;
-        guard=64*eps(max(1,max(abs(predicted),[],2)));
-        if input(2)<=0 && slab(1,1)<=.2*cfg.model.brakeHoldSpeed
-            predicted=[min(predicted(:,1),0),max(predicted(:,2),0)];
-        end
-        next.body(1:2,:)=[max(box(1:2,1),predicted(:,1)-guard),min(box(1:2,2),predicted(:,2)+guard)];
-        assert(all(next.body(1:2,1)<=next.body(1:2,2)), ...
-            'onlineNrmmTrackingRuntime:inconsistentBodyFlow','The body flow and sensor enclosures are disjoint.');
-        next.momentum=next.body(1,:);
-        output=localPublishBodyInterval(output,next.body,velocity);
-        return
-    end
-    drive=input(2)*([1/cos(input(1)),1]*tire.longitudinalForceScale)/vehicle.m;
-    load=nonlinearBicycleModel.roadLoad(slab(1,:),cfg)/vehicle.m;
-    crossSpeed=slab(2,:)+sort(-weights(1)*tangent*slab(1,:));
-    products=yawSlab.'*crossSpeed;
-    rate=drive+abs(drive)*spread*[-1,1]-fliplr(load)+[min(products(:)),max(products(:))];
-    % Re-express the previous interval in the newly applied steering angle
-    % exactly once. At constant steering the coordinate shift is zero.
-    start=prior.momentum+sort((tangent-prior.tangent)*(weights*prior.body(2:3,:)));
-    predicted=start+dt*rate;
-    offset=sort(tangent*(weights*box(2:3,:)));
-    measured=box(1,:)+offset;
-    guard=64*eps(max([1,abs(predicted),abs(measured)]));
-    next.tangent=tangent;
-    next.momentum=[max(predicted(1)-guard,measured(1)),min(predicted(2)+guard,measured(2))];
-    assert(next.momentum(1)<=next.momentum(2),'onlineNrmmTrackingRuntime:inconsistentMomentum', ...
-        'The applied-input momentum and sensor enclosures are disjoint.');
-    next.body(1,:)=[max(box(1,1),next.momentum(1)-offset(2)-guard), ...
-                    min(box(1,2),next.momentum(2)-offset(1)+guard)];
-    output=localPublishBodyInterval(output,next.body,velocity);
 end
 
 function output=localPublishBodyInterval(output,body,velocity)
@@ -688,7 +557,8 @@ function [track,motion]=localTargetSample(track,time,position,egoHeading,~,relat
     else
         track.speedUpper=0;
     end
-    if time-track.lastReturn>settings.sensor.radar.maximumTrackCoastDuration
+    track.expired=time-track.lastReturn>settings.sensor.radar.maximumTrackCoastDuration;
+    if track.expired
         track.initialized=false;return
     end
     moving=norm(velocity)>velocityRadius;
@@ -977,10 +847,11 @@ function settings = localIntegrationSettings(samplePeriod,requestedStep,design)
         'scope',"Necessary nominal sampling check and gain-aware RK4 resolution; no nonlinear digital certificate");
 end
 
-function [runtime, output] = localStep(runtime, frame, publishCurrent, knownInitialEgo, egoOutputOnly)
+function [runtime, output] = localStep(runtime, frame, publishCurrent, knownInitialEgo, egoOutputOnly, publishGenerator)
     if nargin<3,publishCurrent = false;end
     if nargin<4,knownInitialEgo=[];end
     if nargin<5,egoOutputOnly=false;end
+    if nargin<6,publishGenerator=true;end
     observerInput = localSynchronizedInput(frame, runtime, knownInitialEgo);
 
     runtime.positionVelocity=observerInput.positionVelocity;
@@ -1010,7 +881,7 @@ function [runtime, output] = localStep(runtime, frame, publishCurrent, knownInit
                 'egoBodyVelocity',outputRuntime.bodyVelocityEstimate,'egoYaw',outputRuntime.yawEstimate, ...
                 'egoYawRate',observerInput.yawRate,'targetEstimate',[], ...
                 'egoInertialVelocitySet',struct('orientation',outputRuntime.positionErrorBound.orientationSet));
-            output=nrmmControllerErrorBounds("publish",output,outputRuntime.positionErrorBound,observerInput,outputRuntime.observerDesign);
+            output=nrmmControllerErrorBounds("publish",output,outputRuntime.positionErrorBound,observerInput,outputRuntime.observerDesign,publishGenerator);
         else
             output = localOutput(outputRuntime,observerInput);
         end

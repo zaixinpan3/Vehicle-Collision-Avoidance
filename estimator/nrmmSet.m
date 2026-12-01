@@ -396,6 +396,11 @@ classdef nrmmSet
                     radius = varargin{3};
                     validateattributes(increment, {'double'}, {'real','finite','scalar'});
                     validateattributes(radius, {'double'}, {'real','scalar','nonnegative','nonnan'});
+                    if size(previous.intervals,1)==1
+                        arc=previous.intervals+increment+[-radius,radius];
+                        set=localSet(localArc(arc(1),arc(2)),previous.heading+increment);
+                        return
+                    end
                     intervals = zeros(0,2);
                     for index = 1:size(previous.intervals,1)
                         arc = previous.intervals(index,:)+increment+[-radius,radius];
@@ -405,6 +410,14 @@ classdef nrmmSet
                 case "intersect"
                     previous = varargin{1};
                     measurement = varargin{2};
+                    a=previous.intervals;b=measurement.intervals;tolerance=256*eps(2*pi);
+                    if size(a,1)==1 && size(b,1)==1 && ...
+                            a(1)>b(2)-2*pi+tolerance && a(2)<b(1)+2*pi-tolerance
+                        lo=max(a(1),b(1));hi=min(a(2),b(2));
+                        intervals=zeros(0,2);
+                        if lo<=hi+tolerance,intervals=localArc(min(lo,hi),max(lo,hi));end
+                        set=localSet(intervals,previous.heading);return
+                    end
                     % Include shifted copies so 0 and 2*pi denote the same point.
                     intervals = zeros(0,2);
                     for first = 1:size(previous.intervals,1)
@@ -676,6 +689,13 @@ function intervals = localArc(lower,upper)
 end
 
 function set = localSet(intervals,fallback)
+    if size(intervals,1)==1
+        gap=(intervals(1)+2*pi)-intervals(2);
+        radius=min(pi,max(0,(2*pi-gap)/2));heading=fallback;
+        if gap>0,heading=intervals(2)+gap+radius;end
+        set=struct("intervals",intervals,"valid",true,"heading",mod(heading+pi,2*pi)-pi,"radius",radius);
+        return
+    end
     if size(intervals,1)>1 && any(diff(intervals(:,1))<0)
         [~,order]=sort(intervals(:,1));
         intervals=intervals(order,:);

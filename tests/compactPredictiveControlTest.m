@@ -130,6 +130,29 @@ classdef compactPredictiveControlTest < matlab.unittest.TestCase
             testCase.verifyEqual(reshape(predicted,2,[]),displacement,AbsTol=1e-8);
         end
 
+        function rollingTubeMatchesPerturbedSteeredTrajectories(testCase)
+            cfg=testCase.cfg;item=testCase.block.initialHypotheses;
+            item.ego=[0;0;.13;8;.04;.02];
+            item.target=[45;8;0;0;0;0;1.6;2.4;.95;0;0];
+            item.egoError=[0;0;0;.2;.1;.04];
+            request=struct('operation',"validateInputSequence",'cfg',cfg,'hypotheses',item, ...
+                'input',[0;0],'inputs',[.04,.06,.03,-.02;.1,.03,-.05,0]);
+            value=solvePredictiveControl("outputFeedback",request);
+            trace=value.trajectories{1};fragment=1e-5;
+            request.hypotheses.egoError=zeros(6,1);
+            point=solvePredictiveControl("outputFeedback",request);
+            testCase.verifyEqual(trace.denseEgo,point.trajectories{1}.denseEgo,AbsTol=1e-12);
+            for row=4:6
+                delta=zeros(6,1);delta(row)=fragment*item.egoError(row);
+                request.hypotheses.ego=item.ego+delta;
+                plus=solvePredictiveControl("outputFeedback",request);
+                request.hypotheses.ego=item.ego-delta;
+                minus=solvePredictiveControl("outputFeedback",request);
+                derivative=(plus.trajectories{1}.collisionEgo(1:2,:)-minus.trajectories{1}.collisionEgo(1:2,:))/(2*fragment);
+                testCase.verifyEqual(reshape(trace.egoTube.translation(:,row,:),2,[]),derivative,AbsTol=1e-8);
+            end
+        end
+
         function terminalContinuationAccountsForUncertainEgoClosingSpeed(testCase)
             cfg=testCase.cfg;item=testCase.block.initialHypotheses;
             % The two-hold prefix stays separated. An ego at the upper

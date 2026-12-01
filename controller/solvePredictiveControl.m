@@ -8,7 +8,7 @@ function [result,diagnostics,problem] = solvePredictiveControl(interface,request
             struct('ego',request.ego,'target',request.target),request.cfg);
         return
     elseif isequal(request.operation,"holdDomain")
-        [v,i,g,b,defined]=localCompactModelDomain(request.dense,request.input,request.cfg,size(request.dense,2)-1);
+        [v,defined,i,g,b]=localCompactModelDomain(request.dense,request.input,request.cfg,size(request.dense,2)-1);
         result=[v;i;g;b;double(defined)];diagnostics=[];problem=[];return
     end
     if ~isfield(request,'callTimer'),request.callTimer=tic;end
@@ -203,26 +203,26 @@ function flow=localOfInferenceKernel(cfg,duration,sampleCount)
     flow=flows{index};
 end
 
-function step=localIntegrationStep(x,u,p,dt,cfg,options,neutralTangent)
+function step=localIntegrationStep(x,u,p,dt,cfg,options,withTangent,neutral)
     import casadi.*
-    if nargin<7,neutralTangent=false;end
+    if nargin<7,withTangent=false;end
     applied=u;
-    if neutralTangent,applied=SX.zeros(2,1);end
+    if nargin>=8 && neutral,applied=SX.zeros(2,1);end
     nominal=localRk4(x,applied,p,dt,cfg);
     coarse={nominal};
-    if neutralTangent,coarse{2}=jacobian(nominal,x);end
+    if withTangent,coarse{2}=jacobian(nominal,x);end
     if dt<=cfg.outputFeedback.sensorPeriod/2
         step=Function('pcbf_rk4',{x,u,p},coarse,options);
         return
     end
     coarseStep=Function('pcbf_full_step',{x,u,p},coarse);
     half=localRk4(x,applied,p,dt/2,cfg);fineOutputs={half};
-    if neutralTangent,fineOutputs{2}=jacobian(half,x);end
+    if withTangent,fineOutputs{2}=jacobian(half,x);end
     halfStep=Function('pcbf_half_step',{x,u,p},fineOutputs);
     root=MX.sym('root',6);command=MX.sym('command',2);scale=MX.sym('scale',4);
     first=halfStep.call({root,command,scale});
     second=halfStep.call({first{1},command,scale});
-    if neutralTangent,second{2}=second{2}*first{2};end
+    if withTangent,second{2}=second{2}*first{2};end
     fine=Function('pcbf_two_halves',{root,command,scale},second);
     choose=Function.if_else('pcbf_select_step',fine,coarseStep);
     % Extrapolate the current body coupling and road load by one substep.
@@ -326,11 +326,13 @@ function [posterior,info,observers] = localOfCondition(hypotheses,block,cfg,init
                     if excess>tolerance,break;end
                 end
                 [observers{s},ego]=updateObserver("egoSample",observers{s},measured, ...
-                    block.heldInput,item,physical,knownInitialEgo,true);
+                    block.heldInput,item,physical,knownInitialEgo,true,j==sampleCount);
                 item.ego=[ego.egoPositionInertial;ego.egoYaw;ego.egoBodyVelocity;ego.egoYawRate];
                 item.egoError=ego.controllerStateErrorBound;
-                item.egoGenerator=diag(item.egoError);
-                if isfield(ego.controllerErrorBound,'generator'),item.egoGenerator=ego.controllerErrorBound.generator;end
+                if j==sampleCount
+                    if isfield(ego.controllerErrorBound,'generator'),item.egoGenerator=ego.controllerErrorBound.generator;
+                    else,item.egoGenerator=diag(item.egoError);end
+                end
                 assert(all(isfinite(item.egoError)),'collisionAvoidanceController:egoBoundUnavailable', ...
                     'The ego observer could not enclose its current state.');
                 if observe && ~isempty(item.targetObserver)
@@ -709,7 +711,16 @@ function [result,info] = localCompactStep(request,cfg)
             all(prior.successorOutsideRange(conditioning.retainedIndices))
         active=false;
     end
-    if ~active,[planning.target]=deal([]);end
+    if ~active
+        [planning.target]=deal([]);
+        % Once the encounter is inactive and its track has expired, the next
+        % detection starts a fresh NRMM prior even if it arrives immediately.
+        if isfield(hypotheses,'targetObserver') && all(cellfun(@(track) ...
+                isstruct(track) && isfield(track,'expired') && track.expired,{hypotheses.targetObserver}))
+            [hypotheses.target]=deal([]);[hypotheses.targetObserver]=deal([]);
+            [planning.targetObserver]=deal([]);targetReady=false;
+        end
+    end
     % Acquisition adds collision obligations absent from a cruise-only suffix.
     if active && ~initial && ~prior.collisionTargetActive,inherited=0;end
     window=localOfWindow(planning,inherited,cfg);
@@ -726,8 +737,19 @@ function [result,info] = localCompactStep(request,cfg)
     values=[hypotheses.ego];[~,nominal]=min(sum((values-mean(values,2)).^2,1));item=hypotheses(nominal);
     x=item.ego;
     stub=struct('position',x(1:2),'yaw',x(3),'speed',x(4),'lateralVelocity',x(5),'yawRate',x(6));
-    [~,lane]=readControllerInputs(stub,[],request.reference,cfg);
+    if ~initial && isfield(prior,'referenceLane')
+        lane=prior.referenceLane;
+    else
+        [~,lane]=readControllerInputs(stub,[],request.reference,cfg);
+    end
     [result,info]=localCondensedSolve(request,cfg,planning,conditioning,window,holds,lane,nominal,timer,inferenceSeconds);
+    % Only explicit paths are pose-independent. An empty road description
+    % can request a new straight reference through the current ego pose.
+    ref=request.reference;
+    if isnumeric(ref) || (isstruct(ref) && ((isfield(ref,'referenceCurve') && ~isempty(ref.referenceCurve)) || ...
+            (isfield(ref,'centerline') && ~isempty(ref.centerline)) || (~isfield(ref,'centerline') && isfield(ref,'points') && ~isempty(ref.points))))
+        result.state.referenceLane=lane;
+    end
     result.state.egoObservers=observers(consistent);
     info.egoStateEstimate=item.ego;
     info.egoStateErrorBound=item.egoError;
@@ -1124,7 +1146,25 @@ function [result,info] = localCondensedSolve(request,cfg,hypotheses,conditioning
     usedPriorJoint=false;precise=[];checkedInheritedWitness=false;
     inheritedContact=false;fieldPending=false;fieldTried=false;
     deferredGuide=[];
-    if inherit && ~firstEncounter
+    nominalOptimal=false;
+    if sameEncounter && ~isempty(item.target) && priorCap==0 && ~preparing && ...
+            isfield(prior,'fullNominalFeasible') && prior.fullNominalFeasible && toc(timer)<min(h,deadline)
+        % Both lexicographic objectives have lower bound zero. If the current
+        % CLF plan attains both bounds, another comparison cannot improve it.
+        try
+            trial=nominalForecast(count);clock=tic;
+            [ok,checked,mx,~,sl]=localCompactValidate(trial,hypotheses,previous,kernel,cfg,true,[],[],0,coastProof);
+            replaySeconds=toc(clock);validationSeconds=validationSeconds+replaySeconds;
+            if ok && all(sl==0)
+                best=trial;traces=checked;violation=mx;bestSlacks=sl;bestLoss=0;
+                nominalOptimal=true;initializationSource="nominalCruiseWithCertifiedContinuation";
+            end
+        catch exception
+            if ~any(strcmp(exception.identifier,{'collisionAvoidanceController:invalidTireOperatingPoint', ...
+                    'collisionAvoidanceController:nonlinearDomain'})),rethrow(exception);end
+        end
+    end
+    if inherit && ~firstEncounter && ~nominalOptimal
         suffix=prior.fineControls(:,2:end);
         extra=count-size(suffix,2);
         % Extend an active encounter with the same common neutral handoff
@@ -1464,7 +1504,7 @@ function [result,info] = localCondensedSolve(request,cfg,hypotheses,conditioning
             end
         end
     end
-    if sameEncounter && ~isempty(item.target) && bestLoss==0 && ~preparing && toc(timer)<min(h,deadline)
+    if sameEncounter && ~isempty(item.target) && bestLoss==0 && ~nominalOptimal && ~preparing && toc(timer)<min(h,deadline)
         trace=traces{nominal};
         tail=item.terminalForecast;
         route=predictiveSafetyGeometry.project(item.ego(1:2),lane);
@@ -1501,7 +1541,7 @@ function [result,info] = localCondensedSolve(request,cfg,hypotheses,conditioning
     % feasibility, submit that plan. The next update can refine tracking.
     recoveredContinuation=sameEncounter && ((restoration && gradientCalls>0) || ...
         initializationSource=="recheckedSeparationWitness");
-    if bestLoss==0 && ~isempty(item.target) && ~recoveredContinuation && ~preparing && toc(timer)+replaySeconds<min(h,deadline)
+    if bestLoss==0 && ~nominalOptimal && ~isempty(item.target) && ~recoveredContinuation && ~preparing && toc(timer)+replaySeconds<min(h,deadline)
         try
             improveCruise();
         catch exception
@@ -1590,6 +1630,7 @@ function [result,info] = localCondensedSolve(request,cfg,hypotheses,conditioning
     info.callBudgetOverrunSeconds=max(0,info.elapsedSeconds-budget-startupBuildSeconds);
     info.deadlineMissed=info.elapsedSeconds>h;
     state.trackingFraction=fraction;state.coastProof=coastProof;
+    state.fullNominalFeasible=nominalOptimal;
     command=struct('actuatorInput',input,'steeringAngle',input(1),'brakingRatio',input(2));
     traces=localPublishObserverMotion(traces,verifiedMembers);
     prediction=struct('metadata',info,'scenarios',{traces},'memory',zeros(0,1),'information',hypotheses);
@@ -1664,6 +1705,7 @@ function [result,info] = localCondensedSolve(request,cfg,hypotheses,conditioning
             [ok,checked,mx,~,sl]=localCompactValidate(trial,verifiedMembers,previous,kernel,cfg,true,[],@checkClock,0,coastProof);
             validationSeconds=validationSeconds+toc(replayStart);
             if ok && all(sl==0)
+                nominalOptimal=all(step==1);
                 best=trial;traces=checked;violation=mx;bestSlacks=sl;retained=false;
                 preferenceSteps=preferenceSteps+1;
                 preferenceChange=preferenceChange-h/2*sum(step.*(2-step).*(scale.*difference).^2,'all');
@@ -2351,9 +2393,25 @@ function [kernel,hit] = localCompactKernel(cfg,holds,hasTarget,tangentSteps)
     finish=hold(root,command,parameters);
     stateJacobian=Function('ego_initial_state_derivative',{root,command,parameters}, ...
         {densify(jacobian(finish,root))},options);
-    % Under the terminal command every substep needs the same force values
-    % for the trajectory and its state derivative. Evaluate them together.
-    neutralStep=localIntegrationStep(x,u,p,h/K,cfg,options,true);
+    % Each substep supplies its primal state and its derivative together.
+    % The post-hold stop reset acts on the same rows in both outputs.
+    tangentStep=localIntegrationStep(x,u,p,h/K,cfg,options,true);
+    tangentMap=tangentStep.mapaccum(K);
+    [samples,jacs]=tangentMap(root,repmat(command,1,K),repmat(parameters,1,K));
+    J=jacs(:,1:6);
+    for j=2:K,J=jacs(:,6*j-5:6*j)*J;end
+    last=samples(:,end);stopped=(command(2)<=0)&(last(4)<.2*cfg.model.brakeHoldSpeed);
+    endpoint=[last(1:3);if_else(stopped,MX.zeros(3,1),last(4:6))];
+    J=[J(1:3,:);if_else(stopped,MX.zeros(3,6),J(4:6,:))];
+    tangentHold=Function('pcbf_tangent_hold',{root,command,parameters},{endpoint,samples,densify(J)});
+    idle=Function('pcbf_idle_tangent',{x,u,p},{x,repmat(x,1,K),SX.eye(6)});
+    selectTangent=Function.if_else('pcbf_active_tangent',tangentHold,idle);
+    [endpoint,samples,J]=selectTangent(active,root,command,parameters);
+    piece=Function('pcbf_tangent_piece',{root,command,parameters,active},{endpoint,samples,J});
+    mapped=piece.mapaccum(capacity);
+    [ends,points,jacs]=mapped(root,inputs,repmat(parameters,1,capacity),enabled);
+    tangentRollout=Function('pcbf_tangent_rollout',{root,inputs,parameters,enabled},{points,ends,jacs},options);
+    neutralStep=localIntegrationStep(x,u,p,h/K,cfg,options,true,true);
     neutralMap=neutralStep.mapaccum(K);
     [samples,jacs]=neutralMap(root,DM.zeros(2,K),repmat(parameters,1,K));
     J=jacs(:,1:6);
@@ -2366,7 +2424,7 @@ function [kernel,hit] = localCompactKernel(cfg,holds,hasTarget,tangentSteps)
     [ends,points,jacs]=neutralMap(root,repmat(parameters,1,capacity));
     neutralRollout=Function('pcbf_neutral_rollout',{root,parameters},{ends,points,jacs},options);
     kernel=struct('stateJacobian',stateJacobian,'boundarySensitivity',boundary,'hold',hold,'refinedRollout',rollout,'sensitivity',derivative,'capacity',capacity, ...
-        'neutralRollout',neutralRollout, ...
+        'neutralRollout',neutralRollout,'tangentRollout',tangentRollout, ...
         'mappedSensitivity',containers.Map('KeyType','double','ValueType','any'), ...
         'holds',holds,'validationSubsteps',K,'integrationSubsteps',K,'sensitivitySubsteps',M,'hasTarget',hasTarget);
     keys{end+1}=key;kernels{end+1}=kernel;
@@ -2460,7 +2518,7 @@ function [e,rollouts]=localCondensedOracle(u,model,derivatives,rollouts,checkBud
                 localStage(~activeStages)=-1;
                 nodeIndices=(0:total-1)+max(1,side);
             end
-            [forward,fi,domainState,domainInput]=localCompactModelDomain(dense,allInputs,cfg,K);
+            [forward,~,fi,domainState,domainInput]=localCompactModelDomain(dense,allInputs,cfg,K);
             target=[];if ~isempty(q),target=q(:,end);end
             [terminal,witness,g,steps]=localCompactMovingValue(ends(:,end),target,item,total*h,cfg,remaining,kernel,true);
             rollouts.trajectories{s}.backup.core=struct('value',terminal,'normal',witness,'exitSteps',steps);
@@ -3286,23 +3344,28 @@ function [valid,traces,violation,nodeStates,slacks] = localCompactValidate(contr
     stateViolation=violation;
     for s=1:numel(hypotheses)
         if ~isempty(checkBudget),checkBudget();end
-        item=hypotheses(s);
+        item=hypotheses(s);matrices=[];
         if reuse
             flow=rollouts.trajectories{s};dense=flow.dense;states=flow.states;inputs=controls;collisionStates=flow.collisionStates;
+        elseif fine && ~isempty(item.target) && ~isempty(item.egoTube) && any(item.egoTube.generator(4:6,:),'all') && ...
+                ~(all(item.ego(4:6)==0) && all(controls(2,:)<=0))
+            inputs=controls;
+            [points,ends,matrices]=localCompactHeldFlow(kernel,item.ego,inputs,item.parameters,checkBudget);
+            dense=[item.ego,points];states=ends(:,cumsum(kernel.holds));collisionStates=[item.ego,ends];
         else
             [dense,states,inputs,collisionStates]=localCompactRollout(kernel,item.ego,previous,controls,item.parameters,fine);
         end
         % The accepted trace contains the original control-knot states.
         nodeStates{s}=states;
         if any(~isfinite(dense),'all'),violation=Inf;valid=false;return;end
-        [domain,~,~,~,defined]=localCompactModelDomain(dense,inputs,cfg,kernel.validationSubsteps);
+        [domain,defined]=localCompactModelDomain(dense,inputs,cfg,kernel.validationSubsteps);
         stateViolation=max(stateViolation,max(domain));
         if ~defined,stateViolation=Inf;end
         violation=max(violation,stateViolation);
         if reuse && isfield(flow,'egoTube')
             item.egoTube=flow.egoTube;
         else
-            item=localEgoForecast(item,collisionStates,inputs,kernel);
+            item=localEgoForecast(item,collisionStates,inputs,kernel,matrices);
         end
         times=(0:size(inputs,2))*h;q=[];remaining=[];
         if ~isempty(item.target)
@@ -3362,24 +3425,33 @@ function [dense,states,inputs,collisionStates] = localCompactRollout(kernel,x,pr
     if nargout>3,collisionStates=[x,ends];end
 end
 
-function [points,ends]=localCompactHeldFlow(kernel,x,inputs,parameters,checkBudget)
+function [points,ends,matrices]=localCompactHeldFlow(kernel,x,inputs,parameters,checkBudget)
     % The compiled integrator owns a block of holds. A longer online horizon
     % continues at its post-reset endpoint with the same parameters and inputs.
     count=size(inputs,2);capacity=kernel.capacity;substeps=kernel.validationSubsteps;
-    if all(x(4:6)==0) && all(inputs(2,:)<=0)
+    matrices=[];
+    if nargout<3 && all(x(4:6)==0) && all(inputs(2,:)<=0)
         points=repmat(x,1,substeps*count);ends=repmat(x,1,count);
         return
     end
-    if count==1
+    if nargout<3 && count==1
         [ends,points]=kernel.hold(x,inputs,parameters);
         ends=full(ends);points=full(points);return
     end
     points=zeros(6,substeps*count);ends=zeros(6,count);
+    if nargout>=3,matrices=zeros(6,6*count);end
     for first=1:capacity:count
         if first>1 && ~isempty(checkBudget),checkBudget();end
         last=min(first+capacity-1,count);blockCount=last-first+1;
         commands=[inputs(:,first:last),zeros(2,capacity-blockCount)];
-        [dense,nodes]=kernel.refinedRollout(x,commands,parameters,double((1:capacity)<=blockCount));
+        enabled=double((1:capacity)<=blockCount);
+        if nargout>=3
+            [dense,nodes,jacs]=kernel.tangentRollout(x,commands,parameters,enabled);
+            blockMatrices=full(jacs);
+            matrices(:,6*(first-1)+1:6*last)=blockMatrices(:,1:6*blockCount);
+        else
+            [dense,nodes]=kernel.refinedRollout(x,commands,parameters,enabled);
+        end
         dense=full(dense);nodes=full(nodes);
         points(:,substeps*(first-1)+1:substeps*last)=dense(:,1:substeps*blockCount);
         ends(:,first:last)=nodes(:,1:blockCount);x=nodes(:,blockCount);
@@ -3398,7 +3470,7 @@ function [terminalValue,terminal]=localCompactTerminalCheck(x,item,start,previou
     normalWitness=zeros(2,1);exitSteps=0;terminalValue=0;member=true;
     if nBridge>0
         command=tailInputs(:,1);
-        [domain,~,~,~,defined]=localCompactModelDomain(tail,tailInputs,cfg,kernel.validationSubsteps);
+        [domain,defined]=localCompactModelDomain(tail,tailInputs,cfg,kernel.validationSubsteps);
         times=start+(0:nBridge)*h;
         if ~isempty(item.egoTube) && numel(item.egoTube.position)==round(start/h)+1
             item=localEgoForecast(item,[x,tailEnds],tailInputs,kernel);
@@ -3582,7 +3654,7 @@ function [value,normal,gradient,exitSteps]=localCompactMovingValue(x,target,item
     if parked
         domain=-Inf(1,last-1);defined=true;
     else
-        [domain,index,ds,~,defined]=localCompactModelDomain([x,dense(:,1:K*(last-1))],inputs,cfg,K);
+        [domain,defined,index,ds]=localCompactModelDomain([x,dense(:,1:K*(last-1))],inputs,cfg,K);
     end
     [loss,side,detail]=localSweptStages(item,states(:,1:last),boxes(:,1:last),nodes(1:last),gap,shape,cfg,inputs);
     domain(domain<=0)=-Inf;
@@ -3799,7 +3871,7 @@ function traces=localPublishObserverMotion(traces,members)
     end
 end
 
-function [value,index,stateGradient,inputGradient,defined]=localCompactModelDomain(states,inputs,cfg,K)
+function [value,defined,index,stateGradient,inputGradient]=localCompactModelDomain(states,inputs,cfg,K)
     % The numerical Fiala guard must not become an accepted model extension.
     % Above the pure kinematic branch, front-wheel longitudinal velocity must
     % be positive (equivalent to |alpha_f|<pi/2 for the steering domain).
@@ -3810,9 +3882,13 @@ function [value,index,stateGradient,inputGradient,defined]=localCompactModelDoma
     front=x(4,:).*c+lateral.*s;
     blend=x(4,:)-cfg.model.kinematicSpeedRange(1);
     defined=all(blend<=0 | front>0);
+    if nargout<=2
+        value=max(reshape(max(-x(4,:),min(blend,-front)),K+1,count),[],1);
+        return
+    end
     [v,branch]=max([-x(4,:);min(blend,-front)],[],1);
     [value,j]=max(reshape(v,K+1,count),[],1);index=j-1;
-    if nargout<3,return;end
+    if nargout<4,return;end
     selected=(0:count-1)*(K+1)+j;x=x(:,selected);u=u(:,selected);
     branch=branch(selected);c=c(selected);s=s(selected);lateral=lateral(selected);
     stateGradient=zeros(6,count);inputGradient=zeros(2,count);stateGradient(4,:)=-1;

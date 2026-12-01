@@ -28,7 +28,7 @@ function value = nrmmControllerErrorBounds(action, varargin)
 
     switch string(action)
         case "publish"
-            value = localPublish(varargin{1}, varargin{2}, varargin{3}, varargin{4});
+            value = localPublish(varargin{:});
         case "footprintObservation"
             value = localFootprintObservation(varargin{:});
         case "targetParameters"
@@ -113,7 +113,8 @@ function arc=localIntersectCourse(prior,center,halfWidth)
     if any(valid),arc=[min(low(valid));max(high(valid))];end
 end
 
-function output = localPublish(output, bound, input, design)
+function output = localPublish(output, bound, input, design, publishGenerator)
+    if nargin<5,publishGenerator=true;end
 
     if isfield(input,"velocityErrorMaximum")
         design.sensors.velocityNoiseMaximum=input.velocityErrorMaximum;
@@ -163,7 +164,7 @@ function output = localPublish(output, bound, input, design)
     output.controllerErrorBoundSource = "nrmm-state-time-enclosure";
     output.controllerErrorBound = localCertificate( ...
         "ego-state-v1", output.stateTime, egoBounds, egoAvailable, bound.scope);
-    if egoAvailable && isfield(output,'egoYaw') && isfield(output,'egoBodyVelocity') ...
+    if publishGenerator && egoAvailable && isfield(output,'egoYaw') && isfield(output,'egoBodyVelocity') ...
             && isfield(input,'gnssVelocity')
         noise=design.sensors.velocityNoiseMaximum;
         if age>0,noise=noise+bound.holdBounds.acceleration*age;end
