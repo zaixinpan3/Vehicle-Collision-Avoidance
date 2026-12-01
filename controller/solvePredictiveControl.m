@@ -1062,7 +1062,7 @@ function [result,info] = localCondensedSolve(request,cfg,hypotheses,conditioning
     attempts=0;iterationCount=0;calls=0;reuseCount=0;restoration=false;seedCount=0;gradientCalls=0;
     solverStatus="notCalled";converged=false;ipoptSeconds=0;constraintCount=0;
     cacheU=[];cache=[];rollouts=[];initialDeficit=NaN;initialTerminal=NaN;initialPeakDeficit=NaN;
-    preferenceSteps=0;preferenceChange=0;cruiseForecast=[];
+    preferenceSteps=0;preferenceChange=0;cruiseForecast=[];terminalArcFirst=false;
     reducedSearch=false;reducedPoint=[];reducedCalls=0;reducedAccepted=false;
     domainKnots=[];midpointReplays=0;meritTransition=0;
     bestPoint=[];bestResidual=Inf;trialInputs=[];
@@ -1231,7 +1231,14 @@ function [result,info] = localCondensedSolve(request,cfg,hypotheses,conditioning
                     seekZero=false;
                 end
                 restoration=true;
-                if seekZero && (preparing || (bestLoss>lossFloor+slackRoundoff && (any(e.stage>0) || any(e.terminal>tolerance)))) && count>1
+                if firstEncounter && initialPeakDeficit==0 && initialTerminal>tolerance && item.target(4)>0
+                    % The arc proposal advances the anchor along the ego axis.
+                    % Use it first when the measured target moves mainly along
+                    % that axis. A crossing needs the timing of the full model.
+                    angle=item.target(3)+item.target(6)-item.ego(3);
+                    terminalArcFirst=cos(angle)>abs(sin(angle));
+                end
+                if seekZero && (preparing || (bestLoss>lossFloor+slackRoundoff && (any(e.stage>0) || terminalArcFirst))) && count>1
                     % The reference rollout supplies every separating direction.
                     % A stationary ego that the target can reach needs steering
                     % authority throughout the encounter. Use the Fiala shooting
@@ -1399,6 +1406,23 @@ function [result,info] = localCondensedSolve(request,cfg,hypotheses,conditioning
             'No validated PCBF plan within the %s search (initial peak deficit %.3g m, terminal residual %.3g, best residual %.3g).', ...
             budgetPhase,initialPeakDeficit,initialTerminal,bestResidual);
     end
+    if firstEncounter && ~terminalArcFirst && bestLoss==0 && initialPeakDeficit==0 && initialTerminal>2*max(shape(1:2)) && toc(timer)<h
+        % With a separated driving prefix, a remote terminal constraint may
+        % bend the whole maneuver. Compare the lower-order IPOPT correction
+        % against the incumbent using the same primary and secondary costs.
+        [trial,stats,seconds]=localArcProposal(item,guideInputs,previous,shape,cfg,false);
+        if ~isempty(stats)
+            attempts=attempts+1;iterationCount=iterationCount+stats.iter_count;
+            ipoptSeconds=ipoptSeconds+seconds;
+            if all(isfinite(trial),'all') && preferenceDelta(trial)<0 && toc(timer)<h
+                try
+                    validatePlan(trial,[],@checkClock);
+                catch exception
+                    if ~strcmp(exception.identifier,'collisionAvoidanceController:condensedDeadline'),rethrow(exception);end
+                end
+            end
+        end
+    end
     if firstEncounter && bestLoss==0 && initialPeakDeficit==0 && toc(timer)<deadline-validationSeconds
         % A feasible maneuver can still carry lateral velocity past the
         % obstacle. Use its closest approach and minimum forward progress
@@ -1418,7 +1442,10 @@ function [result,info] = localCondensedSolve(request,cfg,hypotheses,conditioning
                 cc.referenceSpeed=max(0,min(path(4,:).*cos(angle)-path(5,:).*sin(angle)));
                 originalProof=coastProof;
                 try
-                    trial=localCompactSeed(free,previous,ones(1,count),struct('referenceCurve',curve),cc);
+                    % The temporary offset curve proposes a transient correction.
+                    % Its curvature supplies feedforward. Only the prescribed
+                    % cruise reference needs its physical steady-turn trim.
+                    trial=localCompactSeed(free,previous,ones(1,count),struct('referenceCurve',curve),cc,count,zeros(2,1));
                     if preferenceDelta(trial)<0 && toc(timer)<deadline-validationSeconds
                         coastProof=true;
                         if validatePlan(trial,[],@checkClock)
@@ -2981,7 +3008,7 @@ function controls = localCompactRateLimit(controls,previous,holds,cfg)
     end
 end
 
-function [controls,guideInputs] = localCompactSeed(item,previous,holds,lane,cfg,avoidance)
+function [controls,guideInputs] = localCompactSeed(item,previous,holds,lane,cfg,avoidance,trimOffset)
     % One held-input field rollout supplies the initial geometry and controls.
     count=sum(holds);x=item.ego;
     if nargin<6,avoidance=count;end
@@ -2991,7 +3018,7 @@ function [controls,guideInputs] = localCompactSeed(item,previous,holds,lane,cfg,
         'lane',lane,'road',struct('lateralClearance',[]),'frame',frame,'nominalReference',nominal,'motionCover',item.cover, ...
         'uncertainty',struct('collisionGenerator',zeros(6,0),'target',[]));
     if isempty(item.target)
-        trimOffset=localCompactCruiseOffset(cfg,frame(4));
+        if nargin<7,trimOffset=localCompactCruiseOffset(cfg,frame(4));end
         inputs=[];
         if count>1 && (isfield(lane,'referenceCurve') || all(abs(lane.tangent-lane.tangent(1,:))<1e-12,'all'))
             persistent cruiseKernel checkedCruise
