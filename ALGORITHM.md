@@ -6,9 +6,9 @@ A vehicle follows a prescribed path at reference speed $V_{\rm ref}>0$. During a
 
 Write $e(\theta)=(\cos\theta,\sin\theta)^\top$, $J(x,y)=(-y,x)$, $R(\theta)=[e(\theta),Je(\theta)]$ and $[x]_+=\max(x,0)$. Norms are Euclidean. Time is continuous.
 
-For the ego vehicle let $x_E=(p,\psi,v,r)$, where $v$ is body velocity and $r$ is yaw rate. Under steering and longitudinal input $u=(\delta,b)$ the rolling single-track model has the form
+The ego pose in the world frame is $g_E=(p,R(\psi))\in SE(2)$. Its body motion is $\nu_E=(v,r)$, where $v=(v_x,v_y)^\top$ is the velocity in body axes and $r$ is the yaw rate. Under steering and longitudinal input $u=(\delta,b)$ the single-track dynamics determine $\nu_E$, and the kinematics recover the pose through
 $$
- \dot p=R(\psi)v,\qquad \dot\psi=r,\qquad (\dot v,\dot r)=f^\vartheta(v,r,u).
+ \dot\nu_E=f^\vartheta(\nu_E,u),\qquad \dot p=R(\psi)v,\qquad \dot\psi=r.
 $$
 Here $f^\vartheta$ is the nonlinear tire-force field with fixed physical parameters $\vartheta$. Admissible inputs respect the actuator constraints and yield unique trajectories in the physical domain. Any actuator state enters the joint state.
 
@@ -64,9 +64,9 @@ $$
  \dot{\hat v}=a_m-r_m J\hat v+k_v(v_m-\hat v),\qquad
  \dot{\hat p}=\hat w+k_p(p_m-\hat p).
 $$
-Assume a known ego initial condition $x_E^0=(p_0,\psi_0,v_0,r_0)$ at $t_0$. Initialize
+At $t_0$ assume the ego pose $g_E^0=(p_0,R(\psi_0))$ and body motion $\nu_E^0=(v_0,r_0)$ are known. Initialize
 $$
- E_{t_0}=\{x_E^0\},\quad z_p(t_0)=\hat p(t_0)=p_0,\quad
+ E_{t_0}=\{(g_E^0,\nu_E^0)\},\quad z_p(t_0)=\hat p(t_0)=p_0,\quad
  \hat w(t_0)=R(\psi_0)v_0,\quad
  (\hat\psi,\hat v,\hat r)(t_0)=(\psi_0,v_0,r_0).
 $$
@@ -88,7 +88,7 @@ For a bounded rolling domain let $V_E^+$ bound $\|v\|$ and $d_m(t)$ bound $\|v-v
 $$
  D^+\|v-\hat v\|\le-k_v\|v-\hat v\|+\epsilon_a+\epsilon_r V_E^++k_v d_m(t).
 $$
-With exact ego initialization, comparison bounds $\|v-\hat v\|$ by the forced response of this scalar inequality. Together with $\|p-p_m\|\le\epsilon_p$, the heading radius and $|r-r_m|\le\epsilon_r$, this gives an enclosure $x_E(t)\in E_t$. Denote its bounds on $\|v-\hat v\|$ and $|r-\hat r|$ by $\bar v_e(t)$ and $\bar r_e(t)$, respectively.
+With exact ego initialization, comparison bounds $\|v-\hat v\|$ by the forced response of this scalar inequality. Together with $\|p-p_m\|\le\epsilon_p$, the heading radius and $|r-r_m|\le\epsilon_r$, this gives an enclosure $(g_E(t),\nu_E(t))\in E_t$. Denote its bounds on $\|v-\hat v\|$ and $|r-\hat r|$ by $\bar v_e(t)$ and $\bar r_e(t)$, respectively.
 
 ### A position innovation for the NRMM
 
@@ -138,7 +138,7 @@ This bounds target estimation error relative to ego estimation errors and effect
 
 Let $z$ denote a joint physical state and $\Phi_h^u(z)$ its flow under a common admissible input. It carries the same persistent parameters through the encounter. At time $s$, let $C_s$ contain the states consistent with the current output and observer bounds. With $H$ the bias-inclusive sensor map above, its restriction to the moving observer domain is
 $$
- C_s=\left\{z:\ x_{E,z}\in E_s,\quad y(s)-H(z,u^-)\in\mathcal N,\quad
+ C_s=\left\{z:\ (g_{E,z},\nu_{E,z})\in E_s,\quad y(s)-H(z,u^-)\in\mathcal N,\quad
  \|(S\otimes I_2)(X_z-\hat X(s))\|_M\le R(s)\right\}. \tag{3}
 $$
 Here $u^-$ denotes the applied input that generated the observation. Outside the moving observer domain, retain the admissible physical images consistent with the sensors, including the pose at an absorbing stop.
@@ -214,7 +214,7 @@ $$
 $$
 Put $w(b)=2\sin(\min\{\pi,b\}/2)$. For a target vertex $c_j$ in body coordinates the allowance beyond initial translation is $a^T_j=b_p+\|c_j\|w(b_\psi)$. For an initially absorbed section use its position radius and heading allowance from its constant pose enclosure. A bound must cover each section present in the prior.
 
-For the ego motion, collect body velocity, yaw rate and uncertain parameters or actuator states in $y$ with $\dot y=f_y(y,u)$. Persistent parameters have zero derivative. In a fixed norm let $e_0$ enclose the initial error from the ego observer and the parameter and actuator priors. On a domain containing the predictions with incremental Lipschitz bound $L$ for $f_y$, Grönwall gives $e(h)=e_0\exp(Lh)$. A uniform Jacobian norm bound on connecting segments suffices on a smooth chart. Let $b_v,b_r$ be $e(h)$ times the operator norms of the velocity and yaw-rate projections. Then $b_\theta(h)=\int_0^h b_r(x)\,dx$ bounds the relative change in heading error from the frame origin. Integrating the difference of the two rotated velocities gives an allowance for each body vertex $e_i$,
+For the ego motion, collect $\nu_E$ and any uncertain parameters or actuator states in $y$ with $\dot y=f_y(y,u)$. Persistent parameters have zero derivative. In a fixed norm let $e_0$ enclose the initial error from the ego observer and the parameter and actuator priors. On a domain containing the predictions with incremental Lipschitz bound $L$ for $f_y$, Grönwall gives $e(h)=e_0\exp(Lh)$. A uniform Jacobian norm bound on connecting segments suffices on a smooth chart. Let $b_v,b_r$ be $e(h)$ times the operator norms of the velocity and yaw-rate projections. Then $b_\theta(h)=\int_0^h b_r(x)\,dx$ bounds the relative change in heading error from the frame origin. Integrating the difference of the two rotated velocities gives an allowance for each body vertex $e_i$,
 $$
 \begin{aligned}
  a_i^E(h)={}&\int_0^h\big(b_v(x)+\|\hat v(x)\|w(b_\theta(x))\big)\,dx\\

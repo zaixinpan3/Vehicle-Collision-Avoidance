@@ -230,11 +230,12 @@ the front wheel steered through angle $\delta$.
     \label{fig:egoBicycle}
 \end{figure}
 
-Let $\vct x_E=[\vct p_E^\top,\psi_E,\vct v^\top,r]^\top$ and
-$\vct u=[\delta,\beta_r]^\top$, where $\vct p_E\in\mathbb R^2$ is the inertial
-position, $\psi_E$ is the body heading, $\vct v=[v_x,v_y]^\top$ is the
-body velocity, $r$ is the yaw rate, $\delta$ is the front steering angle,
-and $\beta_r\in[-1,1]$ is the dimensionless braking ratio of
+The ego pose in the inertial frame is $g_E=(\vct p_E,\mtx R(\psi_E))\in SE(2)$,
+where $\vct p_E$ is position and $\psi_E$ is heading. Its body motion is
+$\nu_E=(\vct v,r)$, with $\vct v=[v_x,v_y]^\top$ resolved in body axes and
+$r$ the yaw rate. The input $\vct u=[\delta,\beta_r]^\top$ consists of the
+front steering angle $\delta$ and the longitudinal command $\beta_r$.
+Here $\beta_r\in[-1,1]$ is the dimensionless braking ratio of
 Fahmy \emph{et al.}~\cite{FahmyGhanyBaumann2018}. In the single-track
 model, this ratio sets the longitudinal force at each axle through
 $F_{x,i}=\beta_r\mu_i F_{z,i}$, $i\in\{f,r\}$, where $\mu_i$ is the
@@ -386,8 +387,9 @@ measurements. Skew symmetry gives
 \end{equation*}
 Scalar comparison gives a bound $\bar v_e(t)$ on the body-velocity
 error, and the gyro gives $\bar r_e=\epsilon_r$ for $t>t_0$.
-Together with the heading and position bounds these enclose the
-true ego state in $E_t$, with $E_{t_0}=\{x_E(t_0)\}$.
+Together with the heading and position bounds these give
+$(g_E(t),\nu_E(t))\in E_t$, with
+$E_{t_0}=\{(g_E(t_0),\nu_E(t_0))\}$.
 
 \subsection{High-Gain Target Observer}
 Write $\vct X=(\vct\rho,\vct w,\vct f)$ and denote the last right-hand
@@ -484,7 +486,8 @@ a common input. For the moving observer domain define the constraint
 at the present time by
 \begin{equation}\label{eq:observer}
 \begin{aligned}
- C_t=\big\{z:\;&x_{E,z}\in E_t,\quad \vct y(t)-H(z,\vct u^-)\in\mathcal N,\\
+ C_t=\big\{z:\;&(g_{E,z},\nu_{E,z})\in E_t,\\
+             &\vct y(t)-H(z,\vct u^-)\in\mathcal N,\\
              &\|(\mtx S\otimes I_2)(\vct X_z-\hat{\vct X}(t))\|_{\mtx M}\le R(t)\big\}.
 \end{aligned}
 \end{equation}
@@ -603,7 +606,7 @@ Let $\hat s$ be the nominal arc length at $h$. The positive part is 1-Lipschitz,
 \end{equation*}
 Put $w(b)=2\sin(\min\{\pi,b\}/2)$. For a target vertex $c_j$ in body coordinates the allowance beyond initial translation is $a^T_j=b_p+\|c_j\|w(b_\psi)$. For an initially absorbed section use its position radius and heading allowance from its constant pose enclosure. A bound must cover each section present in the prior.
 
-For the ego motion, collect body velocity, yaw rate and uncertain parameters or actuator states in $y$ with $\dot y=f_y(y,u)$. Persistent parameters have zero derivative. In a fixed norm let $e_0$ enclose the initial error from the ego observer and the parameter and actuator priors. On a domain containing the predictions with incremental Lipschitz bound $L$ for $f_y$, Gr\"onwall gives $e(h)=e_0\exp(Lh)$. A uniform Jacobian norm bound on connecting segments suffices on a smooth chart. Let $b_v,b_r$ be $e(h)$ times the operator norms of the velocity and yaw-rate projections. Then $b_\theta(h)=\int_0^h b_r(x)\,dx$ bounds the relative change in heading error from the frame origin. Integrating the difference of the two rotated velocities gives an allowance for each body vertex $e_i$,
+For the ego motion, collect $\nu_E$ and any uncertain parameters or actuator states in $y$ with $\dot y=f_y(y,u)$. Persistent parameters have zero derivative. In a fixed norm let $e_0$ enclose the initial error from the ego observer and the parameter and actuator priors. On a domain containing the predictions with incremental Lipschitz bound $L$ for $f_y$, Gr\"onwall gives $e(h)=e_0\exp(Lh)$. A uniform Jacobian norm bound on connecting segments suffices on a smooth chart. Let $b_v,b_r$ be $e(h)$ times the operator norms of the velocity and yaw-rate projections. Then $b_\theta(h)=\int_0^h b_r(x)\,dx$ bounds the relative change in heading error from the frame origin. Integrating the difference of the two rotated velocities gives an allowance for each body vertex $e_i$,
 \begin{equation*}
 \begin{aligned}
  a_i^E(h)={}&\int_0^h\big(b_v(x)+\|\hat v(x)\|w(b_\theta(x))\big)\,dx\\
