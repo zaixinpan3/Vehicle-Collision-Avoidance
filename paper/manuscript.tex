@@ -1,6 +1,7 @@
 \documentclass[journal]{IEEEtran}
 \usepackage{amsmath,amssymb,amsthm}
 \usepackage[nocompress]{cite}
+\usepackage{graphicx}
 \usepackage{url}
 \usepackage[hidelinks]{hyperref}
 
@@ -199,19 +200,36 @@ of 87.11~ms. Forty-six calls exceeded the 50~ms control period.
 The simulations advance the plant after each call returns.
 \end{enumerate}
 \section{Vehicle Dynamics}\label{sec:systemDesign}
-The ego vehicle follows a prescribed path at speed $V_{\rm ref}>0$.
-During an encounter it measures the target's position in its own body
-frame. Let $\vct p_E,\vct p_T$ be the inertial reference positions
-and $\mtx R_E,\mtx R_T$ the body-to-inertial rotations. The radar
-observes $\vct\rho$ and the relative orientation is $\mtx Q$, where
-\begin{equation}\label{eq:relativepose}
- \vct\rho=\mtx R_E^\top(\vct p_T-\vct p_E),\qquad
- \mtx Q=\mtx R_E^\top\mtx R_T .
-\end{equation}
-Together these quantities determine whether the rectangles intersect.
-We seek one input, based on the measurements to date, that keeps them
-apart and follows the cruise command whenever safety permits.
+Although the vehicle models apply across road layouts, we consider the
+three-way junction illustrated in Fig.~\ref{fig:junction}. As the ego
+vehicle cruises along its prescribed path, it detects a target entering
+its sensing range from the side road and turning to merge ahead.
+Maintaining the cruise speed and path would lead to a collision, so the
+ego vehicle must take evasive action and resume cruising along the
+prescribed path once the target is clear.
+
+\begin{figure}[!ht]
+    \centering
+    \includegraphics[width=0.94\columnwidth]{figures/driving_environment_junction_v20.pdf}
+    \caption{Merge encounter at a three-way junction. The dashed circle marks
+    the ego vehicle's sensing range.}
+    \label{fig:junction}
+\end{figure}
+
 \subsection{Ego-Vehicle Model}
+Figure~\ref{fig:vehiclePoses} shows the two vehicles from
+Fig.~\ref{fig:junction} in a common inertial frame, with each vehicle's
+heading aligned with its longitudinal body axis and its course aligned
+with its velocity.
+
+\begin{figure}[!ht]
+    \centering
+    \includegraphics[width=0.90\columnwidth]{figures/ego_obstacle_dynamics_v04.pdf}
+    \caption{Ego and target vehicle poses. The angle between each vehicle's
+    heading and course is its sideslip angle.}
+    \label{fig:vehiclePoses}
+\end{figure}
+
 Let $\vct x_E=[\vct p_E^\top,\psi_E,\vct v^\top,r]^\top$ and
 $\vct u=[\delta,b]^\top$, where $\vct p_E\in\mathbb R^2$ is the inertial
 position, $\psi_E$ is the body heading, $\vct v=[v_x,v_y]^\top$ is the
@@ -260,7 +278,9 @@ where $\operatorname{sinc}(x)=\sin(x)/x$ by continuity at zero.
 The body heading is $\gamma+\kappa s(h)-\beta$. For each joint
 initial state the entire target flow is independent of the ego input.
 
-To express the target motion in the radar frame, let
+In the ego frame, the target has relative position
+$\vct\rho=\mtx R_E^\top(\vct p_T-\vct p_E)$. Its inertial velocity and
+acceleration expressed in this frame are
 $\vct w=\mtx R_E^\top\dot{\vct p}_T$ and
 $\vct f=\mtx R_E^\top\ddot{\vct p}_T$. For a vector in ego axes
 write $\nabla_r\vct w=\dot{\vct w}+r\mtx J\vct w$. With
