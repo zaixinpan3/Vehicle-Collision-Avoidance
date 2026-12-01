@@ -234,13 +234,7 @@ The ego pose in the inertial frame is $g_E=(\vct p_E,\mtx R(\psi_E))\in SE(2)$,
 where $\vct p_E$ is position and $\psi_E$ is heading. Its body motion is
 $\nu_E=(\vct v,r)$, with $\vct v=[v_x,v_y]^\top$ resolved in body axes and
 $r$ the yaw rate. The input $\vct u=[\delta,\beta_r]^\top$ consists of the
-front steering angle $\delta$ and the longitudinal command $\beta_r$.
-Here $\beta_r\in[-1,1]$ is the dimensionless braking ratio of
-Fahmy \emph{et al.}~\cite{FahmyGhanyBaumann2018}. In the single-track
-model, this ratio sets the longitudinal force at each axle through
-$F_{x,i}=\beta_r\mu_i F_{z,i}$, $i\in\{f,r\}$, where $\mu_i$ is the
-tire--road friction coefficient and $F_{z,i}$ is the static axle load.
-Negative values command braking and positive values command traction. With
+front steering angle $\delta$ and the dimensionless braking ratio $\beta_r\in[-1,1]$. With
 $\vct e(\theta)=[\cos\theta,\sin\theta]^\top$,
 $\mtx J=\left[\begin{smallmatrix}0&-1\\1&0\end{smallmatrix}\right]$ and
 $\mtx R(\theta)=[\vct e(\theta),\mtx J\vct e(\theta)]$, the planar
@@ -256,7 +250,32 @@ single-track model gives
 where $\mtx R_E=\mtx R(\psi_E)$, $m$ and $I_z$ are mass and yaw
 inertia, $l_f,l_r$ are the axle distances, $F_d$ is the longitudinal
 road load, and $\vct F_f,\vct F_r$ are the
-modified Fiala tire forces in wheel axes. Work on the forward rolling
+front and rear axle forces in wheel coordinates.
+
+On the forward rolling domain, the modified Fiala tire model~\cite{FahmyGhanyBaumann2018}
+couples the longitudinal and lateral forces at each axle $i\in\{f,r\}$.
+In wheel coordinates, $F_{x,i}=\beta_r\mu_i F_{z,i}$, where $\mu_i$ is the
+tire--road friction coefficient and $F_{z,i}$ is the static axle load.
+Braking ($\beta_r<0$) and traction ($\beta_r>0$) both reduce the available
+lateral force to a magnitude of at most
+$D_i(\beta_r)=\mu_i F_{z,i}\sqrt{1-\beta_r^2}$.
+The front and rear slip angles are
+\begin{equation*}
+ \alpha_f=\arctan\!\frac{v_y+l_f r}{v_x}-\delta,\qquad
+ \alpha_r=\arctan\!\frac{v_y-l_r r}{v_x}.
+\end{equation*}
+For $D_i(\beta_r)>0$, the lateral force opposes slip and satisfies
+\begin{equation*}
+\begin{aligned}
+ F_{y,i}&=-D_i(\beta_r)\operatorname{sgn}(\alpha_i)
+           \big[1-(1-q_i)^3\big],\\
+ q_i&=\min\!\left\{\frac{C_i|\tan\alpha_i|}{3D_i(\beta_r)},1\right\},
+\end{aligned}
+\end{equation*}
+where $C_i$ is the axle cornering stiffness. The force saturates at
+$|F_{y,i}|=D_i(\beta_r)$ when $q_i=1$ and vanishes at $|\beta_r|=1$.
+
+Work on the forward rolling
 domain, with constant physical parameters along each trajectory.
 Assume admissible inputs yield unique flows and include any actuator
 state in the joint state.
@@ -660,7 +679,7 @@ Put $x=(v_y,r)^\top$, $D=\operatorname{diag}(m,I_z)$, $d=\sqrt{I_z/m}$ and $y=\s
 \begin{equation*}
  \dot E=\sum_i w_i F_{yi}-m v_x v_y r .
 \end{equation*}
-The last term can have either sign. To bound it, fix a terminal region $0<v_x\le V_+$, $y\le Y$ with $Y>0$. Let $C_i$ and $D_i$ denote cornering stiffness and neutral lateral force capacity. At slip magnitude $s=|w_i|/v_x$ the modified Fiala force opposes $w_i$ with magnitude
+The last term can have either sign. To bound it, fix a terminal region $0<v_x\le V_+$, $y\le Y$ with $Y>0$. Write $D_i=D_i(0)$ for the neutral lateral force capacity. At slip magnitude $s=|w_i|/v_x$ the modified Fiala force opposes $w_i$ with magnitude
 \begin{equation*}
  f_i(s)=D_i\left[1-\big(1-\min\{C_i s/(3D_i),1\}\big)^3\right].
 \end{equation*}
