@@ -51,7 +51,7 @@ function bound = localInitialize(design,cfg,state,time,prior)
         "trueRangeMaximum",design.target.domain.relativePositionMaximum, ...
         "egoValid",true,"valid",true,"reason","declared-domain-prior", ...
         "lastRadarTime",NaN, ...
-        "orientationSet",nrmmSet.yaw("initialize",initialYaw,pi), ...
+        "orientationSet",nrmmYawSet("initialize",initialYaw,pi), ...
         "lastDefect",struct(),"lastComparison",struct([]), ...
         "integrationErrorIncluded",true,"floatingPointVerified",false, ...
         "scope","conditional deterministic containment; no sampled exponential stability claim");
@@ -74,7 +74,7 @@ function bound = localInitialize(design,cfg,state,time,prior)
         end
         bound.reason = "declared-initial-error-prior";
     end
-    bound.orientationSet = nrmmSet.yaw("initialize",initialYaw,bound.yaw);
+    bound.orientationSet = nrmmYawSet("initialize",initialYaw,bound.yaw);
 end
 
 function bound = localReset(bound,state)
@@ -130,13 +130,13 @@ function bound = localMeasure(bound,input,state)
     end
     % A failed yaw intersection invalidates only orientation-based outputs.
     % An uninformative correspondence contributes S^1 and never a false center.
-    measurementSet = nrmmSet.yaw("initialize",course.correspondence.heading, ...
+    measurementSet = nrmmYawSet("initialize",course.correspondence.heading, ...
         course.correspondence.radius);
     if ~sensorConsistent
         measurementSet.intervals = zeros(0,2);
     end
-    bound.orientationSet = nrmmSet.yaw("intersect",bound.orientationSet,measurementSet);
-    bound.yaw = nrmmSet.yaw("radiusAbout",bound.orientationSet,state.yaw);
+    bound.orientationSet = nrmmYawSet("intersect",bound.orientationSet,measurementSet);
+    bound.yaw = nrmmYawSet("radiusAbout",bound.orientationSet,state.yaw);
     model = design.yaw.courseModel;
     % ||y_v - v|| <= (epsG + rho)/cos(b), with rho the certified lateral
     % radius: l*(epsW + dSt) for the kinematic relation, the force-balance
@@ -199,9 +199,9 @@ function bound=localEgoInterval(bound,input,states,first,step)
     for j=1:numel(age)
         bound.bodyVelocity=min(caps(j),localGuard(decay*bound.bodyVelocity+mass*forcing(j)));
     end
-    bound.orientationSet=nrmmSet.yaw("propagate",bound.orientationSet, ...
+    bound.orientationSet=nrmmYawSet("propagate",bound.orientationSet, ...
         input.yawRate*step*numel(age),sum(gyro)*step);
-    bound.yaw=nrmmSet.yaw("radiusAbout",bound.orientationSet,states(end,end));
+    bound.yaw=nrmmYawSet("radiusAbout",bound.orientationSet,states(end,end));
     bound.time=bound.time+step*numel(age);
     bound.lastGyroscopeHoldError=gyro(end);bound.usesAccelerationEnvelope=true;
     bound.valid=false;bound.reason="ego-only-interval";
@@ -224,7 +224,7 @@ function bound = localAdvance(bound,input,before,after,first,step)
     defect = localDefect(before,after,first,input,design,step);
     velocityCap = domain.egoSpeedMaximum ...
         + max(norm(before.bodyVelocity),norm(after.bodyVelocity));
-    bound.orientationSet = nrmmSet.yaw("propagate",bound.orientationSet, ...
+    bound.orientationSet = nrmmYawSet("propagate",bound.orientationSet, ...
         input.yawRate*step,gyroError*step);
     egoMatrix = 0;
     egoInput = 0;
@@ -287,7 +287,7 @@ function bound = localAdvance(bound,input,before,after,first,step)
     gyroCoefficient = gyroCertificate.coefficient;
     [bound,next,comparison]=localTargetComparison(bound,input,before,after,step,design,defect, ...
         range,gyroCoefficient,gyroError,egoMatrix,egoInitial,egoInput,velocityPathMaximum);
-    bound.yaw = nrmmSet.yaw("radiusAbout",bound.orientationSet,after.yaw);
+    bound.yaw = nrmmYawSet("radiusAbout",bound.orientationSet,after.yaw);
     bound.bodyVelocity = min(next(1),localGuard(domain.egoSpeedMaximum+norm(after.bodyVelocity)));
     bound.time = bound.time+step;
     bound.lastDefect = defect;

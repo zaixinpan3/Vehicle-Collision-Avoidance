@@ -12,6 +12,40 @@ classdef nrmmNativeKernelTest < matlab.unittest.TestCase
         end
     end
     methods (Test)
+        function blockMatchesConsecutiveRawReadings(testCase)
+            testCase.assumeEqual(exist('nrmmEgoSensorBlockMex','file'),3);
+            cfg=collisionAvoidanceControllerConfig();dt=cfg.outputFeedback.sensorPeriod;
+            item=struct('ego',[0;0;0;8;0;0],'sensorBias',zeros(7,1));
+            x=item.ego;u=zeros(2,1);time=0;
+            sensor=@(x,u,t)struct('position',x(1:2),'yawRate',x(6),'time',t, ...
+                'acceleration',localBodyAcceleration(x,u,cfg));
+            [reference,~]=onlineNrmmTrackingRuntime("egoSample",[],sensor(x,u,time),u,item,cfg,x,true);
+            actual=reference;
+            for steer=[0,.018,-.022,0]
+                u=[steer;.004];samples=repmat(sensor(x,u,time),1,4);
+                for j=1:4
+                    % Generate physically consistent consecutive measurements.
+                    x=nonlinearBicycleModel.sample(x,u,cfg,[],dt);time=time+dt;
+                    samples(j)=sensor(x,u,time);
+                end
+                [actual,block]=onlineNrmmTrackingRuntime("egoBlock",actual,samples,u,item.sensorBias);
+                testCase.assertNotEmpty(block);
+                for j=1:4
+                    [reference,out]=onlineNrmmTrackingRuntime("egoSample",reference,samples(j),u,item,cfg,[],true,j==4);
+                    testCase.verifyEqual(block.states(:,j),[out.egoPositionInertial;out.egoYaw;out.egoBodyVelocity;out.egoYawRate],AbsTol=1e-10);
+                    testCase.verifyEqual(block.errors(:,j),out.controllerStateErrorBound,AbsTol=1e-9);
+                    testCase.verifyEqual(block.increments(:,j),out.heldYawIncrement,AbsTol=1e-10);
+                    limits=out.measuredHoldBounds;
+                    testCase.verifyEqual(block.limits(:,j),[limits.acceleration;limits.bodyAccelerationRate;limits.yawAcceleration],AbsTol=1e-9);
+                end
+                testCase.verifyEqual(block.generator,out.controllerErrorBound.generator,AbsTol=1e-9);
+                testCase.verifyEqual(actual.currentTime,reference.currentTime,AbsTol=1e-12);
+                testCase.verifyEqual(actual.rollingMomentum.body,reference.rollingMomentum.body,AbsTol=1e-9);
+                testCase.verifyEqual(actual.positionVelocity.generator,reference.positionVelocity.generator,AbsTol=1e-10);
+                testCase.verifyEqual(actual.positionErrorBound.orientationSet.intervals,reference.positionErrorBound.orientationSet.intervals,AbsTol=1e-10);
+            end
+        end
+
         function compiledRollingBoundsPreserveMeasuredForceIntervals(testCase)
             testCase.assumeEqual(exist('nrmmRollingMomentumMex','file'),3);
             testCase.assumeEqual(exist('nrmmRollingIntervalMex','file'),3);
@@ -63,4 +97,9 @@ classdef nrmmNativeKernelTest < matlab.unittest.TestCase
             testCase.verifyLessThanOrEqual(max(abs(actual(end,:))),pi);
         end
     end
+end
+
+function a=localBodyAcceleration(x,u,cfg)
+    dx=nonlinearBicycleModel.derivative(x,u,cfg);
+    a=dx(4:5)+x(6)*[-x(5);x(4)];
 end

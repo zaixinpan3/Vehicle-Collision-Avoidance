@@ -31,6 +31,8 @@ function varargout = onlineNrmmTrackingRuntime(action, varargin)
             "action must be 'initialize', 'step', 'sample', 'output', 'measurement', 'resetTarget', 'prepareTarget', or 'targetPoint'.");
     end
     switch action
+        case "egoblock"
+            [varargout{1},varargout{2}]=localEgoBlock(varargin{:});
         case "egosample"
             [varargout{1},varargout{2}]=localEgoSample(varargin{:});
         case "preparetarget"
@@ -64,6 +66,66 @@ function varargout = onlineNrmmTrackingRuntime(action, varargin)
             error("onlineNrmmTrackingRuntime:invalidAction", ...
                 "action must be 'initialize', 'step', 'sample', 'output', 'measurement', 'resetTarget', 'prepareTarget', or 'targetPoint'.");
     end
+end
+
+function [runtime,block]=localEgoBlock(runtime,samples,input,bias)
+% Consume a block only after the first reading has established the GNSS
+% moment and gyro fix. The ordinary sample entry also handles initialization.
+    persistent kernel checked
+    if isempty(checked)
+        checked=true;
+        if exist('nrmmEgoSensorBlockMex','file')==3,kernel=@nrmmEgoSensorBlockMex;end
+    end
+    block=[];
+    if isempty(kernel) || isempty(runtime) || ~isfield(runtime,'rollingSettings') || ~isfield(runtime,'rollingMomentum') || ~isfield(runtime,'gyroFix') || ...
+            ~isfield(runtime.positionVelocity,'initialPositionPending') || ~isfield(runtime.positionVelocity,'positionMoment') || ~isfield(runtime.positionVelocity.positionMoment,'acceleration') || ...
+            ~isfinite(runtime.rollingLimits.acceleration) || ~isfield(runtime.observerDesign.egoModel,'kinematicSpeedRange')
+        return
+    end
+    if ~isfield(runtime,'intervalDesign'),runtime.intervalDesign=nrmmMeasuredEgoDesign(runtime.observerDesign);end
+    bound=runtime.positionErrorBound;filter=runtime.positionVelocity;
+    packedFilter=struct('point',filter.point,'gain',filter.gain,'generator',filter.generator, ...
+        'samplePeriod',filter.samplePeriod,'time',filter.time,'positionMoment',filter.positionMoment, ...
+        'initialPositionPending',filter.initialPositionPending,'positionRadius',filter.positionRadius,'velocityRadius',filter.velocityRadius);
+    s=struct('state',localPackState(runtime),'orientation',bound.orientationSet,'bodyRadius',bound.bodyVelocity, ...
+        'valid',bound.egoValid,'time',runtime.currentTime,'filter',packedFilter, ...
+        'cone',runtime.observerDesign.yaw.courseModel.sideslipDomainMaximum,'gyro',runtime.gyroFix,'momentum',runtime.rollingMomentum);
+    if input(1)~=0 && isfield(runtime,'straightHeading'),runtime=rmfield(runtime,'straightHeading');end
+    straight=isfield(runtime,'straightHeading');heading=0;
+    if straight,heading=runtime.straightHeading;end
+    readings=[[samples.time];[samples.position]-bias(1:2);[samples.acceleration]-bias(3:4);[samples.yawRate]-bias(5)];
+    [s,x,errors,inc,measured,last]=kernel(s,readings,input,straight,heading,runtime.rollingLimits, ...
+        runtime.rollingCalibration,runtime.rollingSettings,runtime.intervalDesign,runtime.integrationStep,runtime.integrationSubstepCount);
+    filter.point=s.filter.point;filter.generator=s.filter.generator;filter.positionMoment=s.filter.positionMoment;
+    filter.positionRadius=s.filter.positionRadius;filter.velocityRadius=s.filter.velocityRadius;
+    filter.time=s.filter.time;filter.initialPositionPending=s.filter.initialPositionPending;runtime.positionVelocity=filter;
+    runtime.currentTime=s.time;runtime.gyroFix=s.gyro;runtime.rollingMomentum=s.momentum;
+    [runtime.bodyVelocityEstimate,runtime.positionEstimate,runtime.gnssPositionPredictor,runtime.targetState, ...
+        runtime.targetOutputPredictor,runtime.yawEstimate]=localUnpackState(s.state);
+    runtime.observerDesign.yaw.courseModel.sideslipDomainMaximum=s.cone;
+    bound.design.yaw.courseModel.sideslipDomainMaximum=s.cone;bound.holdBounds=last.hold;
+    bound.time=s.time;bound.orientationSet=s.orientation;bound.yaw=last.yaw;bound.bodyVelocity=s.bodyRadius;
+    bound.egoValid=s.valid;bound.lastGyroscopeHoldError=last.gyroError;bound.usesAccelerationEnvelope=true;
+    current=last.current;bound.heldVelocityNorm=current.heldVelocityNorm;bound.velocityMeasurementNoise=current.velocityMeasurementNoise;
+    bound.lateralMeasurementRadius=current.lateralMeasurementRadius;bound.velocityMeasurementSource="force-balance";
+    bound.valid=false;bound.reason="ego-only-interval";runtime.positionErrorBound=bound;
+    t=readings(1,end);runtime=localRecordMeasurementTimes(runtime,struct('time',t,'radarDetectionAvailable',false));
+    % The last column supplies the full current generator for planning. The
+    % earlier columns are already available to transport every radar reading.
+    bound.orientationSet=current.orientationSet;bound.yaw=current.yaw;bound.bodyVelocity=current.bodyVelocity;
+    sensor=struct('time',t,'yawRate',readings(6,end),'gnssVelocity',last.velocity,'gnssPosition',readings(2:3,end), ...
+        'velocityErrorMaximum',last.noise,'courseGeometry',struct('lateralMeasurement',last.lateral));
+    out=struct('stateTime',t,'egoPositionInertial',x(1:2,end),'egoYaw',x(3,end), ...
+        'egoBodyVelocity',x(4:5,end),'targetEstimate',[]);
+    out=nrmmControllerErrorBounds("publish",out,bound,sensor,runtime.observerDesign);
+    if straight
+        out.controllerStateErrorBound([3,5,6])=0;
+        if isfield(out.controllerErrorBound,'generator'),out.controllerErrorBound.generator([3,5,6],:)=0;end
+    end
+    out=localPublishBodyInterval(out,s.momentum.body,x(4:6,end));
+    G=diag(errors(:,end));
+    if isfield(out.controllerErrorBound,'generator'),G=out.controllerErrorBound.generator;end
+    block=struct('states',x,'errors',errors,'increments',inc,'limits',measured,'generator',G);
 end
 
 function [runtime,output]=localEgoSample(runtime,y,input,member,cfg,knownInitialEgo,egoOutputOnly,publishGenerator)
@@ -140,36 +202,12 @@ function [runtime,output]=localEgoSample(runtime,y,input,member,cfg,knownInitial
     body=[];
     if ~isempty(prior),body=prior.body;
     elseif ~isempty(knownInitialEgo),body=repmat(knownInitialEgo(4:6),1,2);end
-    bounded=~isempty(body) && all(isfinite(body),'all');
-    rolling=false;
-    vxBlend=cfg.model.kinematicSpeedRange(2);
-    kinRate=vxBlend*tan(cfg.outputFeedback.steeringMaximum)/cfg.vehicle.wheelbase;
+    if ~isfield(runtime,'rollingSettings'),runtime.rollingSettings=nrmmRollingBounds.settings(cfg);end
     vmax=runtime.observerDesign.operatingDomain.egoSpeedMaximum;
-    lateral=vmax;rate=cfg.model.yawRateMaximum;
-    if bounded
-        initialRate=max(abs(body(3,:)));
-        rate=min(rate,max(initialRate,kinRate)+dt*limits.yawAcceleration);
-        % The low-speed law relaxes toward lr*r_kin. The rolling law
-        % contributes at most the tire acceleration plus the rotating-frame term.
-        lateral=min(vmax,max(max(abs(body(2,:))),cfg.vehicle.lr*kinRate) ...
-            +dt*(limits.acceleration+rate*vmax));
-        forward=body(1,1)-dt*(limits.acceleration+rate*lateral);
-        rolling=forward>vxBlend;
-        if rolling
-            rate=initialRate+dt*limits.yawAcceleration;
-            speed=norm(max(abs(body(1:2,:)),[],2))+dt*limits.acceleration;
-            lateral=min(lateral,max(abs(body(2,:)))+dt*(limits.acceleration+rate*speed));
-        end
-        cone=max(cfg.model.sideslipMaximum,atan2(lateral,max(0,forward)));
-        runtime.observerDesign.yaw.courseModel.sideslipDomainMaximum=cone;
-        runtime.positionErrorBound.design.yaw.courseModel.sideslipDomainMaximum=cone;
-    end
-    if ~rolling
-        lag=cfg.model.kinematicLagSeconds;
-        ay=(cfg.vehicle.lr*kinRate+lateral)/lag+vxBlend*rate;
-        limits.acceleration=hypot(limits.acceleration,ay);
-        limits.yawAcceleration=max(limits.yawAcceleration,(kinRate+rate)/lag);
-    end
+    [limits,cone,rolling]=nrmmRollingBounds.hold(body,dt,limits,runtime.rollingCalibration, ...
+        runtime.rollingSettings,vmax,runtime.observerDesign.yaw.courseModel.sideslipDomainMaximum);
+    runtime.observerDesign.yaw.courseModel.sideslipDomainMaximum=cone;
+    runtime.positionErrorBound.design.yaw.courseModel.sideslipDomainMaximum=cone;
     % Straight longitudinal motion is an invariant subspace of both bicycle
     % laws for every admissible tire scale. An exact initial pose supplies
     % this additional constraint until a nonzero steering input is applied.
@@ -181,28 +219,13 @@ function [runtime,output]=localEgoSample(runtime,y,input,member,cfg,knownInitial
     increment=[];measuredLimits=limits;
     if ~isempty(prior) && isfield(runtime,'gyroFix')
         h=y.time-prior.time;gyro=runtime.gyroFix;noise=cfg.outputFeedback.noiseBounds(3);
-        increment=[h*(gyro.rate+frame.yawRateMeasured)/2;noise*h+limits.yawAcceleration*h^2/4];
-        if rolling
-            measuredLimits=intervalKernel(prior.body,gyro.rate,frame.yawRateMeasured, ...
-                noise,input,h,limits,runtime.rollingCalibration,runtime.observerDesign.egoModel.parameterUncertainty);
-            increment(2)=noise*h+measuredLimits.yawAcceleration*h^2/4;
-        end
-        % If the whole hold is kinematic the yaw ODE has an exponential
-        % kernel. The unknown forward speed enters only through the steering.
-        vmax=runtime.observerDesign.operatingDomain.egoSpeedMaximum;
-        rateMax=max(abs(prior.body(3,:)))+h*limits.yawAcceleration;
-        change=h*(runtime.rollingLimits.acceleration+vmax*rateMax);
-        slab=prior.body(1,:)+[-change,change];
-        if slab(2)<=cfg.model.kinematicSpeedRange(1)
-            mass=-cfg.model.kinematicLagSeconds*expm1(-h/cfg.model.kinematicLagSeconds);
-            drive=sort(slab*tan(input(1))/cfg.vehicle.wheelbase);
-            exact=[mass*gyro.rate+(h-mass)*mean(drive);mass*noise+(h-mass)*diff(drive)/2];
-            if exact(2)<increment(2),increment=exact;end
-        end
-        arc=nrmmSet.yaw("propagate",gyro.orientation,increment(1),increment(2));
+        [increment,measuredLimits]=nrmmRollingBounds.increment(prior.body,h,gyro.rate,frame.yawRateMeasured, ...
+            noise,input,limits,runtime.rollingLimits,runtime.rollingCalibration,runtime.rollingSettings.wheelbase, ...
+            runtime.observerDesign.egoModel.parameterUncertainty,vmax,rolling,intervalKernel);
+        arc=nrmmYawSet("propagate",gyro.orientation,increment(1),increment(2));
         bound=runtime.positionErrorBound;
-        bound.orientationSet=nrmmSet.yaw("intersect",bound.orientationSet,arc);
-        bound.yaw=nrmmSet.yaw("radiusAbout",bound.orientationSet,runtime.yawEstimate);
+        bound.orientationSet=nrmmYawSet("intersect",bound.orientationSet,arc);
+        bound.yaw=nrmmYawSet("radiusAbout",bound.orientationSet,runtime.yawEstimate);
         runtime.positionErrorBound=bound;
     end
     runtime.positionErrorBound.holdBounds=limits;
@@ -871,7 +894,7 @@ function [runtime, output] = localStep(runtime, frame, publishCurrent, knownInit
             outputRuntime.yawEstimate=runtime.straightHeading;
             outputRuntime.bodyVelocityEstimate(2)=0;
             outputRuntime.positionErrorBound.yaw=0;
-            outputRuntime.positionErrorBound.orientationSet=nrmmSet.yaw("initialize",runtime.straightHeading,0);
+            outputRuntime.positionErrorBound.orientationSet=nrmmYawSet("initialize",runtime.straightHeading,0);
         end
         if egoOutputOnly
             % The PCBF consumes this ego generator directly. Its target

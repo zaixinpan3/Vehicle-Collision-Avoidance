@@ -725,6 +725,8 @@ function value = localPositionVelocity(action,varargin)
             value=localInitialize(varargin{:});
         case "measure"
             value=localMeasure(varargin{:});
+        case "boundedPredict"
+            value=localPredict(varargin{:},true);
         case "predict"
             value=localPredict(varargin{:});
         case "pointMeasure"
@@ -793,13 +795,14 @@ function filter=localMeasure(filter,position,positionRadius)
 
 end
 
-function filter=localPredict(filter,acceleration,yaw,yawRadius,design,holdBounds)
+function filter=localPredict(filter,acceleration,yaw,yawRadius,design,holdBounds,bounded)
+    if nargin<7,bounded=false;end
     dt=filter.samplePeriod;
     filter.point=localPointPredict(filter.point,acceleration,yaw,dt);
     amax=holdBounds.acceleration;
     if isfield(filter,'positionMoment')
         m=filter.positionMoment;
-        if isfinite(amax)
+        if bounded || isfinite(amax)
             m.remainder=m.remainder+(dt*m.age+dt^2/2)*amax;
             m.age=m.age+dt;m.acceleration=amax;filter.positionMoment=m;
         else

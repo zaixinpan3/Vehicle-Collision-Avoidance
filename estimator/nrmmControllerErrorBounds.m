@@ -29,6 +29,8 @@ function value = nrmmControllerErrorBounds(action, varargin)
     switch string(action)
         case "publish"
             value = localPublish(varargin{:});
+        case "egoBounds"
+            value=localEgoBounds(varargin{:});
         case "footprintObservation"
             value = localFootprintObservation(varargin{:});
         case "targetParameters"
@@ -120,34 +122,7 @@ function output = localPublish(output, bound, input, design, publishGenerator)
         design.sensors.velocityNoiseMaximum=input.velocityErrorMaximum;
     end
     age = max(0.0, output.stateTime-input.time);
-    egoPosition = norm(output.egoPositionInertial-input.gnssPosition) ...
-        + design.sensors.positionNoiseMaximum ...
-        + design.operatingDomain.egoSpeedMaximum*age;
-    egoYawRate = design.operatingDomain.egoYawRateMaximum+abs(input.yawRate);
-    if isfinite(bound.holdBounds.yawAcceleration)
-        egoYawRate = min(egoYawRate, design.sensors.gyroscopeNoiseMaximum ...
-            + bound.holdBounds.yawAcceleration*age);
-    elseif age == 0.0
-        egoYawRate = design.sensors.gyroscopeNoiseMaximum;
-    end
-    velocityBounds = localVelocityBounds(output, bound, input, design, age);
-    if age==0 && isfield(output,'egoBodyVelocity') && isfield(input,'courseGeometry') ...
-            && isfield(input.courseGeometry,'lateralMeasurement')
-        lateral=input.courseGeometry.lateralMeasurement;
-        if lateral.consistent && all(isfinite([lateral.lower,lateral.upper]))
-            velocityBounds(2)=min(velocityBounds(2), ...
-                max(abs([lateral.lower,lateral.upper]-output.egoBodyVelocity(2))));
-        end
-    end
-    exactInitial=age==0 && isfield(input,'exactInitialEgo') && input.exactInitialEgo;
-    if exactInitial
-        egoPosition=0;egoYawRate=0;bound.yaw=0;bound.bodyVelocity=0;velocityBounds(:)=0;
-    end
-    egoBounds = [egoPosition; egoPosition; bound.yaw; velocityBounds; egoYawRate];
-    egoAvailable = bound.egoValid && bound.orientationSet.valid && all(isfinite(egoBounds));
-    if ~egoAvailable
-        egoBounds(:) = inf;
-    end
+    [egoBounds,egoAvailable,egoPosition,egoYawRate,exactInitial,bound]=localEgoBounds(output,bound,input,design,age);
     % These separate channels do not depend on an absolute orientation set.
     % An empty yaw intersection makes the full controller vector unavailable,
     % while retaining valid body-velocity, GNSS-position and gyro enclosures.
@@ -303,6 +278,37 @@ function set = localPredictionSet(output,target,components,parameters,domain,ava
         'rearAxleDistance',domain.rearAxleDistance, ...
         'scope',"currentObserverEnclosureWithConstantParameters", ...
         'futureMeasurementsAssumed',false);
+end
+
+function [egoBounds,egoAvailable,egoPosition,egoYawRate,exactInitial,bound]=localEgoBounds(output,bound,input,design,age)
+    egoPosition = norm(output.egoPositionInertial-input.gnssPosition) ...
+        + design.sensors.positionNoiseMaximum ...
+        + design.operatingDomain.egoSpeedMaximum*age;
+    egoYawRate = design.operatingDomain.egoYawRateMaximum+abs(input.yawRate);
+    if isfinite(bound.holdBounds.yawAcceleration)
+        egoYawRate = min(egoYawRate, design.sensors.gyroscopeNoiseMaximum ...
+            + bound.holdBounds.yawAcceleration*age);
+    elseif age == 0.0
+        egoYawRate = design.sensors.gyroscopeNoiseMaximum;
+    end
+    velocityBounds = localVelocityBounds(output, bound, input, design, age);
+    if age==0 && isfield(output,'egoBodyVelocity') && isfield(input,'courseGeometry') ...
+            && isfield(input.courseGeometry,'lateralMeasurement')
+        lateral=input.courseGeometry.lateralMeasurement;
+        if lateral.consistent && all(isfinite([lateral.lower,lateral.upper]))
+            velocityBounds(2)=min(velocityBounds(2), ...
+                max(abs([lateral.lower,lateral.upper]-output.egoBodyVelocity(2))));
+        end
+    end
+    exactInitial=age==0 && isfield(input,'exactInitialEgo') && input.exactInitialEgo;
+    if exactInitial
+        egoPosition=0;egoYawRate=0;bound.yaw=0;bound.bodyVelocity=0;velocityBounds(:)=0;
+    end
+    egoBounds = [egoPosition; egoPosition; bound.yaw; velocityBounds; egoYawRate];
+    egoAvailable = bound.egoValid && bound.orientationSet.valid && all(isfinite(egoBounds));
+    if ~egoAvailable
+        egoBounds(:) = inf;
+    end
 end
 
 function radius = localVelocityBounds(output, bound, input, design, age)

@@ -84,6 +84,8 @@ function [value,jacobian,info] = nrmmEgoCourseGeometry(action, varargin)
     switch string(action)
         case "course"
             value = localCourse(varargin{1}, varargin{2});
+        case "forceCourse"
+            value=localForceCourse(varargin{1},varargin{2});
         case "pointCourse"
             value = localPointCourse(varargin{1},varargin{2});
         case "pointMeasurement"
@@ -268,12 +270,17 @@ function course = localCourse(observerInput, design)
         return;
     end
 
+    course=localForceCourse(observerInput,design);
+end
+
+function course=localForceCourse(observerInput,design)
+    model=design.yaw.courseModel;sensors=design.sensors;
     persistent nativeInterval checkedInterval
-    if isempty(checkedInterval)
+    if coder.target('MATLAB') && isempty(checkedInterval)
         checkedInterval=true;
         if exist('nrmmLateralIntervalMex','file')==3,nativeInterval=@nrmmLateralIntervalMex;end
     end
-    if ~isempty(nativeInterval) && isfield(design.egoModel,'kinematicSpeedRange')
+    if coder.target('MATLAB') && ~isempty(nativeInterval) && isfield(design.egoModel,'kinematicSpeedRange')
         m=design.egoModel;
         calibration=struct('mass',m.mass,'lf',m.lf,'lr',m.lr,'gravity',m.gravity, ...
             'corneringStiffness',m.corneringStiffness(:),'frictionCoefficient',m.frictionCoefficient(:), ...

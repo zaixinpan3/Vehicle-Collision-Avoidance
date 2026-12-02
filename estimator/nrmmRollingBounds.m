@@ -13,6 +13,63 @@ classdef nrmmRollingBounds
             data.accelerationNoise=cfg.outputFeedback.noiseBounds(2);
         end
 
+        function s=settings(cfg)
+            s=struct('steeringMaximum',cfg.outputFeedback.steeringMaximum,'wheelbase',cfg.vehicle.wheelbase, ...
+                'yawRateMaximum',cfg.model.yawRateMaximum,'sideslipMaximum',cfg.model.sideslipMaximum);
+        end
+
+        function [limits,cone,rolling]=hold(body,dt,limits,data,settings,vmax,previousCone)
+            cone=previousCone;
+            bounded=~isempty(body) && all(isfinite(body),'all');
+            rolling=false;
+            vxBlend=data.model.kinematicSpeedRange(2);
+            kinRate=vxBlend*tan(settings.steeringMaximum)/settings.wheelbase;
+            lateral=vmax;rate=settings.yawRateMaximum;
+            if bounded
+                initialRate=max(abs(body(3,:)));
+                rate=min(rate,max(initialRate,kinRate)+dt*limits.yawAcceleration);
+                % The low-speed law relaxes toward lr*r_kin. The rolling law
+                % contributes at most the tire acceleration plus the rotating-frame term.
+                lateral=min(vmax,max(max(abs(body(2,:))),data.vehicle.lr*kinRate) ...
+                    +dt*(limits.acceleration+rate*vmax));
+                forward=body(1,1)-dt*(limits.acceleration+rate*lateral);
+                rolling=forward>vxBlend;
+                if rolling
+                    rate=initialRate+dt*limits.yawAcceleration;
+                    speed=norm(max(abs(body(1:2,:)),[],2))+dt*limits.acceleration;
+                    lateral=min(lateral,max(abs(body(2,:)))+dt*(limits.acceleration+rate*speed));
+                end
+                cone=max(settings.sideslipMaximum,atan2(lateral,max(0,forward)));
+            end
+            if ~rolling
+                lag=data.model.kinematicLagSeconds;
+                ay=(data.vehicle.lr*kinRate+lateral)/lag+vxBlend*rate;
+                limits.acceleration=hypot(limits.acceleration,ay);
+                limits.yawAcceleration=max(limits.yawAcceleration,(kinRate+rate)/lag);
+            end
+        end
+
+        function [increment,measuredLimits]=increment(body,h,previousRate,rate,noise,input,limits,base,data,wheelbase,spread,vmax,rolling,intervalKernel)
+            measuredLimits=limits;
+            increment=[h*(previousRate+rate)/2;noise*h+limits.yawAcceleration*h^2/4];
+            if rolling
+                measuredLimits=intervalKernel(body,previousRate,rate, ...
+                    noise,input,h,limits,data,spread);
+                increment(2)=noise*h+measuredLimits.yawAcceleration*h^2/4;
+            end
+            % If the whole hold is kinematic the yaw ODE has an exponential
+            % kernel. The unknown forward speed enters only through the steering.
+            rateMax=max(abs(body(3,:)))+h*limits.yawAcceleration;
+            change=h*(base.acceleration+vmax*rateMax);
+            slab=body(1,:)+[-change,change];
+            if slab(2)<=data.model.kinematicSpeedRange(1)
+                mass=-data.model.kinematicLagSeconds*expm1(-h/data.model.kinematicLagSeconds);
+                drive=sort(slab*tan(input(1))/wheelbase);
+                exact=[mass*previousRate+(h-mass)*mean(drive);mass*noise+(h-mass)*diff(drive)/2];
+                if exact(2)<increment(2),increment=exact;end
+            end
+        end
+
         function limits=interval(body,r0,r1,noise,u,h,limits,cfg,spread)
         % Bound forces over the preceding measured hold, including the opposing
         % front and rear moments. Each sweep intersects a known reachable slab.
