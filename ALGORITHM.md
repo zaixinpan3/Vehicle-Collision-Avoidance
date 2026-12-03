@@ -188,6 +188,8 @@ $$
 $$
 The unit vector toward the projection attains the maximum. When the hull contains the origin, a common strict separator may fail even for disjoint rectangles in every hypothesis.
 
+For a persistent label $k$, restrict the joint information set to $\Theta_{t,k}$ and form $\mathcal D_{t,k}$ from its reachable relative vertex differences. With a common input and any unit witness $n_k$, $\inf_{d\in\mathcal D_{t,k}}n_k^\top d$ lower-bounds the signed clearance of every trajectory of that label by (6a). Each label may use a different witness. Taking the best unit witness strengthens this lower bound. The directional formula still applies when the origin is inside the hull. Replacing it there by unsigned distance would discard penetration. A certified superset of the relative differences suffices for the directional infimum.
+
 **From observer error to clearance.** Express each motion in axes fixed at its own initial ego pose. In these coordinates the initial ego pose is the origin with heading zero, and the target starts at $\rho$. Common translation and yaw cancel exactly. A unit direction in these axes provides a valid geometric witness in each hypothesis.
 
 Write the NRMM blocks as $(\rho,q,f)$, with $f$ the initial target inertial acceleration in these axes. The ISS ellipsoid gives their Euclidean error radii directly,
@@ -375,3 +377,13 @@ $$
  B'\le\int_\delta^T\max_{j\in J}\xi_j(h)\,dh .
 $$
 This is an existence statement for the shifted certificate under the theorem's hypotheses. A numerical re-evaluation must either justify inheritance on its represented sets or validate the replacement within the cap. Since $\max_{j\in J}Q'_j\le\max_{k\in I}Q_k+\int_0^\delta\max_{k\in I}\xi_k(h)\,dh$, the computable upper bound $\max_{k\in I}Q_k+B$ is nonincreasing across accepted updates and bounds $C(t)$ by retention of the true label. The same inequality holds with the original common suffix cap from (10), since the past increment is bounded by the original common prefix integral. This permits use of that cap when only the looser continuation has been validated. The previous corollary applies between updates. A change of design clearance defines a new deficit functional and starts a new accounting interval.
+
+**Pairing history and forecast on an accepted plan.** Put $B_k=\int_0^T\xi_k(h)\,dh$. The three bounds satisfy
+$$
+ L_t=\max_{k\in I}(Q_k+B_k)
+ \le\max_{k\in I}Q_k+\max_{k\in I}B_k
+ \le\max_{k\in I}Q_k+B .
+$$
+The first inequality separates two maxima. The second moves the maximum inside the integral. A label that covers several physical trajectories can still switch its worst member in time.
+
+For the identical physical suffix and every surviving label $j$, (4) restricts the domain at each absolute prediction time. Thus $\xi_j(\delta+h)$ remains valid through $T-\delta$ and may be replaced by its pointwise minimum with any valid new slack there. Append zero slack under (7). Then $B'_{j,\mathrm{shift}}\le B_j-\int_0^\delta\xi_j(h)\,dh$, so $Q'_j+B'_{j,\mathrm{shift}}\le Q_j+B_j$. This proves existence of a witness satisfying both the common suffix cap and $L'\le L_t$ under the original restrictions on the flow, inputs and terminal handoff. Every replacement plan must satisfy (10) and the paired cap independently. A validated tighter common cap may also be used. Along accepted plans $C(t)\le L_t\le L_a$ since the true label's past bounds the executed deficit. Within a prefix the amount transferred from each $B_k$ to $Q_k$ cancels exactly. This bound uses the same physical label through each change of plan. It holds on an accounting interval with fixed clearance. The primary objective (8) is unchanged, but the accepted feasible family may be smaller. Equation (9) for the original optimal value requires its original minimizer. A numerical controller must establish inclusion on its represented domains before inheriting slack and validate a realizable extension.

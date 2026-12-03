@@ -2197,6 +2197,63 @@ classdef compactPredictiveControlTest < matlab.unittest.TestCase
                 testCase.verifyEqual(m.inheritedDeficitCap,commonCap);
             end
         end
+        function historyAndForecastMustFitTheSameLabelBudget(testCase,pruningPosition)
+            cfg=testCase.cfg;cfg.vehicle.width=2;
+            cfg.outputFeedback.initializationSolveSeconds=30;
+            block=localBlock(cfg,8);stopped=block.initialHypotheses;
+            stopped.target=[pruningPosition;2.05;0;0;0;0;1.6;2.4;1;0;0];
+            moving=stopped;moving.target([4,9])=[7.5;.98];
+            block.initialHypotheses=[moving,stopped];block.initialEgoState=stopped.ego;
+            block.samples=solvePredictiveControl("outputFeedback",struct('operation',"sensor", ...
+                'cfg',cfg,'hypothesis',stopped,'input',block.heldInput,'time',0));
+            [~,~,first,state]=collisionAvoidanceController(block,[],[],cfg,[]);
+            c=state.deficitCertificate;h=cfg.controller.sampleTime;
+            limit=max(c.spentMeterSeconds+h*sum(c.stageMeters,1));
+            testCase.verifyEqual(first.metadata.labelTotalDeficitMeterSeconds,limit);
+            testCase.verifyLessThan(limit,first.metadata.totalDeficitMeterSeconds);
+            readings=localNextBlock(state,cfg,2);
+            try
+                [~,~,next,successor]=collisionAvoidanceController(readings,[],[],cfg,state);
+            catch exception
+                % A tighter enclosure or a better candidate may permit this
+                % case in future. Every returned plan must meet both caps.
+                if pruningPosition~=-4.5,rethrow(exception);end
+                testCase.verifyEqual(exception.identifier,'collisionAvoidanceController:compactNoFeasiblePlan');
+                return
+            end
+            c=successor.deficitCertificate;
+            testCase.verifyEqual(c.labelIds,2);
+            testCase.verifyEqual(next.metadata.inheritedLabelTotalMeterSeconds,limit);
+            testCase.verifyEqual(next.metadata.labelTotalDeficitMeterSeconds,c.spentMeterSeconds+h*sum(c.stageMeters));
+            testCase.verifyLessThanOrEqual(next.metadata.labelTotalDeficitMeterSeconds,limit+1e-12);
+            testCase.verifyTrue(next.metadata.deficitDescentMet);
+        end
+
+        function aNestedStationarySuffixReusesSlackAndRechecksItsTerminalSet(testCase)
+            cfg=testCase.cfg;cfg.actuation.brakingRatioMaximum=0;
+            cfg.outputFeedback.initializationSolveSeconds=60;
+            cfg.outputFeedback.noiseBounds=zeros(4,1);cfg.outputFeedback.maximumSolveSeconds=1e-12;
+            block=localBlock(cfg,0);truth=block.initialHypotheses;
+            truth.target=[20;2.05;0;0;0;0;1.6;2.4;1;0;0];
+            block.initialHypotheses=truth;block.initialEgoState=truth.ego;
+            block.samples=solvePredictiveControl("outputFeedback",struct('operation',"sensor", ...
+                'cfg',cfg,'hypothesis',truth,'input',block.heldInput,'time',0));
+            [~,~,~,state]=collisionAvoidanceController(block,[],[],cfg,[]);
+            [~,~,~,state]=collisionAvoidanceController(localNextBlock(state,cfg),[],[],cfg,state);
+            block=localNextBlock(state,cfg);
+            [~,inputs,withCache]=collisionAvoidanceController(block,[],[],cfg,state);
+            [~,replayed,fresh]=collisionAvoidanceController(block,[],[],cfg,rmfield(state,'retainedTrajectories'));
+            testCase.verifyGreaterThan(withCache.metadata.inheritedSlackHolds,0);
+            testCase.verifyEqual(fresh.metadata.inheritedSlackHolds,0);
+            testCase.verifyEqual(inputs,replayed);
+            testCase.verifyEqual(withCache.scenarios{1}.stageMeters,fresh.scenarios{1}.stageMeters);
+            testCase.verifyTrue(withCache.scenarios{1}.terminal.member);
+            cfg.outputFeedback.clearanceMeters=2*cfg.outputFeedback.clearanceMeters;
+            [~,~,changed]=collisionAvoidanceController(block,[],[],cfg,state);
+            testCase.verifyEqual(changed.metadata.inheritedSlackHolds,0);
+            testCase.verifyEqual(changed.metadata.inheritedLabelTotalMeterSeconds,Inf);
+        end
+
         function eachPhysicalMemberHasOnePersistentTargetForecast(testCase)
             cfg=testCase.cfg;item=testCase.block.initialHypotheses;
             % The center forecast clears the ego, but the allowed turns can close the gap.

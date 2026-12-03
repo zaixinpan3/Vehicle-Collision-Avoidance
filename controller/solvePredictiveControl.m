@@ -1150,11 +1150,13 @@ function [result,info] = localCondensedSolve(request,cfg,hypotheses,conditioning
     % if the clearance is unchanged.
     budgetStart=request.block.time;
     conditionedCap=Inf;
+    inheritedLabelTotal=Inf;
     if sameEncounter
         priorCap=sum(prior.stageDeficits(2:end));
         conditionedCap=priorCap;
         if isfield(prior,'deficitCertificate') && ~isempty(prior.deficitCertificate)
             certificate=prior.deficitCertificate;
+            inheritedLabelTotal=max(certificate.spentMeterSeconds+h*sum(certificate.stageMeters,1));
             survivors=conditioning.retainedIndices;
             labelIds=certificate.labelIds(survivors);
             spent=certificate.spentMeterSeconds(survivors)+h*certificate.stageMeters(1,survivors);
@@ -1164,6 +1166,7 @@ function [result,info] = localCondensedSolve(request,cfg,hypotheses,conditioning
             end
         end
     end
+    labelBudget=struct('spent',spent,'limit',inheritedLabelTotal+h*slackRoundoff);
     lossFloor=0;
     if ~isempty(item.target)
         roots=[hypotheses.ego];targets=[hypotheses.target];targets(8:9,:)=[hypotheses.rootHalfSize];
@@ -1186,7 +1189,7 @@ function [result,info] = localCondensedSolve(request,cfg,hypotheses,conditioning
         % CLF plan attains both bounds, another comparison cannot improve it.
         try
             trial=nominalForecast(count);clock=tic;
-            [ok,checked,mx,~,sl]=localCompactValidate(trial,hypotheses,previous,kernel,cfg,true,[],[],0,coastProof);
+            [ok,checked,mx,~,sl]=localCompactValidate(trial,hypotheses,previous,kernel,cfg,true,[],[],0,coastProof,labelBudget);
             replaySeconds=toc(clock);validationSeconds=validationSeconds+replaySeconds;
             if ok && all(sl==0)
                 best=trial;traces=checked;violation=mx;bestSlacks=sl;bestLoss=0;
@@ -1592,10 +1595,18 @@ function [result,info] = localCondensedSolve(request,cfg,hypotheses,conditioning
         % Only the current-gauge forecast may seed next-frame geometry reuse.
         integrationRule="tireDynamicsRefinedRK4";
         if usedPriorJoint,integrationRule="precedingJointCoordinates";end
+        stationaryWidths=[];
+        member=verifiedMembers(s);
+        if ~isempty(member.target) && member.target(4)==0 && isempty(member.cover) && isempty(member.observedFootprint)
+            boxes=trace.targets;
+            boxes(8:9,1)=member.rootHalfSize;
+            padded=localEgoPaddedBoxes(boxes,1:size(boxes,2),trace.egoTube);
+            stationaryWidths=padded(8:9,:);
+        end
         retainedTrajectories{s}=struct('inputs',trace.inputs,'denseEgo',trace.denseEgo, ...
             'collisionEgo',trace.collisionEgo,'validationSubsteps',kernel.validationSubsteps, ...
             'parameters',hypotheses(s).parameters,'stateJacobians',trace.stateJacobians,'target',hypotheses(s).target, ...
-            'footprints',footprints,'rangeBoxes',rangeBoxes,'acquiredAt',hypotheses(s).acquiredAt, ...
+            'stationaryWidths',stationaryWidths,'footprints',footprints,'rangeBoxes',rangeBoxes,'acquiredAt',hypotheses(s).acquiredAt, ...
             'observedFootprint',~isempty(hypotheses(s).observedFootprint),'integrationRule',integrationRule);
     end
     input=best(:,1);state=struct('kind',"compactOutputFeedback-v3",'time',request.block.time,'memory',zeros(0,1), ...
@@ -1605,10 +1616,13 @@ function [result,info] = localCondensedSolve(request,cfg,hypotheses,conditioning
         'pcbfDeficit',bestLoss,'stageDeficits',bestSlacks, ...
         'retainedTrajectories',{retainedTrajectories});
     state.deficitCertificate=[];
+    labelTotal=max(spent);
     if ~isempty(item.target)
         stageMeters=cellfun(@(trace)trace.stageMeters,traces,'UniformOutput',false);
+        stageMeters=[stageMeters{:}];
+        labelTotal=max(spent+h*sum(stageMeters,1));
         state.deficitCertificate=struct('startTime',budgetStart,'labelIds',labelIds, ...
-            'spentMeterSeconds',spent,'stageMeters',[stageMeters{:}]);
+            'spentMeterSeconds',spent,'stageMeters',stageMeters);
     end
     state.successorOutsideRange=false(size(verifiedMembers));
     for s=1:numel(verifiedMembers)
@@ -1630,7 +1644,9 @@ function [result,info] = localCondensedSolve(request,cfg,hypotheses,conditioning
         'nlpAttempts',attempts,'nlpBuildSeconds',buildSeconds,'nlpCacheHit',cacheHit, ...
         'nlpVariables',nu,'nlpConstraints',constraintCount, ...
         'conditionedSuffixCapMeterSeconds',h*conditionedCap,'deficitBudgetStartTime',budgetStart, ...
-        'spentDeficitMeterSeconds',max(spent), ...
+        'spentDeficitMeterSeconds',max(spent),'labelTotalDeficitMeterSeconds',labelTotal, ...
+        'inheritedLabelTotalMeterSeconds',inheritedLabelTotal, ...
+        'inheritedSlackHolds',sum(cellfun(@(t)t.inheritedSlackHolds,traces)), ...
         'remainingDeficitMeterSeconds',h*bestLoss,'totalDeficitMeterSeconds',max(spent)+h*bestLoss, ...
         'informationUpdateSeconds',inferenceSeconds,'nonlinearValidationSeconds',validationSeconds, ...
         'inheritedReusedHolds',sum(inheritedReusedHolds), ...
@@ -1681,7 +1697,7 @@ function [result,info] = localCondensedSolve(request,cfg,hypotheses,conditioning
             if isempty(precise),return;end
         end
         clock=tic;
-        [ok,checked,v,~,sl]=localCompactValidate(inputs,precise,previous,kernel,cfg,true,[],[],priorCap+slackRoundoff);
+        [ok,checked,v,~,sl]=localCompactValidate(inputs,precise,previous,kernel,cfg,true,[],[],priorCap+slackRoundoff,false,labelBudget);
         replaySeconds=toc(clock);validationSeconds=validationSeconds+replaySeconds;
         loss=sum(sl);
         if ok && loss<=priorCap+slackRoundoff && loss<bestLoss
@@ -1700,7 +1716,7 @@ function [result,info] = localCondensedSolve(request,cfg,hypotheses,conditioning
         if compatible
             clock=tic;
             [shifted,reused]=localCompactShiftedCache(prior,joint,conditioning,inherited,kernel,cfg,[]);
-            [ok,checked,v,~,sl]=localCompactValidate(inherited,joint,previous,kernel,cfg,true,shifted,[],priorCap+slackRoundoff,coastProof);
+            [ok,checked,v,~,sl]=localCompactValidate(inherited,joint,previous,kernel,cfg,true,shifted,[],priorCap+slackRoundoff,coastProof,labelBudget);
             if ok && sum(sl)<=priorCap+slackRoundoff
                 best=inherited;traces=checked;bestSlacks=sl;bestLoss=sum(sl);violation=v;
                 verifiedMembers=joint;retained=true;usedPriorJoint=true;inheritedReusedHolds=reused;
@@ -1714,7 +1730,7 @@ function [result,info] = localCondensedSolve(request,cfg,hypotheses,conditioning
     function [selected,peak]=validatePlan(inputs,flows,clockCheck)
         if nargin<3,clockCheck=[];end
         clock=tic;
-        [valid,checked,maximum,~,slacks]=localCompactValidate(inputs,hypotheses,previous,kernel,cfg,true,flows,clockCheck,min(bestLoss,priorCap+slackRoundoff),coastProof);
+        [valid,checked,maximum,~,slacks]=localCompactValidate(inputs,hypotheses,previous,kernel,cfg,true,flows,clockCheck,min(bestLoss,priorCap+slackRoundoff),coastProof,labelBudget);
         replaySeconds=toc(clock);validationSeconds=validationSeconds+replaySeconds;
         selected=false;peak=max(slacks);
         loss=sum(slacks);
@@ -1760,7 +1776,7 @@ function [result,info] = localCondensedSolve(request,cfg,hypotheses,conditioning
             if toc(timer)+replaySeconds>=min(h,deadline),return;end
             trial=best+step.*difference;
             replayStart=tic;
-            [ok,checked,mx,~,sl]=localCompactValidate(trial,verifiedMembers,previous,kernel,cfg,true,[],@checkClock,0,coastProof);
+            [ok,checked,mx,~,sl]=localCompactValidate(trial,verifiedMembers,previous,kernel,cfg,true,[],@checkClock,0,coastProof,labelBudget);
             validationSeconds=validationSeconds+toc(replayStart);
             if ok && all(sl==0)
                 nominalOptimal=all(step==1);
@@ -2842,7 +2858,7 @@ function pad=localChordPad(states,times,d)
     pad=(acceleration+d.radius*(torque+yaw.^2)+target)*(h^2/8);
 end
 
-function [stages,side,detail]=localSweptStages(item,x,boxes,nodes,gap,shape,cfg,inputs)
+function [stages,side,detail]=localSweptStages(item,x,boxes,nodes,gap,shape,cfg,inputs,certifiedZero)
     margin=cfg.outputFeedback.clearanceMeters;
     [stages,side]=max(margin-[gap(1:end-1);gap(2:end)],[],1);
     % Extend the same signed swept constraint through contact. Switching
@@ -2850,6 +2866,7 @@ function [stages,side,detail]=localSweptStages(item,x,boxes,nodes,gap,shape,cfg,
     % otherwise gives the feasibility objective a jump at zero clearance.
     detail=zeros(8,0);
     check=find(isfinite(gap(1:end-1)) & isfinite(gap(2:end)));
+    if nargin>=9,check=check(~certifiedZero(check));end
     if isempty(check),return;end
     time=(nodes(check)-1)*cfg.controller.sampleTime;
     pad=localChordPad(x(:,check),time,item.sweepBounds);
@@ -3417,10 +3434,17 @@ function [cache,reusedHolds]=localCompactShiftedCache(prior,hypotheses,condition
         end
         cache.trajectories{s}=struct('dense',dense,'states',ends(:,cumsum(kernel.holds)), ...
             'collisionStates',[item.ego,ends],'backup',[],'stateJacobians',matrices);
+        if prefix>0 && isfield(old,'stationaryWidths') && ~isempty(old.stationaryWidths) && ...
+                isequal(item.target,old.target) && isempty(item.cover) && isempty(item.observedFootprint) && ...
+                cfg.outputFeedback.clearanceMeters==prior.configuration.outputFeedback.clearanceMeters && ...
+                isfield(prior,'deficitCertificate') && ~isempty(prior.deficitCertificate)
+            cache.trajectories{s}.priorWidths=old.stationaryWidths(:,2:prefix+2);
+            cache.trajectories{s}.priorSlack=prior.deficitCertificate.stageMeters(2:prefix+1,original).';
+        end
     end
 end
 
-function [valid,traces,violation,nodeStates,slacks] = localCompactValidate(controls,hypotheses,previous,kernel,cfg,fine,rollouts,checkBudget,admissibleLoss,coastProof)
+function [valid,traces,violation,nodeStates,slacks] = localCompactValidate(controls,hypotheses,previous,kernel,cfg,fine,rollouts,checkBudget,admissibleLoss,coastProof,labelBudget)
     if nargin<10,coastProof=false;end
     if nargin<6,fine=false;end
     if nargin<7,rollouts=[];end
@@ -3459,6 +3483,7 @@ function [valid,traces,violation,nodeStates,slacks] = localCompactValidate(contr
             [item,matrices]=localEgoForecast(item,collisionStates,inputs,kernel,matrices);
         end
         times=(0:size(inputs,2))*h;q=[];remaining=[];stageMeters=zeros(size(slacks));
+        inheritedSlackHolds=0;
         if ~isempty(item.target)
             if reuse && isfield(flow,'separation')
                 q=flow.targets;separation=flow.separation;stageLoss=flow.stageLoss;
@@ -3467,20 +3492,47 @@ function [valid,traces,violation,nodeStates,slacks] = localCompactValidate(contr
                 if item.target(4)>0,q=predictiveSafetyGeometry.predictTarget(item.target,times);
                 else,q=repmat(item.target,1,numel(times));end
                 shape=[cfg.vehicle.length/2;cfg.vehicle.width/2;cfg.vehicle.rectangleOffset];
+                slackBound=[];
                 if isempty(item.cover)
                     boxes=q;boxes(8:9,1)=item.rootHalfSize;
-                    separation=localCompactNodeGap(item,collisionStates,boxes,1:size(boxes,2),shape);
+                    if reuse && isfield(flow,'priorWidths')
+                        % Same stationary target, ego path, inputs and chord reserve.
+                        % Nested padded boxes at both ends imply nested swept hulls.
+                        nodes=1:size(flow.priorWidths,2);
+                        padded=localEgoPaddedBoxes(boxes(:,nodes),nodes,item.egoTube);
+                        nested=all(padded(8:9,:)<=flow.priorWidths,1);
+                        eligible=find(nested(1:end-1) & nested(2:end));
+                        slackBound=inf(1,numel(times)-1);
+                        slackBound(eligible)=flow.priorSlack(eligible);
+                        inheritedSlackHolds=numel(eligible);
+                        fresh=slackBound>0;
+                        checkNodes=find([fresh,false] | [false,fresh]);
+                        separation=inf(1,numel(times));
+                        if ~isempty(checkNodes)
+                            separation(checkNodes)=localCompactNodeGap(item,collisionStates(:,checkNodes), ...
+                                boxes(:,checkNodes),checkNodes,shape);
+                        end
+                    else
+                        separation=localCompactNodeGap(item,collisionStates,boxes,1:numel(times),shape);
+                    end
                 else
                     [separation,boxes,remaining]=localCompactOccupied(item,collisionStates,times,shape,cfg,[],cfg.outputFeedback.clearanceMeters);
                 end
                 if nargin>=9 && ~isempty(admissibleLoss) && isfinite(admissibleLoss)
                     margin=cfg.outputFeedback.clearanceMeters;
-                    endpointLoss=max(slacks,margin-min(separation(1:end-1),separation(2:end)).');
+                    endpointLoss=margin-min(separation(1:end-1),separation(2:end)).';
+                    if ~isempty(slackBound),endpointLoss=min(endpointLoss,slackBound.');end
+                    endpointLoss=max(slacks,endpointLoss);
                     if any(endpointLoss>=margin & endpointLoss>0) && sum(endpointLoss)>admissibleLoss
                         valid=false;slacks=endpointLoss;return
                     end
                 end
-                stageLoss=localSweptStages(item,collisionStates,boxes,1:numel(times),separation,shape,cfg,inputs);
+                if isempty(slackBound)
+                    stageLoss=localSweptStages(item,collisionStates,boxes,1:numel(times),separation,shape,cfg,inputs);
+                else
+                    stageLoss=localSweptStages(item,collisionStates,boxes,1:numel(times),separation,shape,cfg,inputs,slackBound==0);
+                    stageLoss=min(stageLoss,slackBound);
+                end
             end
             if any(isnan(separation) | separation==-Inf) || any(isnan(stageLoss) | stageLoss==Inf)
                 valid=false;violation=Inf;return
@@ -3488,9 +3540,12 @@ function [valid,traces,violation,nodeStates,slacks] = localCompactValidate(contr
             stageMeters=max(0,stageLoss.');
             slacks=max(slacks,stageMeters);
         end
+        if nargin>=11 && labelBudget.spent(s)+h*sum(stageMeters)>labelBudget.limit
+            valid=false;return
+        end
         parameters=[];if ~isempty(item.target),parameters=item.target(5:6);end
         traces{s}=struct('ego',[item.ego,states],'inputs',inputs,'denseEgo',dense,'collisionEgo',collisionStates,'collisionTimes',times, ...
-            'egoTube',item.egoTube,'stateJacobians',matrices,'targets',q,'stageMeters',stageMeters,'remainingParameterCells',remaining,'targetMotionParameters',parameters,'validationSubsteps',kernel.validationSubsteps);
+            'egoTube',item.egoTube,'stateJacobians',matrices,'targets',q,'inheritedSlackHolds',inheritedSlackHolds,'stageMeters',stageMeters,'remainingParameterCells',remaining,'targetMotionParameters',parameters,'validationSubsteps',kernel.validationSubsteps);
     end
     valid=isfinite(violation) && violation<=cfg.outputFeedback.nlpTolerance;
     % Admission callers need no terminal rollout after the driving prefix
@@ -3965,7 +4020,7 @@ function traces=localPublishObserverMotion(traces,members)
     % footprint can be centered on a different course and speed.
     for j=1:numel(traces)
         if isempty(traces{j}),continue;end
-        traces{j}=rmfield(traces{j},'stateJacobians');
+        traces{j}=rmfield(traces{j},{'stateJacobians','inheritedSlackHolds'});
         if isempty(members(j).observerMotion),continue;end
         root=members(j).target;root(3:6)=members(j).observerMotion;
         traces{j}.targets=localCompactTargetNodes(root,traces{j}.collisionTimes);
