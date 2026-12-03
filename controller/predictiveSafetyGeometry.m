@@ -1178,6 +1178,15 @@ classdef predictiveSafetyGeometry
             rows=[rows+correction;rows-correction];bounds=[bounds;bounds];
         end
 
+        function lower=projectedHoldLowerBound(first,last,chordReserve)
+            % Exact minimum of the quadratic interpolation bound for one
+            % common unit normal. chordReserve is M2*h^2/8 on this hold.
+            scale=4*chordReserve;
+            scale(scale==0)=1;
+            fraction=max(0,1-abs(last-first)./scale);
+            lower=min(first,last)-chordReserve.*fraction.^2;
+        end
+
         function [gap,left,right]=sweptRectangleBatch(x,q,shape,indices)
             kernel=localSweptKernel();
             if ~isempty(kernel)

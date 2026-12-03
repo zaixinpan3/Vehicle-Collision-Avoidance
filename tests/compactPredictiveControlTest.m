@@ -1303,6 +1303,79 @@ classdef compactPredictiveControlTest < matlab.unittest.TestCase
             testCase.verifyEqual(oracle.terminal,handoff.value,AbsTol=1e-9);
         end
 
+        function quadraticHoldBoundUsesTheSameWitnessAtBothEnds(testCase)
+            first=[.6,1.2,.6,.6,.6];
+            last=[1.2,.6,.6,1.4,1.7];
+            bound=predictiveSafetyGeometry.projectedHoldLowerBound(first,last,.2);
+            testCase.verifyEqual(bound,[.5875,.5875,.4,.6,.6],AbsTol=1e-14);
+            testCase.verifyEqual(predictiveSafetyGeometry.projectedHoldLowerBound(first,last,0),min(first,last));
+        end
+
+        function candidateReplayPairsEachBudgetWithItsLabel(testCase)
+            member=testCase.block.initialHypotheses;
+            member.ego=zeros(6,1);
+            member.target=[12;0;pi;4;-4;0;1.6;2.4;.95;0;0];
+            other=member;
+            other.target(4:5)=[0;2];
+            budget=struct('labelIds',[7,3],'spentMeterSeconds',[.2,.4], ...
+                'commonCapMeterSeconds',0,'pairedCapMeterSeconds',.4);
+            req=struct('operation',"validateInputSequence",'cfg',testCase.cfg, ...
+                'hypotheses',[member,other],'input',zeros(2,1),'inputs',zeros(2,4),'budget',budget);
+            plan=solvePredictiveControl("outputFeedback",req);
+            testCase.assertTrue(plan.accepted);
+            testCase.verifyEqual(plan.certificate.labelIds,[7,3]);
+            testCase.verifySize(plan.certificate.stageMeters,[4,2]);
+            testCase.verifyEqual([plan.commonMeterSeconds,plan.pairedMeterSeconds],[0,.4]);
+            req.budget.pairedCapMeterSeconds=.39;
+            rejected=solvePredictiveControl("outputFeedback",req);
+            testCase.verifyFalse(rejected.accepted);
+            testCase.verifyEmpty(rejected.certificate);
+        end
+
+        function freshPositiveDeficitMustFitTheCommonCap(testCase)
+            cfg=testCase.cfg;
+            member=testCase.block.initialHypotheses;
+            member.ego=zeros(6,1);
+            distance=cfg.vehicle.length/2+cfg.vehicle.rectangleOffset(1)+2.4+cfg.outputFeedback.clearanceMeters/2;
+            member.target=[distance;0;0;5;0;0;1.6;2.4;.95;0;0];
+            req=struct('operation',"validateInputSequence",'cfg',cfg, ...
+                'hypotheses',member,'input',zeros(2,1),'inputs',zeros(2,20));
+            plan=solvePredictiveControl("outputFeedback",req);
+            testCase.assertTrue(plan.accepted);
+            total=cfg.controller.sampleTime*sum(plan.certificate.stageMeters);
+            testCase.verifyGreaterThan(total,0);
+            testCase.verifyEqual([plan.commonMeterSeconds,plan.pairedMeterSeconds],[total,total]);
+            req.budget=struct('labelIds',1,'spentMeterSeconds',0, ...
+                'commonCapMeterSeconds',total/2,'pairedCapMeterSeconds',Inf);
+            rejected=solvePredictiveControl("outputFeedback",req);
+            testCase.verifyFalse(rejected.accepted);
+            testCase.verifyEmpty(rejected.certificate);
+        end
+
+        function parkedEgoCanCertifyAnEntireFanOfTargetRays(testCase)
+            cfg=testCase.cfg;pose=zeros(3,1);
+            shape=[cfg.vehicle.length/2;cfg.vehicle.width/2;cfg.vehicle.rectangleOffset];
+            box=[12;4;pi;5;0;0;1.6;2.4;.95;0;0];
+            halfWidth=.015;
+            [gap,n]=terminalSafeSet.parkedStraightProjection(pose,shape,box,pi,halfWidth);
+            testCase.verifyGreaterThan(gap,cfg.outputFeedback.clearanceMeters);
+            testCase.verifyEqual(norm(n),1,AbsTol=1e-12);
+            testCase.verifyLessThanOrEqual(max(n.'*predictiveSafetyGeometry.direction(pi+[-halfWidth,halfWidth])),0);
+            box(2)=0;
+            testCase.verifyLessThanOrEqual(terminalSafeSet.parkedStraightProjection(pose,shape,box,pi,halfWidth),0);
+        end
+
+        function positiveLatentAccelerationPreservesTheStoppedTargetFootprint(testCase)
+            cfg=testCase.cfg;
+            pose=zeros(3,1);
+            context=struct('range',Inf,'shape',[cfg.vehicle.length/2;cfg.vehicle.width/2;cfg.vehicle.rectangleOffset]);
+            target=[12;0;pi;0;4;0;1.6;2.4;.95;0;0];
+            [gap,~,track]=terminalSafeSet.parkedClearance(context,pose,target);
+            initial=predictiveSafetyGeometry.rectangle(pose,context.shape,target(1:3),target(8:11));
+            testCase.verifyEqual(gap,initial,AbsTol=1e-12);
+            testCase.verifyEqual([track.lower,track.upper,track.exitSeconds],[0,0,Inf]);
+        end
+
         function aBrakingTargetCanStopShortOfAParkedEgo(testCase)
             cfg=testCase.cfg;m=testCase.block.initialHypotheses;
             m.ego=zeros(6,1);m.target=[12;0;pi;4;-4;0;1.6;2.4;.95;0;0];

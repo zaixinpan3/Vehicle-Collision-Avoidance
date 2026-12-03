@@ -1,5 +1,11 @@
 function [result,diagnostics,problem] = solvePredictiveControl(interface,request)
 %solvePredictiveControl Raw-sensor, two-stage PCBF with CasADi/IPOPT.
+% validateInputSequence replays request.inputs (2-by-N holds) from the
+% supplied hypotheses and previous request.input. Optional request.budget
+% supplies labelIds and spentMeterSeconds in hypothesis order, together
+% with commonCapMeterSeconds and pairedCapMeterSeconds. accepted requires
+% physical and terminal checks and both caps. The returned certificate
+% describes the represented numerical trajectories.
     assert(nargin==2 && (ischar(interface) || isstring(interface)) && isequal(string(interface),"outputFeedback"), ...
         'collisionAvoidanceController:invalidSolverInterface','Expected the outputFeedback interface.');
     % Fixed-type build entries reuse the online numerical functions.
@@ -47,6 +53,7 @@ function [result,diagnostics,problem] = solvePredictiveControl(interface,request
         case "validateInputSequence"
             hypotheses=localOfValidateHypotheses(request.hypotheses,cfg);
             validateattributes(request.inputs,{'double'},{'2d','nrows',2,'nonempty','finite','real'});
+            validateattributes(request.input,{'double'},{'size',[2,1],'real','finite'});
             count=size(request.inputs,2);
             if isfield(request,'avoidanceSteps')
                 avoidance=request.avoidanceSteps;
@@ -61,8 +68,42 @@ function [result,diagnostics,problem] = solvePredictiveControl(interface,request
             hypotheses=localCompactPlanningMembers(hypotheses,cfg,size(request.inputs,2));
             [valid,traces,violation,~,slacks]=localCompactValidate(request.inputs,hypotheses,request.input,kernel,cfg,true,[],[],[],true);
             traces=localPublishObserverMotion(traces,hypotheses);
-            result=struct('accepted',valid,'maximumViolation',violation,'trajectories',{traces}, ...
-                'stageDeficits',slacks,'pcbfDeficit',sum(slacks));
+            result=struct('accepted',false,'maximumViolation',violation,'trajectories',{traces}, ...
+                'stageDeficits',slacks,'pcbfDeficit',sum(slacks), ...
+                'commonMeterSeconds',Inf,'pairedMeterSeconds',Inf,'certificate',[]);
+            % Budgets integrate the held deficits. pcbfDeficit retains its
+            % original meaning as their unweighted sum.
+            labels=1:numel(hypotheses);
+            spent=zeros(size(labels));
+            commonCap=Inf;
+            pairedCap=Inf;
+            if isfield(request,'budget')
+                budget=request.budget;
+                labels=budget.labelIds;
+                spent=budget.spentMeterSeconds;
+                validateattributes(labels,{'double'},{'row','numel',numel(hypotheses),'positive','integer','finite'});
+                assert(numel(unique(labels))==numel(labels),'Label IDs must be unique in hypothesis order.');
+                validateattributes(spent,{'double'},{'size',size(labels),'real','nonnegative','finite'});
+                commonCap=budget.commonCapMeterSeconds;
+                pairedCap=budget.pairedCapMeterSeconds;
+                validateattributes(commonCap,{'double'},{'scalar','real','nonnegative','nonnan'});
+                validateattributes(pairedCap,{'double'},{'scalar','real','nonnegative','nonnan'});
+            end
+            if all(cellfun(@(t)isstruct(t) && isfield(t,'stageMeters'),traces))
+                columns=cellfun(@(t)t.stageMeters,traces,'UniformOutput',false);
+                stages=[columns{:}];
+                h=cfg.controller.sampleTime;
+                result.commonMeterSeconds=h*sum(max(stages,[],2));
+                result.pairedMeterSeconds=max(spent+h*sum(stages,1));
+                result.accepted=valid && isfinite(result.commonMeterSeconds) && isfinite(result.pairedMeterSeconds) ...
+                    && result.commonMeterSeconds<=commonCap && result.pairedMeterSeconds<=pairedCap;
+                if result.accepted
+                    result.certificate=struct('labelIds',labels,'spentMeterSeconds',spent,'stageMeters',stages, ...
+                        'hypotheses',request.hypotheses,'configuration',cfg,'holdSeconds',h,'previousInput',request.input, ...
+                        'inputs',request.inputs,'terminal',{cellfun(@(t)t.terminal,traces,'UniformOutput',false)}, ...
+                        'scope',"representedNumericalTrajectories");
+                end
+            end
         case "evaluateControlSequence"
             hypotheses=localOfValidateHypotheses(request.hypotheses,cfg);
             nominal=ceil(numel(hypotheses)/2);
@@ -2940,16 +2981,17 @@ function [stages,side,detail]=localSweptStages(item,x,boxes,nodes,gap,shape,cfg,
     rel=x(1:2,:)+egoAxis*shape(3)+egoSide*shape(4)-boxes(1:2,:) ...
         -targetAxis.*boxes(10,:)-targetSide.*boxes(11,:);
     center=rel(:,a)+rel(:,b);axis=center./max(vecnorm(center),realmin);
-    bound=min(endpointGap(a,axis),endpointGap(b,axis));
-    near=find(bound<margin+pad);
+    refine=nargout==1;
+    bound=intervalGap(a,b,axis,pad);
+    near=find(bound<margin);
     % A single endpoint face often separates both configurations. Every
     % unresolved interval still goes to the full convex hull distance dual.
     faces={egoAxis,egoSide,targetAxis,targetSide};
     for f=1:4
         if isempty(near),break;end
         n=faces{f}(:,a(near));sgn=sign(sum(n.*center(:,near),1));n=n.*sgn;
-        bound=min(endpointGap(a(near),n),endpointGap(b(near),n));
-        near=near(bound<margin+pad(near));
+        bound=intervalGap(a(near),b(near),n,pad(near));
+        near=near(bound<margin);
     end
     obs=item.observedFootprint;
     orbitBest=-inf(size(check));orbitAt=zeros(size(check));orbitFace=zeros(size(check));
@@ -2993,6 +3035,17 @@ function [stages,side,detail]=localSweptStages(item,x,boxes,nodes,gap,shape,cfg,
     if isempty(near),return;end
     [swept,left,right]=predictiveSafetyGeometry.sweptRectangleBatch(x,boxes,shape,a(near));
     starts=a(near);ends=b(near);
+    if nargout==1
+        % The sum of the endpoint translation derivatives is the hull dual
+        % normal. Evaluate that same witness at both endpoints before any
+        % alternative enclosure replaces the dual or its derivatives.
+        witness=left(1:2,:)+right(1:2,:);
+        lengths=vecnorm(witness);usable=isfinite(lengths) & lengths>0;
+        refined=-inf(size(near));
+        n=witness(:,usable)./lengths(usable);
+        refined(usable)=predictiveSafetyGeometry.projectedHoldLowerBound( ...
+            endpointGap(starts(usable),n),endpointGap(ends(usable),n),pad(near(usable)));
+    end
     if ~isempty(item.cover) && item.cover.recheckNormals
         pairs=reshape([starts;ends],1,[]);
         [~,fresh]=predictiveSafetyGeometry.rectangleClearance(x(:,pairs),item.cover.freshBoxes(:,nodes(pairs)),shape);
@@ -3045,10 +3098,20 @@ function [stages,side,detail]=localSweptStages(item,x,boxes,nodes,gap,shape,cfg,
         end
     end
     loss=margin+pad(near)-swept;
+    if nargout==1,loss=min(loss,margin-refined);end
     wins=find(loss>max(0,stages(starts)));
     if ~isempty(wins)
         k=starts(wins);stages(k)=loss(wins);side(k)=0;
         detail=[k;left(:,wins);right(:,wins);~straight(near(wins))];
+    end
+    function lower=intervalGap(first,last,n,reserve)
+        firstGap=endpointGap(first,n);
+        lastGap=endpointGap(last,n);
+        if refine
+            lower=predictiveSafetyGeometry.projectedHoldLowerBound(firstGap,lastGap,reserve);
+        else
+            lower=min(firstGap,lastGap)-reserve;
+        end
     end
     function g=endpointGap(i,n)
         g=sum(n.*rel(:,i),1)-shape(1)*abs(sum(n.*egoAxis(:,i),1)) ...
@@ -4021,6 +4084,12 @@ function [value,normal,gradient]=localTerminalInvariant(x,j,node,item,shape,cfg,
     end
     if x(4)<0 || any(speed(2:3)>0),return;end
     parked=speed(1)==0;
+    if certifyCoast && parked && tail.straight && ~tail.stopped(j) && value>0
+        [gap,n,g]=terminalSafeSet.parkedStraightProjection(x(1:3),shape,box,tail.course,tail.courseWidth);
+        if gap>=margin
+            value=margin-gap;normal=n;gradient=[-g,0,0,0];return
+        end
+    end
     if parked && isempty(item.motionLimits) && ~tail.stopped(j)
         % Check the entire remaining target track. An exit between sensor
         % boundaries cannot establish an observable release.

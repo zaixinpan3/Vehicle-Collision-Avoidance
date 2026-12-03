@@ -258,6 +258,34 @@ classdef terminalSafeSet
             end
         end
 
+        function [gap,normal,gradient]=parkedStraightProjection(pose,shape,box,course,halfWidth)
+            % A straight target translates its entire terminal footprint by a
+            % nonnegative distance along a course in the given sector.
+            gap=-Inf;normal=zeros(2,1);gradient=zeros(1,3);
+            guard=64*eps(pi);
+            width=pi/2-halfWidth-guard;
+            if width<=0,return;end
+            [~,dual]=predictiveSafetyGeometry.rectangleClearance(pose,box,shape);
+            % Normals here point from the target to the ego, so their support
+            % against every target travel direction must be nonpositive.
+            axis=atan2(-sin(course),-cos(course));
+            directions=predictiveSafetyGeometry.direction(axis+[-width,width]);
+            free=dual(1:2);
+            if norm(free)>0
+                free=free/norm(free);
+                offset=atan2(free(2),free(1))-axis;
+                if abs(atan2(sin(offset),cos(offset)))<=width
+                    directions=[directions,free];
+                end
+            end
+            ego=localCorners(pose,shape);target=localCorners(box(1:3),box(8:11));
+            [low,vertex]=min(ego.'*directions,[],1);
+            [gap,best]=max(low-max(target.'*directions,[],1));
+            normal=directions(:,best);
+            arm=ego(:,vertex(best))-pose(1:2);
+            gradient=[normal.',normal.'*[-arm(2);arm(1)]];
+        end
+
         function [distance,witness,track] = parkedClearance(context,pose,q)
             % Least distance between the ego rectangle parked at 'pose' and the
             % target rectangle over the target's remaining track from its
@@ -512,9 +540,9 @@ function [lower,upper,full,exitSeconds] = localTrack(q,centre,range)
     % on until it first leaves the disk of radius 'range' about 'centre';
     % full when it sweeps its whole circle; and the time of that exit (Inf
     % when it never leaves). The speed is V + A t until it reaches zero:
-    % braking ends at rest at the arc length -V^2/(2A), and a target at rest
-    % moves off only forward (predictiveSafetyGeometry.targetArc).
+    % braking ends at rest at the arc length -V^2/(2A). Zero speed is absorbing.
     V=q(4);A=q(5);k=sin(q(6))/q(7);course=q(3)+q(6);full=false;exitSeconds=Inf;
+    if V==0,lower=0;upper=0;return;end
     % The arc-length interval [a, b] (a <= 0 <= b) within range.
     if k==0
         u=predictiveSafetyGeometry.direction(course);w=q(1:2)-centre;
@@ -536,8 +564,7 @@ function [lower,upper,full,exitSeconds] = localTrack(q,centre,range)
             if k>0,a=-down/k;b=up/k;else,a=up/k;b=-down/k;end
         end
     end
-    if V==0 && A<=0,lower=0;upper=0;return;end
-    direction=sign(V);if direction==0,direction=1;end
+    direction=sign(V);
     leave=Inf;
     if V*A>=0
         if direction>0,lower=0;upper=b;leave=b;else,lower=a;upper=0;leave=a;end

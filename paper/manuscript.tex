@@ -273,8 +273,8 @@ For $D_i(\beta_r)>0$, the lateral force opposes slip and satisfies
  q_i&=\min\!\left\{\frac{C_i|\tan\alpha_i|}{3D_i(\beta_r)},1\right\},
 \end{aligned}
 \end{equation*}
-where $C_i$ is the axle cornering stiffness. The force saturates at
-$|F_{y,i}|=D_i(\beta_r)$ when $q_i=1$ and vanishes at $|\beta_r|=1$.
+where $C_i$ is the axle cornering stiffness. If $D_i=0$, set $F_{y,i}=0$ directly. The force saturates at
+$|F_{y,i}|=D_i(\beta_r)$ when $q_i=1$.
 
 Work on the forward rolling
 domain, with constant physical parameters along each trajectory.
@@ -687,13 +687,29 @@ the next branch must contain
 $R_0(Z^-\cap G)\cup(Z^-\setminus G)$. The next continuous error
 bound starts from that enclosure. This covers different stopping
 ticks among hypotheses under the same command. An observer error
-bound used after a jump must enclose its post-jump error.
+bound used after a jump must enclose its post-jump error. Continuous
+IMU acceleration and the ISS estimate apply between jumps. At a
+tick, propagate the observer and physical reset maps jointly, bound
+the error on their post-jump graph, and start the next ISS estimate
+with that radius.
 
 On any interval $[a,b]$ use the same unit witness $n$ at both ends in the fixed prediction axes. Suppose each projected vertex difference $f_{ij}=n^\top D_{ij}$ has absolutely continuous velocity and $|\ddot f_{ij}|\le M_2$ almost everywhere, uniformly over the compatible trajectories. Each body's material-point acceleration is bounded by $\|\ddot p\|+\|c\|(|\dot r|+r^2)$, so the sum of the two body bounds suffices. With $H_a,H_b$ endpoint lower bounds for all the projected differences and $\theta=(h-a)/(b-a)$, concavity of $f_{ij}(h)-M_2h^2/2$ gives
 \begin{equation*}
  G_t(h;u)\ge(1-\theta)H_a+\theta H_b-\tfrac{M_2}{2}(h-a)(b-h).
 \end{equation*}
-Thus $\min(H_a,H_b)-M_2(b-a)^2/8$ bounds clearance on the whole interval. This argument permits jumps in acceleration with continuous velocity. Across a velocity reset separate interval bounds are required.
+For the same unit direction, set $p=M_2(b-a)^2/8$ and
+$\delta=H_b-H_a$. The minimum of this quadratic over the hold is
+\begin{equation}\label{eq:quadraticHold}
+ H_{\rm hold}=\min(H_a,H_b)-
+ \begin{cases}
+ p\big[1-|\delta|/(4p)\big]_+^2,&p>0,\\
+ 0,&p=0 .
+ \end{cases}
+\end{equation}
+Indeed the quadratic is $H_a+(\delta-4p)\theta+4p\theta^2$.
+Its vertex lies inside the interval for $|\delta|<4p$.
+Acceleration may jump while velocity remains continuous. At a velocity
+reset, apply the bound on each continuous piece.
 
 \subsection{Terminal Continuation}
 Fix a design clearance $d_*>0$ and a realizable common terminal
@@ -708,7 +724,11 @@ and an admissible forward flow under it. The terminal set is
                           \text{ for every }h\ge0\}.
 \end{equation}
 An information set admits this continuation if it is nonempty and
-contained in $\mathcal K_f$.
+contained in $\mathcal K_f$. For this all-time test the target model,
+including its absorbing stop, is extended over the whole terminal
+tail. Physical guarantees apply while that model covers the true
+motion, up to confirmed encounter departure. A new encounter requires
+new admission.
 \end{definition}
 \begin{lemma}[Terminal invariance]\label{lem:terminal}
 For all $s\ge0$, $\Phi_s^{u_f}(\mathcal K_f)\subseteq\mathcal K_f$.
@@ -772,7 +792,29 @@ Only the two endpoint directions are needed for each common sign. Every interven
 
 To prove invariance, keep a sign witnessing $F(z(0))\ge0$. Each endpoint of $I(h)$ belonged to the original sector. Along that fixed direction the target's remaining projection can only shrink, and the ego advances by at most $W(0)-W(h)$. Therefore $F(z(h))\ge F(z(0))$. This proves terminal membership on the invariant speed region. Strict inequalities give interior, for instance for a braking target sufficiently far to one side of a nearly straight ego vehicle. The finite-arc extrema vary continuously there. Information sets must fit within the certified domain, and reachability from a particular encounter remains a separate feasibility condition.
 
-On a coast confined to the pure relaxation field, $\psi_E+\tau r$ is the exact limiting heading. The same projection proof then uses this single heading and the sharper allowance $\tau|v_y|+\tau(V_+\tau+a)|r|$ from direct integration. A pose-preserving transition to absorbing ego rest also preserves separation because the footprint is then fixed and any separating witness against the remaining target sweep remains valid.
+On the pure neutral relaxation branch, the yaw accrued before a rest reset at
+time $s$ is $\tau r(1-e^{-s/\tau})$. The pose then remains fixed.
+If no reset occurs, the limiting heading is $\psi_E+\tau r$ and direct
+integration gives the projection allowance
+$\tau|v_y|+\tau(V_+\tau+a)|r|$. When the reset time is uncertain, the
+sector proof above covers all corresponding terminal headings.
+
+For a terminal subset $Z_0$ entirely at rest, $v_x=v_y=r=0$,
+neutral input fixes each ego footprint. A sufficient entry condition is
+\begin{equation}\label{eq:restEntry}
+ \inf_{z\in Z_0}q_z(n)\ge d_* \quad\text{for some }\|n\|=1 .
+\end{equation}
+Here $q_z$ includes the whole future target sweep. The same witness
+works after any elapsed time because the remaining sweep is a subset
+of the original sweep. In particular, a longitudinal witness can
+certify a target moving straight away from a parked ego vehicle.
+For a straight target with course in an interval $J$, the current
+projected gap suffices whenever $n^\top (\cos\gamma,\sin\gamma)^\top\ge0$ for every
+$\gamma\in J$. All subsequent displacements have nonnegative
+projection, including after an absorbing stop.
+A mixed label may be partitioned into rest and rolling subsets.
+Each subset must pass its own test under the same admissible neutral
+command.
 
 Write $\widehat{\mathcal K}_f(q_0)$ for the handoff states certified
 by the neutral separation test with the additional rolling margin
@@ -833,7 +875,9 @@ where $\mtx W\succ0$. If $\bar{\vct u}_t$ attains the primary minimum,
 its cost in \eqref{eq:secondary} is zero.
 
 \subsubsection{Finite-horizon problem on control holds}\label{sec:holdProblem}
-Partition $[0,T]$ into $N$ holds of lengths $h_j>0$. The input sequence
+Partition $[0,T]$ into $N$ holds of lengths $h_j>0$.
+Choose the handoff time on the physical clock whenever it changes
+the latched input. The input sequence
 $U=(u_0,\ldots,u_{N-1})$ may change only at physical control ticks and is common to the $K$ surviving admission
 labels. For label $k$, let $D_{ki\ell m}(U)$ denote the nominal
 displacement from ego vertex $i$ to target vertex $\ell$ at node $m$,
@@ -862,13 +906,33 @@ For fixed $U,n$, the least label slack in \eqref{eq:holdRows} is
 \end{equation*}
 For a split hold take the largest bound over its pieces with their
 respective durations. The least common slack is $\max_k b_{kj}^{\min}$.
-These values satisfy every budget cap that any larger feasible slacks
-satisfy for the same input and directions.
+Alternatively, use $b_{kj}\ge[d_*-H_{\rm hold}]_+$ from
+\eqref{eq:quadraticHold}, with $H_m=\min_{i,\ell}
+(n_{kj}^\top D_{ki\ell m}-a_{ki\ell m})$ at each end of a smooth
+piece. This tighter sufficient condition uses the same witness and
+acceleration bound.
+
+For \eqref{eq:holdRows} the unit direction can also be eliminated
+exactly for a fixed $U$ on a smooth hold. Index its endpoint rows by
+$r$ and write $d_r=D_{ki\ell m}$, $e_r=a_{ki\ell m}+M_{kj}h_j^2/8$.
+The least slack over directions is $[d_*-\gamma]_+$, where
+\begin{equation*}
+ \gamma=\max_{\|n\|=1}\min_r(n^\top d_r-e_r).
+\end{equation*}
+This signed projection includes overlap. Its value is obtained on
+a finite set of directions. For $n=(\cos\theta,\sin\theta)^\top$,
+take the stationary directions of each nonconstant row, the crossings
+$(d_r-d_s)^\top n=e_r-e_s$ of distinct rows, and one arbitrary
+direction. After identical rows are merged, a maximizing arc of the
+lower envelope either has an endpoint at a crossing or contains a
+stationary point of its active row. A constant envelope without
+crossings is covered by the arbitrary direction. This elimination
+applies to the uniform reserve in \eqref{eq:holdRows}.
 
 Let $P_{kj}(U)$ collect componentwise upper bounds on the physical
 constraint residuals over the hold, including actuator limits relative
 to the preceding command. At the terminal node use the neutral
-continuation and bounds over the entire terminal label. Require
+continuation and bounds over each terminal subset. On rolling subsets require
 $\overline S_k\le V_+$, $\underline Q_k\ge q_0>0$ and
 $\overline y_k\le Y$, where $Q$ is the longitudinal speed bound in
 the terminal construction. For a sideslip cone $|v_y|\le c_\beta v_x$,
@@ -882,8 +946,16 @@ minus the terminal ego support, the separation condition is
  \underline q_k(\sigma_k n_{k,\pm})\ge d_*+\overline W_k,
  \qquad \sigma_k\in\{-1,1\}.
 \end{equation}
-Let $\mathcal T_k$ denote these terminal conditions together with
-admissibility of the handoff from $u_{N-1}$ to neutral.
+Let $\mathcal T_k$ require the rolling conditions on every rolling
+subset and admissibility of the common handoff from $u_{N-1}$ to
+neutral. On each rest subset use a unit witness $n$ and the scalar
+row $\underline q_k(n)\ge d_*$ for \eqref{eq:restEntry}. For
+example, for an enclosing disk with center $o$ and radius $R$ of
+the target sweep and terminal ego vertices enclosed by disks
+$(p_i,e_i)$, the row becomes the four inequalities
+$n^\top(o-p_i)\ge d_*+R+e_i$. The segment and ray projections above
+also apply. A subset for which these bounds fail has no witness from
+that test.
 Equivalently, with $s\in\{-1,1\}$ define
 $r_k(s)=\min_{e\in\{-,+\}}\underline q_k(s n_{k,e})-
 \overline W_k-d_*$. Then $\max\{r_k(-1),r_k(1)\}\ge0$ eliminates
@@ -933,7 +1005,9 @@ active segment, using the sign-eliminated $\mathcal T_k$, is
 \end{equation}
 with hold constraints for every $k,j$ and terminal constraints for
 every $k$. Here $Q_k$ denotes the accumulated deficit bound for
-label $k$. At admission $Q_k=0$ and both caps are infinite.
+label $k$. At admission $Q_k=0$ and both caps may be infinite for
+feasibility. Admission with a no-contact guarantee additionally
+requires a sufficient initial budget as in Corollary~\ref{cor:noContact}.
 After an executed prefix, $B^{\rm cap}$ is the remaining common
 budget in \eqref{eq:planbudget}, $Q_k$ includes the executed
 label slack, and $L^{\rm cap}$ is the preceding paired bound in
@@ -957,6 +1031,17 @@ All certificates refer to their physical trajectories and original
 clock. On the full horizon the plan uses $u_f$ after the active
 prefix, including in the nominal tracking cost.
 
+\begin{lemma}[Closure of certified plans under restriction]\label{lem:restriction}
+Under \eqref{eq:conditioning}, restriction $\mathcal R_\Delta$ of
+an executed certified plan gives a feasible plan on its surviving
+labels, with active duration $(H-\Delta)_+$. Along the same
+observation history,
+\begin{equation*}
+ \mathcal R_{\Delta_2}(\mathcal R_{\Delta_1}(\Pi_t))
+       =\mathcal R_{\Delta_1+\Delta_2}(\Pi_t).
+\end{equation*}
+\end{lemma}
+\begin{proof}
 After executing $\Delta$, delete the elapsed intervals and restrict
 any partially elapsed interval and its certificate to its remainder.
 Equation~\eqref{eq:conditioning} restricts each surviving label at
@@ -966,11 +1051,13 @@ $t+H$; if $\Delta\ge H$, the successor consists solely of the suffix
 of $\mathcal C_f$. Lemma~\ref{lem:terminal} justifies this suffix.
 Thus the successor active duration is $(H-\Delta)_+$, and the terminal
 law fills the rest of any horizon covering it. Repeated restriction
-gives the same plan as restriction by the total elapsed time.
+retains the intersection of the original time intervals and observation
+constraints with the same final suffix, which proves the identity.
+\end{proof}
 
 The admissible choices at an update include this inherited plan
 alongside newly certified plans from \eqref{eq:finitePcbf}. Only a
-new handoff needs the entry margin $q_0$. An inherited terminal
+new rolling handoff uses the entry margin $q_0$. An inherited terminal
 interval already has zero slack by $\mathcal C_f$, even if a fresh
 endpoint test with positive $M_{kj}h_j^2/8$ would fail at equality
 $g=d_*$. Closure under restriction belongs to this plan family.
@@ -1070,7 +1157,8 @@ clearance holds at every time along a continuous footprint trajectory.
 \end{corollary}
 \begin{proof}
 For a feasible pair $(\vct u,\xi)$ in \eqref{eq:barrier}, write
-$B_t=\int_0^T\xi(h)\,dh$. Extend $\xi$ by zero on the terminal tail. Restriction of $\Pi_t$
+$B_t=\int_0^T\xi(h)\,dh$. Extend $\xi$ by zero on the terminal tail. By Lemma~\ref{lem:restriction},
+restriction of $\Pi_t$
 retains exactly the unspent integral when the original common slack
 is retained. Conditioning may further decrease it. Thus the inherited
 plan is a feasible witness for the acceptance bound
@@ -1122,6 +1210,33 @@ The first maximum pairs the history and forecast of one label. Within each label
 \end{equation*}
 Thus the shifted witness satisfies both the common suffix cap and $L'\le L_t$. For a replacement plan, check the common cap and this latter inequality separately. Retention of the true label gives $C(t)\le L_t\le L_a$ at updates. Inside a hold the same bound follows by moving the executed part of each label's integral from forecast to history. Section~\ref{sec:certifiedTail} represents the witness also when its
 active prefix is empty. The primary objective remains \eqref{eq:barrier}. The additional acceptance constraint can exclude an unconstrained minimizer, so its value descent theorem applies to the original minimizer under the stated hypotheses.
+
+\begin{corollary}[Admission with a positive deficit budget]\label{cor:noContact}
+Suppose the hypotheses of Corollary~\ref{cor:accepted} hold,
+$g(z(a))\ge d_*$, and the physical signed clearance has a uniform
+Lipschitz constant $L_g>0$ throughout the encounter. Let $B_{\rm adm}$
+be $B_a$, or $L_a$ when the paired cap in \eqref{eq:pairedBudget} is
+enforced. If $2L_g B_{\rm adm}<d_*^2$, then $g(z(t))>0$ throughout
+the encounter.
+\end{corollary}
+\begin{proof}
+At a first contact $t_c$, continuity gives $g(z(t_c))=0$ and
+$t_c-a\ge d_*/L_g$. For $0\le s\le d_*/L_g$ one has
+$g(z(t_c-s))\le L_gs$. Hence
+\begin{equation*}
+ C(t_c)\ge\int_0^{d_*/L_g}(d_*-L_gs)\,ds
+          =d_*^2/(2L_g)>B_{\rm adm},
+\end{equation*}
+contradicting the budget bound.
+\end{proof}
+One may take $L_g=V_E^++V_C^++a_E r_E^++a_C r_C^+$,
+where the $V^+$ bound center speeds, the $r^+$ bound absolute yaw
+rates, and $a_E,a_C$ are the greatest distances from the respective
+centers to a vertex. These bounds must cover the entire interval of
+the claim. Every unit projection of a vertex difference has this
+Lipschitz constant. Taking the minimum over vertex pairs and maximum
+over unit directions preserves it. A velocity reset preserves pose.
+For $L_g=0$ the initial clearance persists.
 
 \section{Results}\label{sec:results}
 
