@@ -651,7 +651,13 @@ Here $P$ is the observer metric factor. Each block support is the dual norm of t
  b_\beta&=l_T b_\kappa/\sqrt{1-(l_T k_+)^2}.
 \end{aligned}
 \end{equation*}
-The observer alone supplies $v_-=\hat V-r_2$ and $k_+=|\hat\kappa|+b_\kappa$ when these satisfy the two chart inequalities. Known physical bounds may tighten them.
+The observer alone supplies $v_-=\hat V-r_2$ and $k_+=|\hat\kappa|+b_\kappa$ when these satisfy the two chart inequalities. Known physical bounds may tighten them. Evaluate the moving observer
+and its inverse only while their estimated arguments stay on the
+validated chart, including $\hat V\ge v_{\rm obs}>0$ before division
+and the curvature margin for the inverse. On loss of that domain,
+propagate the compatible physical prior and retain valid carried
+certificates. Restart the moving estimate with a radius covering its
+error over the surviving physical states.
 
 Let $\hat s$ be the nominal arc length at $h$. The positive part is 1-Lipschitz, so $|s-\hat s|\le b_s=hr_2+h^2 b_A/2$, including different future stopping times. At arc coordinate $x$ the course angles differ by at most $b_\gamma+x b_\kappa$. Integrating the direction difference up to $\hat s$ and bounding the unmatched length by $b_s$ gives a displacement allowance $b_p$. The body heading allowance follows from $\psi_T=\gamma+\kappa s-\beta$ with $\gamma$ the initial course,
 \begin{equation*}
@@ -1016,6 +1022,42 @@ clearance deficit of the common plan. The unit directions remain free for each l
 maximum can be nonsmooth, and the geometry couples directions and
 states nonlinearly.
 
+\subsubsection{Budget-constrained proposals at a control tick}
+A suboptimal implementation may retain \eqref{eq:finitePcbf} as the
+reference problem and use a single-stage proposal objective
+$\sum_j h_j(\|u_j-\bar u_j\|_W^2+\lambda_B b_j)$ with $\lambda_B>0$.
+Use shooting states with $x_{j+1}=F_{h_j}(x_j,u_j)$, precomputed
+label target predictions, fixed unit witnesses and externally chosen
+terminal modes and signs. Retain the physical, terminal and two
+budget constraints of \eqref{eq:finitePcbf} in the proposal.
+First check the nominal plan, then try a low-dimensional correction
+of the inherited input and, time permitting, a full IPOPT proposal.
+The inherited plan remains available in its original representation.
+
+An independent check can reuse a carried direction, try geometric
+witnesses and finally enumerate directions for \eqref{eq:holdRows}.
+For a given witness, let $H_{kj}(\theta)$ be the quadratic lower
+bound preceding \eqref{eq:quadraticHold}. Carry the label slack
+$\xi_{kj}=[d_*-H_{kj}]_+$.
+Integrate each label and the pointwise maximum over labels by
+partitioning at the real crossings of the deficit quadratics with
+zero and with each other. On each piece integrate the active
+polynomial and multiply by $h_j$. This integral is at most the corresponding
+constant-slack budget for the same witnesses and bounds.
+An optional physical floor $0<d_{\min}\le d_*$ requires
+$\min_\theta H_{kj}\ge d_{\min}$ on every piece, including both
+sides of resets. This property passes to restrictions and the
+zero-slack terminal tail.
+
+While the search runs, apply the previously certified input.
+Switch only at a physical tick covered by the new certificate,
+using the compatible states, applied command history and remaining
+common and paired budgets at that tick. The independent check must
+cover numerical integration error, reset branches, physical limits
+and the infinite terminal continuation. On failure or timeout,
+continue the restricted certificate. At first detection this rule
+requires a separately certified initial plan.
+
 \subsubsection{Restriction of a certified plan}\label{sec:certifiedTail}
 Represent an accepted plan by
 \begin{equation*}
@@ -1024,7 +1066,9 @@ Represent an accepted plan by
 \end{equation*}
 The intervals $I_j$ partition an active prefix of length $H\le T$.
 Each $\mathcal C_j$ certifies admissibility and bounds the deficit
-by $b_{kj}$ on the labeled trajectories throughout $I_j$.
+by $b_{kj}$ or the carried function $\xi_{kj}$ on the labeled
+trajectories throughout $I_j$. An interior cut restricts that
+function on its original clock.
 The terminal certificate $\mathcal C_f$ covers the common handoff
 at $t+H$ and all subsequent motion under $u_f$, with zero slack.
 All certificates refer to their physical trajectories and original
@@ -1215,19 +1259,20 @@ active prefix is empty. The primary objective remains \eqref{eq:barrier}. The ad
 Suppose the hypotheses of Corollary~\ref{cor:accepted} hold,
 $g(z(a))\ge d_*$, and the physical signed clearance has a uniform
 Lipschitz constant $L_g>0$ throughout the encounter. Let $B_{\rm adm}$
-be $B_a$, or $L_a$ when the paired cap in \eqref{eq:pairedBudget} is
-enforced. If $2L_g B_{\rm adm}<d_*^2$, then $g(z(t))>0$ throughout
-the encounter.
+be $B_a$, tightened to $\min(B_a,L_a)$ when both caps are enforced.
+Then throughout the encounter,
+\begin{equation*}
+ g(z(t))\ge d_*-\sqrt{2L_gB_{\rm adm}} .
+\end{equation*}
+In particular, $2L_g B_{\rm adm}<d_*^2$ gives strictly positive
+clearance. For $0<d_{\min}\le d_*$, the sufficient admission cap
+is $B_{\rm adm}\le(d_*-d_{\min})^2/(2L_g)$.
 \end{corollary}
 \begin{proof}
-At a first contact $t_c$, continuity gives $g(z(t_c))=0$ and
-$t_c-a\ge d_*/L_g$. For $0\le s\le d_*/L_g$ one has
-$g(z(t_c-s))\le L_gs$. Hence
-\begin{equation*}
- C(t_c)\ge\int_0^{d_*/L_g}(d_*-L_gs)\,ds
-          =d_*^2/(2L_g)>B_{\rm adm},
-\end{equation*}
-contradicting the budget bound.
+The deficit $c(t)=[d_*-g(z(t))]_+$ is $L_g$-Lipschitz with $c(a)=0$.
+Thus $c(t)/L_g\le t-a$, and $c(t-s)\ge c(t)-L_gs$ for
+$0\le s\le c(t)/L_g$. Integrating gives
+$c(t)^2/(2L_g)\le C(t)\le B_{\rm adm}$.
 \end{proof}
 One may take $L_g=V_E^++V_C^++a_E r_E^++a_C r_C^+$,
 where the $V^+$ bound center speeds, the $r^+$ bound absolute yaw
@@ -1239,6 +1284,76 @@ over unit directions preserves it. A velocity reset preserves pose.
 For $L_g=0$ the initial clearance persists.
 
 \section{Results}\label{sec:results}
+\subsection{Offline rolling handoff}
+We screened $V_+\in\{4,8,12,15,18,20,22\}$ m/s,
+$Y\in\{0.1,0.5,1,2\}$ m/s and simultaneous axle stiffness scale
+factors $0.8,1,1.2$. Speeds above the configured 18 m/s limit
+serve only to inspect the matrix condition. In each configuration we
+took the smaller endpoint generalized eigenvalue, capped at $1/\tau$,
+and checked $2\lambda>\ell$ and $\lambda\ge\ell$ separately.
+For the 2273 kg Pacifica configuration, mass and geometry describe
+the stock vehicle, and inertia and stiffness use the project fits.
+Friction, road load and low-speed relaxation use controller defaults.
+
+At nominal stiffness the necessary small-slip speed ceilings are
+19.63 m/s for the 1650 kg controller model and 20.57 m/s for the
+Pacifica. At $V_+=15$ m/s and $Y=1$ m/s, the controller matrix has
+negative minimum rate. The Pacifica gives $0.00738$ per second,
+positive but insufficient for $2\lambda>\ell$ with $\ell=0.19887$
+per second. These ceilings and rates concern the neutral certificate.
+
+To test geometry separately we placed a stationary target of size
+$4.8\times1.9$ m at a lateral offset of 3.6 m, aligned in heading
+and longitudinal position. The ego handoff has $v_x=0.95V_+$,
+$y\le Y$, a known pose and neutral previous input. With $d_*=0.1$ m
+the Pacifica at $V_+=15$ m/s admits an isotropic target-position
+radius of 1.333 m for $Y=0.1$ m/s. At $Y=0.5$ m/s both rate tests
+still pass, but the terminal separation row falls short by 1.144 m
+even at zero position radius. This calculation tests membership at
+a prescribed handoff. Reaching it from a sensor-conditioned initial
+set requires a separate admission experiment.
+
+\subsection{Budget accounting on a restricted hold}
+For $H_a=0.5$ m, $H_b=1.5$ m, $p=0.02$ m, $h=0.1$ s
+and $d_*=1$ m, the integrated quadratic gives 0.013187 metre-seconds,
+compared with 0.05 for the constant certificate on the same hold.
+A second calculation used a parked ego and a passing target with
+two persistent labels. Both rectangles measured $4.8\times1.9$ m.
+The target began 7.7 m behind the ego, with speed and lateral offset
+either $(4,2.4)$ or $(6,2.65)$ in m/s and m. Position errors lay in
+a fixed box with longitudinal and lateral radii 0.1 and 0.05 m.
+Straight uniform motion gave exact endpoint bounds for each fixed
+projection direction. The minimum certified gap was 0.45 m, and
+the forward gap at the neutral handoff after 4 s was at least 3.4 m
+and increasing. Both budget methods gave a common area of 1.8
+metre-seconds on eight equal holds. With all replacements withheld,
+the common prefix plus suffix and the maximum paired history plus
+forecast stayed constant through 16 restrictions. This exact-arithmetic
+test isolates inheritance for the specified motions.
+
+\subsection{Continuation search deadline}
+We ran the existing raw-sensor CasADi/IPOPT controller in a braking
+lead encounter at 8 m/s with noise seed 20261107, an 8 s initial
+search allowance and a 50 ms control period. With a 100 ms soft
+continuation search allowance, one run completed 60 holds with
+minimum sampled plant clearance 1.444 m. Four calls exceeded the
+control period. A repeat completed all 60 holds with 1.440 m minimum
+sampled clearance and no missed period. With the continuation allowance reduced to
+$1\,\mu$s, four consecutive updates reused the shifted plan with
+zero common and paired budgets and no NLP attempt. At 0.30 s the
+seventh call returned no validated plan. The prefix had positive
+sampled clearance.
+
+Replaying that saved state showed that the restriction of the
+newly measured and inherited target-center enclosures in the prior
+coordinate system failed at the first time index for a surviving
+label. Fresh validation of the shifted controls reported zero clearance
+loss but failed terminal membership with a residual of 0.652.
+The tight-budget repeat also stopped after six holds. The executable rechecks numerical
+enclosures at an update. This experiment identifies a missing
+information-consistency or enclosure justification for carrying the
+old witness through this switch. The sampled prefix supports no
+safety claim beyond the refusal.
 
 \section{Discussion}\label{sec:discussion}
 

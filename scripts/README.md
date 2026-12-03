@@ -17,6 +17,24 @@ all retained hypotheses. It stores the accepted plan for the next frame.
 Load external CasADi with `setupJointNlpSolver` before execution. See the
 [setup, scenario campaign, interface and timing definitions](../README.md).
 
+## Offline clearance and terminal studies
+
+From the repository root, run the rolling handoff scan with
+`matlab -batch "addpath('scripts'); disp(runTerminalDissipationStudy())"`.
+Each row records the rate test, geometric handoff diagnosis and computation
+time for one speed bound, lateral energy radius and axle stiffness scale.
+
+With Python and SymPy installed, `python scripts/runParkedEgoBudgetStudy.py`
+exercises the exact hold integrator on a bounded two-label passing scenario.
+It transfers the budget at 16 ticks under one carried plan. The integrator
+also accepts verified endpoints and acceleration bounds for other smooth
+holds and returns their common area, label areas and minimum clearance bound.
+
+Run `runPcbfSearchDeadlineStudy(outputDirectory)` in MATLAB with `scripts`
+on the path to repeat the 8 m/s braking-lead comparison. The two runs
+use identical sensor seeds and distinct continuation search allowances.
+The returned table links to each raw-sensor scenario trace.
+
 ## Estimator and perception research
 
 - `nrmmEstimatorControllerAdapter` provides the estimator scenario
