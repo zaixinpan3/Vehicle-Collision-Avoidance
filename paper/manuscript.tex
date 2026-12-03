@@ -7,6 +7,7 @@
 
 \newtheorem{lemma}{Lemma}
 \newtheorem{theorem}{Theorem}
+\newtheorem{corollary}{Corollary}
 \theoremstyle{definition}
 \newtheorem{definition}{Definition}
 \newcommand{\vct}[1]{\boldsymbol{#1}}
@@ -279,6 +280,28 @@ Work on the forward rolling
 domain, with constant physical parameters along each trajectory.
 Assume admissible inputs yield unique flows and include any actuator
 state in the joint state.
+
+For speeds below $v_0>0$, put $\omega_s=v_x\tan\delta/(l_f+l_r)$,
+$P_i=\mu_iF_{z,i}$ and
+$\chi=\max(\beta_r,0)+\min(\beta_r,0)\tanh(v_x/v_b)$.
+The low-speed branch uses the same pose kinematics and the body field
+\begin{equation*}
+\begin{aligned}
+ \dot v_x &=v_y r+[\chi(P_f\cos\delta+P_r)-F_d]/m,\\
+ \tau\dot v_y &=l_r\omega_s-v_y,\qquad
+ \tau\dot r=\omega_s-r .
+\end{aligned}
+\end{equation*}
+Above $v_1>v_0$ the rolling field applies. In between, its weight
+is $s^2(3-2s)$ with $s=(v_x-v_0)/(v_1-v_0)$, and the complementary
+weight multiplies the low-speed field. Thus on the pure low-speed
+branch neutral input gives $\dot x=-x/\tau$ for $x=(v_y,r)^\top$.
+In the sampled model a nonpositive longitudinal command resets
+$(v_x,v_y,r)$ to zero at a hold end if $v_x<v_b/5$, preserving pose.
+The default values are $(v_0,v_1,v_b)=(2.5,4,0.25)$~m/s and
+$\tau=0.1$~s. The continuous terminal argument below assumes an
+admissible handoff for every compatible state. A hold containing a reset
+requires a bound up to the reset and a new bound from its post-reset state.
 
 \subsection{Target Motion Model}
 Let $\vct x_T=[\vct p_T^\top,V,\gamma,A,\kappa]^\top$, where
@@ -779,6 +802,174 @@ When the primary minimum is attained, we choose the control by
 where $\mtx W\succ0$. If $\bar{\vct u}_t$ attains the primary minimum,
 its cost in \eqref{eq:secondary} is zero.
 
+\subsubsection{Finite-horizon problem on control holds}\label{sec:holdProblem}
+Fix $N$ holds of length $h$ and $T=Nh$. The data at an update are
+the preceding command, nominal commands $\bar u_j$, design clearance,
+and $K$ labeled enclosures covering the current joint information
+set. Each label carries its initial state and parameter bounds. A finite
+box update propagates the old labeled boxes over the applied hold and
+discards a box only if its predicted output interval is disjoint from
+the measured output plus the reflected noise set. Intersect retained
+boxes with available state bounds. A retained outer box can contain
+incompatible states, which makes its subsequent tests conservative. The
+decision variables are a common $u_j=(\delta_j,\beta_{r,j})$,
+a unit dual direction $n_{kj}\in\mathbb R^2$ and a nonnegative slack
+$b_{kj}$ per label and hold, and a common slack $b_j$.
+All predicted states below are functions of the held inputs.
+From a moving target state with initial course $\gamma$, speed $V$,
+acceleration $A$ and curvature $\kappa$, set
+$s=\int_0^{mh}[V+A\tau]_+\,d\tau$. At node $m$ its displacement
+is $s\,\operatorname{sinc}(\kappa s/2)(\cos\alpha,\sin\alpha)^\top$,
+where $\alpha=\gamma+\kappa s/2$ and $\operatorname{sinc}(0)=1$
+with $\operatorname{sinc}(x)=\sin(x)/x$ elsewhere.
+An absorbed target keeps its pose.
+The target endpoint vertices in the initial axes can thus be computed
+before choosing the ego commands.
+
+Write $D_{ki\ell m}(U)$ for nominal target vertex $\ell$ minus nominal
+ego vertex $i$ at node $m$ of label $k$. Let $a_{ki\ell m}$ bound
+the norm of its error. The observer construction above gives
+$r_1+a^C_\ell+a^E_i$ for a moving label, augmented by any numerical
+flow error. An alternative is to enclose the relative vertex coordinates
+in a box and take the largest distance from the nominal difference to
+its four corners. With $M_{kj}$ a bound on relative material-point
+acceleration over the hold, impose
+\begin{equation}\label{eq:holdRows}
+\begin{aligned}
+ n_{kj}^{\top}D_{ki\ell m}(U)+b_{kj}
+ &\ge d_*+a_{ki\ell m}+M_{kj}h^2/8,\\
+ \|n_{kj}\|^2&=1,\qquad 0\le b_{kj}\le b_j .
+\end{aligned}
+\end{equation}
+The first row runs over both endpoints $m=j,j+1$ and the sixteen
+vertex pairs. The same direction witnesses the entire hold for one
+label. Across labels and holds it is free to vary. At a velocity reset
+apply the rows on each smooth piece with its own duration and the same
+hold slack. A bound using a common direction within a label can be
+conservative when its compatible poses require different directions.
+
+The following box propagation supplies one finite set of physical bounds.
+On each smooth branch write $f$ for the ego state derivative and take
+componentwise bounds $|f_i|\le d_i$ on a declared model domain.
+Starting from the label box $Z$, a substep of length $s$ has tube
+$Y=Z+[-sd,sd]$ and endpoint enclosure $Z+s[f](Y,u_j)$.
+A componentwise upper bound on $|[f]|$ evaluated on the declared
+domain supplies $d$. Here $[f]$ evaluates the branch equations by interval arithmetic,
+including the parameter intervals. Check $Y$ lies in the domain before
+using its derivative bounds. Subdivide each hold a prescribed number of
+times, intersect endpoint boxes with independently certified enclosures
+when available, and propagate the pose-preserving reset on every
+applicable branch. If its guard is ambiguous, enclose both images.
+Evaluate physical inequalities on each tube by their interval upper
+endpoints; impose command and slew limits directly, including the first
+step from the preceding command. The same tubes bound $M_{kj}$ using
+the material-point acceleration formula above. Bounds used for
+certification include rounding error.
+
+For terminal membership use the neutral continuation. For every terminal
+label box impose $\overline S\le V_+$, $\underline Q\ge q_0$,
+$\overline y\le Y_{\max}$ and an enclosing heading sector of width
+at most $\pi-\epsilon_\psi$ for a chosen $\epsilon_\psi>0$. Here $q_0>0$ is a chosen numerical interior margin,
+$Y_{\max}$ is the terminal energy-radius limit denoted by $Y$ above,
+and bars denote outward bounds. For a sideslip cone $|v_y|\le c_\beta v_x$, impose
+$\overline y\le c_\beta\underline Q$ with $\lambda\ge\ell$.
+Check the transition from $u_{N-1}$ to neutral against the same
+actuator limits and use the uniform dissipation constants of the
+terminal construction.
+Enclose the possible angles $\psi_E\pm\Gamma$ in one interval. For
+the two endpoint normals of that sector $n_-,n_+$ require, for one common sign per label,
+\begin{equation}\label{eq:holdTerminal}
+ \underline q_k(\sigma_k n_\pm)\ge d_*+\overline W_k,
+ \qquad \sigma_k^2=1 .
+\end{equation}
+Subtract the upper projection of the terminal ego box's vertices from
+the lower projection of the future target sweep to obtain
+$\underline q_k$. For example, a braking cell with
+$A_C\le-a_0<0$ can enclose the sweep by its center-position box enlarged
+by $\overline V_C^2/(2a_0)$ plus the target vertex radius. For curvature
+bounded away from zero the full-circle formula above gives a finite
+bound by interval evaluation. For a straight unbounded ray, the lower
+projection equals its initial lower projection if every course projects
+nonnegatively, and is $-\infty$ if a course projects negatively.
+An absorbed target contributes only its stationary footprint. A cell
+or direction with no finite lower certificate supplies no separating
+witness. These tests apply separately to each surviving mode.
+
+With $j=0,\ldots,N-1$, the finite problem is
+\begin{equation}\label{eq:finitePcbf}
+\begin{aligned}
+ \underset{U,n,b,\sigma}{\operatorname{lex\,min}}\quad&
+ \left(B,\ h\sum_j\|u_j-\bar u_j\|_W^2\right)\\
+ \text{subject to}\quad &B=h\sum_j b_j,\quad B\le B^{\rm cap},\\
+ &Q_k+h\sum_j b_{kj}\le L^{\rm cap},\quad k=1,\ldots,K,\\
+ &\text{hold, physical and terminal rows above.}
+\end{aligned}
+\end{equation}
+Here the hold and terminal rows include \eqref{eq:holdRows} and
+\eqref{eq:holdTerminal}. The first component ranks feasible
+plans by clearance deficit; the second resolves ties. At admission the
+caps are $+\infty$ and $Q_k=0$. After one hold, the common cap
+is $B^{\rm cap}=B_{\rm prev}-h b_0^{\rm prev}$, the paired cap
+is $L^{\rm cap}=L_{\rm prev}$ from \eqref{eq:pairedBudget}, and
+each surviving label adds $h b_{k0}^{\rm prev}$ to its history $Q_k$.
+For a general executed prefix use \eqref{eq:planbudget}. For a switch inside a hold, split that
+hold and replace each factor $h$ in its cost and budget by the corresponding piece duration.
+
+For a fixed $U$ the directions and slacks can also be eliminated exactly
+from \eqref{eq:holdRows}. On one smooth hold let $p$ index its endpoint
+vertex pairs and put $d_p=D_{ki\ell m}$,
+$c_p=a_{ki\ell m}+M_{kj}h^2/8$. The greatest certified gap is
+\begin{equation*}
+ g_{kj}^{h}=\max_{\|n\|=1}\min_p(n^\top d_p-c_p).
+\end{equation*}
+On the unit circle the lower envelope changes active row only at
+$n^\top(d_p-d_q)=c_p-c_q$. Between crossings one sinusoid is active.
+Its extrema occur at $n=\pm d_p/\|d_p\|$ when $d_p\ne0$.
+Thus evaluating the envelope at these directions, all pairwise
+crossings and one arbitrary unit direction suffices, including
+constant rows and ties (merge identical rows). This finite list
+depends on the predicted geometry. It preserves the signed gap
+through overlap. Take $b_{kj}=[d_*-g_{kj}^{h}]_+$ and
+$b_j=\max_k b_{kj}$; on a split hold take the largest piecewise
+slack. Every budget row is an upper bound, so these least slacks
+preserve feasibility and the primary optimum for the same $U$.
+Checking the two terminal signs independently for each label then
+leaves only the $2N$ control components as online decisions.
+
+For a single smooth piece per hold, the expanded problem has $2N$ common input
+components, $2KN$ direction components, $KN+N$ slacks and $K$ terminal
+signs. The $32KN$ endpoint projection rows require no search over
+continuous time or over individual members of a label. Feasibility
+certifies the represented plan given the stated enclosures. The
+resulting optimum bounds the ideal primary value from above.
+Conservative boxes, a common direction on a hold and the terminal
+interior margin can each prevent recognition of a physically feasible
+shift. Recursive use therefore requires retaining a valid shifted
+certificate or proving closure of the chosen finite representation.
+For a reproducible terminal parameter choice, take the reference bicycle
+with $m=1650$~kg, $I_z=1700$~kg\,m$^2$, $(l_f,l_r)=(1.40,1.65)$~m,
+$C_f=C_r=96000$~N/rad and $\mu_f=\mu_r=0.85$.
+With $V_+=8$~m/s and $Y_{\max}=0.25$~m/s, the smallest generalized
+eigenvalues of $(A(v),D)$ at $v=0,8$ are respectively $11.00$ and
+$10.31$~s$^{-1}$ (rounded). One may take $\lambda=9$~s$^{-1}$,
+$\ell=0.20$~s$^{-1}$, $q_0=0.01$~m/s and $\epsilon_\psi=0.01$~rad.
+For the reference road load, $F_d(v)/m=(0.40425/1650)v^2+
+0.0981\tanh(v/0.5)$ in SI units on this interval, so
+$F_d(v)/m\le0.19816v$. With parameter uncertainty these checks must
+cover each label. $V_+$ constrains the neutral terminal state only.
+
+The compact reference controller uses $h=0.05$~s, $d_*=0.10$~m,
+$|\delta|\le35^\circ$ and $W=\operatorname{diag}(\delta_{\max}^{-2},1)$
+with steering expressed in radians. Its encounter preview sets $N$.
+Its condensed search interpolates the two inputs between control knots
+and checks the sequence on the individual holds; inherited sequences
+are also evaluated on this finer grid. The reference configuration and
+scenario entry point are \texttt{collisionAvoidanceControllerConfig}
+and \texttt{runJointOutputFeedbackScenario}, respectively.
+The reported timings describe that controller with its numerical
+enclosures, including a first-order ego forecast. Timing the full
+interval enclosure above requires a separate evaluation.
+
 \subsection{The Primary Value as a Control Barrier Function}
 Write $V(\Theta_t,T)=\mathcal V_t(T)$. We use the nonnegative deficit
 convention. At fixed $T$, the trajectory-wise CBF condition requires a
@@ -860,6 +1051,19 @@ condition. Continuity in the information set or a classical
 state-gradient condition would require additional regularity.
 
 \subsubsection{Cumulative Clearance Deficit}
+\begin{corollary}[Budget of an accepted plan]\label{cor:accepted}
+Suppose a feasible plan is certified at admission $a$, the true state
+is retained under \eqref{eq:conditioning}, and changes of plan are
+locally finite and cover the encounter. At each actual switch, assume
+the remaining input and its terminal continuation are realizable and
+their certificate covers every surviving compatible trajectory.
+Accept a replacement only if it is robustly feasible and satisfies
+\eqref{eq:planbudget}. Then a feasible successor exists at each switch
+and the accumulated physical clearance deficit $C(t)$ is at most $B_a$
+throughout the encounter. If $B_a=0$, the design
+clearance holds at every time along a continuous footprint trajectory.
+\end{corollary}
+\begin{proof}
 For a feasible pair $(\vct u,\xi)$ in \eqref{eq:barrier}, write
 $B_t=\int_0^T\xi(h)\,dh$. Since $\xi\ge c_t(\cdot;\vct u)$,
 the continuation in Theorem~\ref{thm:shift} admits slack
@@ -884,7 +1088,15 @@ Along any succession of continuations satisfying \eqref{eq:planbudget} with loca
  \mathcal L(s^+)&\le\mathcal L(s^-) \quad\text{at a change time }s .
 \end{aligned}
 \end{equation}
-The first inequality follows from true-state containment and the slack constraint. The second follows from \eqref{eq:planbudget} and continuity of $C$. Since $\mathcal B\ge0$ and $C(a)=0$, $C(t)\le B_a$ throughout the encounter. The initial budget bounds the realized clearance deficit in metre-seconds.
+The first inequality follows from true-state containment and the slack constraint. The second follows from \eqref{eq:planbudget} and continuity of $C$. Since $\mathcal B\ge0$ and $C(a)=0$, $C(t)\le B_a$ throughout the encounter. The initial budget bounds the realized clearance deficit in metre-seconds. If $B_a=0$, a strict shortfall at any time would persist over an interval by continuity and give $C>0$.
+\end{proof}
+For an accepted plan, the ideal value in \eqref{eq:barrier} is at most
+$D_t(\vct u)$, which in turn is at most $B_t$. Corollary~\ref{cor:accepted}
+requires feasibility and the suffix cap even when optimization stops
+early. To use the old plan after a missed deadline, its certificate
+must cover the input actually applied through the switch and the
+remaining suffix and handoff from that time. A fresh, wider observer
+enclosure alone does not establish that coverage.
 
 For a finite cover of the admission prior, keep the label of each surviving subset through conditioning. If $I$ is the current label set, let $\xi_k(h)$ bound the deficit of label $k$ under the common plan, and let $Q_k$ accumulate its executed slack from zero at admission. The common slack is $\max_{k\in I}\xi_k(h)$. After a prefix of length $\Delta$, let $J\subseteq I$ comprise the surviving labels. Each $j\in J$ inherits $Q'_j=Q_j+\int_0^\Delta\xi_j(h)\,dh$. By \eqref{eq:conditioning} the same suffix admits the restricted common slack, and the terminal extension admits zero. Hence a replacement plan can be required to satisfy
 \begin{equation*}

@@ -12,6 +12,8 @@ $$
 $$
 Here $f^\vartheta$ is the nonlinear tire-force field with fixed physical parameters $\vartheta$. Admissible inputs respect the actuator constraints and yield unique trajectories in the physical domain. Any actuator state enters the joint state.
 
+Under the neutral terminal input let $x=(v_y,r)^\top$. Below $v_0>0$ the extension uses $\dot x=-x/\tau$, and above $v_1>v_0$ it uses the rolling field. Between these speeds the rolling weight is $s^2(3-2s)$ with $s=(v_x-v_0)/(v_1-v_0)$ and the relaxation weight is its complement. Both branches give $\dot v_x=v_y r-F_d(v_x)/m$ and use the same pose kinematics. If the model admits a hold-end transition to rest, its reset preserves pose and zeros body velocity and yaw rate. A terminal handoff requires admissibility on every compatible branch, including the reset and the subsequent coast.
+
 Let $p_T,V,\gamma,A,\kappa$ denote target position, speed, course, tangential acceleration and curvature. For known rear reference distance $l_T$ and constant sideslip $|\beta|<\pi/2$, $\kappa=\sin\beta/l_T$ and body heading is $\psi_T=\gamma-\beta$. The moving target obeys
 $$
  \dot p_T=V e(\gamma),\qquad \dot V=A,\qquad \dot\gamma=\kappa V,\qquad
@@ -242,6 +244,9 @@ $$
 $$
 Thus $\min(H_a,H_b)-M_2(b-a)^2/8$ bounds clearance on the whole interval. This argument permits jumps in acceleration with continuous velocity. Across a velocity reset separate interval bounds are required.
 
+For a held input and direction-independent endpoint error radii, collect the projected rows of one label as $n^\top d_p-c_p$, where $c_p$ includes the endpoint radius and chord reserve. The best common signed lower bound on that hold is $\max_{\|n\|=1}\min_p(n^\top d_p-c_p)$. In the plane, the lower envelope on the unit circle has active-row changes only at pairwise equalities. On an arc with one active row its extremum is at an endpoint or at $\pm d_p/\|d_p\|$ for nonzero $d_p$. Identical rows may be merged. One arbitrary direction also covers the all-constant case. This gives the exact value of the stated common-direction certificate, including a negative value, for the given enclosures. It does not assert equality to the infimum of the individual signed clearances over the original information set. The least nonnegative stage slack is the positive part of the design clearance minus this bound.
+
+
 For design clearance $d_*>0$, choose the realizable constant terminal input $u_f=(0,b_f)$, $|b_f|<1$. Let $\mathcal A_f$ contain states admitting the handoff to $u_f$ and an admissible forward flow under it. With $g(z)$ denoting (5) at the relative pose of $z$, define
 $$
  K_f=\{z\in\mathcal A_f:\ g(\Phi_h^{u_f}(z))\ge d_*\quad\forall h\ge0\}. \tag{7}
@@ -369,6 +374,8 @@ $$
 \end{aligned}\tag{11}
 $$
 The first inequality follows from true-state containment and the slack constraint. The second follows from (10) and continuity of $C$. Since $\mathcal B\ge0$ and $C(a)=0$, $C(t)\le B_a$ throughout the encounter. The initial budget bounds the realized clearance deficit in metre-seconds.
+
+For every accepted feasible pair, $V(\Theta_t,T)\le D_t(u)\le B_t$. The budget corollary applies at the actual switch time, including any prefix executed while computing a replacement. Availability of a backup requires an admissible, representable suffix and terminal continuation whose certificate still covers every surviving compatible trajectory. Under those hypotheses a feasible successor exists even if the new optimization terminates early. If $B_a=0$, continuity of the footprints gives $g(z(t))\ge d_*$ throughout the encounter, since any strict shortfall would contribute positive integral on an interval.
 
 **Conditioning a common budget on surviving admission labels.** Index a finite cover of the admission prior by persistent labels $k$. A label denotes the physical hypotheses it contains. Each observation restricts those hypotheses along the applied input history. Discard a label only when its compatible subset is empty. Let $I$ be the labels currently retained, and let $\xi_k(h)\ge 0$ upper-bound the clearance deficit of every trajectory in label $k$ under the accepted common plan. Write $Q_k$ for the accumulated upper bound on that label's executed deficit, initially zero. The common future budget is $B=\int_0^T\max_{k\in I}\xi_k(h)\,dh$. Using a common future slack preserves the order of maximization and integration in (8).
 
