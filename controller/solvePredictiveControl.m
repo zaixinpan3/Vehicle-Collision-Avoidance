@@ -1433,7 +1433,11 @@ function [result,info] = localCondensedSolve(request,cfg,hypotheses,conditioning
                             ipoptSeconds=ipoptSeconds+seconds;solverStatus=string(stats.return_status);
                             if ~preparing && all(isfinite(trial),'all')
                                 trial=localCompactRateLimit(trial,previous,ones(1,count),cfg);
-                                validatePlan(trial,[]);
+                                incumbentLoss=bestLoss;
+                                selected=validatePlan(trial,[]);
+                                if selected && sameEncounter && isfinite(incumbentLoss) && bestLoss<incumbentLoss
+                                    refineClearance(trial,guideInputs,e.stage);
+                                end
                             end
                         end
                     end
@@ -1643,6 +1647,10 @@ function [result,info] = localCondensedSolve(request,cfg,hypotheses,conditioning
     % Conditioning can recenter the numerical enclosures. Adopt a tighter
     % cap only with a feasible witness from the current validator.
     if bestLoss<=conditionedCap+slackRoundoff,priorCap=min(priorCap,conditionedCap);end
+    if retained && ~isequal(best,inherited)
+        retained=false;
+        inheritedReusedHolds(:)=0;
+    end
     solveSeconds=toc(solveClock);
     retainedTrajectories=cell(1,numel(hypotheses));
     for s=1:numel(hypotheses)
@@ -1749,6 +1757,34 @@ function [result,info] = localCondensedSolve(request,cfg,hypotheses,conditioning
     traces=localPublishObserverMotion(traces,verifiedMembers);
     prediction=struct('metadata',info,'scenarios',{traces},'memory',zeros(0,1),'information',hypotheses);
     result=struct('command',command,'inputs',best,'prediction',prediction,'state',state);
+
+    function refineClearance(inputs,previousInputs,previousStages)
+        % Continue a successful IPOPT correction along its existing direction.
+        % Use the largest zero crossing predicted by the deficient holds.
+        % Reflect across it, at most one previous step. The second secant
+        % uses the change measured by the fine nonlinear replay.
+        for step=1:2
+            if bestLoss<=lossFloor+slackRoundoff || toc(timer)+replaySeconds>=deadline,return;end
+            active=bestSlacks>0;
+            decrease=previousStages(active)-bestSlacks(active);
+            if any(~isfinite(decrease) | decrease<=0),return;end
+            increment=min(1,2*max(bestSlacks(active)./decrease));
+            candidateInputs=localCompactRateLimit(inputs+increment*(inputs-previousInputs),previous,ones(1,count),cfg);
+            if isequal(candidateInputs,inputs),return;end
+            previousStages=bestSlacks;
+            previousInputs=inputs;
+            inputs=candidateInputs;
+            try
+                if ~validatePlan(inputs,[],@checkClock),return;end
+            catch exception
+                if ~any(strcmp(exception.identifier,{'collisionAvoidanceController:invalidTireOperatingPoint', ...
+                        'collisionAvoidanceController:nonlinearDomain','collisionAvoidanceController:condensedDeadline'}))
+                    rethrow(exception);
+                end
+                return
+            end
+        end
+    end
 
     function recheckWitness(inputs,isInherited)
         if isInherited,checkedInheritedWitness=true;end

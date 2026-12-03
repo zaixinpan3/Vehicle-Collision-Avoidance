@@ -734,6 +734,27 @@ classdef compactPredictiveControlTest < matlab.unittest.TestCase
             testCase.verifyTrue(all([active.deficitDescentMet] & [active.terminalSetEnforced]));
             testCase.verifyFalse(data.nodeCollisionDetected || data.sampledCollisionDetected);
         end
+        function aHeadOnCorrectionRecoversTheDesignClearance(testCase)
+            folder=testCase.applyFixture(matlab.unittest.fixtures.TemporaryFolderFixture());
+            cfg=collisionAvoidanceControllerConfig();
+            cfg.target.observerDomain=collisionThreatContract(strings(1,0),[8,15,20], ...
+                WindowSeconds=20,ControllerConfiguration=cfg);
+            run=runJointOutputFeedbackScenario(Scenarios="headOn",Speeds=8,Frames=6, ...
+                RandomSeed=20261107,ControllerConfiguration=cfg,OutputDirectory=string(folder.Folder));
+            testCase.assertEqual(run.results.outcome,"completed");
+            data=jsondecode(fileread(run.results.source));
+            frames=[data.trace.metadata];
+            active=frames([frames.collisionTargetActive]);
+            testCase.assertNotEmpty(active);
+            testCase.verifyFalse(data.sampledCollisionDetected || data.nodeCollisionDetected);
+            testCase.verifyTrue(all([active.deficitDescentMet] & [active.terminalSetEnforced]));
+            testCase.verifyLessThanOrEqual(max([active.terminalValue]),cfg.outputFeedback.nlpTolerance);
+            testCase.verifyEqual(active(end).pcbfValue,0);
+            for k=2:numel(active)
+                testCase.verifyLessThanOrEqual(active(k).labelTotalDeficitMeterSeconds, ...
+                    active(k).inheritedLabelTotalMeterSeconds+1e-10);
+            end
+        end
         function aStalledLeadAvoidanceSearchRetainsAFeasibleContinuation(testCase)
             folder=testCase.applyFixture(matlab.unittest.fixtures.TemporaryFolderFixture());
             cfg=collisionAvoidanceControllerConfig();
