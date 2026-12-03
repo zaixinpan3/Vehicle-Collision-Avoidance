@@ -79,6 +79,7 @@ function [result,diagnostics,problem] = solvePredictiveControl(interface,request
             kernel=localCompactKernel(cfg,holds,~isempty(hypotheses(1).target),cfg.outputFeedback.validationSubsteps);
             model=localPerformanceModel(cfg,hypotheses,request.input,holds,lane,nominal,kernel);
             model=localAddControlMap(model);
+            model.labelBudgetRows=true(1,numel(hypotheses));
             [~,rollouts]=localCondensedOracle(controls(:),model,false);
             result=localCondensedOracle(controls(:),model,true,rollouts);
         case {"step","prepareStep"}
@@ -945,10 +946,23 @@ function [members,compatible]=localAdvanceJointPrediction(previous,indices,fresh
     count=sum(kernel.holds);domain=cfg.target.observerDomain;
     for j=1:numel(members)
         m=members(j);tail=m.terminalForecast;
-        if isempty(m.cover) || isempty(fresh(j).cover) || fresh(j).acquiredAt~=m.acquiredAt || ...
-                ~isequal(m.parameters,fresh(j).parameters) || ~isequal(m.sensorBias,fresh(j).sensorBias)
+        if ~isequal(m.parameters,fresh(j).parameters) || ~isequal(m.sensorBias,fresh(j).sensorBias)
             return
         end
+        if isempty(m.cover)
+            % A deterministic admission member stays a point under the
+            % executed input. Check its entire sensor block before using it.
+            if ~localPointAdmission(m) || ~isempty(fresh(j).observerMotion),return;end
+            try
+                point=localOfCondition(m,block,cfg,false);
+            catch exception
+                if strcmp(exception.identifier,'collisionAvoidanceController:emptyJointInformation'),return;end
+                rethrow(exception);
+            end
+            members(j)=localCompactPlanningMembers(point,cfg,count);
+            continue
+        end
+        if isempty(fresh(j).cover) || fresh(j).acquiredAt~=m.acquiredAt,return;end
         % Propagate the old ego root and its *same* generator columns through
         % the command actually applied. Retain only the successor root.
         [~,x]=localCompactHeldFlow(kernel,m.ego,input,m.parameters,[]);
@@ -1037,6 +1051,12 @@ function [members,compatible]=localAdvanceJointPrediction(previous,indices,fresh
         members(j)=m;
     end
     compatible=true;
+end
+
+function point=localPointAdmission(member)
+    point=~isempty(member.target) && isempty(member.observerMotion) && ...
+        isfield(member,'egoError') && ~isempty(member.egoError) && all(member.egoError==0) && ...
+        isempty(member.egoTube) && isequal(member.rootHalfSize,member.target(8:9));
 end
 
 function range=localRangeBoxes(pose,centers)
@@ -1167,6 +1187,8 @@ function [result,info] = localCondensedSolve(request,cfg,hypotheses,conditioning
         end
     end
     labelBudget=struct('spent',spent,'limit',inheritedLabelTotal+h*slackRoundoff);
+    labelCaps=max(0,(inheritedLabelTotal-spent)/h);
+    pairedRows=[];
     lossFloor=0;
     if ~isempty(item.target)
         roots=[hypotheses.ego];targets=[hypotheses.target];targets(8:9,:)=[hypotheses.rootHalfSize];
@@ -1274,10 +1296,7 @@ function [result,info] = localCondensedSolve(request,cfg,hypotheses,conditioning
     if isempty(best) && sameEncounter && ~isempty(item.target) && isfield(prior,'jointPrediction') && ~jointTried
         tryPreviousCoordinates();
     end
-    if isempty(best) && ~isempty(item.target) && lossFloor>priorCap+slackRoundoff
-        error('collisionAvoidanceController:compactNoFeasiblePlan', ...
-            'Current node clearance %.9g m requires deficit %.9g m with remaining budget %.9g m.',rootGap,lossFloor,priorCap);
-    end
+    % A tighter joint witness can improve the clearance at the same root.
     if bestLoss>lossFloor+slackRoundoff
         if isempty(item.target),initializationSource="nominalCruiseRollout";
         else,initializationSource="singleVelocityObstacleRollout";end
@@ -1319,7 +1338,9 @@ function [result,info] = localCondensedSolve(request,cfg,hypotheses,conditioning
                 steerScale=atan2(cfg.vehicle.wheelbase*lateralGrip,speedSquared);
                 controlScale(1:2:end)=min(cfg.outputFeedback.steeringMaximum,steerScale);
                 physicalScale=controlScale;
-                seekZero=~isempty(item.target);
+                % If a label has less remaining allowance than the common
+                % cap, start with the primary constrained problem directly.
+                seekZero=~isempty(item.target) && ~any(labelCaps<priorCap-slackRoundoff);
                 e=evaluate(start,false);
                 initialPeakDeficit=max(0,max(e.stage));
                 initialDeficit=sum(max(0,e.stage));initialTerminal=max(e.terminal);
@@ -1557,8 +1578,8 @@ function [result,info] = localCondensedSolve(request,cfg,hypotheses,conditioning
         end
     end
     if ~usedPriorJoint,verifiedMembers=hypotheses;end
-    % At a primary minimizer, the CLF tracking cost is quadratic along
-    % the segment from the incumbent to the nominal command forecast.
+    % Tracking cost is quadratic along the segment to the nominal command.
+    % An improvement must preserve or lower the incumbent's primary loss.
     % Warm-start the segment length from the previous feasibility test.
     fraction=1;
     if sameEncounter && isfield(prior,'trackingFraction')
@@ -1568,7 +1589,7 @@ function [result,info] = localCondensedSolve(request,cfg,hypotheses,conditioning
     % feasibility, submit that plan. The next update can refine tracking.
     recoveredContinuation=sameEncounter && ((restoration && gradientCalls>0) || ...
         initializationSource=="recheckedSeparationWitness");
-    if bestLoss==0 && ~nominalOptimal && ~isempty(item.target) && ~recoveredContinuation && ~preparing && toc(timer)+replaySeconds<min(h,deadline)
+    if bestLoss<=lossFloor+slackRoundoff && ~nominalOptimal && ~isempty(item.target) && ~recoveredContinuation && ~preparing && toc(timer)+replaySeconds<min(h,deadline)
         try
             improveCruise();
         catch exception
@@ -1636,7 +1657,7 @@ function [result,info] = localCondensedSolve(request,cfg,hypotheses,conditioning
     end
     % Keep one sufficient prediction state, with no raw measurement history.
     % The observer remains in its own current gauge, including after a recheck.
-    if all(arrayfun(@(m)~isempty(m.cover),verifiedMembers))
+    if all(arrayfun(@(m)~isempty(m.cover) || localPointAdmission(m),verifiedMembers))
         state.jointPrediction=verifiedMembers;
     end
     info=struct('solver',"casadiIpoptCompactPcbf",'ipoptStatus',solverStatus,'ipoptSeconds',ipoptSeconds,'nlpStatus',"feasible", ...
@@ -1669,7 +1690,7 @@ function [result,info] = localCondensedSolve(request,cfg,hypotheses,conditioning
         'collisionCheckPeriodSeconds',h,'collisionNodeCount',count+1, ...
         'wholeHoldReserveScope',"materialPointChordRemainder", ...
         'predictionModel',"condensedSharedInputNonlinearRollout",'previousInputUsedForMeasurements',previous, ...
-        'optimizationReturned',true,'pcbfValue',bestLoss,'primaryOptimumComputed',bestLoss<=lossFloor+slackRoundoff, ...
+        'optimizationReturned',true,'pcbfValue',bestLoss,'primaryOptimumComputed',bestLoss==0, ...
         'shiftContained',contained,'inheritedDeficitCap',priorCap,'deficitDescentMet',bestLoss<=priorCap+slackRoundoff, ...
         'interventionCostChange',preferenceChange, ...
         'performanceAcceptedSteps',preferenceSteps, ...
@@ -1776,11 +1797,12 @@ function [result,info] = localCondensedSolve(request,cfg,hypotheses,conditioning
             if toc(timer)+replaySeconds>=min(h,deadline),return;end
             trial=best+step.*difference;
             replayStart=tic;
-            [ok,checked,mx,~,sl]=localCompactValidate(trial,verifiedMembers,previous,kernel,cfg,true,[],@checkClock,0,coastProof,labelBudget);
+            [ok,checked,mx,~,sl]=localCompactValidate(trial,verifiedMembers,previous,kernel,cfg,true,[],@checkClock,bestLoss,coastProof,labelBudget);
             validationSeconds=validationSeconds+toc(replayStart);
-            if ok && all(sl==0)
-                nominalOptimal=all(step==1);
-                best=trial;traces=checked;violation=mx;bestSlacks=sl;retained=false;
+            loss=sum(sl);
+            if ok && loss<=bestLoss
+                nominalOptimal=loss==0 && all(step==1);
+                best=trial;traces=checked;violation=mx;bestSlacks=sl;bestLoss=loss;retained=false;
                 preferenceSteps=preferenceSteps+1;
                 preferenceChange=preferenceChange-h/2*sum(step.*(2-step).*(scale.*difference).^2,'all');
                 initializationSource="interpolatedCruiseWithCertifiedContinuation";
@@ -1827,14 +1849,29 @@ function [result,info] = localCondensedSolve(request,cfg,hypotheses,conditioning
             newCallback=@casadiFunctionCallback;
         end
         residualCount=2*count+numel(model.hypotheses);
-        if seekZero,outputCount=1;else,outputCount=residualCount;end
+        commonCap=priorCap;
+        pairedRows=[];
+        if ~seekZero && isfinite(inheritedLabelTotal) && commonCap>0
+            % Q_k + h sum_i xi_ki <= L. The common sum already bounds
+            % every label sum. Include only tighter rows in the primary NLP.
+            if numel(labelCaps)==1
+                commonCap=min(commonCap,labelCaps);
+            else
+                pairedRows=find(labelCaps<commonCap);
+                if ~isempty(pairedRows)
+                    model.labelBudgetRows=labelCaps<commonCap;
+                    cacheU=[];
+                end
+            end
+        end
+        if seekZero,outputCount=1;else,outputCount=residualCount+numel(pairedRows);end
         % In a clearance-only restoration, equilibrate each actuator knot
         % by the diagonal of the regularized local least-squares model of
         % the pseudo-Huber merit. A unit scaled step then accounts for its
         % effect on every violated clearance. All bounds use the same map.
         controlScale=physicalScale;
         meritTransition=0;
-        if seekZero || priorCap==0
+        if seekZero || commonCap==0
             seed=evaluate(start,false);
             terminalRow=seed.terminal>tolerance;
             violated=seed.stage>0;
@@ -1919,14 +1956,17 @@ function [result,info] = localCondensedSolve(request,cfg,hypotheses,conditioning
         else
             stage=value(1:count);
             objective=sum(fmax(stage,0));
-            hard=[value(count+1:end);constraints];
-            if priorCap==0
+            hard=[value(count+1:residualCount);constraints];
+            if ~isempty(pairedRows)
+                hard=[hard;value(residualCount+1:end)-labelCaps(pairedRows).'];
+            end
+            if commonCap==0
                 constraints=[stage;hard];
                 % The primary value is fixed at zero on the feasible set.
                 objective=sumsqr(v-start./controlScale)/nu;
             else
                 constraints=hard;
-                if isfinite(priorCap),constraints=[constraints;objective-priorCap];end
+                if isfinite(commonCap),constraints=[constraints;objective-commonCap];end
             end
         end
         ng=size(constraints,1);constraintCount=ng;
@@ -2035,6 +2075,7 @@ function [result,info] = localCondensedSolve(request,cfg,hypotheses,conditioning
     function output=ipoptValues(args)
         e=evaluate(full(args{1}).*controlScale,false);
         output=[e.stage;e.forward;e.terminal];
+        if ~isempty(pairedRows),output=[output;e.labelLoss(pairedRows)];end
         if seekZero
             residual=max(output,0);
             output=localFeasibilityMerit(residual,meritTransition,tolerance);
@@ -2055,6 +2096,7 @@ function [result,info] = localCondensedSolve(request,cfg,hypotheses,conditioning
         end
         e=evaluate(u,true);
         gradients=[e.stageGradient,e.forwardGradient,e.terminalGradient];
+        if ~isempty(pairedRows),gradients=[gradients,e.labelLossGradient(:,pairedRows)];end
         if seekZero
             [~,weights]=localFeasibilityMerit(residual,meritTransition,tolerance);
             gradients=gradients*weights;
@@ -2528,6 +2570,11 @@ function [e,rollouts]=localCondensedOracle(u,model,derivatives,rollouts,checkBud
     shape=[cfg.vehicle.length/2;cfg.vehicle.width/2;cfg.vehicle.rectangleOffset];
     e=struct('stage',-Inf(N,1),'forward',-Inf(N,1),'terminal',zeros(numel(model.hypotheses),1), ...
         'cost',0,'derivatives',derivatives);
+    labelRows=isfield(model,'labelBudgetRows');
+    if labelRows
+        e.labelLoss=zeros(numel(model.hypotheses),1);
+        if derivatives,e.labelLossGradient=zeros(nu,numel(model.hypotheses));end
+    end
     if derivatives
         e.stageGradient=zeros(nu,N);e.forwardGradient=zeros(nu,N);
         e.terminalGradient=zeros(nu,numel(model.hypotheses));
@@ -2623,6 +2670,10 @@ function [e,rollouts]=localCondensedOracle(u,model,derivatives,rollouts,checkBud
             rates=[cfg.outputFeedback.steeringRateMaximum;cfg.model.brakingRatioRateMaximum];
             [slew,channel]=max(abs(inputs(:,end)-trim)-h*rates);
         end
+        if labelRows && model.labelBudgetRows(s)
+            positiveStages=find(localStage(1:N)>0);
+            e.labelLoss(s)=sum(localStage(positiveStages));
+        end
         if ~derivatives
             e.stage=max(e.stage,localStage(1:N).');e.forward=max(e.forward,forward(1:N).');
             e.terminal(s)=max([terminal,slew,localStage(N+1:end),forward(N+1:end)]);
@@ -2660,6 +2711,9 @@ function [e,rollouts]=localCondensedOracle(u,model,derivatives,rollouts,checkBud
         for j=1:size(swept,2)
             k=swept(1,j);
             if stageNeeded(k),stageGradient(:,k)=localSweepGradient(swept,j,nodes,SE,item,(k-1)*h);end
+        end
+        if labelRows && model.labelBudgetRows(s)
+            e.labelLossGradient(:,s)=sum(stageGradient(:,positiveStages),2);
         end
         updateStage=localStage(1:N).'>e.stage;
         e.stage(updateStage)=localStage(updateStage);

@@ -10,6 +10,8 @@ classdef compactPredictiveControlTest < matlab.unittest.TestCase
     properties (TestParameter)
         rootSideGap={-.02,.05}
         pruningPosition=struct('tightCap',-4.75,'recentered',-4.5)
+        budgetObservation=struct('withReturn',struct('detected',true,'labels',2), ...
+            'withoutReturn',struct('detected',false,'labels',[1,2]))
         rectangleYaw={0,.2,pi/4,pi/2}
         refinedHolds={24,60}
         requestedSpeed={4,12}
@@ -2156,6 +2158,7 @@ classdef compactPredictiveControlTest < matlab.unittest.TestCase
             % The entire first hold includes the instantaneous root shortfall.
             testCase.verifyGreaterThanOrEqual(state.stageDeficits(1),cfg.outputFeedback.clearanceMeters-rootSideGap-1e-10);
             testCase.verifyEqual(prediction.metadata.pcbfValue,sum(state.stageDeficits));
+            testCase.verifyFalse(prediction.metadata.primaryOptimumComputed);
             [~,~,next]=collisionAvoidanceController(localNextBlock(state,cfg),[],[],cfg,state);
             testCase.verifyEqual(next.metadata.inheritedDeficitCap,sum(state.stageDeficits(2:end)));
             testCase.verifyLessThanOrEqual(next.metadata.pcbfValue,next.metadata.inheritedDeficitCap+1e-12);
@@ -2165,6 +2168,30 @@ classdef compactPredictiveControlTest < matlab.unittest.TestCase
             testCase.verifyEqual(resumed.metadata.deficitBudgetStartTime,block.time);
             testCase.verifyEqual(resumed.metadata.spentDeficitMeterSeconds,0);
             testCase.verifyEqual(resumed.metadata.inheritedDeficitCap,sum(state.stageDeficits(2:end)));
+        end
+        function labelBudgetsDifferentiateEachMembersOwnDeficit(testCase)
+            cfg=testCase.cfg;
+            item=testCase.block.initialHypotheses;item.ego=[0;0;.12;4;.1;.03];
+            item.target=[2;1.5;.23;2;0;.04;1.6;2.4;.95;0;0];
+            other=item;other.target(2)=4.5;
+            request=struct('operation',"evaluateControlSequence",'cfg',cfg, ...
+                'hypotheses',[item,other],'input',[0;0],'holds',[1,2,2], ...
+                'inputs',[.12,.1,.08;.1,.12,.1]);
+            value=solvePredictiveControl("outputFeedback",request);
+            first=request;first.hypotheses=item;
+            second=request;second.hypotheses=other;
+            a=solvePredictiveControl("outputFeedback",first);
+            b=solvePredictiveControl("outputFeedback",second);
+            testCase.verifyEqual(value.labelLoss,[sum(max(0,a.stage));sum(max(0,b.stage))],AbsTol=1e-12);
+            testCase.verifyGreaterThan(value.labelLoss(1),0);
+            testCase.verifyEqual(value.labelLoss(2),0);
+            direction=[.2,-.3,.1,.2,-.15,.4].';step=1e-5;
+            plus=request;minus=request;
+            plus.inputs=request.inputs+step*reshape(direction,2,[]);
+            minus.inputs=request.inputs-step*reshape(direction,2,[]);
+            p=solvePredictiveControl("outputFeedback",plus);
+            m=solvePredictiveControl("outputFeedback",minus);
+            testCase.verifyEqual(value.labelLossGradient.'*direction,(p.labelLoss-m.labelLoss)/(2*step),AbsTol=2e-4);
         end
         function conditioningSpendsOnlyTheSurvivingMembersDeficit(testCase,pruningPosition)
             cfg=testCase.cfg;cfg.vehicle.width=2;cfg.outputFeedback.initializationSolveSeconds=30;
@@ -2197,7 +2224,7 @@ classdef compactPredictiveControlTest < matlab.unittest.TestCase
                 testCase.verifyEqual(m.inheritedDeficitCap,commonCap);
             end
         end
-        function historyAndForecastMustFitTheSameLabelBudget(testCase,pruningPosition)
+        function historyAndForecastMustFitTheSameLabelBudget(testCase,pruningPosition,budgetObservation)
             cfg=testCase.cfg;cfg.vehicle.width=2;
             cfg.outputFeedback.initializationSolveSeconds=30;
             block=localBlock(cfg,8);stopped=block.initialHypotheses;
@@ -2211,20 +2238,12 @@ classdef compactPredictiveControlTest < matlab.unittest.TestCase
             limit=max(c.spentMeterSeconds+h*sum(c.stageMeters,1));
             testCase.verifyEqual(first.metadata.labelTotalDeficitMeterSeconds,limit);
             testCase.verifyLessThan(limit,first.metadata.totalDeficitMeterSeconds);
-            readings=localNextBlock(state,cfg,2);
-            try
-                [~,~,next,successor]=collisionAvoidanceController(readings,[],[],cfg,state);
-            catch exception
-                % A tighter enclosure or a better candidate may permit this
-                % case in future. Every returned plan must meet both caps.
-                if pruningPosition~=-4.5,rethrow(exception);end
-                testCase.verifyEqual(exception.identifier,'collisionAvoidanceController:compactNoFeasiblePlan');
-                return
-            end
+            readings=localNextBlock(state,cfg,2,budgetObservation.detected);
+            [~,~,next,successor]=collisionAvoidanceController(readings,[],[],cfg,state);
             c=successor.deficitCertificate;
-            testCase.verifyEqual(c.labelIds,2);
+            testCase.verifyEqual(c.labelIds,budgetObservation.labels);
             testCase.verifyEqual(next.metadata.inheritedLabelTotalMeterSeconds,limit);
-            testCase.verifyEqual(next.metadata.labelTotalDeficitMeterSeconds,c.spentMeterSeconds+h*sum(c.stageMeters));
+            testCase.verifyEqual(next.metadata.labelTotalDeficitMeterSeconds,max(c.spentMeterSeconds+h*sum(c.stageMeters,1)));
             testCase.verifyLessThanOrEqual(next.metadata.labelTotalDeficitMeterSeconds,limit+1e-12);
             testCase.verifyTrue(next.metadata.deficitDescentMet);
         end
@@ -2244,6 +2263,10 @@ classdef compactPredictiveControlTest < matlab.unittest.TestCase
             [~,inputs,withCache]=collisionAvoidanceController(block,[],[],cfg,state);
             [~,replayed,fresh]=collisionAvoidanceController(block,[],[],cfg,rmfield(state,'retainedTrajectories'));
             testCase.verifyGreaterThan(withCache.metadata.inheritedSlackHolds,0);
+            testCase.verifyEqual(withCache.metadata.nlpAttempts,0);
+            testCase.verifyEqual(inputs(:,1),state.fineControls(:,2));
+            testCase.verifyLessThanOrEqual(withCache.metadata.labelTotalDeficitMeterSeconds, ...
+                withCache.metadata.inheritedLabelTotalMeterSeconds+1e-12);
             testCase.verifyEqual(fresh.metadata.inheritedSlackHolds,0);
             testCase.verifyEqual(inputs,replayed);
             testCase.verifyEqual(withCache.scenarios{1}.stageMeters,fresh.scenarios{1}.stageMeters);
@@ -2506,7 +2529,7 @@ function block=localBlock(cfg,speed)
         'samples',y,'initialHypotheses',item);
 end
 
-function block=localNextBlock(state,cfg,memberIndex)
+function block=localNextBlock(state,cfg,memberIndex,radarAvailable)
     if nargin<3,memberIndex=1;end
     item=state.hypotheses(memberIndex);input=state.appliedInput;samples=struct([]);
     count=round(cfg.controller.sampleTime/cfg.outputFeedback.sensorPeriod);
@@ -2515,6 +2538,10 @@ function block=localNextBlock(state,cfg,memberIndex)
             'hypothesis',item,'input',input,'duration',cfg.outputFeedback.sensorPeriod,'endOfHold',j==count));
         y=solvePredictiveControl('outputFeedback',struct('operation',"sensor",'cfg',cfg, ...
             'hypothesis',item,'input',input,'time',state.time+j*cfg.outputFeedback.sensorPeriod));
+        if nargin>=4 && ~radarAvailable
+            y.radarAvailable=false;y.relativePosition=[];
+            if isfield(y,'relativeHeading'),y.relativeHeading=NaN;end
+        end
         if isempty(samples),samples=y;else,samples(end+1)=y;end %#ok<AGROW>
     end
     block=struct('kind',"jointSensorBlock-v1",'time',state.time+cfg.controller.sampleTime, ...
