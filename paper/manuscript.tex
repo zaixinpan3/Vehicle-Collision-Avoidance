@@ -884,6 +884,12 @@ Along any succession of continuations satisfying \eqref{eq:planbudget} with loca
 \end{equation}
 The first inequality follows from true-state containment and the slack constraint. The second follows from \eqref{eq:planbudget} and continuity of $C$. Since $\mathcal B\ge0$ and $C(a)=0$, $C(t)\le B_a$ throughout the encounter. The initial budget bounds the realized clearance deficit in metre-seconds.
 
+For a finite cover of the admission prior, keep the label of each surviving subset through conditioning. If $I$ is the current label set, let $\xi_k(h)$ bound the deficit of label $k$ under the common plan, and let $Q_k$ accumulate its executed slack from zero at admission. The common slack is $\max_{k\in I}\xi_k(h)$. After a prefix of length $\Delta$, let $J\subseteq I$ comprise the surviving labels. Each $j\in J$ inherits $Q'_j=Q_j+\int_0^\Delta\xi_j(h)\,dh$. By \eqref{eq:conditioning} the same suffix admits the restricted common slack, and the terminal extension admits zero. Hence a replacement plan can be required to satisfy
+\begin{equation*}
+ B'\le\int_\Delta^T\max_{j\in J}\xi_j(h)\,dh .
+\end{equation*}
+Adding the bound on $\max_{j\in J} Q'_j$ gives $\max_{j\in J}Q'_j+B'\le\max_{k\in I}Q_k+B$, where $B=\int_0^T\max_{k\in I}\xi_k(h)\,dh$. The same nonincrease follows using the original cap in \eqref{eq:planbudget} if only that cap can be validated. The retained true label bounds the realized cumulative deficit. This conditioning tightens the inherited cap while preserving the common primary objective in \eqref{eq:barrier}.
+
 \section{Results}\label{sec:results}
 
 \section{Discussion}\label{sec:discussion}

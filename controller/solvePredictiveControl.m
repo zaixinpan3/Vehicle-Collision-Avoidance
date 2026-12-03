@@ -1141,8 +1141,28 @@ function [result,info] = localCondensedSolve(request,cfg,hypotheses,conditioning
     contained=inherit && ~firstEncounter && cfg.outputFeedback.clearanceMeters==prior.configuration.outputFeedback.clearanceMeters ...
         && localCompactShiftContained(prior,hypotheses,conditioning.retainedIndices,h);
     sameEncounter=inherit && ~firstEncounter && cfg.outputFeedback.clearanceMeters==prior.configuration.outputFeedback.clearanceMeters;
+    % Each column follows one persistent physical member through conditioning.
+    % Keep the original common-slack objective, including after pruning.
+    labelIds=1:numel(hypotheses);
+    spent=zeros(1,numel(hypotheses));
+    % Start accounting here on admission, a changed clearance, or a legacy
+    % continuation without label history. Its common suffix cap still applies
+    % if the clearance is unchanged.
+    budgetStart=request.block.time;
+    conditionedCap=Inf;
     if sameEncounter
         priorCap=sum(prior.stageDeficits(2:end));
+        conditionedCap=priorCap;
+        if isfield(prior,'deficitCertificate') && ~isempty(prior.deficitCertificate)
+            certificate=prior.deficitCertificate;
+            survivors=conditioning.retainedIndices;
+            labelIds=certificate.labelIds(survivors);
+            spent=certificate.spentMeterSeconds(survivors)+h*certificate.stageMeters(1,survivors);
+            budgetStart=certificate.startTime;
+            if numel(survivors)<numel(certificate.labelIds)
+                conditionedCap=sum(max(certificate.stageMeters(2:end,survivors),[],2));
+            end
+        end
     end
     lossFloor=0;
     if ~isempty(item.target)
@@ -1160,7 +1180,7 @@ function [result,info] = localCondensedSolve(request,cfg,hypotheses,conditioning
     inheritedContact=false;fieldPending=false;fieldTried=false;
     deferredGuide=[];
     nominalOptimal=false;
-    if sameEncounter && ~isempty(item.target) && priorCap==0 && ~preparing && ...
+    if sameEncounter && ~isempty(item.target) && conditionedCap==0 && ~preparing && ...
             isfield(prior,'fullNominalFeasible') && prior.fullNominalFeasible && toc(timer)<min(h,deadline)
         % Both lexicographic objectives have lower bound zero. If the current
         % CLF plan attains both bounds, another comparison cannot improve it.
@@ -1193,9 +1213,9 @@ function [result,info] = localCondensedSolve(request,cfg,hypotheses,conditioning
                 proposal=inherited;proposal(:,1)=guide;
                 proposal=localCompactRateLimit(proposal,previous,ones(1,count),cfg);
                 if ~isequal(proposal,inherited)
-                    if priorCap==0 && ~isempty(item.target) && preferenceDelta(proposal,inherited)>=0
-                        % Both candidates need zero deficit. Check the one
-                        % with less cruise intervention first.
+                    if conditionedCap==0 && ~isempty(item.target) && preferenceDelta(proposal,inherited)>=0
+                        % Target zero deficit on the surviving labels. Compare
+                        % cruise intervention first when both can reach zero.
                         deferredGuide=proposal;
                     else
                         validatePlan(proposal,[]);
@@ -1555,6 +1575,9 @@ function [result,info] = localCondensedSolve(request,cfg,hypotheses,conditioning
             end
         end
     end
+    % Conditioning can recenter the numerical enclosures. Adopt a tighter
+    % cap only with a feasible witness from the current validator.
+    if bestLoss<=conditionedCap+slackRoundoff,priorCap=min(priorCap,conditionedCap);end
     solveSeconds=toc(solveClock);
     retainedTrajectories=cell(1,numel(hypotheses));
     for s=1:numel(hypotheses)
@@ -1581,6 +1604,12 @@ function [result,info] = localCondensedSolve(request,cfg,hypotheses,conditioning
         'reference',request.reference,'conditioning',conditioning,'terminal',traces{nominal}.terminal, ...
         'pcbfDeficit',bestLoss,'stageDeficits',bestSlacks, ...
         'retainedTrajectories',{retainedTrajectories});
+    state.deficitCertificate=[];
+    if ~isempty(item.target)
+        stageMeters=cellfun(@(trace)trace.stageMeters,traces,'UniformOutput',false);
+        state.deficitCertificate=struct('startTime',budgetStart,'labelIds',labelIds, ...
+            'spentMeterSeconds',spent,'stageMeters',[stageMeters{:}]);
+    end
     state.successorOutsideRange=false(size(verifiedMembers));
     for s=1:numel(verifiedMembers)
         m=verifiedMembers(s);trace=traces{s};
@@ -1600,6 +1629,9 @@ function [result,info] = localCondensedSolve(request,cfg,hypotheses,conditioning
         'nlpConverged',converged,'nlpIterations',iterationCount,'nlpSeconds',solveSeconds, ...
         'nlpAttempts',attempts,'nlpBuildSeconds',buildSeconds,'nlpCacheHit',cacheHit, ...
         'nlpVariables',nu,'nlpConstraints',constraintCount, ...
+        'conditionedSuffixCapMeterSeconds',h*conditionedCap,'deficitBudgetStartTime',budgetStart, ...
+        'spentDeficitMeterSeconds',max(spent), ...
+        'remainingDeficitMeterSeconds',h*bestLoss,'totalDeficitMeterSeconds',max(spent)+h*bestLoss, ...
         'informationUpdateSeconds',inferenceSeconds,'nonlinearValidationSeconds',validationSeconds, ...
         'inheritedReusedHolds',sum(inheritedReusedHolds), ...
         'elapsedSeconds',toc(timer),'deadlineSeconds',h,'predictionWindow',window, ...
@@ -1693,6 +1725,7 @@ function [result,info] = localCondensedSolve(request,cfg,hypotheses,conditioning
             preferenceSteps=preferenceSteps+1;preferenceChange=preferenceChange+delta;
         end
         selected=true;usedPriorJoint=false;
+        if loss<=conditionedCap+slackRoundoff,priorCap=min(priorCap,conditionedCap);end
         best=inputs;traces=checked;violation=maximum;bestLoss=loss;bestSlacks=slacks;
         if ~initial && ~preparing && loss>lossFloor+slackRoundoff
             % During online operation a feasible incumbent can be dispatched
@@ -3425,7 +3458,7 @@ function [valid,traces,violation,nodeStates,slacks] = localCompactValidate(contr
             if reuse && isfield(flow,'stateJacobians'),matrices=flow.stateJacobians;end
             [item,matrices]=localEgoForecast(item,collisionStates,inputs,kernel,matrices);
         end
-        times=(0:size(inputs,2))*h;q=[];remaining=[];
+        times=(0:size(inputs,2))*h;q=[];remaining=[];stageMeters=zeros(size(slacks));
         if ~isempty(item.target)
             if reuse && isfield(flow,'separation')
                 q=flow.targets;separation=flow.separation;stageLoss=flow.stageLoss;
@@ -3452,11 +3485,12 @@ function [valid,traces,violation,nodeStates,slacks] = localCompactValidate(contr
             if any(isnan(separation) | separation==-Inf) || any(isnan(stageLoss) | stageLoss==Inf)
                 valid=false;violation=Inf;return
             end
-            slacks=max(slacks,stageLoss.');
+            stageMeters=max(0,stageLoss.');
+            slacks=max(slacks,stageMeters);
         end
         parameters=[];if ~isempty(item.target),parameters=item.target(5:6);end
         traces{s}=struct('ego',[item.ego,states],'inputs',inputs,'denseEgo',dense,'collisionEgo',collisionStates,'collisionTimes',times, ...
-            'egoTube',item.egoTube,'stateJacobians',matrices,'targets',q,'remainingParameterCells',remaining,'targetMotionParameters',parameters,'validationSubsteps',kernel.validationSubsteps);
+            'egoTube',item.egoTube,'stateJacobians',matrices,'targets',q,'stageMeters',stageMeters,'remainingParameterCells',remaining,'targetMotionParameters',parameters,'validationSubsteps',kernel.validationSubsteps);
     end
     valid=isfinite(violation) && violation<=cfg.outputFeedback.nlpTolerance;
     % Admission callers need no terminal rollout after the driving prefix

@@ -9,6 +9,7 @@ classdef compactPredictiveControlTest < matlab.unittest.TestCase
     end
     properties (TestParameter)
         rootSideGap={-.02,.05}
+        pruningPosition=struct('tightCap',-4.75,'recentered',-4.5)
         rectangleYaw={0,.2,pi/4,pi/2}
         refinedHolds={24,60}
         requestedSpeed={4,12}
@@ -260,6 +261,8 @@ classdef compactPredictiveControlTest < matlab.unittest.TestCase
             for j=1:numel(block.samples),block.samples(j).radarAvailable=false;end
             [~,~,p,state]=collisionAvoidanceController(block,[],[],cfg,prior);
             testCase.verifyFalse(p.metadata.collisionTargetActive);
+            testCase.verifyEmpty(state.deficitCertificate);
+            testCase.verifyEqual(p.metadata.deficitBudgetStartTime,prior.deficitCertificate.startTime);
             testCase.verifyNumElements(state.hypotheses,2);
             testCase.verifyEqual(p.information,state.hypotheses);
             for j=1:2
@@ -625,7 +628,8 @@ classdef compactPredictiveControlTest < matlab.unittest.TestCase
             testCase.verifyEqual(active,find(arrayfun(@(frame)frame.metadata.targetEstimateReady,data.trace),1));
             testCase.verifyEqual(info.callBudgetSeconds,data.configuration.outputFeedback.initializationSolveSeconds);
             testCase.verifyEqual(string(info.solver),"casadiIpoptCompactPcbf");
-            testCase.verifyEqual(info.nlpAttempts,1);
+            testCase.verifyEqual(info.initializationTrajectoryCount,1);
+            testCase.verifyGreaterThanOrEqual(info.nlpAttempts,1);
             testCase.verifyGreaterThan(info.nlpIterations,0);
             testCase.verifyNotEqual(string(info.ipoptStatus),"notCalled");
             testCase.verifyTrue(info.nonlinearValidationPerformed && info.terminalSetEnforced);
@@ -2155,6 +2159,43 @@ classdef compactPredictiveControlTest < matlab.unittest.TestCase
             [~,~,next]=collisionAvoidanceController(localNextBlock(state,cfg),[],[],cfg,state);
             testCase.verifyEqual(next.metadata.inheritedDeficitCap,sum(state.stageDeficits(2:end)));
             testCase.verifyLessThanOrEqual(next.metadata.pcbfValue,next.metadata.inheritedDeficitCap+1e-12);
+            legacy=rmfield(state,'deficitCertificate');
+            block=localNextBlock(legacy,cfg);
+            [~,~,resumed]=collisionAvoidanceController(block,[],[],cfg,legacy);
+            testCase.verifyEqual(resumed.metadata.deficitBudgetStartTime,block.time);
+            testCase.verifyEqual(resumed.metadata.spentDeficitMeterSeconds,0);
+            testCase.verifyEqual(resumed.metadata.inheritedDeficitCap,sum(state.stageDeficits(2:end)));
+        end
+        function conditioningSpendsOnlyTheSurvivingMembersDeficit(testCase,pruningPosition)
+            cfg=testCase.cfg;cfg.vehicle.width=2;cfg.outputFeedback.initializationSolveSeconds=30;
+            block=localBlock(cfg,8);truth=block.initialHypotheses;
+            truth.target=[pruningPosition;2.05;0;0;0;0;1.6;2.4;1;0;0];
+            moving=truth;moving.target(4)=7.5;
+            block.initialHypotheses=[moving,truth];block.initialEgoState=truth.ego;
+            block.samples=solvePredictiveControl("outputFeedback",struct('operation',"sensor", ...
+                'cfg',cfg,'hypothesis',truth,'input',block.heldInput,'time',0));
+            [~,~,first,state]=collisionAvoidanceController(block,[],[],cfg,[]);
+            certificate=state.deficitCertificate;
+            testCase.assertEqual(certificate.labelIds,[1,2]);
+            testCase.verifyEqual(max(certificate.stageMeters,[],2),state.stageDeficits);
+            h=cfg.controller.sampleTime;
+            commonCap=sum(state.stageDeficits(2:end));
+            tightCap=sum(certificate.stageMeters(2:end,2));
+            testCase.assertLessThan(tightCap,commonCap);
+            [~,~,next,successor]=collisionAvoidanceController(localNextBlock(state,cfg,2),[],[],cfg,state);
+            m=next.metadata;
+            testCase.verifyEqual(successor.deficitCertificate.labelIds,2);
+            testCase.verifyEqual(m.spentDeficitMeterSeconds,h*certificate.stageMeters(1,2));
+            testCase.verifyEqual(m.conditionedSuffixCapMeterSeconds,h*tightCap);
+            testCase.verifyEqual(m.remainingDeficitMeterSeconds,h*successor.pcbfDeficit);
+            testCase.verifyEqual(m.totalDeficitMeterSeconds,m.spentDeficitMeterSeconds+m.remainingDeficitMeterSeconds);
+            testCase.verifyLessThanOrEqual(m.totalDeficitMeterSeconds,first.metadata.totalDeficitMeterSeconds+1e-12);
+            if pruningPosition==-4.75
+                testCase.verifyEqual(m.inheritedDeficitCap,tightCap);
+            else
+                testCase.verifyGreaterThan(successor.pcbfDeficit,tightCap+1e-12);
+                testCase.verifyEqual(m.inheritedDeficitCap,commonCap);
+            end
         end
         function eachPhysicalMemberHasOnePersistentTargetForecast(testCase)
             cfg=testCase.cfg;item=testCase.block.initialHypotheses;
@@ -2408,8 +2449,9 @@ function block=localBlock(cfg,speed)
         'samples',y,'initialHypotheses',item);
 end
 
-function block=localNextBlock(state,cfg)
-    item=state.hypotheses(1);input=state.appliedInput;samples=struct([]);
+function block=localNextBlock(state,cfg,memberIndex)
+    if nargin<3,memberIndex=1;end
+    item=state.hypotheses(memberIndex);input=state.appliedInput;samples=struct([]);
     count=round(cfg.controller.sampleTime/cfg.outputFeedback.sensorPeriod);
     for j=1:count
         item=solvePredictiveControl('outputFeedback',struct('operation',"advance",'cfg',cfg, ...

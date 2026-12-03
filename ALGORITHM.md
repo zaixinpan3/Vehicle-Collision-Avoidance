@@ -367,3 +367,11 @@ $$
 \end{aligned}\tag{11}
 $$
 The first inequality follows from true-state containment and the slack constraint. The second follows from (10) and continuity of $C$. Since $\mathcal B\ge0$ and $C(a)=0$, $C(t)\le B_a$ throughout the encounter. The initial budget bounds the realized clearance deficit in metre-seconds.
+
+**Conditioning a common budget on surviving admission labels.** Index a finite cover of the admission prior by persistent labels $k$. A label denotes the physical hypotheses it contains. Each observation restricts those hypotheses along the applied input history. Discard a label only when its compatible subset is empty. Let $I$ be the labels currently retained, and let $\xi_k(h)\ge 0$ upper-bound the clearance deficit of every trajectory in label $k$ under the accepted common plan. Write $Q_k$ for the accumulated upper bound on that label's executed deficit, initially zero. The common future budget is $B=\int_0^T\max_{k\in I}\xi_k(h)\,dh$. Using a common future slack preserves the order of maximization and integration in (8).
+
+After executing a prefix of length $\delta$, let $J\subseteq I$ be the nonempty set of surviving labels. Update $Q'_j=Q_j+\int_0^\delta\xi_j(h)\,dh$ for $j\in J$. On the identical suffix, the old bounds for these labels still apply by (4). Terminal membership and admissible continuation supply zero slack on the extension. Thus the shifted plan provides the following cap on the common future budget of a replacement plan:
+$$
+ B'\le\int_\delta^T\max_{j\in J}\xi_j(h)\,dh .
+$$
+This is an existence statement for the shifted certificate under the theorem's hypotheses. A numerical re-evaluation must either justify inheritance on its represented sets or validate the replacement within the cap. Since $\max_{j\in J}Q'_j\le\max_{k\in I}Q_k+\int_0^\delta\max_{k\in I}\xi_k(h)\,dh$, the computable upper bound $\max_{k\in I}Q_k+B$ is nonincreasing across accepted updates and bounds $C(t)$ by retention of the true label. The same inequality holds with the original common suffix cap from (10), since the past increment is bounded by the original common prefix integral. This permits use of that cap when only the looser continuation has been validated. The previous corollary applies between updates. A change of design clearance defines a new deficit functional and starts a new accounting interval.
