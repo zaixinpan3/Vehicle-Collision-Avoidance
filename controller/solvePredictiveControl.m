@@ -1189,7 +1189,7 @@ function [result,info] = localCondensedSolve(request,cfg,hypotheses,conditioning
     inherit=~initial;
     attempts=0;iterationCount=0;calls=0;reuseCount=0;restoration=false;seedCount=0;gradientCalls=0;
     solverStatus="notCalled";converged=false;ipoptSeconds=0;constraintCount=0;
-    cacheU=[];cache=[];rollouts=[];initialDeficit=NaN;initialTerminal=NaN;initialPeakDeficit=NaN;
+    cacheU=[];cache=[];rollouts=[];knotOrigin=[];scaledOrigin=[];initialDeficit=NaN;initialTerminal=NaN;initialPeakDeficit=NaN;
     preferenceSteps=0;preferenceChange=0;cruiseForecast=[];terminalArcFirst=false;
     reducedSearch=false;reducedPoint=[];reducedCalls=0;reducedAccepted=false;
     domainKnots=[];midpointReplays=0;meritTransition=0;
@@ -1471,7 +1471,11 @@ function [result,info] = localCondensedSolve(request,cfg,hypotheses,conditioning
                 % Once a certified proposal is available, use the time of
                 % the preceding proposal as the estimate for another solve.
                 % Its derivative callbacks cannot be preempted inside IPOPT.
-                timeForImprovement=isempty(best) || toc(timer)+ipoptSeconds/max(1,attempts)<deadline;
+                % The accepted nonlinear plan already separates the footprints
+                % throughout the checked nodes and satisfies both inherited caps.
+                separatedAfterSolve=~preparing && attempts>0 && ~isempty(best) && ...
+                    all(bestSlacks<cfg.outputFeedback.clearanceMeters);
+                timeForImprovement=~separatedAfterSolve && (isempty(best) || toc(timer)+ipoptSeconds/max(1,attempts)<deadline);
                 if (bestLoss>lossFloor+slackRoundoff && timeForImprovement) || (preparing && seekZero)
                     % A restoration merit can stall where the primary PCBF
                     % still has a feasible descent direction. Reserve part of
@@ -1541,7 +1545,7 @@ function [result,info] = localCondensedSolve(request,cfg,hypotheses,conditioning
             'No validated PCBF plan within the %s search (initial peak deficit %.3g m, terminal residual %.3g, best residual %.3g).', ...
             budgetPhase,initialPeakDeficit,initialTerminal,bestResidual);
     end
-    if firstEncounter && ~terminalArcFirst && bestLoss==0 && initialPeakDeficit==0 && initialTerminal>2*max(shape(1:2)) && toc(timer)<h
+    if firstEncounter && gradientCalls==0 && ~terminalArcFirst && bestLoss==0 && initialPeakDeficit==0 && initialTerminal>2*max(shape(1:2)) && toc(timer)<h
         % With a separated driving prefix, a remote terminal constraint may
         % bend the whole maneuver. Compare the lower-order IPOPT correction
         % against the incumbent using the same primary and secondary costs.
@@ -1558,7 +1562,11 @@ function [result,info] = localCondensedSolve(request,cfg,hypotheses,conditioning
             end
         end
     end
-    if firstEncounter && bestLoss==0 && initialPeakDeficit==0 && toc(timer)<deadline-validationSeconds
+    % Reserve the measured cost of another trajectory comparison before
+    % starting optional tracking work in an already feasible control period.
+    trackingLimit=min(h,deadline);
+    comparisonSeconds=max(validationSeconds,ipoptSeconds/max(1,attempts));
+    if firstEncounter && bestLoss==0 && initialPeakDeficit==0 && toc(timer)+comparisonSeconds<trackingLimit
         % A feasible maneuver can still carry lateral velocity past the
         % obstacle. Use its closest approach and minimum forward progress
         % as coordinates for a route-following correction of the same plan.
@@ -1581,7 +1589,7 @@ function [result,info] = localCondensedSolve(request,cfg,hypotheses,conditioning
                     % Its curvature supplies feedforward. Only the prescribed
                     % cruise reference needs its physical steady-turn trim.
                     trial=localCompactSeed(free,previous,ones(1,count),struct('referenceCurve',curve),cc,count,zeros(2,1));
-                    if preferenceDelta(trial)<0 && toc(timer)<deadline-validationSeconds
+                    if preferenceDelta(trial)<0 && toc(timer)+replaySeconds<trackingLimit
                         coastProof=true;
                         if validatePlan(trial,[],@checkClock)
                             initializationSource="routeCorrectionWithCertifiedContinuation";
@@ -1634,7 +1642,9 @@ function [result,info] = localCondensedSolve(request,cfg,hypotheses,conditioning
     % feasibility, submit that plan. The next update can refine tracking.
     recoveredContinuation=sameEncounter && ((restoration && gradientCalls>0) || ...
         initializationSource=="recheckedSeparationWitness");
-    if bestLoss<=lossFloor+slackRoundoff && ~nominalOptimal && ~isempty(item.target) && ~recoveredContinuation && ~preparing && toc(timer)+replaySeconds<min(h,deadline)
+    trackingSeconds=replaySeconds;
+    if firstEncounter,trackingSeconds=max(trackingSeconds,ipoptSeconds/max(1,attempts));end
+    if bestLoss<=lossFloor+slackRoundoff && ~nominalOptimal && ~isempty(item.target) && ~recoveredContinuation && ~preparing && toc(timer)+trackingSeconds<trackingLimit
         try
             improveCruise();
         catch exception
@@ -1978,6 +1988,7 @@ function [result,info] = localCondensedSolve(request,cfg,hypotheses,conditioning
                         if bestLoss<=lossFloor+slackRoundoff,return;end
                     end
                     if admissible
+                        seedRollouts=rollouts;
                         trial=evaluate(reflected,false);
                         if bestLoss<=lossFloor+slackRoundoff || (reducedSearch && ~isempty(reducedPoint)),return;end
                         % Use the new expansion point only if its original
@@ -1987,7 +1998,13 @@ function [result,info] = localCondensedSolve(request,cfg,hypotheses,conditioning
                         else
                             better=all(trial.terminal<=tolerance) && norm(max(0,trial.stage))<residual;
                         end
-                        if better && all(trial.forward<=0),start=reflected;seed=trial;end
+                        if better && all(trial.forward<=0)
+                            start=reflected;seed=trial;
+                        else
+                            % IPOPT will start at the original knots. Keep their
+                            % evaluated flow and derivatives after probing the tangent.
+                            cacheU=start;cache=seed;rollouts=seedRollouts;
+                        end
                     end
                 end
             end
@@ -2020,6 +2037,10 @@ function [result,info] = localCondensedSolve(request,cfg,hypotheses,conditioning
                 end
             end
         end
+        % The first IPOPT evaluation must map exactly to the cached seed,
+        % including when division followed by multiplication rounds a knot.
+        knotOrigin=start;
+        scaledOrigin=start./controlScale;
         oracle=newCallback('pcbf_rollout',[nu,1],[outputCount,1], ...
             @ipoptValues,@ipoptJacobian);
         oracleLifetime=onCleanup(@()oracle.release());
@@ -2081,7 +2102,7 @@ function [result,info] = localCondensedSolve(request,cfg,hypotheses,conditioning
         solverLifetime=onCleanup(@()delete(nlp));
         attempts=attempts+1;
         ipoptClock=tic;
-        answer=nlp('x0',start./controlScale,'lbx',lower./controlScale,'ubx',upper./controlScale,'lbg',-inf(ng,1),'ubg',zeros(ng,1));
+        answer=nlp('x0',scaledOrigin,'lbx',lower./controlScale,'ubx',upper./controlScale,'lbg',-inf(ng,1),'ubg',zeros(ng,1));
         ipoptSeconds=ipoptSeconds+toc(ipoptClock);
         stats=nlp.stats();solverStatus=string(stats.return_status);
         iterationCount=iterationCount+stats.iter_count;
@@ -2096,7 +2117,7 @@ function [result,info] = localCondensedSolve(request,cfg,hypotheses,conditioning
         clear solverLifetime options objective constraints hard stage value
         clear stopLifetime oracleLifetime
         if bestLoss>lossFloor+slackRoundoff && all(isfinite(point)) && toc(timer)<deadline
-            evaluate(point(1:nu).*controlScale,false);
+            evaluate(knotOrigin+(point(1:nu)-scaledOrigin).*controlScale,false);
         end
     end
 
@@ -2121,7 +2142,7 @@ function [result,info] = localCondensedSolve(request,cfg,hypotheses,conditioning
                 stop=1;return
             end
         end
-        knots=full(args{1}).*controlScale;
+        knots=knotOrigin+(full(args{1})-scaledOrigin).*controlScale;
         if ~isequal(knots,cacheU)
             domainKnots=[];
             return
@@ -2150,7 +2171,7 @@ function [result,info] = localCondensedSolve(request,cfg,hypotheses,conditioning
     end
 
     function output=ipoptValues(args)
-        e=evaluate(full(args{1}).*controlScale,false);
+        e=evaluate(knotOrigin+(full(args{1})-scaledOrigin).*controlScale,false);
         output=[e.stage;e.forward;e.terminal];
         if ~isempty(pairedRows),output=[output;e.labelLoss(pairedRows)];end
         if seekZero
@@ -2160,7 +2181,7 @@ function [result,info] = localCondensedSolve(request,cfg,hypotheses,conditioning
     end
 
     function output=ipoptJacobian(args)
-        u=full(args{1}).*controlScale;
+        u=knotOrigin+(full(args{1})-scaledOrigin).*controlScale;
         if seekZero
             e=evaluate(u,false);
             residual=max([e.stage;e.forward;e.terminal],0);
@@ -2284,7 +2305,8 @@ function [inputs,stats,seconds]=localProjectedShooting(guide,item,flow,shape,cfg
     end
     if localCorrection
         capacity=64;
-        if nargin>=6,last=min(last,capacity);end
+        % Only the optional padding may extend beyond the prepared graph.
+        if nargin>=6 || lastNearStage<=capacity,last=min(last,capacity);end
     else
         capacity=224;
     end
@@ -2683,20 +2705,26 @@ function [e,rollouts]=localCondensedOracle(u,model,derivatives,rollouts,checkBud
             domainState=flow.domainState;
             domainInput=flow.domainInput;terminal=flow.terminal;g=flow.terminalGradient;
         else
+            matrices=[];
             if ~isempty(rollouts.trajectories{s}) && isfield(rollouts.trajectories{s},'ends')
                 dense=rollouts.trajectories{s}.dense;ends=rollouts.trajectories{s}.ends;
             else
-                [dense,ends]=localCompactHeldFlow(kernel,item.ego,inputs,item.parameters,checkBudget);
+                if ~isempty(item.target) && ~isempty(item.egoTube) && any(item.egoTube.generator(4:6,:),'all') && ...
+                        ~(all(item.ego(4:6)==0) && all(inputs(2,:)<=0))
+                    [dense,ends,matrices]=localCompactHeldFlow(kernel,item.ego,inputs,item.parameters,checkBudget);
+                else
+                    [dense,ends]=localCompactHeldFlow(kernel,item.ego,inputs,item.parameters,checkBudget);
+                end
                 dense=[item.ego,dense];
             end
-            item=localEgoForecast(item,[item.ego,ends],inputs,kernel);
+            [item,matrices]=localEgoForecast(item,[item.ego,ends],inputs,kernel,matrices);
             remaining=[];
             if ~isempty(item.cover)
                 [drivingGap,drivingBoxes,remaining]=localCompactOccupied(item,[item.ego,ends],(0:N)*h,shape,cfg);
                 activeAtHandoff=remaining;
             end
             [backupDense,backupEnds,backupInputs]=localCompactCruiseRollout(kernel,ends(:,end),item,N*h,cfg,checkBudget,remaining);
-            rollouts.trajectories{s}=struct('dense',dense,'states',ends(:,cumsum(kernel.holds)), ...
+            rollouts.trajectories{s}=struct('stateJacobians',matrices,'dense',dense,'states',ends(:,cumsum(kernel.holds)), ...
                     'collisionStates',[item.ego,ends], ...
                     'backup',struct('dense',backupDense,'states',backupEnds,'inputs',backupInputs));
             item=localEgoForecast(item,[ends(:,end),backupEnds],backupInputs,kernel);
@@ -3631,6 +3659,7 @@ function [valid,traces,violation,nodeStates,slacks] = localCompactValidate(contr
         violation=max(violation,stateViolation);
         if reuse && isfield(flow,'egoTube')
             item.egoTube=flow.egoTube;
+            if isfield(flow,'stateJacobians'),matrices=flow.stateJacobians;end
         else
             if reuse && isfield(flow,'stateJacobians'),matrices=flow.stateJacobians;end
             [item,matrices]=localEgoForecast(item,collisionStates,inputs,kernel,matrices);
