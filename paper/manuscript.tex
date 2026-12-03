@@ -298,9 +298,15 @@ weight multiplies the low-speed field. Thus on the pure low-speed
 branch neutral input gives $\dot x=-x/\tau$ for $x=(v_y,r)^\top$.
 In the sampled model a nonpositive longitudinal command resets
 $(v_x,v_y,r)$ to zero at a hold end if $v_x<v_b/5$, preserving pose.
-The terminal argument assumes an
-admissible handoff for every compatible state. A hold containing a reset
-requires a bound up to the reset and a new bound from its post-reset state.
+Use a prescribed physical hold clock, included in $z$ together with the
+held command. At a clock tick apply the guard to the incoming state
+and command before latching the next input. The state at the tick is
+the post-reset state. At rest the low-speed field preserves rest for
+nonpositive longitudinal commands; a positive traction command permits
+restart subject to admissibility. Neutral terminal input preserves rest.
+Restricting a trajectory inside a hold preserves its residual time
+to the next tick. Observation updates and certificate subdivisions
+do not introduce reset events.
 
 \subsection{Target Motion Model}
 Let $\vct x_T=[\vct p_T^\top,V,\gamma,A,\kappa]^\top$, where
@@ -562,6 +568,13 @@ These inclusions compare physical states at the same absolute time.
 Containment of the truth in the ISS ellipsoid and containment of the
 updated joint set in the old forecast are distinct properties.
 The latter follows from restricting the propagated prior.
+For a persistent label, intersect its propagated enclosure with a
+sound enclosure of the measurement preimage at each observation.
+An empty intersection excludes that label. A nonempty intersection
+retains its ancestry and accumulated slack. If an outer approximation
+enlarges the intersection, an inherited certificate still refers to
+the compatible subset of its original domain. Using it on the entire
+new enclosure requires a separate inclusion.
 
 \section{Controller Design}\label{sec:control}
 \subsection{Robust Rectangle Clearance}\label{subsec:robust}
@@ -667,7 +680,14 @@ Four target and four ego projections suffice given the radii. The separate block
 \begin{equation*}
  \int_0^T[d_*-G_t(h;u)]_+\,dh\ \le\ \int_0^T\xi(h)\,dh .
 \end{equation*}
-This bound applies to a fixed input and requires an ego incremental bound valid over the forecast. Its decrease under continuation is a separate condition derived below.
+The incremental ego bound applies on each continuous branch. At a
+physical tick let $Z^-$ enclose the incoming states, $G$ be the reset
+guard, and $R_0$ the pose-preserving rest reset. An enclosure for
+the next branch must contain
+$R_0(Z^-\cap G)\cup(Z^-\setminus G)$. The next continuous error
+bound starts from that enclosure. This covers different stopping
+ticks among hypotheses under the same command. An observer error
+bound used after a jump must enclose its post-jump error.
 
 On any interval $[a,b]$ use the same unit witness $n$ at both ends in the fixed prediction axes. Suppose each projected vertex difference $f_{ij}=n^\top D_{ij}$ has absolutely continuous velocity and $|\ddot f_{ij}|\le M_2$ almost everywhere, uniformly over the compatible trajectories. Each body's material-point acceleration is bounded by $\|\ddot p\|+\|c\|(|\dot r|+r^2)$, so the sum of the two body bounds suffices. With $H_a,H_b$ endpoint lower bounds for all the projected differences and $\theta=(h-a)/(b-a)$, concavity of $f_{ij}(h)-M_2h^2/2$ gives
 \begin{equation*}
@@ -718,7 +738,9 @@ The speed region itself admits a finite invariance test. Across the neutral fiel
 \begin{equation*}
  S=v_x+\frac{cy^2}{2\lambda},\qquad Q=v_x-\frac{cy^2}{2\lambda-\ell}.
 \end{equation*}
-Substitution gives $\dot S\le0$, $\dot Q\ge-\ell Q$ and $y(h)\le y(0)e^{-\lambda h}$. Thus $S\le V_+$, $Q>0$, $y\le Y$ keep the motion in the region at every finite time. A sideslip bound $|v_y|\le k v_x$ is preserved by $y\le kQ$ if $\lambda\ge\ell$. Other actuator and physical limits must admit this continuation. If the physical model ends at a positive speed floor, the infinite continuation requires an admissible model below it.
+Substitution gives $\dot S\le0$, $\dot Q\ge-\ell Q$ and $y(h)\le y(0)e^{-\lambda h}$. Thus $S\le V_+$, $Q>0$, $y\le Y$ keep the rolling state in
+the region until any rest reset. At a reset the terminal proof uses
+the stationary ego footprint. A sideslip bound $|v_y|\le k v_x$ is preserved by $y\le kQ$ if $\lambda\ge\ell$. Other actuator and physical limits must admit this continuation. If the physical model ends at a positive speed floor, the infinite continuation requires an admissible model below it.
 
 \subsubsection{Separation without forecasting the limiting heading}
 Work with a continuous lift of $\psi_E$. Since $|r|\le y/d$, the interval
@@ -751,6 +773,15 @@ Only the two endpoint directions are needed for each common sign. Every interven
 To prove invariance, keep a sign witnessing $F(z(0))\ge0$. Each endpoint of $I(h)$ belonged to the original sector. Along that fixed direction the target's remaining projection can only shrink, and the ego advances by at most $W(0)-W(h)$. Therefore $F(z(h))\ge F(z(0))$. This proves terminal membership on the invariant speed region. Strict inequalities give interior, for instance for a braking target sufficiently far to one side of a nearly straight ego vehicle. The finite-arc extrema vary continuously there. Information sets must fit within the certified domain, and reachability from a particular encounter remains a separate feasibility condition.
 
 On a coast confined to the pure relaxation field, $\psi_E+\tau r$ is the exact limiting heading. The same projection proof then uses this single heading and the sharper allowance $\tau|v_y|+\tau(V_+\tau+a)|r|$ from direct integration. A pose-preserving transition to absorbing ego rest also preserves separation because the footprint is then fixed and any separating witness against the remaining target sweep remains valid.
+
+Write $\widehat{\mathcal K}_f(q_0)$ for the handoff states certified
+by the neutral separation test with the additional rolling margin
+$Q\ge q_0>0$. This set lies in $\mathcal K_f$. Along a straight
+neutral coast with $v_y=r=0$ and $F_d/m=\ell v_x$, one has
+$Q(s)=Q(0)e^{-\ell s}$ up to any reset. Starting at $Q(0)=q_0$
+with $\ell>0$ leaves the margin immediately. The certificate at
+handoff establishes admissible continuation in $\mathcal K_f$ for
+all later times, including any transition to rest.
 
 \subsection{Predictive Barrier Synthesis}
 \subsubsection{Minimum Safety Deficit}
@@ -803,7 +834,7 @@ its cost in \eqref{eq:secondary} is zero.
 
 \subsubsection{Finite-horizon problem on control holds}\label{sec:holdProblem}
 Partition $[0,T]$ into $N$ holds of lengths $h_j>0$. The input sequence
-$U=(u_0,\ldots,u_{N-1})$ is common to the $K$ surviving admission
+$U=(u_0,\ldots,u_{N-1})$ may change only at physical control ticks and is common to the $K$ surviving admission
 labels. For label $k$, let $D_{ki\ell m}(U)$ denote the nominal
 displacement from ego vertex $i$ to target vertex $\ell$ at node $m$,
 in the initial ego axes. Let $a_{ki\ell m}$ bound the error in this
@@ -822,6 +853,17 @@ The first inequality holds for all sixteen vertex pairs at both endpoints
 $m=j,j+1$. The common direction at the two endpoints gives the
 intersample bound derived above. At a velocity reset the bound applies
 on each smooth piece with its own duration and the same hold slack.
+
+For fixed $U,n$, the least label slack in \eqref{eq:holdRows} is
+\begin{equation*}
+ b_{kj}^{\min}=\left[\max_{i,\ell,m}
+ \big\{d_*+a_{ki\ell m}+M_{kj}h_j^2/8
+       -n_{kj}^\top D_{ki\ell m}(U)\big\}\right]_+ .
+\end{equation*}
+For a split hold take the largest bound over its pieces with their
+respective durations. The least common slack is $\max_k b_{kj}^{\min}$.
+These values satisfy every budget cap that any larger feasible slacks
+satisfy for the same input and directions.
 
 Let $P_{kj}(U)$ collect componentwise upper bounds on the physical
 constraint residuals over the hold, including actuator limits relative
@@ -842,11 +884,47 @@ minus the terminal ego support, the separation condition is
 \end{equation}
 Let $\mathcal T_k$ denote these terminal conditions together with
 admissibility of the handoff from $u_{N-1}$ to neutral.
+Equivalently, with $s\in\{-1,1\}$ define
+$r_k(s)=\min_{e\in\{-,+\}}\underline q_k(s n_{k,e})-
+\overline W_k-d_*$. Then $\max\{r_k(-1),r_k(1)\}\ge0$ eliminates
+the terminal sign exactly. A lower projection of $-\infty$ makes
+that sign unavailable. For example, a straight target moving
+indefinitely with negative projected velocity has this lower
+projection. For initial course zero and an unbounded arc with $\kappa>0$,
+the minimum longitudinal displacement is $-1/\kappa$, although the
+straight ray at $\kappa=0$ advances. Hence a label containing
+arbitrarily small positive curvatures can have lower projection
+$-\infty$ in that direction. For a label with $|\kappa|\ge\kappa_0>0$,
+the target center-position enclosure at handoff enlarged by $2/\kappa_0$
+and the target vertex radius encloses the entire footprint sweep.
+For $A\le-a_0<0$, the corresponding enlargement is
+$\overline V^2/(2a_0)$ plus that radius. Projecting either enclosure
+and subtracting an upper bound on terminal ego support gives a valid
+$\underline q_k$.
 
-For nominal cruise commands $\bar u_j$ the finite problem is
+For fixed model constants and a terminal enclosure
+$v_x\in[v^-,v^+]$, $y\le y^+$, admissible bounds are
+\begin{equation*}
+ \begin{aligned}
+ \overline S &= v^+ + c(y^+)^2/(2\lambda),\qquad
+ \overline W=Ky^+/\lambda,\\
+ \underline Q &= v^- - c(y^+)^2/(2\lambda-\ell).
+ \end{aligned}
+\end{equation*}
+Here $K$ is the terminal projection constant. For uncertain parameters
+the bounds must hold uniformly. For a state and parameter tube with
+center $z_c$ and component radii $d$, a physical residual $p(z,u_j)$
+has upper bound $p(z_c,u_j)+\sum_i L_i d_i$ if
+$|\partial_i p|\le L_i$ throughout the box on that branch. These
+bounds give the entries of $P_{kj}$; held input and slew residuals
+use the actual command pair. The sum of the two bodies' material-point acceleration bounds
+on those tubes supplies $M_{kj}$.
+
+For nominal cruise commands $\bar u_j$ the finite problem for a new
+active segment, using the sign-eliminated $\mathcal T_k$, is
 \begin{equation}\label{eq:finitePcbf}
 \begin{aligned}
- \underset{U,n,b,\sigma}{\operatorname{lex\,min}}\quad&
+ \underset{U,n,b}{\operatorname{lex\,min}}\quad&
  \left(B,\ \sum_j h_j\|u_j-\bar u_j\|_W^2\right)\\
  \text{subject to}\quad & B=\sum_j h_j b_j,\qquad B\le B^{\rm cap},\\
  &Q_k+\sum_j h_j b_{kj}\le L^{\rm cap},\\
@@ -860,9 +938,43 @@ After an executed prefix, $B^{\rm cap}$ is the remaining common
 budget in \eqref{eq:planbudget}, $Q_k$ includes the executed
 label slack, and $L^{\rm cap}$ is the preceding paired bound in
 \eqref{eq:pairedBudget}. The primary objective bounds the integrated
-clearance deficit of the common plan. Recursive feasibility requires
-the shifted suffix and terminal extension to remain representable
-with valid certificates for every surviving label.
+clearance deficit of the common plan. The unit directions remain free for each label and hold. The terminal
+maximum can be nonsmooth, and the geometry couples directions and
+states nonlinearly.
+
+\subsubsection{Restriction of a certified plan}\label{sec:certifiedTail}
+Represent an accepted plan by
+\begin{equation*}
+ \Pi_t=\big((I_j,u_j,\mathcal C_j)_{j=0}^{m-1},
+               \,u_f,\mathcal C_f\big).
+\end{equation*}
+The intervals $I_j$ partition an active prefix of length $H\le T$.
+Each $\mathcal C_j$ certifies admissibility and bounds the deficit
+by $b_{kj}$ on the labeled trajectories throughout $I_j$.
+The terminal certificate $\mathcal C_f$ covers the common handoff
+at $t+H$ and all subsequent motion under $u_f$, with zero slack.
+All certificates refer to their physical trajectories and original
+clock. On the full horizon the plan uses $u_f$ after the active
+prefix, including in the nominal tracking cost.
+
+After executing $\Delta$, delete the elapsed intervals and restrict
+any partially elapsed interval and its certificate to its remainder.
+Equation~\eqref{eq:conditioning} restricts each surviving label at
+the same absolute times. Its old bounds therefore hold on the
+remaining intervals. If $\Delta<H$, the original handoff is still at
+$t+H$; if $\Delta\ge H$, the successor consists solely of the suffix
+of $\mathcal C_f$. Lemma~\ref{lem:terminal} justifies this suffix.
+Thus the successor active duration is $(H-\Delta)_+$, and the terminal
+law fills the rest of any horizon covering it. Repeated restriction
+gives the same plan as restriction by the total elapsed time.
+
+The admissible choices at an update include this inherited plan
+alongside newly certified plans from \eqref{eq:finitePcbf}. Only a
+new handoff needs the entry margin $q_0$. An inherited terminal
+interval already has zero slack by $\mathcal C_f$, even if a fresh
+endpoint test with positive $M_{kj}h_j^2/8$ would fail at equality
+$g=d_*$. Closure under restriction belongs to this plan family.
+Feasibility of a new plan on a prescribed grid is a separate question.
 
 \subsection{The Primary Value as a Control Barrier Function}
 Write $V(\Theta_t,T)=\mathcal V_t(T)$. We use the nonnegative deficit
@@ -946,12 +1058,11 @@ state-gradient condition would require additional regularity.
 
 \subsubsection{Cumulative Clearance Deficit}
 \begin{corollary}[Budget of an accepted plan]\label{cor:accepted}
-Suppose a feasible plan is certified at admission $a$, the true state
-is retained under \eqref{eq:conditioning}, and changes of plan are
-locally finite and cover the encounter. At each actual switch, assume
-the remaining input and its terminal continuation are realizable and
-their certificate covers every surviving compatible trajectory.
-Accept a replacement only if it is robustly feasible and satisfies
+Suppose a plan of Section~\ref{sec:certifiedTail} is certified at
+admission $a$. Assume the certified input is applied until each
+switch, the true state is retained under \eqref{eq:conditioning},
+and switch times are locally finite and cover the encounter.
+Accept a replacement only with certificates of the same form satisfying
 \eqref{eq:planbudget}. Then a feasible successor exists at each switch
 and the accumulated physical clearance deficit $C(t)$ is at most $B_a$
 throughout the encounter. If $B_a=0$, the design
@@ -959,10 +1070,10 @@ clearance holds at every time along a continuous footprint trajectory.
 \end{corollary}
 \begin{proof}
 For a feasible pair $(\vct u,\xi)$ in \eqref{eq:barrier}, write
-$B_t=\int_0^T\xi(h)\,dh$. Since $\xi\ge c_t(\cdot;\vct u)$,
-the continuation in Theorem~\ref{thm:shift} admits slack
-$\xi(\Delta+h)$ on the common suffix and zero on the terminal
-extension. Hence there exists a feasible continuation satisfying
+$B_t=\int_0^T\xi(h)\,dh$. Extend $\xi$ by zero on the terminal tail. Restriction of $\Pi_t$
+retains exactly the unspent integral when the original common slack
+is retained. Conditioning may further decrease it. Thus the inherited
+plan is a feasible witness for the acceptance bound
 \begin{equation}\label{eq:planbudget}
  B_{t+\Delta}\le B_t-\int_0^\Delta\xi(h)\,dh .
 \end{equation}
@@ -987,7 +1098,11 @@ The first inequality follows from true-state containment and the slack constrain
 For an accepted plan, the ideal value in \eqref{eq:barrier} is at most
 $D_t(\vct u)$, which in turn is at most $B_t$. By Corollary~\ref{cor:accepted},
 this budget bound holds for every feasible replacement satisfying
-the suffix cap at the actual switch time.
+the suffix cap at the actual switch time. Combining the executed
+deficit bound with \eqref{eq:planbudget} gives
+\begin{equation*}
+ B_{t+\Delta}+C(t+\Delta)-C(t)\le B_t .
+\end{equation*}
 
 For a finite cover of the admission prior, keep the label of each surviving subset through conditioning. If $I$ is the current label set, let $\xi_k(h)$ bound the deficit of label $k$ under the common plan, and let $Q_k$ accumulate its executed slack from zero at admission. The common slack is $\max_{k\in I}\xi_k(h)$. After a prefix of length $\Delta$, let $J\subseteq I$ comprise the surviving labels. Each $j\in J$ inherits $Q'_j=Q_j+\int_0^\Delta\xi_j(h)\,dh$. By \eqref{eq:conditioning} the same suffix admits the restricted common slack, and the terminal extension admits zero. Hence a replacement plan can be required to satisfy
 \begin{equation*}
@@ -1005,7 +1120,8 @@ The first maximum pairs the history and forecast of one label. Within each label
 \begin{equation*}
  Q'_j+B'_{j,\mathrm{shift}}\le Q_j+B_j,\qquad j\in J.
 \end{equation*}
-Thus the shifted witness satisfies both the common suffix cap and $L'\le L_t$. For a replacement plan, check the common cap and this latter inequality separately. Retention of the true label gives $C(t)\le L_t\le L_a$ at updates. Inside a hold the same bound follows by moving the executed part of each label's integral from forecast to history. Recursive feasibility requires representability of the shifted witness, including its terminal continuation. The primary objective remains \eqref{eq:barrier}. The additional acceptance constraint can exclude an unconstrained minimizer, so its value descent theorem applies to the original minimizer under the stated hypotheses.
+Thus the shifted witness satisfies both the common suffix cap and $L'\le L_t$. For a replacement plan, check the common cap and this latter inequality separately. Retention of the true label gives $C(t)\le L_t\le L_a$ at updates. Inside a hold the same bound follows by moving the executed part of each label's integral from forecast to history. Section~\ref{sec:certifiedTail} represents the witness also when its
+active prefix is empty. The primary objective remains \eqref{eq:barrier}. The additional acceptance constraint can exclude an unconstrained minimizer, so its value descent theorem applies to the original minimizer under the stated hypotheses.
 
 \section{Results}\label{sec:results}
 

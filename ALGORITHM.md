@@ -14,6 +14,8 @@ Here $f^\vartheta$ is the nonlinear tire-force field with fixed physical paramet
 
 Under the neutral terminal input let $x=(v_y,r)^\top$. Below $v_0>0$ the extension uses $\dot x=-x/\tau$, and above $v_1>v_0$ it uses the rolling field. Between these speeds the rolling weight is $s^2(3-2s)$ with $s=(v_x-v_0)/(v_1-v_0)$ and the relaxation weight is its complement. Both branches give $\dot v_x=v_y r-F_d(v_x)/m$ and use the same pose kinematics. If the model admits a hold-end transition to rest, its reset preserves pose and zeros body velocity and yaw rate. A terminal handoff requires admissibility on every compatible branch, including the reset and the subsequent coast.
 
+For the sampled ego model augment the physical state by its hold clock and held input. At a scheduled control tick apply the rest guard using the pre-tick state and incoming input, then latch the next admissible command. Use the post-jump state at the tick. Restricting a hold preserves the time to its next physical tick. Under nonpositive longitudinal command the rest state persists; admissible positive traction permits restart. The neutral terminal law keeps the ego at rest after its reset.
+
 Let $p_T,V,\gamma,A,\kappa$ denote target position, speed, course, tangential acceleration and curvature. For known rear reference distance $l_T$ and constant sideslip $|\beta|<\pi/2$, $\kappa=\sin\beta/l_T$ and body heading is $\psi_T=\gamma-\beta$. The moving target obeys
 $$
  \dot p_T=V e(\gamma),\qquad \dot V=A,\qquad \dot\gamma=\kappa V,\qquad
@@ -158,6 +160,8 @@ $$
 $$
 The ISS bound establishes containment of the true moving target in (3). Restriction of the propagated joint set establishes (4). A pair of true-state enclosures with different centers need not be nested.
 
+For each persistent label propagate its enclosure under the applied input and intersect with an outer measurement preimage. An empty intersection excludes the label; otherwise keep its ancestry. Certificates follow the compatible trajectories inside the original domain. Extending a certificate to a newly enlarged enclosure requires separate inclusion. At a control tick with guard $G$ and rest map $R_0$, the image of a pre-tick enclosure $Z^-$ is contained in $R_0(Z^-\cap G)\cup(Z^-\setminus G)$. Use that union or an outer bound to restart continuous error propagation; the smooth-flow estimate alone does not span asynchronous guard outcomes.
+
 ## 4. Robust clearance and terminal continuation
 
 Let $B_E$ and $B_T$ be the two rectangular footprints in their respective body frames. In ego axes they occupy $B_E$ and $\rho+QB_T$. Hence they intersect exactly when $\rho\in Z(Q)=B_E\oplus(-QB_T)$. This polygon has at most eight edges. With $h_B(n)=\max_{x\in B}n^\top x$, its support is $h_{B_E}(n)+h_{B_T}(-Q^\top n)$. The signed clearance is therefore
@@ -272,7 +276,7 @@ The speed region itself admits a finite invariance test. Across the neutral fiel
 $$
  S=v_x+\frac{cy^2}{2\lambda},\qquad Q=v_x-\frac{cy^2}{2\lambda-\ell}.
 $$
-Substitution gives $\dot S\le0$, $\dot Q\ge-\ell Q$ and $y(h)\le y(0)e^{-\lambda h}$. Thus $S\le V_+$, $Q>0$, $y\le Y$ keep the motion in the region at every finite time. A sideslip bound $|v_y|\le k v_x$ is preserved by $y\le kQ$ if $\lambda\ge\ell$. Other actuator and physical limits must admit this continuation. If the physical model ends at a positive speed floor, the infinite continuation requires an admissible model below it.
+Substitution gives $\dot S\le0$, $\dot Q\ge-\ell Q$ and $y(h)\le y(0)e^{-\lambda h}$. Thus $S\le V_+$, $Q>0$, $y\le Y$ keep the rolling motion in the region up to any reset, after which the neutral footprint is stationary. A sideslip bound $|v_y|\le k v_x$ is preserved by $y\le kQ$ if $\lambda\ge\ell$. Other actuator and physical limits must admit this continuation. If the physical model ends at a positive speed floor, the infinite continuation requires an admissible model below it.
 
 **Separation without forecasting the limiting heading.** Work with a continuous lift of $\psi_E$. Since $|r|\le y/d$, the interval
 $$
@@ -302,6 +306,8 @@ Only the two endpoint directions are needed for each common sign. Every interven
 To prove invariance, keep a sign witnessing $F(z(0))\ge0$. Each endpoint of $I(h)$ belonged to the original sector. Along that fixed direction the target's remaining projection can only shrink, and the ego advances by at most $W(0)-W(h)$. Therefore $F(z(h))\ge F(z(0))$. This proves terminal membership on the invariant speed region. Strict inequalities give interior, for instance for a braking target sufficiently far to one side of a nearly straight ego vehicle. The finite-arc extrema vary continuously there. Information sets must fit within the certified domain, and reachability from a particular encounter remains a separate feasibility condition.
 
 On a coast confined to the pure relaxation field, $\psi_E+\tau r$ is the exact limiting heading. The same projection proof then uses this single heading and the sharper allowance $\tau|v_y|+\tau(V_+\tau+a)|r|$ from direct integration. A pose-preserving transition to absorbing ego rest also preserves separation because the footprint is then fixed and any separating witness against the remaining target sweep remains valid.
+
+A fresh rolling handoff may use an inner test $\widehat K_f(q_0)\subseteq K_f$ requiring a uniform entry margin $Q\ge q_0>0$. Under straight neutral coast with $F_d/m=\ell v_x$ one has $Q(s)=Q(0)e^{-\ell s}$ up to reset. The fixed margin can be lost immediately starting at $q_0$. What persists is the admissible safe tail from the certified handoff in $K_f$. The all-time sweep in its projection test must cover the entire target label: for an unbounded arc initially directed along the positive longitudinal axis, the minimum longitudinal displacement is $-1/\kappa$ for $\kappa>0$. A uniform finite lower bound may therefore fail as $\kappa\downarrow0$ despite a forward straight ray at zero curvature.
 
 ## 5. Predictive barrier
 
@@ -357,6 +363,8 @@ $$
 $$
 Indeed $c_t(h;u^\star)$ is a supremum of continuous individual clearance deficits and is lower semicontinuous in $h$. This is a trajectory-wise CBF statement. Continuity of $V$ with respect to the information set or a classical state-gradient CBF condition would require additional regularity.
 
+**Restriction of a plan with a terminal tail.** Represent a plan by $\Pi_t=(((I_j,u_j,\mathcal C_j))_{j=0}^{m-1},u_f,\mathcal C_f)$. Its active intervals have total duration $H\le T$. Each certificate covers physical admissibility and the per-label deficit over its entire interval. The terminal certificate covers the actual common handoff and safe admissible continuation for every compatible state indefinitely. Complete the plan through $T$ with this tail and zero slack. The update family contains fresh certified plans and restriction of the previously accepted plan to the surviving trajectories. After executing $\delta$, delete elapsed intervals and restrict the first remaining interval in its original clock and coordinates. By (4) the old bounds apply on each remaining domain. If $\delta<H$, the terminal handoff remains at the same absolute time; if $\delta\ge H$, only the safe suffix of the terminal law remains. The successor active duration is $(H-\delta)_+$, including zero. Restricting twice agrees with restriction by the total elapsed time. This constructs a feasible successor in this family even when a tighter fresh handoff margin or intersample test excludes the same trajectory on a new grid.
+
 **Corollary (cumulative clearance deficit).** For a feasible pair $(u,\xi)$ in (8), put $B_t=\int_0^T\xi(h)\,dh$. Since $\xi\ge c_t(\cdot;u)$, the feasible continuation in the proof admits the slack $\xi(\delta+h)$ on the common suffix and zero on the terminal extension. Thus a feasible continuation exists with
 $$
  B_{t+\delta}\le B_t-\int_0^\delta\xi(h)\,dh. \tag{10}
@@ -375,7 +383,7 @@ $$
 $$
 The first inequality follows from true-state containment and the slack constraint. The second follows from (10) and continuity of $C$. Since $\mathcal B\ge0$ and $C(a)=0$, $C(t)\le B_a$ throughout the encounter. The initial budget bounds the realized clearance deficit in metre-seconds.
 
-For every accepted feasible pair, $V(\Theta_t,T)\le D_t(u)\le B_t$. The budget corollary applies at the actual switch time, using the prefix actually applied. Availability of a backup requires an admissible, representable suffix and terminal continuation whose certificate still covers every surviving compatible trajectory. Under those hypotheses the shifted continuation is a feasible successor. If $B_a=0$, continuity of the footprints gives $g(z(t))\ge d_*$ throughout the encounter, since any strict shortfall would contribute positive integral on an interval.
+For every accepted feasible pair, $V(\Theta_t,T)\le D_t(u)\le B_t$. The budget corollary applies at the actual switch time, using the prefix actually applied. Restriction of $\Pi_t$ supplies the backup whenever the admitted certificates are sound, the physical input is executed as certified and conditioning follows (4). The cap gives $B_{t+\delta}+C(t+\delta)-C(t)\le B_t$. If $B_a=0$, continuity of the footprints gives $g(z(t))\ge d_*$ throughout the encounter, since any strict shortfall would contribute positive integral on an interval.
 
 **Conditioning a common budget on surviving admission labels.** Index a finite cover of the admission prior by persistent labels $k$. A label denotes the physical hypotheses it contains. Each observation restricts those hypotheses along the applied input history. Discard a label only when its compatible subset is empty. Let $I$ be the labels currently retained, and let $\xi_k(h)\ge 0$ upper-bound the clearance deficit of every trajectory in label $k$ under the accepted common plan. Write $Q_k$ for the accumulated upper bound on that label's executed deficit, initially zero. The common future budget is $B=\int_0^T\max_{k\in I}\xi_k(h)\,dh$. Using a common future slack preserves the order of maximization and integration in (8).
 
