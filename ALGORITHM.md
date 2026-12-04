@@ -273,16 +273,22 @@ $$
 $$
 For a held control vector $U$, suppose $\varepsilon\le L_D\|\Delta U\|$ and $p'-p\le L_p\|\Delta U\|$ on a specified control domain. With $\eta=\ell-d_*-p\ge0$, the same witness covers every control in that domain satisfying $(L_D+L_p)\|\Delta U\|\le\eta$. This implication concerns the geometric rows on that interval. The changed plan must also satisfy the physical, terminal and budget conditions.
 
-**Zero deficit for the quadratic certificate.** For a fixed direction let $x=H_a-d_*$ and $y=H_b-d_*$. The interpolant exceeds or equals $d_*$ throughout $I$ precisely when
+**Lemma (strong concavity of the directional clearance margin).** Fix the control, label and interval $I=[a,b]$, with $d_*>0$, nonnegative direction-independent row radii and direction-independent $p\ge0$. Write $n=e(\phi)$, $x(\phi)=H_a(n)-d_*$ and $y(\phi)=H_b(n)-d_*$. Intersect the endpoint arcs at threshold $d_*$ to obtain the lifted interval $I_\phi=\{\phi:x(\phi),y(\phi)\ge0\}$. If it is empty, no direction can certify the design clearance at both endpoints. On a nonempty $I_\phi$, the continuous-time margin
 $$
- x,y\ge0,\qquad \sqrt{x}+\sqrt{y}\ge 2\sqrt p.
+ G_I(\phi)=H_{\rm hold}(e(\phi))-d_*=
+ \min_{0\le\theta\le1}\{(1-\theta)x(\phi)+\theta y(\phi)-4p\theta(1-\theta)\}
 $$
-At interior times divide its margin by $\theta(1-\theta)$. The infimum of $x/\theta+y/(1-\theta)$ is $(\sqrt x+\sqrt y)^2$ by Cauchy–Schwarz, including one-sided limits for zero endpoint margins. Existence of a common direction is therefore equivalent to the convex feasibility conditions
+is $d_*$-strongly concave and has a unique maximum point, including for a singleton interval. A common direction certifies zero deficit for the quadratic interpolation bound exactly when $\max_{\phi\in I_\phi}G_I(\phi)\ge0$.
+
+*Proof.* Each endpoint row $f_{rm}(\phi)=e(\phi)^\top d_{rm}-a_{rm}-d_*$ satisfies $f_{rm}''=-e(\phi)^\top d_{rm}\le-d_*$ on $I_\phi$. Thus $f_{rm}+d_*\phi^2/2$ is concave. Row minima, convex combinations at fixed $\theta$, and the infimum over $\theta$ preserve this concavity after the same quadratic is added. The margin is continuous on the compact arc. Strict concavity gives uniqueness on a nontrivial arc. Every zero-deficit witness lies on this arc since the interpolant includes both endpoints. $\square$
+
+For $p>0$ the minimizing time is $\theta_*=\operatorname{proj}_{[0,1]}((4p+x-y)/(8p))$. For $p=0$ take $\min(x,y)$ at a minimizing endpoint, either at a tie. At any trial angle $\phi$ choose active rows $r_a,r_b$ attaining the two endpoint minima. The smooth row combination with these indices and this $\theta_*$ majorizes $G_I$ with equality at $\phi$. Its slope
 $$
- \|n\|_2\le1,\quad s_a,s_b\ge0,\quad s_a+s_b\ge2\sqrt p,\qquad
- n^\top d_{rm}\ge a_{rm}+d_*+s_m^2\quad(m=a,b,\ \text{every row }r).
+ g=(Je(\phi))^\top\big((1-\theta_*)d_{r_a a}+\theta_* d_{r_b b}\big)
 $$
-The last inequalities are rotated second-order cone constraints. Since $d_*>0$, all feasible row projections are positive and normalizing $n$ preserves them. This is exact for the interpolation bound with fixed control and direction-independent data. The padded endpoint test implies it. The reverse implication fails at $x=0,\ y=4p$ for $p>0$, where the interpolated margin is $4p\theta^2$.
+therefore obeys $G_I(\psi)\le G_I(\phi)+g(\psi-\phi)-d_*(\psi-\phi)^2/2$ throughout the arc, even at a vertex switch. On a closed subinterval $J_\phi$ containing the maximizer and $\phi$, put $s=\operatorname{proj}_{J_\phi-\phi}(g/d_*)$. A nonnegative $G_I(\phi)$ certifies the hold. A strictly negative $G_I(\phi)+gs-d_*s^2/2$ excludes all common directions for this certificate. Otherwise the sign of $g$ retains the half containing the maximizer when $\phi$ is the midpoint, with $g=0$ certifying optimality. For $R$ rows, each evaluation costs $O(R)$ and $j$ midpoint cuts give angular width $2^{-j}|I_\phi|$. Dropping the bracket restriction gives the looser upper bound $G_I(\phi)+g^2/(2d_*)$. A finite-precision decision requires validated bounds on the arc, value and slope. If row activity is uncertain, any fixed pair of rows and any fixed $\theta$ still give a valid upper quadratic using their own value and slope at $\phi$. Only a touching bound justifies the slope-sign cut above. An unresolved sign gives no verdict.
+
+For comparison, at a fixed angle the zero-deficit condition reads $x,y\ge0$ and $\sqrt{x}+\sqrt{y}\ge2\sqrt p$. Divide the interior margin by $\theta(1-\theta)$ and take $\inf_{0<\theta<1}(x/\theta+y/(1-\theta))=(\sqrt{x}+\sqrt y)^2$, allowing endpoint limits. Equivalently there exist $\|n\|\le1$, $s_a,s_b\ge0$ with $s_a+s_b\ge2\sqrt p$ and $n^\top d_{rm}\ge a_{rm}+d_*+s_m^2$ for all rows. The positive right sides allow normalization of $n$. The padded endpoint condition implies the quadratic certificate. At $x=0,\ y=4p$, $p>0$, the quadratic certificate still succeeds for this witness. The angular lemma determines existence of a zero-deficit witness. Positive deficit integrals use the densities below.
 
 **Integrated interval deficit.** For any fixed witness of label $k$, let $H_a,H_b$ be its endpoint bounds. The interpolation inequality gives the slack density
 $$

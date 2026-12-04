@@ -1277,24 +1277,66 @@ witness covers its intersection with
 $(L_D+L_p)\|\Delta U\|\le\ell-d_*-p_{kj}$. Physical admissibility
 and terminal handoff remain separate constraints.
 
-\begin{lemma}[Zero deficit on a quadratic hold]\label{lem:zeroHold}
-For fixed $U$ and direction-independent allowances, some unit direction
-certifies \eqref{eq:rootHold} exactly when the following convex system
-is feasible, with $p=p_{kj}$ and $r$ ranging over the rows at endpoint $m$:
-\begin{equation}\label{eq:coneHold}
+\begin{lemma}[Strong concavity of the directional clearance margin]\label{lem:zeroHold}
+Fix a control sequence, a label and a hold $I=[a,b]$. Suppose $d_*>0$
+and the row radii $a_{rm}\ge0$ and reserve $p=p_{kj}\ge0$ are independent
+of direction. Write $\vct n=\vct e(\phi)$, $x=H_a(\vct n)-d_*$,
+$y=H_b(\vct n)-d_*$. Let $I_\phi$ be the lifted intersection of the
+endpoint arcs at threshold $d_*$. On any nonempty $I_\phi$ the margin
+\begin{equation}\label{eq:directionalHold}
 \begin{aligned}
- \|\vct n\|_2&\le1,\quad s_a,s_b\ge0,\quad s_a+s_b\ge2\sqrt p,\\
- \vct n^\top\vct d_{rm}&\ge a_{rm}+d_*+s_m^2,\qquad m\in\{a,b\}.
+ G_I(\phi)&=H_{\rm hold}(\vct n)-d_*\\
+ &=\min_{0\le\theta\le1}\big[(1-\theta)x+\theta y-4p\theta(1-\theta)\big]
 \end{aligned}
 \end{equation}
+is $d_*$-strongly concave. Its unique maximizer certifies zero deficit
+exactly when its value is nonnegative. An empty arc excludes every
+common witness for this interpolation bound.
 \end{lemma}
 \begin{proof}
-A unit witness gives $s_a=\sqrt{x}$ and $s_b=\sqrt{y}$.
-Conversely $d_*>0$ makes every feasible row projection positive.
-Normalizing $\vct n$ increases or preserves them, so \eqref{eq:rootHold}
-applies. Each quadratic row in \eqref{eq:coneHold} is a rotated
-second-order cone constraint.
+On $I_\phi$ each row $f_{rm}=\vct e(\phi)^\top\vct d_{rm}-a_{rm}-d_*$
+satisfies $f_{rm}''=-\vct e(\phi)^\top\vct d_{rm}\le-d_*$. Hence
+$f_{rm}+d_*\phi^2/2$ is concave. Taking the endpoint minima, their
+convex combination at each $\theta$, and finally the time minimum shows
+that $G_I+d_*\phi^2/2$ is concave. Continuity on the compact arc
+gives attainment, and strong concavity gives uniqueness. A singleton
+has only one direction. Any zero-deficit witness must cover both endpoints.
 \end{proof}
+
+For $p>0$ the minimizing time is
+$\theta_*=\operatorname{proj}_{[0,1]}((4p+x-y)/(8p))$.
+For $p=0$, choose an endpoint attaining $\min(x,y)$.
+At a trial $\phi$, let $r_a,r_b$ attain the endpoint row minima.
+Holding those rows and $\theta_*$ fixed gives a smooth upper bound
+touching $G_I$ at $\phi$. Its slope is
+\begin{equation*}
+ g=(\mtx J\vct e(\phi))^\top
+       \big[(1-\theta_*)\vct d_{r_a a}+\theta_*\vct d_{r_b b}\big].
+\end{equation*}
+For any closed bracket $J_\phi\subseteq I_\phi$ containing $\phi$ and the
+maximizer, set $s=\operatorname{proj}_{J_\phi-\phi}(g/d_*)$. Maximizing
+the tangent quadratic of this upper bound over the bracket yields
+\begin{equation}\label{eq:directionalHoldBracket}
+ G_I(\phi)\ \le\ \max_{I_\phi}G_I\
+ \le\ G_I(\phi)+gs-\tfrac12d_*s^2 .
+\end{equation}
+A nonnegative lower bound yields a witness. A strictly negative upper
+bound rules out this certificate. At a midpoint the sign of $g$ retains
+the half containing the maximizer, including the midpoint itself. Zero
+slope gives the maximum value. The bound holds for any active rows at a
+tie. With $R$ rows, an angular resolution $\varepsilon>0$ requires
+$O(R[1+\log^+(|I_\phi|/\varepsilon)])$ operations on a nontrivial arc,
+where $\log^+ z=\max(0,\log z)$. A numerical sign decision requires valid
+bounds on the arc and on both sides of \eqref{eq:directionalHoldBracket}.
+If activity is uncertain, any fixed rows and time still give an upper
+quadratic using their own value and slope. The slope-sign cut uses a
+touching upper bound. A near-zero margin can remain undecided.
+
+For comparison, \eqref{eq:rootHold} also admits a conic representation.
+Take $\|\vct n\|\le1$, $s_a,s_b\ge0$, $s_a+s_b\ge2\sqrt p$ and
+$\vct n^\top\vct d_{rm}\ge a_{rm}+d_*+s_m^2$ for each endpoint row.
+Positive right sides permit normalization of $\vct n$. Conversely, a
+unit witness gives $s_a=\sqrt{x}$, $s_b=\sqrt{y}$.
 The padded endpoint test implies the quadratic test. At $x=0$, $y=4p$
 and $p>0$ the interpolated margin is $4p\theta^2$ and only the latter
 test passes for this witness.
@@ -1304,7 +1346,7 @@ budget constraints and certifies zero deficit on every label and hold,
 it attains $(B,J_{\rm CLF})=(0,0)$ provided its tracking cost vanishes
 on the full horizon. Nonnegativity proves global lexicographic optimality
 without a search. For \eqref{eq:finitePcbf}, zero deficit must hold in
-\eqref{eq:holdRows}; \eqref{eq:coneHold} suffices for the formulation
+\eqref{eq:holdRows}. Lemma~\ref{lem:zeroHold} suffices for the formulation
 using the quadratic certificate. In either case the paired cap must
 cover $\max_k Q_k$.
 
