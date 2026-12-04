@@ -829,19 +829,21 @@ For any prior subset already at an absorbing stop, its constant-pose position
 radius and heading allowance replace $(b_p,b_\psi)$, and a label bound must
 cover every branch present in that label.
 
-To bound ego displacement in the same initial ego frame, stack $(\vct v,r)$
-together with any uncertain actuator states and constant physical parameters
-into $\vct y$ obeying $\dot{\vct y}=\vct f_y(\vct y,\vct u)$. Let $e_0$ bound
-the initial norm error of $\vct y$ from $E_t$ and the parameter/actuator
-priors, and let $L$ be an incremental Lipschitz constant (or uniform segment
-Jacobian bound) for $\vct f_y$ over the forecast domain. Gr\"onwall's inequality
-and operator-norm projection onto velocity and yaw rate yield
+Stack $(\vct v,r)$, uncertain actuator states and persistent parameters in
+$\vct y$ with $\dot{\vct y}=\vct f_y(\vct y,\vct u)$. For the same input, let
+$\vct e=\vct y-\hat{\vct y}$ and $\|\vct e(0)\|\le e_0$. If throughout the forecast domain
+$\vct e^\top(\vct f_y(\vct y,\vct u)-\vct f_y(\hat{\vct y},\vct u))
+\le\alpha(h)\|\vct e\|^2$, differentiation of $\|\vct e\|^2$ gives
 \begin{equation*}
- e(h)=e_0 e^{Lh},\qquad b_\theta(h)=\int_0^h b_r(x)\,dx,
+ \|\vct e(h)\|\le e(h)=e_0\exp\!\left(\int_0^h\alpha(s)\,ds\right).
 \end{equation*}
-where $b_v(h)$ and $b_r(h)$ denote $e(h)$ scaled by the velocity and yaw-rate
-projection norms, and $b_\theta(h)$ bounds heading drift from the initial ego
-frame. Integrating the difference of rotated velocities then bounds the
+On a smooth chart the integral mean-value formula permits any upper bound
+on $\lambda_{\max}((\mtx A+\mtx A^\top)/2)$ along all connecting segments,
+where $\mtx A=D_y\vct f_y$. An incremental Lipschitz constant also suffices.
+Let $b_v,b_r$ be $e(h)$ times the velocity and yaw-rate projection norms.
+Then $b_\theta(h)=\int_0^h b_r(s)\,ds$ bounds heading drift from the initial
+ego frame. Integrating the difference of rotated velocities bounds the
+
 position error of ego body vertex $\vct e_i$:
 \begin{equation*}
  a_i^E(h)=\int_0^h\big(b_v(x)+\|\hat{\vct v}(x)\|w(b_\theta(x))\big)\,dx
@@ -1150,31 +1152,121 @@ target vertex $\ell$, and endpoint node $m\in\{j,j+1\}$ at horizon offset $t_m$,
 let $\vct D_{ki\ell m}(U)$ denote the nominal vertex displacement in the
 initial ego axes, with error allowance $a_{ki\ell m}$ (given on a moving branch
 by $a_{ki\ell m}=r_1+a_i^E(t_m)+a_\ell^C(t_m)$) and relative material-point
-acceleration bound $M_{kj}$ across hold $j$. Enforcing a common unit witness
-$\vct n_{kj}$ across both endpoints of hold $j$ with label slack $b_{kj}$ and
-common stage slack $b_j$ gives the sixteen-pair endpoint constraints
+acceleration bound $M_{kj}$ across hold $j$. Take $a_{ki\ell m}\ge0$ and $p_{kj}=M_{kj}h_j^2/8$ independent of
+direction for fixed $U$. Write $H_{kj,m}(\vct n)=
+\min_{i,\ell}(\vct n^\top\vct D_{ki\ell m}-a_{ki\ell m})$.
+For one label and hold, the endpoint rows require
 \begin{equation}\label{eq:holdRows}
+ \min_{m\in\{j,j+1\}}H_{kj,m}(\vct n_{kj})+b_{kj}\ge d_*+p_{kj},
+\end{equation}
+with $\|\vct n_{kj}\|=1$ and $0\le b_{kj}\le b_j$. A single planar set contains all the data in these
+rows. With $\mathbb B_2$ the closed unit disk, define
+\begin{equation*}
+ \mathcal C_{kj}(U)=\operatorname{conv}\!
+ \bigcup_{m,i,\ell}\big(\vct D_{ki\ell m}(U)+a_{ki\ell m}\mathbb B_2\big).
+\end{equation*}
+For every unit $\vct n$ its lower projection equals $\min_m H_{kj,m}(\vct n)$.
+Maximizing that projection gives
+\begin{equation}\label{eq:holdSigned}
+ \gamma_{kj}(U)=\max_{\|\vct n\|=1}\inf_{\vct d\in\mathcal C_{kj}}
+                 \vct n^\top\vct d
+               =\operatorname{sdist}(\vct 0,\mathcal C_{kj}).
+\end{equation}
+Outside the hull the nearest point supplies the maximizing unit direction.
+Inside, $-\gamma_{kj}=\min_{\|\vct n\|=1}h_{\mathcal C_{kj}}(\vct n)$
+is the radius of the largest origin-centered disk in the hull. Boundary
+contact gives zero. If every row has the same radius $a_0$, then
+$\gamma_{kj}=\operatorname{sdist}(\vct 0,\operatorname{conv}\{\vct D_{ki\ell m}\})-a_0$
+on both sides of contact.
+
+The maximizing direction has a finite characterization in the plane.
+With $\vct n=\vct e(\phi)$, an individual row is
+$f_r(\phi)=\vct n^\top\vct d_r-a_r$. Between row crossings the active
+row is fixed. Its extrema occur at arc endpoints or at
+$\vct n=\pm\vct d_r/\|\vct d_r\|$ for $\vct d_r\ne0$.
+Two rows with $\vct d_r\ne\vct d_s$ meet at
+\begin{equation*}
+ \vct n=\eta\vct v\ \pm\sqrt{1-\eta^2}\,\mtx J\vct v,
+\end{equation*}
+where $\vct v=(\vct d_r-\vct d_s)/\|\vct d_r-\vct d_s\|$ and
+$\eta=(a_r-a_s)/\|\vct d_r-\vct d_s\|$, provided $|\eta|\le1$.
+Rows with identical displacement are ordered by their
+allowances. A constant active arc attains its endpoint value, and any
+one reference direction covers a constant envelope on the whole circle.
+For $a_{ki\ell m}=r_1+a_i^E+a_\ell^C$, the target minimum and ego maximum
+each involve four vertices. The two bodies at the two endpoints give at
+most $4\cdot2\binom{4}{2}=48$ switch angles before duplicates are removed.
+On each resulting arc only the two active endpoint functions need be
+compared at their crossings, stationary directions and arc boundaries.
+
+The least slacks satisfying \eqref{eq:holdRows} at fixed $U$ are
+\begin{equation}\label{eq:leastHoldSlacks}
+ b^*_{kj}(U)=[d_*+p_{kj}-\gamma_{kj}(U)]_+,
+ \qquad b^*_j(U)=\max_k b^*_{kj}(U).
+\end{equation}
+Every feasible witness requires at least $b^*_{kj}$, and each label and
+hold can attain this minimum independently. With $Q_k$ the spent deficit
+bound of label $k$, set
+\begin{equation*}
 \begin{aligned}
- \vct n_{kj}^\top\vct D_{ki\ell m}(U)+b_{kj}
- &\ge d_*+a_{ki\ell m}+\frac{M_{kj}h_j^2}{8},\\
- \|\vct n_{kj}\|^2&=1,\qquad 0\le b_{kj}\le b_j,
+ B(U)&=\sum_j h_j b^*_j(U),\\
+ L(U)&=\max_k\left(Q_k+\sum_j h_j b^*_{kj}(U)\right).
+\end{aligned}
+\end{equation*}
+Let $P_{kj}(U)$ bound the physical and actuator residuals and let
+$\mathcal T_k(U)$ certify admissible terminal handoff for label $k$.
+Both caps are upper bounds with nonnegative slack coefficients. Substituting
+\eqref{eq:leastHoldSlacks} therefore preserves the feasible controls and
+the lexicographic optimum. The reduced problem is
+\begin{equation}\label{eq:finitePcbf}
+\begin{aligned}
+ \underset{U}{\operatorname{lex\,min}}\quad&
+ \left(B(U),\ \sum_j h_j\|\vct u_j-\bar{\vct u}_j\|_{\mtx W}^2\right)\\
+ \text{subject to}\quad&
+ B(U)\le B^{\rm cap},\quad L(U)\le L^{\rm cap},\\
+ &P_{kj}(U)\le\vct 0,\quad \mathcal T_k(U)\quad\text{for all }k,j .
 \end{aligned}
 \end{equation}
-for every vertex pair $(i,\ell)$ and both endpoints $m\in\{j,j+1\}$.
-The common witness and the acceleration bound give
-$G_{t,k}(h;U)+b_{kj}\ge d_*$ throughout this interval, where
-$G_{t,k}$ denotes the infimum of clearance over label $k$. A tighter
-sufficient row is $b_{kj}\ge[d_*-H_{\rm hold}]_+$ with
-\eqref{eq:quadraticHold} evaluated at the two endpoint bounds
-\begin{equation*}
- H_{kj,m}=\min_{i,\ell}
-       \big(\vct n_{kj}^\top\vct D_{ki\ell m}(U)-a_{ki\ell m}\big).
-\end{equation*}
+There are $2N$ control coordinates and $KN$ planar certificate evaluations
+per sequence on the stated partition. The target terms in each endpoint
+projection depend only on the label and forecast time.
+Active vertices, labels and maximizing directions may change with $U$.
+Equivalence holds for \eqref{eq:holdRows} with the same enclosures and
+terminal constraints. These rows give a sufficient bound on the robust
+physical clearance. At admission $Q_k=0$ and the caps may be infinite or
+chosen by Corollary~\ref{cor:noContact}. Thereafter the common suffix budget
+in \eqref{eq:planbudget} and the paired bound in \eqref{eq:pairedBudget}
+supply the two caps.
 
-Let $P_{kj}(U)$ stack componentwise upper bounds on all physical and actuator
-constraint residuals over hold $j$, including slew bounds relative to the
-preceding command. For the neutral terminal input, suppose the terminal states of label
-$k$ satisfy $v_x\in[v^-,v^+]$ and $y\le\overline y_k$. Define
+A tighter budget follows by retaining the complete interpolation bound
+preceding \eqref{eq:quadraticHold}. For a chosen unit witness on label $k$
+and hold $j$, write $H_a,H_b$ for its endpoint projections and set
+\begin{equation*}
+\begin{aligned}
+ q_k(\theta)&=c_{0k}+c_{1k}\theta-4p_{kj}\theta^2,\\
+ c_{0k}&=d_*-H_a,\qquad c_{1k}=4p_{kj}+H_a-H_b .
+\end{aligned}
+\end{equation*}
+The label slack is $[q_k]_+$ and the common slack is
+$\max(0,q_1,\ldots,q_K)$. On a subinterval $[l,r]\subseteq[0,1]$
+where $q_k$ supplies the positive integrand, its budget contribution is
+\begin{equation*}
+ h_j\left[c_{0k}\theta+\tfrac12 c_{1k}\theta^2-
+               \tfrac43p_{kj}\theta^3\right]_{l}^{r}.
+\end{equation*}
+Roots against zero and crossings of distinct polynomials delimit these
+pieces, including the linear case $p_{kj}=0$. At any witness attaining
+\eqref{eq:holdSigned}, $[q_k]_+\le b^*_{kj}$ throughout the hold.
+Thus this integrated certificate can tighten both budgets. For
+$H_a=H_b=d_*$ its label contribution is $2h_jp_{kj}/3$.
+A direction maximizing \eqref{eq:holdSigned} need not minimize the
+integrated loss or maximize \eqref{eq:quadraticHold}. Under restriction,
+the retained witness and density use the original interval clock.
+A control hold may be certified in pieces using a valid acceleration bound
+and endpoint projections on each piece. The command is common to the pieces.
+
+For a concrete terminal condition in \eqref{eq:finitePcbf}, suppose the states of label
+$k$ at handoff to the neutral input satisfy $v_x\in[v^-,v^+]$ and $y\le\overline y_k$. Define
 \begin{equation*}
 \begin{aligned}
  \overline S_k&=v^++\frac{c(\overline y_k)^2}{2\lambda},\qquad
@@ -1210,29 +1302,9 @@ $-\infty$. Let $\mathcal T_k$ require the speed, sector, and separation
 inequalities above and an admissible transition from $\vct u_{N-1}$ to the
 common neutral command.
 
-For example, on an enclosure $|z_i-z_{c,i}|\le d_i$, a residual $p$
+The hold residuals include slew relative to the preceding command. On an enclosure $|z_i-z_{c,i}|\le d_i$, a residual $p$
 with $|\partial_i p|\le L_i$ has the finite upper bound
-$p(z_c,\vct u_j)+\sum_i L_i d_i$. Given
-nominal CLF commands $\bar{\vct u}_j$, accumulated label deficit bounds $Q_k$,
-common budget cap $B^{\rm cap}$, and paired label cap $L^{\rm cap}$, the
-finite-horizon PCBF--CLF optimization for a new active plan is
-\begin{equation}\label{eq:finitePcbf}
-\begin{aligned}
- \underset{U,\vct n,b}{\operatorname{lex\,min}}\quad&
- \left(B,\ \sum_{j=0}^{N-1} h_j\|\vct u_j-\bar{\vct u}_j\|_{\mtx W}^2\right)\\
- \text{subject to}\quad & B=\sum_{j=0}^{N-1} h_j b_j,\qquad B\le B^{\rm cap},\\
- &Q_k+\sum_{j=0}^{N-1} h_j b_{kj}\le L^{\rm cap},\\
- &\eqref{eq:holdRows},\quad P_{kj}(U)\le\vct 0,\quad \mathcal T_k,
-\end{aligned}
-\end{equation}
-enforced across all $k$ and $j$. At encounter admission, $Q_k=0$ and $B^{\rm cap},L^{\rm cap}$ may be $+\infty$
-for pure feasibility or capped via Corollary~\ref{cor:noContact} to guarantee
-positive physical clearance. After an executed prefix, $B^{\rm cap}$ equals the
-remaining common budget from \eqref{eq:planbudget}, $Q_k$ accumulates the
-executed label slack, and $L^{\rm cap}$ equals the prior paired bound
-\eqref{eq:pairedBudget}. Although unit directions $\vct n_{kj}$ remain free per
-label and hold, nonsmooth terminal maxima and bilinear direction--state products
-make \eqref{eq:finitePcbf} nonconvex.
+$p(z_c,\vct u_j)+\sum_i L_i d_i$.
 
 \subsubsection{Restriction of a certified plan}\label{sec:certifiedTail}
 Represent an accepted plan at time $t$ by the tuple
@@ -1242,7 +1314,8 @@ Represent an accepted plan at time $t$ by the tuple
 \end{equation*}
 where intervals $I_j$ partition an active prefix $[t,t+H]$ of length $H\le T$,
 each $\mathcal C_j$ certifies physical admissibility and bounds the deficit by
-$b_{kj}$ on each surviving label throughout $I_j$, and $\mathcal C_f$ certifies common handoff at $t+H$ and
+a density $\xi_k(h)$ on each surviving label throughout $I_j$
+(with $\xi_k=b^*_{kj}$ for \eqref{eq:leastHoldSlacks}), and $\mathcal C_f$ certifies common handoff at $t+H$ and
 zero-slack continuation under $\vct u_f$ on $[t+H,\infty)$ (extending the plan
 over $[t+H,t+T]$ in both constraints and tracking cost).
 
@@ -1276,6 +1349,13 @@ $\mathcal R_\Delta(\Pi_t)$ and any new plan satisfying
 \eqref{eq:finitePcbf}. The restricted plan retains the original terminal
 handoff and its zero-slack continuation. This gives closure even when the
 remaining active intervals differ from the partition for a new plan.
+Changing the executed prefix changes the state at the join. A replacement
+prefix ending at the same absolute time can use the old suffix if, on every
+surviving label, its reachable join states lie in a domain on which that
+suffix is certified, including the preceding actuator command. The new
+prefix must satisfy its own constraints, and the concatenated plan must
+meet both budget caps. Restriction alone supplies this inclusion only for the original
+executed prefix.
 
 \subsection{The Primary Value as a Control Barrier Function}
 For a fixed horizon $T>0$, a trajectory-wise output-feedback CBF on the
