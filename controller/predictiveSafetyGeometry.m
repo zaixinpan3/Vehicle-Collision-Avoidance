@@ -1214,7 +1214,11 @@ classdef predictiveSafetyGeometry
                 vertices(:,cols)=x(1:2,k)-q(1:2,k)+reshape(reshape(e,2,4,1)-reshape(t,2,1,4),2,16);
                 arms(:,cols)=repmat(e,1,4);
             end
-            hull=convhull(vertices(1,:),vertices(2,:));
+            if coder.target('MATLAB')
+                hull=convhull(vertices(1,:),vertices(2,:));
+            else
+                hull=localVertexHull(vertices);
+            end
             i=hull(1:end-1);j=hull(2:end);
             edge=vertices(:,j)-vertices(:,i);base=vertices(:,i);
             fraction=min(1,max(0,-sum(base.*edge,1)./sum(edge.^2,1)));
@@ -1462,14 +1466,45 @@ function [best,compatible]=localAccelerationProjection(preferred,normal,lower)
     end
 end
 
+function hull=localVertexHull(vertices)
+    % Build the CCW hull of the two endpoint difference sets. The input
+    % contains many collinear material-point pairs. Keep only the outer
+    % endpoints of each collinear run, with their original vertex indices.
+    [~,order]=sortrows(vertices.');
+    count=numel(order);
+    chain=zeros(2*count,1);
+    used=0;
+    for pass=1:2
+        first=used+1;
+        for step=1:count
+            if pass==1
+                vertex=order(step);
+            else
+                vertex=order(count+1-step);
+            end
+            while used>first
+                a=vertices(:,chain(used-1));
+                ab=vertices(:,chain(used))-a;
+                ac=vertices(:,vertex)-a;
+                if ab(1)*ac(2)>ab(2)*ac(1),break;end
+                used=used-1;
+            end
+            used=used+1;
+            chain(used)=vertex;
+        end
+        if pass==1,used=used-1;end
+    end
+    hull=chain(1:used);
+end
+
 function kernel=localSweptKernel()
     persistent handle checked
     if isempty(checked)
         checked=true;
         folder=fullfile(fileparts(fileparts(mfilename('fullpath'))),'solver','controller');
-        if isfile(fullfile(folder,['sweptBatchKernelMex.',mexext]))
+        if isfile(fullfile(folder,['sweptHullBatchKernelMex.',mexext]))
             previous=addpath(folder);cleanup=onCleanup(@()path(previous));
-            candidate=@sweptBatchKernelMex;
+            candidate=@sweptHullBatchKernelMex;
             shape=[2.4;.95;.3;-.1];x=[0,1,4;0,.2,.3;.2,-.3,.1];
             q=zeros(11,3);q(1:3,:)=[-2,4,9;-1,.3,2;-.2,.1,.4];q(8:11,:)=repmat(shape,1,3);
             try

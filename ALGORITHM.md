@@ -259,6 +259,31 @@ Indeed the inner minimum is $\inf_{x\in C_I}n^\top x$. Outside $C_I$, projection
 
 In the plane, write $n=e(\phi)$. Between crossings of distinct rows $e(\phi)^\top d_r-a_r$ the lower envelope follows one sinusoid. Its maximum is attained at a crossing, at a stationary direction $\pm d_r/\|d_r\|$ of a nonconstant row, or on a constant arc whose endpoints have the same value. One arbitrary direction covers an everywhere constant envelope. With $v=(d_r-d_s)/\|d_r-d_s\|$ and $\eta=(a_r-a_s)/\|d_r-d_s\|$, the crossing directions are $\eta v\pm\sqrt{1-\eta^2}Jv$ when $d_r\ne d_s$ and $|\eta|\le1$. Equal centers are ordered by radius. Thus a finite set determined by the predicted geometry attains $\gamma_I$. For the separable vertex allowances in $H$, the four-vertex support envelopes of each body at each end determine the arcs first. On each arc only the two endpoint sinusoids remain. If all rows have the same radius $a_0$, lower projection subtracts $a_0$ in every direction, giving $\gamma_I=\operatorname{sdist}(0,\operatorname{conv}\{d_r\})-a_0$ on both sides of contact.
 
+**Testing a prescribed clearance.** For $\tau>0$, each row with $\|d_r\|<a_r+\tau$ excludes every direction. Otherwise put $\phi_r=\arg d_r$ and $\omega_r=\arccos((a_r+\tau)/\|d_r\|)$. Lift the centers into $[\phi_1-\pi,\phi_1+\pi)$ about the first center. Then
+$$
+ \gamma_I\ge\tau
+ \quad\Longleftrightarrow\quad
+ \max_r(\phi_r-\omega_r)\le\min_r(\phi_r+\omega_r).
+$$
+Indeed a row admits exactly the closed arc of half-width $\omega_r<\pi/2$. Only its nearest lift can meet the first arc because the two half-widths sum to less than $\pi$. Equality retains a singleton witness. Any angle in the intersection certifies the threshold. Thus $\tau=d_*+p$ decides zero constant deficit with one pass through the rows.
+
+For the same interval, label, prediction axes and row correspondence, compare two controls $u,u'$. Let $\varepsilon=\max_r(\|d'_r-d_r\|+|a'_r-a_r|)$. Every unit projection changes by at most $\varepsilon$, so taking the row minimum and direction maximum gives $|\gamma'_I-\gamma_I|\le\varepsilon$. Even a suboptimal stored direction $n$ with lower bound $\ell\le\min_r(n^\top d_r-a_r)$ still proves zero deficit if
+$$
+ \varepsilon+p'-p\le\ell-d_*-p.
+$$
+For a held control vector $U$, suppose $\varepsilon\le L_D\|\Delta U\|$ and $p'-p\le L_p\|\Delta U\|$ on a specified control domain. With $\eta=\ell-d_*-p\ge0$, the same witness covers every control in that domain satisfying $(L_D+L_p)\|\Delta U\|\le\eta$. This implication concerns the geometric rows on that interval. The changed plan must also satisfy the physical, terminal and budget conditions.
+
+**Zero deficit for the quadratic certificate.** For a fixed direction let $x=H_a-d_*$ and $y=H_b-d_*$. The interpolant exceeds or equals $d_*$ throughout $I$ precisely when
+$$
+ x,y\ge0,\qquad \sqrt{x}+\sqrt{y}\ge 2\sqrt p.
+$$
+At interior times divide its margin by $\theta(1-\theta)$. The infimum of $x/\theta+y/(1-\theta)$ is $(\sqrt x+\sqrt y)^2$ by Cauchy–Schwarz, including one-sided limits for zero endpoint margins. Existence of a common direction is therefore equivalent to the convex feasibility conditions
+$$
+ \|n\|_2\le1,\quad s_a,s_b\ge0,\quad s_a+s_b\ge2\sqrt p,\qquad
+ n^\top d_{rm}\ge a_{rm}+d_*+s_m^2\quad(m=a,b,\ \text{every row }r).
+$$
+The last inequalities are rotated second-order cone constraints. Since $d_*>0$, all feasible row projections are positive and normalizing $n$ preserves them. This is exact for the interpolation bound with fixed control and direction-independent data. The padded endpoint test implies it. The reverse implication fails at $x=0,\ y=4p$ for $p>0$, where the interpolated margin is $4p\theta^2$.
+
 **Integrated interval deficit.** For any fixed witness of label $k$, let $H_a,H_b$ be its endpoint bounds. The interpolation inequality gives the slack density
 $$
  q_k(\theta)=d_*-H_a+(4p-H_b+H_a)\theta-4p\theta^2,\qquad
@@ -344,7 +369,7 @@ $$
 $$
 The equality follows by taking $\xi=c_t$ for each input. An empty family has value $+\infty$. The primary criterion uses the accumulated safety deficit in the predictive-barrier construction of Huang, Wang, Margellos and Goulart. [Predictive Control Barrier Functions](https://arxiv.org/abs/2502.08400)
 
-When the primary minimum is attained, choose among its minimizers the input minimizing $\int_0^T(u-\bar u_t)^\top W(u-\bar u_t)\,dh$, where $W\succ0$ and $\bar u_t$ is the nominal path-following CLF command forecast. This tie-break preserves the minimum deficit.
+When the primary minimum is attained, choose among its minimizers the input minimizing $\int_0^T(u-\bar u_t)^\top W(u-\bar u_t)\,dh$, where $W\succ0$ and $\bar u_t$ is the nominal path-following CLF command forecast. If the nominal plan is admissible through terminal handoff and certified at design clearance, it attains the global pair $(0,0)$ by nonnegativity. For an interval formulation the same conclusion requires zero deficit under its own certificate, a representable nominal plan with zero tracking cost over the entire horizon, and satisfaction of its caps, including the spent label budgets. A quadratic zero-deficit witness can thus establish optimality for the quadratic formulation even when the padded endpoint formulation assigns a positive cost.
 
 ## 6. The primary value as a control barrier function
 
@@ -420,6 +445,8 @@ $$
  L(u)=\max_k\left(Q_k+\sum_I |I| b^*_{kI}(u)\right).
 $$
 For a retained quadratic density, the corresponding terms are $\int_I\max_k\xi_k$ and $\int_I\xi_k$ respectively. A label that covers several physical trajectories can still switch its worst member in time.
+
+For $K$ quadratic label deficits on the same interval, include the zero polynomial and merge coincident polynomials. On positive-length pieces the maximizers cannot alternate $i,j,i,j$, which would require three crossings of a quadratic difference. An order-two Davenport–Schinzel sequence on $m$ symbols has length at most $2m-1$. Indeed the gaps between successive occurrences of its first symbol and the trailing block use disjoint alphabets, so induction gives this bound. Thus the common integrand has at most $2K+1$ pieces after adjacent identical winners are coalesced. Merging two envelopes compares only their current pieces and splits each overlap at at most two roots. Balanced merges take $O(K\log K)$ arithmetic and comparison operations, with $O(K)$ primitive evaluations for the final integral. Individual label integrals split only at their own zeros. With a common $p$ the label envelope reduces to a line envelope plus $-4p\theta^2$ before clipping at zero. These counts concern arithmetic operations on full-interval polynomials.
 
 For the identical physical suffix and every surviving label $j$, (4) restricts the domain at each absolute prediction time. Thus $\xi_j(\delta+h)$ remains valid through $T-\delta$ and may be replaced by its pointwise minimum with any valid new slack there. Append zero slack under (7). Then $B'_{j,\mathrm{shift}}\le B_j-\int_0^\delta\xi_j(h)\,dh$, so $Q'_j+B'_{j,\mathrm{shift}}\le Q_j+B_j$. This proves existence of a witness satisfying both the common suffix cap and $L'\le L_t$ under the original restrictions on the flow, inputs and terminal handoff. Every replacement plan must satisfy (10) and the paired cap independently. A validated tighter common cap may also be used. Along accepted plans $C(t)\le L_t\le L_a$ since the true label's past bounds the executed deficit. Within a prefix the amount transferred from each $B_k$ to $Q_k$ cancels exactly. This bound uses the same physical label through each change of plan. It holds on an accounting interval with fixed clearance. The primary objective (8) is unchanged, but the accepted feasible family may be smaller. Equation (9) for the original optimal value requires its original minimizer.
 

@@ -6,8 +6,6 @@ Split velocity resets before calling. Supply rational bounds, including any
 numerical integration error. Decimal strings preserve their decimal value.
 A restricted interval uses normalized times on the ORIGINAL hold.
 """
-from itertools import combinations
-
 from sympy import Rational, simplify, sqrt
 
 
@@ -31,6 +29,46 @@ def _area(poly, start, end):
     # Integral of a quadratic using its midpoint value and exact curvature.
     width = end - start
     return width * (_value(poly, (start + end)/2) + poly[0]*width**2/12)
+
+
+def _upper_envelope(polys, start, end):
+    """Return (right endpoint, active polynomial) for each positive-length piece."""
+    if len(polys) == 1:
+        return [(end, polys[0])]
+    mid = len(polys) // 2
+    left = _upper_envelope(polys[:mid], start, end)
+    right = _upper_envelope(polys[mid:], start, end)
+    pieces = []
+    i = j = 0
+    lo = start
+    while lo < end:
+        left_end, first = left[i]
+        right_end, second = right[j]
+        hi = min(left_end, right_end)
+        delta = tuple(a-b for a, b in zip(first, second))
+        cuts = sorted({x for x in _crossings(delta) if lo < x < hi})
+        for stop in [*cuts, hi]:
+            winner = first if _value(delta, (lo+stop)/2) >= 0 else second
+            if pieces and pieces[-1][1] == winner:
+                pieces[-1] = (stop, winner)
+            else:
+                pieces.append((stop, winner))
+            lo = stop
+        if left_end <= hi:
+            i += 1
+        if right_end <= hi:
+            j += 1
+    return pieces
+
+
+def _positive_area(poly, start, end):
+    cuts = sorted({x for x in _crossings(poly) if start < x < end})
+    area = Rational(0)
+    for stop in [*cuts, end]:
+        if _value(poly, (start+stop)/2) > 0:
+            area += _area(poly, start, stop)
+        start = stop
+    return area
 
 
 def hold_budget(labels, duration, design_distance, interval=(0, 1)):
@@ -61,20 +99,17 @@ def hold_budget(labels, duration, design_distance, interval=(0, 1)):
     if not maxima:
         raise ValueError("At least one compatible label is required.")
 
-    knots = {start, end}
-    for left, right in combinations(set(deficits), 2):
-        difference = tuple(l-r for l, r in zip(left, right))
-        knots.update(x for x in _crossings(difference) if start < x < end)
-
-    common = Rational(0)
-    per_label = [Rational(0)] * len(maxima)
-    knots = sorted(knots)
-    for lo, hi in zip(knots, knots[1:]):
-        mid = (lo + hi)/2
-        values = [_value(poly, mid) for poly in deficits]
-        winner = max(range(len(values)), key=values.__getitem__)
-        common += _area(deficits[winner], lo, hi)
-        for index, poly in enumerate(deficits[1:]):
-            if values[index+1] > 0:
-                per_label[index] += _area(poly, lo, hi)
-    return simplify(h*common), tuple(simplify(h*x) for x in per_label), design-max(maxima)
+    minimum_clearance = design - max(maxima)
+    if start == end or minimum_clearance >= design:
+        return Rational(0), (Rational(0),)*len(maxima), minimum_clearance
+    areas = {poly: simplify(h*_positive_area(poly, start, end)) for poly in dict.fromkeys(deficits[1:])}
+    if len(areas) == 1:
+        common = next(iter(areas.values()))
+    else:
+        total = Rational(0)
+        lo = start
+        for hi, poly in _upper_envelope(list(dict.fromkeys(deficits)), start, end):
+            total += _area(poly, lo, hi)
+            lo = hi
+        common = simplify(h*total)
+    return common, tuple(areas[poly] for poly in deficits[1:]), minimum_clearance

@@ -40,3 +40,16 @@ class QuadraticBudgetTest(unittest.TestCase):
         area, _, lower = hold_budget([('.5', '1.5', 16)], '.1', 1)
         self.assertAlmostEqual(float(area), .01319, places=5)
         self.assertEqual(lower, Rational(1, 2))
+
+    def test_overlapping_peaks_preserve_duplicate_labels_and_permutation(self):
+        labels = [('.5', '2.5', 8), ('.5', '.5', 0), ('2.5', '.5', 8), (2, 2, 0)]
+        labels.append(labels[0])
+        common, individual, minimum = hold_budget(labels, 1, 1)
+        self.assertEqual((common, minimum), (Rational(2, 3), Rational(1, 4)))
+        self.assertEqual(individual[0], individual[-1])
+        self.assertEqual(individual[3], 0)
+        self.assertEqual(hold_budget(labels[::-1], 1, 1), (common, individual[::-1], minimum))
+
+    def test_instantaneous_restriction_preserves_clearance_with_zero_area(self):
+        result = hold_budget([(1, 1, 8), (3, 3, 1)], 1, 1, ('.5', '.5'))
+        self.assertEqual(result, (0, (0, 0), 0))

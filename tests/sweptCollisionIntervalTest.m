@@ -20,6 +20,17 @@ classdef sweptCollisionIntervalTest < matlab.unittest.TestCase
                 testCase.verifyEqual([gap(j);left(:,j);right(:,j)],[d;g0;g1],AbsTol=1e-10);
             end
         end
+        function batchPreservesPenetrationForNearlyCollinearCornerPairs(testCase)
+            shape=[2.4;.95;.12;-.05];
+            x=[-1.4281702617416026,-1.3014956103445521; ...
+                3.4004194499854381,3.8459429154501916; ...
+                4.2373984618463867,4.199578312007044];
+            q=zeros(11,2);
+            q(3,:)=[4.8607429742598889,4.9050926954128018];
+            q(8:11,:)=repmat(shape,1,2);
+            gap=predictiveSafetyGeometry.sweptRectangleBatch(x,q,shape,1);
+            testCase.verifyEqual(gap,-.230639579872316,AbsTol=1e-12);
+        end
         function sweptDualFindsOverlapAndGivesAnEndpointGradient(testCase)
             shape=[.2;.1;.025;-.01];target=repmat([0;0;.17;0;0;0;1.6;.15;.09;.02;-.01],1,2);
             x=[-1,1;.03,-.02;-.2,.4];d=predictiveSafetyGeometry.sweptRectangleDual(x,target,shape);

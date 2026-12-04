@@ -892,6 +892,14 @@ $\theta$ over $[0,1]$ gives the exact interval lower bound
  \end{cases}.
 \end{equation}
 The minimum occurs in the interior when $p>0$ and $|\delta|<4p$.
+For zero deficit let $x=H_a-d_*$ and $y=H_b-d_*$. At interior times,
+divide the interpolated margin by $\theta(1-\theta)$. For $x,y\ge0$,
+the infimum of $x/\theta+y/(1-\theta)$ equals $(\sqrt{x}+\sqrt{y})^2$
+by Cauchy--Schwarz, with endpoint limits if either margin vanishes. Hence
+\begin{equation}\label{eq:rootHold}
+ H_{\rm hold}\ge d_*
+ \ \Longleftrightarrow\ x,y\ge0,\quad \sqrt{x}+\sqrt{y}\ge2\sqrt p .
+\end{equation}
 
 \subsection{Terminal Continuation}
 Fix a design clearance $d_*>0$ and a realizable constant terminal input
@@ -1238,6 +1246,68 @@ chosen by Corollary~\ref{cor:noContact}. Thereafter the common suffix budget
 in \eqref{eq:planbudget} and the paired bound in \eqref{eq:pairedBudget}
 supply the two caps.
 
+\paragraph{Certifying zero deficit}
+For a threshold $\tau=d_*+p_{kj}>0$, a row with
+$\|\vct d_r\|<a_r+\tau$ excludes every direction. Otherwise set
+$\phi_r=\arg\vct d_r$ and
+$\omega_r=\arccos((a_r+\tau)/\|\vct d_r\|)$. The row admits the closed
+arc $[\phi_r-\omega_r,\phi_r+\omega_r]$ modulo $2\pi$. Lift each center
+into $[\phi_1-\pi,\phi_1+\pi)$ about the first center. Since
+$\omega_1+\omega_r<\pi$, only that lift can meet the first arc. Thus
+\begin{equation}\label{eq:arcThreshold}
+ b^*_{kj}=0
+ \ \Longleftrightarrow\
+ \max_r(\phi_r-\omega_r)\le\min_r(\phi_r+\omega_r).
+\end{equation}
+Any angle in the intersection is a witness, including a singleton at equality.
+The test takes one pass through the endpoint rows.
+
+A witness also certifies nearby row data. At fixed label, interval, axes
+and row correspondence, denote quantities for a changed control by primes.
+Set $\varepsilon=\max_r(\|\vct d'_r-\vct d_r\|+|a'_r-a_r|)$. Each unit
+projection changes by at most $\varepsilon$, whence
+$|\gamma'_{kj}-\gamma_{kj}|\le\varepsilon$. A stored witness with certified
+lower projection $\ell$ suffices whenever
+\begin{equation*}
+ \ell-\varepsilon\ge d_*+p'_{kj}.
+\end{equation*}
+For $\varepsilon\le L_D\|\Delta U\|$ and
+$p'_{kj}-p_{kj}\le L_p\|\Delta U\|$ on a control domain, the same
+witness covers its intersection with
+$(L_D+L_p)\|\Delta U\|\le\ell-d_*-p_{kj}$. Physical admissibility
+and terminal handoff remain separate constraints.
+
+\begin{lemma}[Zero deficit on a quadratic hold]\label{lem:zeroHold}
+For fixed $U$ and direction-independent allowances, some unit direction
+certifies \eqref{eq:rootHold} exactly when the following convex system
+is feasible, with $p=p_{kj}$ and $r$ ranging over the rows at endpoint $m$:
+\begin{equation}\label{eq:coneHold}
+\begin{aligned}
+ \|\vct n\|_2&\le1,\quad s_a,s_b\ge0,\quad s_a+s_b\ge2\sqrt p,\\
+ \vct n^\top\vct d_{rm}&\ge a_{rm}+d_*+s_m^2,\qquad m\in\{a,b\}.
+\end{aligned}
+\end{equation}
+\end{lemma}
+\begin{proof}
+A unit witness gives $s_a=\sqrt{x}$ and $s_b=\sqrt{y}$.
+Conversely $d_*>0$ makes every feasible row projection positive.
+Normalizing $\vct n$ increases or preserves them, so \eqref{eq:rootHold}
+applies. Each quadratic row in \eqref{eq:coneHold} is a rotated
+second-order cone constraint.
+\end{proof}
+The padded endpoint test implies the quadratic test. At $x=0$, $y=4p$
+and $p>0$ the interpolated margin is $4p\theta^2$ and only the latter
+test passes for this witness.
+
+If the representable nominal sequence satisfies physical, terminal and
+budget constraints and certifies zero deficit on every label and hold,
+it attains $(B,J_{\rm CLF})=(0,0)$ provided its tracking cost vanishes
+on the full horizon. Nonnegativity proves global lexicographic optimality
+without a search. For \eqref{eq:finitePcbf}, zero deficit must hold in
+\eqref{eq:holdRows}; \eqref{eq:coneHold} suffices for the formulation
+using the quadratic certificate. In either case the paired cap must
+cover $\max_k Q_k$.
+
 A tighter budget follows by retaining the complete interpolation bound
 preceding \eqref{eq:quadraticHold}. For a chosen unit witness on label $k$
 and hold $j$, write $H_a,H_b$ for its endpoint projections and set
@@ -1254,8 +1324,17 @@ where $q_k$ supplies the positive integrand, its budget contribution is
  h_j\left[c_{0k}\theta+\tfrac12 c_{1k}\theta^2-
                \tfrac43p_{kj}\theta^3\right]_{l}^{r}.
 \end{equation*}
-Roots against zero and crossings of distinct polynomials delimit these
-pieces, including the linear case $p_{kj}=0$. At any witness attaining
+Including zero, there are at most $K+1$ distinct polynomials on the
+common interval. Ignoring isolated ties, the active sequence cannot
+contain $i,j,i,j$ for distinct $i,j$ since their difference has at most
+two roots. The order-two Davenport--Schinzel bound gives at most $2K+1$
+pieces~\cite{LaValle2006Envelopes}. Merging two envelopes splits each
+overlap at at most two crossings of the active pair. Balanced merges
+take $O(K\log K)$ arithmetic operations and comparisons. The resulting
+common integral and the separate positive-part integrals need $O(K)$
+primitive evaluations. If all $p_{kj}$ coincide, the label envelope is a
+line envelope plus a common quadratic term before clipping at zero.
+At any witness attaining
 \eqref{eq:holdSigned}, $[q_k]_+\le b^*_{kj}$ throughout the hold.
 Thus this integrated certificate can tighten both budgets. For
 $H_a=H_b=d_*$ its label contribution is $2h_jp_{kj}/3$.
