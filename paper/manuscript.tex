@@ -151,27 +151,23 @@ remain consistent along the closed-loop flow.
 To close this gap, this paper develops an output-feedback collision-avoidance
 framework that couples a covariant NRMM observer with a lexicographic
 PCBF--CLF controller around a shared dynamic bicycle model with modified Fiala
-tires. Although the broader vehicle system includes an offline-tested
-camera--LiDAR target-detection pipeline, perception design is outside the
-scope of this paper: our theoretical analysis and numerical evaluations focus
-on estimation and control using noisy GNSS, IMU, and relative-position
-measurements, with relative heading supplied when configured for detected
-low-speed targets. The main contributions of this work are as follows.
+tires. The observer uses ego position, body acceleration, yaw rate, and
+target relative position. The main contributions are as follows.
 
 \begin{enumerate}
 \item We reformulate the NRMM target observer of
 \cite{SharmaAlaiRajamani2026} in rotating ego coordinates so that measured ego
 acceleration and yaw rate enter as exogenous inputs without differentiation,
 eliminating the zero-jerk and zero-yaw-acceleration assumptions. Combined with
-scaled LMI gain synthesis via semidefinite programming and a tire
+a scaled LMI condition for the observer gains and a tire
 force-balance lateral-velocity correction, the observer admits a
-continuous-time cascade input-to-state stability (ISS) bound and publishes
-explicit, time-varying state-error enclosures online
+continuous-time cascade input-to-state stability (ISS) bound and yields
+explicit, time-varying state-error enclosures
 (Section~\ref{sec:estimator}).
 \item We map the ego and target observer enclosures into vertex-displacement
 allowances, evaluate exact signed clearance between oriented vehicle
 rectangles through linear-programming duality under a common ego input, and
-construct neutral-coasting and rest terminal certificates from Fiala tire
+derive a sufficient terminal condition for neutral coasting from Fiala tire
 dissipation without forecasting the limiting coasting heading. A lexicographic
 PCBF--CLF formulation minimizes the clearance-deficit budget before tracking a
 nominal path-following control Lyapunov function (CLF) command
@@ -184,15 +180,6 @@ joint information state whose zero level set is robustly controlled invariant
 accumulated metre-second clearance deficit and certify positive physical
 clearance under an admission budget cap (Corollaries~\ref{cor:accepted}
 and~\ref{cor:noContact}).
-\item We verify the neutral rolling-handoff conditions, exact-arithmetic
-hold-budget inheritance, and continuation-deadline behavior numerically
-(Section~\ref{sec:results}), and evaluate the compact MATLAB controller across
-39 closed-loop simulations spanning 13 encounters at three ego reference
-speeds. Independent plant replay detected no collisions with a minimum
-clearance of 0.292~m, while 15,600 complete post-warm-up calls on a Ryzen~7
-7800X3D in MATLAB R2026a averaged 15.46~ms and peaked at 87.11~ms, with 46
-calls exceeding the 50~ms control period when advancing the plant after each
-call returns.
 \end{enumerate}
 
 The remainder of this paper is organized as follows.
@@ -202,8 +189,7 @@ observers, their error bounds, and joint information consistency.
 Section~\ref{sec:control} derives the robust rectangle-clearance bounds,
 terminal continuation certificates, and output-feedback PCBF synthesis, and
 establishes recursive feasibility and cumulative deficit bounds.
-Section~\ref{sec:results} reports the numerical verification and continuation
-studies.
+
 \section{Vehicle Dynamics}\label{sec:systemDesign}
 Although the vehicle and observer models apply to general planar road layouts,
 we motivate the formulation with the three-way junction encounter in
@@ -289,50 +275,10 @@ obeys
 Lateral force magnitude saturates at $D_i(\beta_r)$ once $q_i=1$ and vanishes
 at full longitudinal saturation $|\beta_r|=1$.
 
-Because the slip-angle denominators vanish as $v_x\downarrow0$, the model
-introduces a low-speed relaxation branch below speed threshold $v_0>0$. With
-braking smoothing scale $v_b>0$ and relaxation time constant $\tau>0$, define
-\begin{equation*}
-\begin{aligned}
- \omega_s&=\frac{v_x\tan\delta}{l_f+l_r},\qquad P_i=\mu_i F_{z,i},\\
- \chi&=\max(\beta_r,0)+\min(\beta_r,0)\tanh\!\left(\frac{v_x}{v_b}\right).
-\end{aligned}
-\end{equation*}
-Below $v_0$, the vehicle retains the pose kinematics \eqref{eq:egoKinematics}
-and evolves under the low-speed body-motion field
-\begin{equation*}
-\begin{aligned}
- \dot v_x&=v_y r+\frac{\chi(P_f\cos\delta+P_r)-F_d(v_x)}{m},\\
- \tau\dot v_y&=l_r\omega_s-v_y,\qquad \tau\dot r=\omega_s-r.
-\end{aligned}
-\end{equation*}
-Above $v_1>v_0$, the rolling field \eqref{eq:egoDynamics} applies directly. On
-the transition interval $[v_0,v_1]$, the rolling and low-speed vector fields
-are blended with weights $w_{\rm roll}(v_x)$ and $1-w_{\rm roll}(v_x)$ given by
-\begin{equation*}
- w_{\rm roll}(v_x)=s^2(3-2s),\qquad s=\frac{v_x-v_0}{v_1-v_0}.
-\end{equation*}
-Under the neutral input $\vct u=\vct 0$ on the pure low-speed branch
-($v_x\le v_0$), the lateral--yaw state $\vct x=[v_y,r]^\top$ therefore
-satisfies
-\begin{equation*}
- \dot{\vct x}=-\frac{1}{\tau}\vct x.
-\end{equation*}
-
-Under sampled-data execution, the joint state $z$ includes a physical hold
-clock and the held command. At each scheduled control tick, before latching the
-next input, the incoming state and held command undergo the pose-preserving
-rest reset
-\begin{equation*}
- (v_x^-,v_y^-,r^-)\mapsto(0,0,0)\quad\text{if}\quad
- v_x^-<\frac{v_b}{5}\ \text{and}\ \beta_r^-\le0,
-\end{equation*}
-with $(\vct p_E^+,\psi_E^+)=(\vct p_E^-,\psi_E^-)$, so the state at the tick is
-the post-reset state. At rest, any command with $\beta_r\le0$ (including
-neutral terminal input) preserves rest, whereas an admissible positive traction
-command permits restart. Restricting a trajectory within a hold preserves the
-residual time to the next tick, and neither observation updates nor certificate
-subdivisions introduce reset events.
+The ego prediction uses \eqref{eq:egoKinematics}--\eqref{eq:egoDynamics}
+on the forward-rolling domain $v_x>0$. Admissible inputs produce unique
+trajectories on this domain and satisfy the physical state and actuator
+constraints throughout the prediction horizon.
 
 \subsection{Target Motion Model}
 Figure~\ref{fig:vehiclePoses} depicts the ego and target poses in a common
@@ -667,7 +613,7 @@ velocity and acceleration unmeasured, the admissible target prior determines
 $R_a$ even when the initial ego state is known exactly.
 
 \subsection{Information Consistency}
-Let $z$ collect the physical states of both vehicles, any actuator and clock
+Let $z$ collect the physical states of both vehicles, any actuator
 states, and persistent parameters held constant along the encounter. Under an
 admissible ego input $\vct u=[\delta,\beta_r]^\top$, let $\Phi_h^u(z)$ denote
 the unique joint state reached after elapsed time $h\ge0$. On the moving
@@ -716,15 +662,10 @@ properties: Lemma~\ref{lem:hgo} guarantees that the true trajectory lies inside
 each re-centered ISS ellipsoid in $C_t$, whereas restricting the propagated
 prior $\Phi_\Delta^u(\Theta_t)$ by new observations establishes the nested
 reachable-set inclusion \eqref{eq:conditioning} at identical absolute times.
-When the admission prior is covered by persistent subsets $\Theta_{t,k}$
-indexed by labels $k$, propagating each subset and intersecting with an outer
-enclosure of $C_{t+s}$ at each observation updates that label's set without
-mixing hypotheses: an empty intersection eliminates label $k$, whereas a
-nonempty intersection retains its ancestry and accumulated deficit history. If
-an implementation replaces that intersection with a looser outer approximation,
-any inherited certificate remains valid on the compatible trajectories of its
-original domain, while applying it across the enlarged enclosure requires a
-separate inclusion check.
+For a finite cover of the admission prior, let $\Theta_{t,k}$ contain the
+states descended from subset $k$ that remain compatible with the observations.
+Equation~\eqref{eq:conditioning} holds for each surviving subset. Its label $k$
+therefore identifies the same hypotheses in the past and future deficit bounds.
 
 \section{Controller Design}\label{sec:control}
 \subsection{Robust Rectangle Clearance}\label{subsec:robust}
@@ -851,12 +792,9 @@ estimates alone satisfy the chart inequalities, one may set
 \begin{equation*}
  v_-=\hat V_C-r_2,\qquad k_+=|\hat\kappa_C|+b_\kappa,
 \end{equation*}
-tightened by any narrower physical bounds. The estimator evaluates the moving NRMM field and its parameter inverse only
-while the estimated state remains on a validated chart with
-$\hat V_C\ge v_{\rm obs}>0$ and $|l_C\hat\kappa_C|<1$ with margin. Upon leaving
-that chart, the filter propagates the compatible physical prior, retains valid
-carried certificates, and restarts the ISS bound upon re-entry from an initial
-radius covering all surviving physical states.
+tightened by any narrower physical bounds. On each moving arc the initial ISS
+radius must cover every compatible state. Outside the chart, the physical
+prior and the sensor bounds determine the compatible states.
 
 Over prediction horizon $h\ge0$, let $s(h)$ and $\hat s(h)$ denote the true and
 nominal arc lengths of an initially moving target, including absorbing stops:
@@ -928,18 +866,6 @@ $\xi(h)=[d_*-H(h,\vct n(h))]_+$ bounds the true horizon deficit:
  \int_0^T[d_*-G_t(h;\vct u)]_+\,dh\ \le\ \int_0^T\xi(h)\,dh.
 \end{equation*}
 
-The Gr\"onwall ego bound applies on each smooth flow segment between sampled
-resets. At a physical tick with incoming state enclosure $Z^-$, rest guard
-$G_{\rm rest}$, and pose-preserving rest map $R_0$, hypotheses under the same
-command may trigger the guard at different ticks, so the post-tick enclosure
-$Z^+$ initiating the next continuous error bound must satisfy
-\begin{equation*}
- Z^+\supseteq R_0(Z^-\cap G_{\rm rest})\cup(Z^-\setminus G_{\rm rest}).
-\end{equation*}
-Likewise, while continuous IMU and ISS equations hold between resets, any tick
-reset propagates the physical and observer reset maps jointly and restarts the
-subsequent ISS bound from an error radius enclosing their post-jump graph.
-
 To certify clearance across an entire smooth interval $[a,b]$ from endpoint
 evaluations using one constant unit witness $\vct n$, suppose every projected
 vertex difference $f_{ij}(h)=\vct n^\top\vct D_{ij}(z(t+h))$ has absolutely
@@ -961,11 +887,9 @@ $\theta$ over $[0,1]$ gives the exact interval lower bound
  \begin{cases}
  p\big[1-|\delta|/(4p)\big]_+^2,&p>0,\\
  0,&p=0,
- \end{cases}
+ \end{cases}.
 \end{equation}
-whose interior vertex applies whenever $|\delta|<4p$. Bound
-\eqref{eq:quadraticHold} admits acceleration jumps with continuous velocity. At
-a velocity reset, it applies separately on each continuous subinterval.
+The minimum occurs in the interior when $p>0$ and $|\delta|<4p$.
 
 \subsection{Terminal Continuation}
 Fix a design clearance $d_*>0$ and a realizable constant terminal input
@@ -981,7 +905,9 @@ safe set is
  \mathcal K_f=\big\{z\in\mathcal A_f:\ g(\Phi_h^{u_f}(z))\ge d_*
                            \ \text{for every }h\ge0\big\}.
 \end{equation}
-A joint information set $\Theta$ admits terminal continuation if
+The handoff assumes that this common command is realizable for every
+compatible state and that the terminal model covers its subsequent physical
+motion. A joint information set $\Theta$ admits terminal continuation if
 $\Theta\ne\varnothing$ and $\Theta\subseteq\mathcal K_f$. Evaluating
 \eqref{eq:terminalset} extends the target motion model \eqref{eq:target} and
 its absorbing stop over $[0,\infty)$. The resulting physical guarantee holds
@@ -1056,14 +982,11 @@ inequalities (with $v=0$ serving purely as the affine endpoint)
  \quad\Longrightarrow\quad \dot E\le-2\lambda E
 \end{equation*}
 certifies exponential lateral--yaw decay with rate $\lambda>0$ across the
-rolling field. On the low-speed relaxation branch where
-$\dot{\vct x}=-\vct x/\tau$, linearity of $\dot E$ in $\dot{\vct x}$ preserves
-$\dot E\le-2\lambda E$ across both the pure low-speed branch and the cubic
-transition blend whenever $\lambda\le 1/\tau$. Uncertain vehicle parameters
-require these inequalities to hold uniformly over the parameter family.
+forward-rolling domain. For uncertain vehicle parameters, the same bounds must
+hold uniformly.
 
 To verify forward invariance of the longitudinal speed bounds during neutral
-coasting, note that across both branches $\dot v_x$ obeys
+coasting, the longitudinal equation under neutral input is
 \begin{equation*}
  \dot v_x=-\frac{F_d(v_x)}{m}+v_y r,\qquad
  0\le\frac{F_d(v)}{m}\le\ell v\quad\text{on }[0,V_+],
@@ -1077,13 +1000,17 @@ which satisfy
 \begin{equation*}
  \dot S\le 0,\qquad \dot Q\ge-\ell Q,\qquad y(h)\le y(0)e^{-\lambda h}.
 \end{equation*}
-Consequently, the inequalities $S\le V_+$, $Q>0$, and $y\le Y$ keep the rolling
-state inside $(0,V_+]\times\{y\le Y\}$ up to any sampled rest reset, after
-which the ego footprint remains stationary. Moreover, if $\lambda\ge\ell$, the
-inequality $y\le k Q$ preserves any sideslip cone $|v_y|\le k v_x$. All
-remaining actuator and state constraints must admit $\vct u_f=\vct 0$, and any
-model truncated at a positive speed floor requires an admissible low-speed
-extension to complete the infinite-horizon continuation.
+If initially $S\le V_+$, $Q>0$, and $y\le Y$, then
+\begin{equation*}
+ 0<Q(0)e^{-\ell h}\le Q(h)\le v_x(h)\le S(h)\le V_+
+ \qquad (h\ge0).
+\end{equation*}
+Indeed, comparison gives these bounds while the solution remains in the
+region. Together with $y(h)\le Y$, they keep it bounded and away from
+$v_x=0$ on every finite time interval, so the rolling solution continues.
+If $\lambda\ge\ell$, the initial bound $y\le kQ$ also preserves the
+sideslip constraint $|v_y|\le k v_x$. The handoff must satisfy the
+remaining state and actuator constraints under $\vct u_f=\vct 0$.
 
 \subsubsection{Separation without forecasting the limiting heading}
 Working with a continuous lift of $\psi_E$ along the neutral coast, the bound
@@ -1161,46 +1088,6 @@ the finite-arc extrema vary continuously. The entire joint information set must
 lie inside this certified domain, while reachability of that domain from a
 given encounter remains a separate admission requirement.
 
-On the pure low-speed relaxation branch, the yaw accrued prior to a rest reset
-at time $s$ and the unreset projection reserve simplify to
-\begin{equation*}
- \Delta\psi_E(s)=\tau r(1-e^{-s/\tau}),\qquad
- W_{\rm low}=\tau|v_y|+\tau(V_+\tau+a)|r|,
-\end{equation*}
-with limiting heading $\psi_E+\tau r$ if no reset occurs. When the reset tick
-is uncertain across hypotheses, the general sector certificate above covers all
-resulting terminal poses.
-
-For a terminal subset $Z_0$ already at rest ($v_x=v_y=r=0$), neutral input
-fixes every ego footprint, reducing terminal membership to existence of a
-common unit witness $\vct n$ satisfying
-\begin{equation}\label{eq:restEntry}
- \inf_{z\in Z_0}q_z(\vct n)\ge d_*.
-\end{equation}
-Condition \eqref{eq:restEntry} remains invariant at all later times because the
-remaining target sweep shrinks. In particular, for a straight-moving target
-whose compatible course angles lie in an interval $J$, the initial gap alone
-certifies \eqref{eq:restEntry} whenever
-\begin{equation*}
- \vct n^\top\begin{bmatrix}\cos\gamma\\\sin\gamma\end{bmatrix}\ge0,\qquad \forall\gamma\in J,
-\end{equation*}
-since all subsequent target displacements, including an absorbing stop, have
-nonnegative projection onto $\vct n$. Mixed admission labels may be partitioned
-into rolling and resting subsets, provided every subset satisfies its
-respective certificate under the same admissible neutral command.
-
-Finally, let $\widehat{\mathcal K}_f(q_0)\subseteq\mathcal K_f$ denote the
-rolling handoff set obtained by strengthening $Q>0$ to a uniform margin
-$Q\ge q_0>0$. Along a straight neutral coast ($v_y=r=0$) with linear resistance
-$F_d(v_x)/m=\ell v_x$ ($\ell>0$), $Q$ decays according to
-\begin{equation*}
- Q(s)=Q(0)e^{-\ell s}
-\end{equation*}
-up to any rest reset, so trajectories initialized at $Q(0)=q_0$ leave
-$\widehat{\mathcal K}_f(q_0)$ immediately while remaining inside the invariant
-safe set $\mathcal K_f$ for all future times, including across a transition to
-rest.
-
 \subsection{Predictive Barrier Synthesis}
 \subsubsection{Minimum Safety Deficit}
 Over prediction horizon $[t,t+T]$, let $\mathcal U_t(T)$ collect all common
@@ -1255,11 +1142,10 @@ Whenever $\bar{\vct u}_t$ itself attains $\mathcal V(\Theta_t,T)$, its secondary
 tracking cost in \eqref{eq:secondary} vanishes.
 
 \subsubsection{Finite-horizon problem on control holds}\label{sec:holdProblem}
-Partition $[0,T]$ into $N$ control holds of durations $h_j>0$, aligning the
-terminal handoff with the physical hold clock whenever handoff changes the
-latched input. The piecewise-constant input sequence
-$U=(\vct u_0,\ldots,\vct u_{N-1})$ switches only at physical ticks and is shared
-across all $K$ surviving admission labels. For label $k$, ego vertex $i$,
+Let $0=t_0<t_1<\cdots<t_N=T$ and $h_j=t_{j+1}-t_j$.
+The common control sequence $U=(\vct u_0,\ldots,\vct u_{N-1})$ applies
+$\vct u_j$ on $[t_j,t_{j+1})$ to all $K$ surviving admission labels.
+For label $k$, ego vertex $i$,
 target vertex $\ell$, and endpoint node $m\in\{j,j+1\}$ at horizon offset $t_m$,
 let $\vct D_{ki\ell m}(U)$ denote the nominal vertex displacement in the
 initial ego axes, with error allowance $a_{ki\ell m}$ (given on a moving branch
@@ -1274,110 +1160,59 @@ common stage slack $b_j$ gives the sixteen-pair endpoint constraints
  \|\vct n_{kj}\|^2&=1,\qquad 0\le b_{kj}\le b_j,
 \end{aligned}
 \end{equation}
-enforced for all sixteen vertex pairs at both endpoints $m\in\{j,j+1\}$, which
-implies the intersample clearance bound throughout hold $j$ (applied on each
-smooth subinterval with its own duration and shared slack $b_{kj}$ if a velocity
-reset splits the hold).
-
-For fixed $(U,\vct n_{kj})$, the least label slack satisfying
-\eqref{eq:holdRows} and its tighter quadratic-hold counterpart from
-\eqref{eq:quadraticHold} are
+for every vertex pair $(i,\ell)$ and both endpoints $m\in\{j,j+1\}$.
+The common witness and the acceleration bound give
+$G_{t,k}(h;U)+b_{kj}\ge d_*$ throughout this interval, where
+$G_{t,k}$ denotes the infimum of clearance over label $k$. A tighter
+sufficient row is $b_{kj}\ge[d_*-H_{\rm hold}]_+$ with
+\eqref{eq:quadraticHold} evaluated at the two endpoint bounds
 \begin{equation*}
-\begin{aligned}
- b_{kj}^{\min}&=\max_{i,\ell,m}
- \Big[d_*+a_{ki\ell m}+\tfrac{1}{8}M_{kj}h_j^2
-       -\vct n_{kj}^\top\vct D_{ki\ell m}(U)\Big]_+,\\
- H_{kj,m}&=\min_{i,\ell}\big\{\vct n_{kj}^\top\vct D_{ki\ell m}(U)-a_{ki\ell m}\big\},\\
- b_{kj}&\ge\big[d_*-H_{\rm hold}\big]_+,
-\end{aligned}
+ H_{kj,m}=\min_{i,\ell}
+       \big(\vct n_{kj}^\top\vct D_{ki\ell m}(U)-a_{ki\ell m}\big).
 \end{equation*}
-where $H_{\rm hold}$ evaluates \eqref{eq:quadraticHold} at
-$(H_{kj,j},H_{kj,j+1})$, with least common stage slack
-$\max_k b_{kj}^{\min}$ (taking the maximum over smooth pieces when split). Moreover, for the uniform chord reserve in
-\eqref{eq:holdRows} at fixed $U$, indexing the endpoint rows by $r$ with
-$\vct d_r=\vct D_{ki\ell m}(U)$ and $e_r=a_{ki\ell m}+M_{kj}h_j^2/8$ eliminates
-$\vct n_{kj}$ in closed form:
-\begin{equation*}
- \min_{\|\vct n_{kj}\|=1} b_{kj}^{\min}=[d_*-\gamma]_+,\qquad
- \gamma=\max_{\|\vct n\|=1}\min_r(\vct n^\top\vct d_r-e_r).
-\end{equation*}
-Parameterizing $\vct n=[\cos\theta,\sin\theta]^\top$ and merging identical rows
-reduces $\min_r(\vct n^\top\vct d_r-e_r)$ to a lower envelope of sinusoids
-whose maximum occurs at a stationary direction of a nonconstant row, at a
-pairwise crossing satisfying
-\begin{equation*}
- (\vct d_r-\vct d_s)^\top\vct n=e_r-e_s\quad (r\ne s),
-\end{equation*}
-or on a constant envelope covered by a single arbitrary unit vector, while
-retaining signed penetration depth through overlap.
 
 Let $P_{kj}(U)$ stack componentwise upper bounds on all physical and actuator
 constraint residuals over hold $j$, including slew bounds relative to the
-preceding command. At terminal node $N$, neutral continuation imposes rolling
-or rest certificates on each terminal subset of label $k$. On rolling subsets
-with terminal enclosure $v_x\in[v^-,v^+]$ and $y\le y^+$, define
+preceding command. For the neutral terminal input, suppose the terminal states of label
+$k$ satisfy $v_x\in[v^-,v^+]$ and $y\le\overline y_k$. Define
 \begin{equation*}
 \begin{aligned}
- \overline S_k&=v^++\frac{c(y^+)^2}{2\lambda},\qquad
- \overline W_k=\frac{K y^+}{\lambda},\\
- \underline Q_k&=v^--\frac{c(y^+)^2}{2\lambda-\ell},
+ \overline S_k&=v^++\frac{c(\overline y_k)^2}{2\lambda},\qquad
+ \overline W_k=\frac{K \overline y_k}{\lambda},\\
+ \underline Q_k&=v^--\frac{c(\overline y_k)^2}{2\lambda-\ell},
 \end{aligned}
 \end{equation*}
 evaluated uniformly across any uncertain parameter family, and enforce
 \begin{equation*}
  \overline S_k\le V_+,\qquad \underline Q_k\ge q_0>0,\qquad \overline y_k\le Y,
 \end{equation*}
-augmented by $\overline y_k\le c_\beta\underline Q_k$ and $\lambda\ge\ell$
-whenever a sideslip cone $|v_y|\le c_\beta v_x$ is imposed. If
-$\vct n_{k,-},\vct n_{k,+}$ bound a sector of width at most $\pi-\epsilon_\psi$
-($\epsilon_\psi>0$) enclosing $\psi_E\pm\Gamma$ across label $k$ and
+where $q_0$ is an entry margin. Along the continuation the proof uses
+$Q(h)>0$. Impose $\overline y_k\le c_\beta\underline Q_k$ and $\lambda\ge\ell$
+whenever a sideslip cone $|v_y|\le c_\beta v_x$ is required. If
+$\vct n_{k,-},\vct n_{k,+}$ bound a sector of width less than $\pi$ enclosing $\psi_E\pm\Gamma$ across label $k$ and
 $\underline q_k$ lower-bounds the future target sweep projection minus terminal
 ego support, the rolling separation condition reads
 \begin{equation}\label{eq:holdTerminal}
  \underline q_k(\sigma_k\vct n_{k,\pm})\ge d_*+\overline W_k,
  \qquad \sigma_k\in\{-1,1\},
 \end{equation}
-which eliminates $\sigma_k$ exactly through
-\begin{equation*}
-\begin{aligned}
- r_k(s)&=\min_{e\in\{-,+\}}\underline q_k(s\vct n_{k,e})-\overline W_k-d_*,\\
- \max\big\{&r_k(-1),r_k(1)\big\}\ge0.
-\end{aligned}
-\end{equation*}
-Any sign $s$ with $\underline q_k=-\infty$ (such as an unbraked straight target
-with negative projected velocity) becomes unavailable. Notably, for an unbounded
-curved arc starting at zero course with curvature $\kappa_C>0$, the minimum
-longitudinal displacement is $-1/\kappa_C$ even though the straight ray at
-$\kappa_C=0$ moves forward, so a label permitting arbitrarily small positive
-curvatures yields $\underline q_k=-\infty$ along that axis. Conversely, if a
-label satisfies $|\kappa_C|\ge\kappa_0>0$ or $A_C\le-a_0<0$ with speed bound
-$\overline V_C$, enlarging the handoff target-center enclosure by the vertex
-radius plus
-\begin{equation*}
- \Delta R_{\rm curv}=\frac{2}{\kappa_0}\quad\text{or}\quad
- \Delta R_{\rm brake}=\frac{\overline V_C^2}{2a_0},
-\end{equation*}
-respectively, encloses the entire future target sweep and yields a finite
-$\underline q_k$. On any resting terminal subset, condition
-\eqref{eq:restEntry} becomes $\underline q_k(\vct n)\ge d_*$ for a unit witness
-$\vct n$. In particular, if a disk $(\vct o,R)$ encloses the target sweep and
-disks $(\vct p_i,e_i)$ enclose the four terminal ego vertices, the rest test
-reduces to
-\begin{equation*}
- \vct n^\top(\vct o-\vct p_i)\ge d_*+R+e_i,\qquad i=1,2,3,4.
-\end{equation*}
-Let $\mathcal T_k$ denote the conjunction of these sign-eliminated rolling and
-rest terminal conditions together with admissibility of the handoff from
-$\vct u_{N-1}$ to $\vct u_f=\vct 0$.
+for one sign $\sigma_k$ common to both endpoints. Equivalently,
+$\max_{s\in\{-1,1\}}\min_{e\in\{-,+\}}\underline q_k(s\vct n_{k,e})
+\ge d_*+\overline W_k$. The lower bound must cover the whole future target
+sweep of the label. For example, if $|\kappa_C|\ge\kappa_0>0$, the center
+stays within $2/\kappa_0$ of its handoff position. If $A_C\le-a_0<0$ and
+$V_C\le\overline V_C$, its remaining travel is at most
+$\overline V_C^2/(2a_0)$. Enlarging the corresponding center enclosure by
+the target vertex radius bounds the footprint in either case. A straight
+target has the segment or ray projection derived above. For unbounded travel
+with curvature arbitrarily close to zero, a directional lower bound can be
+$-\infty$. Let $\mathcal T_k$ require the speed, sector, and separation
+inequalities above and an admissible transition from $\vct u_{N-1}$ to the
+common neutral command.
 
-For a state-and-parameter box centered at $z_c$ with componentwise radii $d_i$
-on which $|\partial_i p(z,\vct u_j)|\le L_i$, each physical residual satisfies
-\begin{equation*}
- p(z,\vct u_j)\le p(z_c,\vct u_j)+\sum_i L_i d_i,
-\end{equation*}
-furnishing the entries of $P_{kj}(U)$ (while held-input and slew limits use the
-exact command pair $(\vct u_{j-1},\vct u_j)$), and summing the ego and target
-material-point acceleration bounds over those tubes supplies $M_{kj}$. Given
+For example, on an enclosure $|z_i-z_{c,i}|\le d_i$, a residual $p$
+with $|\partial_i p|\le L_i$ has the finite upper bound
+$p(z_c,\vct u_j)+\sum_i L_i d_i$. Given
 nominal CLF commands $\bar{\vct u}_j$, accumulated label deficit bounds $Q_k$,
 common budget cap $B^{\rm cap}$, and paired label cap $L^{\rm cap}$, the
 finite-horizon PCBF--CLF optimization for a new active plan is
@@ -1399,52 +1234,6 @@ executed label slack, and $L^{\rm cap}$ equals the prior paired bound
 label and hold, nonsmooth terminal maxima and bilinear direction--state products
 make \eqref{eq:finitePcbf} nonconvex.
 
-\subsubsection{Budget-constrained proposals at a control tick}
-While retaining \eqref{eq:finitePcbf} as the reference specification, a
-real-time implementation may generate candidate controls by minimizing a
-single-stage penalized objective with $\lambda_B>0$ under multiple shooting,
-precomputed target label forecasts, fixed geometric witnesses, and fixed
-terminal modes and signs:
-\begin{equation*}
-\begin{aligned}
- J_{\rm prop}(U,b)&=\sum_{j=0}^{N-1}h_j\big(\|\vct u_j-\bar{\vct u}_j\|_{\mtx W}^2+\lambda_B b_j\big),\\
- \vct x_{j+1}&=F_{h_j}(\vct x_j,\vct u_j),
-\end{aligned}
-\end{equation*}
-subject to the physical, terminal, and budget constraints of
-\eqref{eq:finitePcbf}. At each tick, the solver tests the nominal CLF sequence
-first, then a low-dimensional refinement of the inherited plan, and, if time
-permits, a full IPOPT solve, while keeping the inherited plan in its original
-representation as a certified backup.
-
-An independent certificate verifier evaluates each candidate by testing carried
-witnesses, geometric projection witnesses, and finally exact finite direction
-enumeration for \eqref{eq:holdRows}. Using the quadratic lower bound
-$H_{kj}(\theta)$ preceding \eqref{eq:quadraticHold} for a chosen witness, the
-verifier defines the piecewise-quadratic deficit
-\begin{equation*}
- \xi_{kj}(\theta)=\big[d_*-H_{kj}(\theta)\big]_+,\qquad \theta\in[0,1],
-\end{equation*}
-and integrates both $\xi_{kj}$ and $\max_k\xi_{kj}$ analytically by splitting
-$[0,1]$ at the real roots and pairwise intersections of the quadratic pieces
-(multiplying by $h_j$), yielding a budget no larger than the constant-slack
-bound for the same witness. Enforcing an optional physical clearance floor
-$0<d_{\min}\le d_*$ via
-\begin{equation*}
- \min_{\theta\in[0,1]}H_{kj}(\theta)\ge d_{\min}
-\end{equation*}
-on every smooth piece (including both sides of any reset) preserves that floor
-under restriction and along the zero-slack terminal tail.
-
-While candidate search executes, the vehicle applies the previously certified
-command and switches only at a physical tick covered by a newly verified
-certificate evaluated on the compatible states, applied input history, and
-remaining budgets at that tick. Because verification covers numerical
-integration error, reset branches, physical constraints, and infinite terminal
-continuation, any solver timeout or verification failure simply retains the
-restricted prior certificate, requiring a separately certified plan only at
-initial encounter admission.
-
 \subsubsection{Restriction of a certified plan}\label{sec:certifiedTail}
 Represent an accepted plan at time $t$ by the tuple
 \begin{equation*}
@@ -1453,8 +1242,7 @@ Represent an accepted plan at time $t$ by the tuple
 \end{equation*}
 where intervals $I_j$ partition an active prefix $[t,t+H]$ of length $H\le T$,
 each $\mathcal C_j$ certifies physical admissibility and bounds the deficit by
-$b_{kj}$ or $\xi_{kj}$ on the surviving labeled trajectories across $I_j$ in its
-original clock, and $\mathcal C_f$ certifies common handoff at $t+H$ and
+$b_{kj}$ on each surviving label throughout $I_j$, and $\mathcal C_f$ certifies common handoff at $t+H$ and
 zero-slack continuation under $\vct u_f$ on $[t+H,\infty)$ (extending the plan
 over $[t+H,t+T]$ in both constraints and tracking cost).
 
@@ -1472,7 +1260,7 @@ along any common observation history.
 \begin{proof}
 After executing $\Pi_t$ over $(t,t+\Delta]$, discard fully elapsed intervals
 $I_j$ and restrict any partially elapsed interval and its certificate
-$\mathcal C_j$ to its remaining subinterval in the original clock. By
+$\mathcal C_j$ to its remaining subinterval. By
 \eqref{eq:conditioning}, each surviving label's state set at every remaining
 absolute time is a subset of the previously certified set, so all physical and
 deficit bounds remain valid. When $\Delta<H$, the terminal handoff stays fixed at $t+H$. When $\Delta\ge H$,
@@ -1483,14 +1271,11 @@ domains and observation preimages along the same suffix establishes the
 composition identity.
 \end{proof}
 
-At each control update, the admissible plan family contains both newly solved
-certificates from \eqref{eq:finitePcbf} and the restricted plan
-$\mathcal R_\Delta(\Pi_t)$. Only a newly placed rolling handoff enforces the
-strict margin $Q\ge q_0$, and an inherited terminal segment retains zero slack
-under $\mathcal C_f$ even where a fresh discrete endpoint test with
-$M_{kj}h_j^2/8>0$ would reject $g=d_*$. Recursive closure therefore belongs to
-this combined certified-plan family rather than to fresh optimization on a
-shifted grid alone.
+The feasible family at an update contains the restricted plan
+$\mathcal R_\Delta(\Pi_t)$ and any new plan satisfying
+\eqref{eq:finitePcbf}. The restricted plan retains the original terminal
+handoff and its zero-slack continuation. This gives closure even when the
+remaining active intervals differ from the partition for a new plan.
 
 \subsection{The Primary Value as a Control Barrier Function}
 For a fixed horizon $T>0$, a trajectory-wise output-feedback CBF on the
@@ -1603,7 +1388,7 @@ While $\vct u$ is applied on $[t,t+\Delta]$, \eqref{eq:conditioning} and
 \end{equation*}
 Defining the running unspent budget
 $\mathcal B(t+\tau)=B_t-\int_0^\tau\xi(h)\,dh$ on each inter-switch interval and
-setting $\mathcal L=\mathcal B+C$ yields the hybrid dissipation conditions
+setting $\mathcal L=\mathcal B+C$ gives the following bounds along a plan and at a change of plan
 \begin{equation}\label{eq:dissipation}
 \begin{aligned}
  \dot{\mathcal L}(t+\tau)&=\big[d_*-g(z(t+\tau))\big]_+-\xi(\tau)\le0
@@ -1705,90 +1490,10 @@ is Lipschitz with constant
 \begin{equation*}
  L_g=V_E^++V_C^++a_E r_E^++a_C r_C^+,
 \end{equation*}
-a bound preserved under finite vertex minima, maximization over unit normals,
-and pose-preserving velocity resets (with constant clearance when $L_g=0$).
+since finite minima and maxima over unit normals preserve a common Lipschitz
+bound. If $L_g=0$, clearance equals its initial value throughout the encounter.
 
 \section{Results}\label{sec:results}
-\subsection{Offline rolling handoff}
-To evaluate the neutral dissipation and longitudinal invariance conditions of
-Section~\ref{sec:control} offline, we screened terminal speed ceilings
-$V_+\in\{4,8,12,15,18,20,22\}$~m/s, lateral--yaw energy bounds
-$Y\in\{0.1,0.5,1,2\}$~m/s, and uniform axle cornering-stiffness scale factors
-$\{0.8,1,1.2\}$ (with speeds above the configured 18~m/s operating limit
-included solely to probe matrix feasibility). For each grid point, we computed
-the smaller generalized eigenvalue of $\mtx A(0)$ and $\mtx A(V_+)$ relative to
-$\mtx D$, capped $\lambda$ at $1/\tau$, and tested the speed-invariance
-condition $2\lambda>\ell$ and sideslip-cone condition $\lambda\ge\ell$
-separately on two parameterizations: the 1650~kg nominal controller vehicle and
-a 2273~kg Chrysler Pacifica parameterization combining stock mass and geometry
-with project-fitted yaw inertia and cornering stiffnesses under default
-friction, road-load, and low-speed relaxation settings.
-
-At nominal cornering stiffness, the small-slip neutral dissipation ceiling was
-19.63~m/s for the 1650~kg model and 20.57~m/s for the 2273~kg Pacifica. At
-$V_+=15$~m/s and $Y=1$~m/s, however, the minimum generalized eigenvalue became
-negative for the 1650~kg model and dropped to $0.00738\text{ s}^{-1}$ for the
-Pacifica, which remained positive yet fell below the threshold required by
-$2\lambda>\ell$ at $\ell=0.19887\text{ s}^{-1}$. Both limits reflect the
-conservatism of unsteered neutral dissipation at elevated lateral--yaw energy.
-
-To isolate geometric separation at handoff, we placed a stationary
-$4.8\times1.9$~m target at a 3.6~m lateral offset, aligned in longitudinal
-position and heading with a Pacifica ego state initialized at $v_x=0.95V_+$,
-$y\le Y$, known pose, and neutral prior command under $d_*=0.1$~m. At $V_+=15$~m/s and $Y=0.1$~m/s, the rolling terminal test admitted an isotropic
-target-position uncertainty radius of 1.333~m. Raising $Y$ to 0.5~m/s preserved
-both eigenvalue rate conditions, but the excursion reserve $W$ grew enough that
-the separation inequality fell short by 1.144~m even at zero target-position
-error. These checks evaluate membership at a prescribed terminal handoff,
-whereas steering a sensor-conditioned encounter into that handoff set remains a
-separate closed-loop admission test.
-
-\subsection{Budget accounting on a restricted hold}
-We next compared exact piecewise-quadratic deficit integration against the
-constant-slack hold bound and verified budget conservation under repeated time
-restrictions. On a single hold of duration $h=0.1$~s with $H_a=0.5$~m,
-$H_b=1.5$~m, $p=0.02$~m, and $d_*=1$~m, integrating $[d_*-H(\theta)]_+$
-analytically reduced the certified hold deficit from 0.05~m$\cdot$s (constant
-slack) to 0.013187~m$\cdot$s.
-
-A second exact-arithmetic test paired a stationary $4.8\times1.9$~m ego vehicle
-with an overtaking $4.8\times1.9$~m target starting 7.7~m behind it under two
-persistent admission labels: $(V_C,\Delta y)=(4\text{ m/s},2.4\text{ m})$ and
-$(6\text{ m/s},2.65\text{ m})$, each subject to a position-error box of
-longitudinal radius 0.1~m and lateral radius 0.05~m. Under uniform straight-line
-target motion, fixed-direction endpoint bounds were exact, yielding a minimum
-certified clearance of 0.45~m and an increasing forward separation of at least
-3.4~m at the 4~s neutral handoff. Across eight equal holds, both common and
-paired budget formulas evaluated to 1.8~m$\cdot$s, and when plan replacements
-were withheld across 16 successive sub-hold restrictions, both the common sum
-(executed prefix plus remaining suffix) and the paired maximum
-$\max_k(Q_k+B_k)$ remained invariant, confirming exact algebraic budget
-inheritance along restricted trajectories.
-
-\subsection{Continuation search deadline}
-Finally, we tested online continuation behavior of the raw-sensor CasADi/IPOPT
-controller in an 8~m/s braking-lead encounter (noise seed 20261107, 50~ms
-control period, 8~s initial admission search allowance). With a 100~ms soft
-continuation deadline per tick, one closed-loop run completed all 60 holds with
-a minimum sampled plant clearance of 1.444~m and four calls exceeding 50~ms,
-while a repeat run completed all 60 holds with 1.440~m minimum clearance and
-zero period overruns. Tightening the continuation search deadline to $1\,\mu$s
-suppressed NLP re-solving so that four consecutive ticks reused the shifted plan
-at zero common and paired budgets, until the seventh call at 0.30~s (and after
-six holds in the repeat run) returned no validated plan despite positive sampled
-plant clearance along the executed prefix.
-
-Replaying the saved 0.30~s state revealed why pure shift reuse stopped:
-re-evaluating the intersection of the newly measured and inherited target-center
-enclosures in the updated ego coordinate frame failed at the first horizon node
-for one surviving label, while re-validating the shifted control sequence from
-scratch certified zero clearance deficit along the active horizon but failed the
-fresh terminal-membership inequality with residual 0.652. Because the current executable re-evaluates numerical enclosures in updated
-coordinates at each tick rather than carrying the prior witness in its original
-frame, this tight-deadline diagnostic pinpoints the implementation gap between
-coordinate-reset re-validation and the original-frame restriction certificate of
-Section~\ref{sec:certifiedTail}. Accordingly, the executed six-hold prefix
-claims no safety guarantee beyond verified refusal at 0.30~s.
 
 \section{Discussion}\label{sec:discussion}
 
