@@ -1332,14 +1332,9 @@ If activity is uncertain, any fixed rows and time still give an upper
 quadratic using their own value and slope. The slope-sign cut uses a
 touching upper bound. A near-zero margin can remain undecided.
 
-For comparison, \eqref{eq:rootHold} also admits a conic representation.
-Take $\|\vct n\|\le1$, $s_a,s_b\ge0$, $s_a+s_b\ge2\sqrt p$ and
-$\vct n^\top\vct d_{rm}\ge a_{rm}+d_*+s_m^2$ for each endpoint row.
-Positive right sides permit normalization of $\vct n$. Conversely, a
-unit witness gives $s_a=\sqrt{x}$, $s_b=\sqrt{y}$.
-The padded endpoint test implies the quadratic test. At $x=0$, $y=4p$
-and $p>0$ the interpolated margin is $4p\theta^2$ and only the latter
-test passes for this witness.
+For a fixed direction, the padded endpoint condition $x,y\ge p$ implies
+\eqref{eq:rootHold}. At $x=0$, $y=4p$ and $p>0$, the interpolated
+margin is $4p\theta^2$, so this direction still certifies zero deficit.
 
 If the representable nominal sequence satisfies physical, terminal and
 budget constraints and certifies zero deficit on every label and hold,
