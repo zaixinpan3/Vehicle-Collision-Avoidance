@@ -656,9 +656,6 @@ where both forecasts follow the common continuation. Lemma~\ref{lem:hgo}
 encloses the truth in each current ISS ellipsoid. Conditioning the propagated
 prior by new observations yields \eqref{eq:conditioning} at matching
 absolute times.
-For a finite cover of the admission prior, let $\Theta_{t,k}$ contain the
-states descended from subset $k$ that remain compatible with the observations.
-Each surviving subset satisfies \eqref{eq:conditioning}, and their union covers $\Theta_t$.
 
 \section{Controller Design}\label{sec:control}
 \subsection{Robust Rectangle Clearance}\label{subsec:robust}
@@ -775,9 +772,12 @@ error $r_1$ of
 \begin{equation*}
  a_j^C(h)=b_p(h)+\|\vct c_j\|w\big(b_\psi(h)\big).
 \end{equation*}
-For any prior subset already at an absorbing stop, its constant-pose position
-radius and heading allowance replace $(b_p,b_\psi)$, and a label bound must
-cover every branch present in that label.
+Use a single nominal motion and vertex allowances valid for every
+$z\in\Theta_t$. An initially absorbed target keeps its initial pose.
+If moving and stopped states coexist and the moving-chart bounds do not
+cover the whole set, any upper bound $s^+(h)$ on compatible travel yields
+$b_p(h)=s^+(h)+\hat s(h)$ by the triangle inequality. In that case
+$b_\psi(h)=\pi$ always bounds the heading error.
 
 Stack $(\vct v,r)$, uncertain actuator states and persistent parameters in
 $\vct y$ with $\dot{\vct y}=\vct f_y(\vct y,\vct u)$. For the same input, let
@@ -801,20 +801,23 @@ position error of ego body vertex $\vct e_i$:
 \end{equation*}
 
 \subsubsection{One polygon for a continuous interval}
-Fix a common control and a label $k$ on $I_j=[a,b]$ of length $h_j$.
-At each endpoint $m\in\{a,b\}$, the nominal posed rectangles in the initial
-ego axes give $Z_m=\widehat B_C(m)\oplus(-\widehat B_E(m))$. For material
-vertices $i,\ell$, let $a_{ki\ell m}$ enclose the norm error of the relative
-displacement $\vct D_{i\ell}(m)$. On a moving section the preceding bounds give
-$a_{ki\ell m}=r_1+a_i^E(m)+a_\ell^C(m)$. An absorbed section uses its
-constant-pose enclosure. With $\mathbb B_2$ the unit disk, put
+Fix a common control on $I_j=[a,b]$ of length $h_j$. At each endpoint
+$m\in\{a,b\}$ the nominal posed rectangles in the initial ego axes give
+$Z_m=\widehat B_C(m)\oplus(-\widehat B_E(m))$. Let $a_m$ bound the norm
+error of every relative vertex displacement at $m$ for every $z\in\Theta_t$.
+If $r_\rho$ bounds the initial relative-position error under the sensor
+or observer model ($r_\rho=r_1$ on the ISS chart), the triangle inequality gives
+\begin{equation*}
+ a_m=r_\rho+\max_i a_i^E(m)+\max_\ell a_\ell^C(m).
+\end{equation*}
+With $\mathbb B_2$ the unit disk, put
 \begin{equation}\label{eq:inflatedHull}
 \begin{aligned}
- P_{kj}&=\operatorname{conv}(Z_a\cup Z_b),\\
- \varepsilon_{kj}&=\max_{i,\ell,m} a_{ki\ell m}+\tfrac18 M_{kj}h_j^2 .
+ P_j&=\operatorname{conv}(Z_a\cup Z_b),\\
+ \varepsilon_j&=\max_{m\in\{a,b\}} a_m+\tfrac18 M_jh_j^2 .
 \end{aligned}
 \end{equation}
-Here $M_{kj}$ bounds $\|\ddot{\vct D}_{i\ell}\|$ for each compatible trajectory
+Here $M_j$ bounds $\|\ddot{\vct D}_{i\ell}\|$ for each compatible trajectory
 almost everywhere on $I_j$, with absolutely continuous vertex velocities.
 Summing the two rigid-body bounds
 $\|\ddot{\vct p}\|+\|\vct c\|(|\dot r|+r^2)$ at the respective body corners
@@ -826,43 +829,43 @@ The scalar interpolation remainder along each unit direction gives
 \begin{equation*}
  \left\|\vct D_{i\ell}(h)-(1-\theta)\vct D_{i\ell}(a)
                  -\theta\vct D_{i\ell}(b)\right\|
- \le \tfrac12 M_{kj}(h-a)(b-h).
+ \le \tfrac12 M_j(h-a)(b-h).
 \end{equation*}
-The chord between its nominal endpoints belongs to $P_{kj}$. Its displacement
-from the true endpoint chord is at most $\max_{i,\ell,m}a_{ki\ell m}$.
+The chord between its nominal endpoints belongs to $P_j$. Its displacement
+from the true endpoint chord is at most $\max\{a_a,a_b\}$.
 Taking convex combinations of vertex differences encloses the entire
-physical footprint difference in $P_{kj}\oplus\varepsilon_{kj}\mathbb B_2$
+physical footprint difference in $P_j\oplus\varepsilon_j\mathbb B_2$
 throughout $I_j$.
 
-Each $Z_m$ has at most eight vertices, so $P_{kj}$ has at most sixteen.
+Each $Z_m$ has at most eight vertices, so $P_j$ has at most sixteen.
 Write its edge half-spaces as $\vct n_e^\top\vct x\le c_e$ with unit
 outward normals. The lower projection of the inflated polygon along
-$-\vct n_e$ is $-c_e-\varepsilon_{kj}$. Consequently, for every state
-in label $k$ and every $h\in I_j$,
+$-\vct n_e$ is $-c_e-\varepsilon_j$. Consequently, for every state
+$z\in\Theta_t$ and every $h\in I_j$,
 \begin{equation}\label{eq:hullBound}
- g(\Phi_h^u(z))\ge s(P_{kj})-\varepsilon_{kj},\qquad
+ g(\Phi_h^u(z))\ge s(P_j)-\varepsilon_j,\qquad
  s(P)=\max_e(-c_e).
 \end{equation}
 Inside $P$, the closest supporting line gives the signed distance to its
 boundary. Outside, a nearest vertex can give a strictly larger Euclidean
-separation than the edge bound. Each interval and label uses the edges of
-its own polygon. For centered rectangles the four corners have equal radius.
+separation than the edge bound. The supporting edge can change from one interval to the next.
+The common convex enclosure can contain the origin when compatible motions
+pass on opposite sides. For centered rectangles the four corners have equal radius.
 With the vertex bounds above, taking the maximum across corners at one
 endpoint therefore adds no margin. Taking the larger allowance across the two
 endpoints can still increase the deficit.
 
 \subsection{Terminal Continuation}
-Fix a design clearance $d_*>0$ and a realizable constant terminal input
-$\vct u_f=[0,\beta_{r,f}]^\top$ with zero steering and $|\beta_{r,f}|<1$, and
-write $g(z)$ for \eqref{eq:distance} evaluated at the relative pose of joint
-state $z$.
+After handoff both steering and longitudinal demand are zero.
+Write $\Phi_h^0$ for the resulting joint flow, $d_*>0$ for the design
+clearance and $g(z)$ for the signed clearance in \eqref{eq:distance}.
 
 \begin{definition}[Terminal set]\label{def:terminal}
-Let $\mathcal A_f$ denote the set of joint states admitting handoff to
-$\vct u_f$ and a unique admissible forward flow under $\vct u_f$. The terminal
+Let $\mathcal A_f$ contain the states admitting a handoff to zero input and
+a unique admissible zero-input trajectory for all future times. The terminal
 safe set is
 \begin{equation}\label{eq:terminalset}
- \mathcal K_f=\big\{z\in\mathcal A_f:\ g(\Phi_h^{u_f}(z))\ge d_*
+ \mathcal K_f=\big\{z\in\mathcal A_f:\ g(\Phi_h^0(z))\ge d_*
                            \ \text{for every }h\ge0\big\}.
 \end{equation}
 The handoff assumes that this common command is realizable for every
@@ -877,13 +880,13 @@ admission.
 \end{definition}
 
 The admissible terminal flow satisfies
-$\Phi_h^{u_f}(\Phi_s^{u_f}(z))=\Phi_{s+h}^{u_f}(z)$. Thus every suffix
+$\Phi_h^0(\Phi_s^0(z))=\Phi_{s+h}^0(z)$. Thus every suffix
 from $\mathcal K_f$ again satisfies \eqref{eq:terminalset}, giving
-$\Phi_s^{u_f}(\mathcal K_f)\subseteq\mathcal K_f$ for $s\ge0$.
+$\Phi_s^0(\mathcal K_f)\subseteq\mathcal K_f$ for $s\ge0$.
 
 \subsubsection{Terminal dissipation under neutral input}
 To construct a finitely verifiable subset of $\mathcal K_f$ under neutral
-coasting $\vct u_f=\vct 0$, collect the lateral--yaw state $\vct x=[v_y,r]^\top$
+coasting, collect the lateral--yaw state $\vct x=[v_y,r]^\top$
 and define the mass--inertia metric, gyration radius, normalized lateral--yaw
 speed, and kinetic energy:
 \begin{equation*}
@@ -959,7 +962,7 @@ region. Together with $y(h)\le Y$, they keep it bounded and away from
 $v_x=0$ on every finite time interval, so the rolling solution continues.
 If $\lambda\ge\ell$, the initial bound $y\le kQ$ also preserves the
 sideslip constraint $|v_y|\le k v_x$. The handoff must satisfy the
-remaining state and actuator constraints under $\vct u_f=\vct 0$.
+remaining state and actuator constraints under zero input.
 
 \subsubsection{Separation without forecasting the limiting heading}
 Working with a continuous lift of $\psi_E$ along the neutral coast, the bound
@@ -1042,7 +1045,7 @@ given encounter remains a separate admission requirement.
 Let $\mathcal U_t(T)$ consist of common admissible plans on $[0,\infty)$
 with a handoff by $T$. For some $H\in[0,T]$ they satisfy
 \begin{equation*}
- X_t(H;\vct u)\subseteq\mathcal K_f,\qquad \vct u(h)=\vct u_f\quad(h\ge H).
+ X_t(H;\vct u)\subseteq\mathcal K_f,\qquad \vct u(h)=\vct 0\quad(h\ge H).
 \end{equation*}
 Taking $H=T$ extends every feasible finite-horizon plan. Conversely,
 terminal invariance gives $X_t(T;\vct u)\subseteq\mathcal K_f$ after
@@ -1071,7 +1074,7 @@ $c_t$ over each interval. Extending this density by zero on the terminal
 tail gives a single certified budget
 \begin{equation}\label{eq:planbudget}
 \begin{aligned}
- \xi_j(U)&=\max_k[d_*+\varepsilon_{kj}(U)-s(P_{kj}(U))]_+,\\
+ \xi_j(U)&=[d_*+\varepsilon_j(U)-s(P_j(U))]_+,\\
  B(U)&=\sum_j |I_j|\,\xi_j(U)\ \ge D_t(U).
 \end{aligned}
 \end{equation}
@@ -1087,46 +1090,36 @@ the last command. For a fresh certificate with available budget $B^{\rm cap}$, s
 \end{aligned}
 \end{equation}
 A feasible nominal plan with $B=J_{\rm CLF}=0$ attains both minima.
-The common density applies even if different labels give the largest
-deficit on successive intervals. It can overestimate the realized
-deficit on any one trajectory.
 
-For a concrete terminal condition in \eqref{eq:finitePcbf}, suppose the states of label
-$k$ at handoff to the neutral input satisfy $v_x\in[v^-,v^+]$ and $y\le\overline y_k$. Define
+For a sufficient terminal test, take bounds on the entire handoff set
+$X_t(H;U)$. If $v_x\in[v^-,v^+]$ and $y\le\bar y$ there, the speed and
+excursion bounds under zero input become
 \begin{equation*}
-\begin{aligned}
- \overline S_k&=v^++\frac{c(\overline y_k)^2}{2\lambda},\qquad
- \overline W_k=\frac{K \overline y_k}{\lambda},\\
- \underline Q_k&=v^--\frac{c(\overline y_k)^2}{2\lambda-\ell},
-\end{aligned}
+ \overline S=v^++\frac{c\bar y^2}{2\lambda},\qquad
+ \underline Q=v^--\frac{c\bar y^2}{2\lambda-\ell},\qquad
+ \overline W=\frac{K\bar y}{\lambda}.
 \end{equation*}
-evaluated uniformly across any uncertain parameter family, and enforce
-\begin{equation*}
- \overline S_k\le V_+,\qquad \underline Q_k\ge q_0>0,\qquad \overline y_k\le Y,
-\end{equation*}
-where $q_0$ is an entry margin. Along the continuation the proof uses
-$Q(h)>0$. Impose $\overline y_k\le c_\beta\underline Q_k$ and $\lambda\ge\ell$
-whenever a sideslip cone $|v_y|\le c_\beta v_x$ is required. If
-$\vct n_{k,-},\vct n_{k,+}$ bound a sector of width less than $\pi$ enclosing $\psi_E\pm\Gamma$ across label $k$ and
-$\underline q_k$ lower-bounds the future target sweep projection minus terminal
-ego support, the rolling separation condition reads
+Use constants valid over all compatible parameters and require
+$\overline S\le V_+$, $\underline Q\ge q_0>0$ and $\bar y\le Y$ at entry.
+The subsequent coast requires $Q(h)>0$.
+If a sideslip cone is imposed, also require
+$\bar y\le c_\beta\underline Q$ and $\lambda\ge\ell$.
+Enclose all terminal heading sectors in one sector of width less than $\pi$
+with endpoint normals $\vct n_-,\vct n_+$. Let $\underline q(\vct n)$
+bound $q_z(\vct n)$ from below over $X_t(H;U)$, including each target's
+entire future sweep. The sector argument gives the sufficient condition
 \begin{equation}\label{eq:holdTerminal}
- \underline q_k(\sigma_k\vct n_{k,\pm})\ge d_*+\overline W_k,
- \qquad \sigma_k\in\{-1,1\},
+ \max_{\sigma\in\{-1,1\}}\min_{e\in\{-,+\}}
+    \underline q(\sigma\vct n_e)\ \ge\ d_*+\overline W .
 \end{equation}
-for one sign $\sigma_k$ common to both endpoints. Equivalently,
-$\max_{s\in\{-1,1\}}\min_{e\in\{-,+\}}\underline q_k(s\vct n_{k,e})
-\ge d_*+\overline W_k$. The lower bound must cover the whole future target
-sweep of the label. For example, if $|\kappa_C|\ge\kappa_0>0$, the center
-stays within $2/\kappa_0$ of its handoff position. If $A_C\le-a_0<0$ and
+One sign then separates both sector endpoints for all compatible states.
+For example, $|\kappa_C|\ge\kappa_0>0$ confines the target center to
+within $2/\kappa_0$ of its handoff position. If $A_C\le-a_0<0$ and
 $V_C\le\overline V_C$, its remaining travel is at most
-$\overline V_C^2/(2a_0)$. Enlarging the corresponding center enclosure by
-the target vertex radius bounds the footprint in either case. A straight
-target has the segment or ray projection derived above. For unbounded travel
-with curvature arbitrarily close to zero, a directional lower bound can be
-$-\infty$. Imposing these conditions on every label, together with an
-admissible handoff to the common neutral command, gives the terminal inclusion
-in \eqref{eq:finitePcbf}.
+$\overline V_C^2/(2a_0)$. Unbounded travel with arbitrarily small
+curvature can give $\underline q=-\infty$ in some directions.
+Together with admissible handoff and the remaining physical constraints,
+\eqref{eq:holdTerminal} certifies $X_t(H;U)\subseteq\mathcal K_f$.
 
 \subsection{The Primary Value as a Control Barrier Function}
 On feasible information states we use the trajectory-wise CBF condition:
@@ -1144,7 +1137,9 @@ is a control barrier function on the feasible joint information states.
 Write $(\mathsf S_\Delta f)(h)=f(h+\Delta)$, so
 $\mathsf S_s\mathsf S_\Delta=\mathsf S_{s+\Delta}$. After applying the
 prefix of any $\vct u\in\mathcal U_t(T)$ of duration $\Delta$, the shifted
-plan reaches or remains in $\mathcal K_f$ by $(H-\Delta)_+$. Hence
+input is zero for $h\ge(H-\Delta)_+$. By \eqref{eq:conditioning} and
+invariance under $\Phi^0$, the shifted plan reaches or remains in
+$\mathcal K_f$ by that time. Hence
 $\mathsf S_\Delta\vct u\in\mathcal U_{t+\Delta}(T')$ for any
 $T'\ge(H-\Delta)_+$. At matching physical times \eqref{eq:conditioning}
 restricts the infimum in \eqref{eq:gap} to a subset. Thus

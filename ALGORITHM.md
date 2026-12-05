@@ -156,8 +156,6 @@ $$
 $$
 The ISS bound establishes containment of the true moving target in (3). Restriction of the propagated joint set establishes (4). A pair of true-state enclosures with different centers need not be nested.
 
-For a finite admission cover, each persistent label denotes the compatible descendants of its original subset. These subsets cover $\Theta_t$, and each surviving subset satisfies (4) under its original label.
-
 ## 4. Robust clearance and terminal continuation
 
 Let $B_E$ and $B_T$ be the two rectangular footprints in their respective body frames. In ego axes they occupy $B_E$ and $\rho+QB_T$. Hence they intersect exactly when $\rho\in Z(Q)=B_E\oplus(-QB_T)$. This polygon has at most eight edges. With $h_B(n)=\max_{x\in B}n^\top x$, its support is $h_{B_E}(n)+h_{B_T}(-Q^\top n)$. The signed clearance is therefore
@@ -198,7 +196,7 @@ $$
  b_\psi&=b_\gamma+k_+b_s+\hat s b_\kappa+b_\beta .
 \end{aligned}
 $$
-Put $w(b)=2\sin(\min\{\pi,b\}/2)$. For a target vertex $c_j$ in body coordinates the allowance beyond initial translation is $a^T_j=b_p+\|c_j\|w(b_\psi)$. For an initially absorbed section use its position radius and heading allowance from its constant pose enclosure. A bound must cover each section present in the prior.
+Put $w(b)=2\sin(\min\{\pi,b\}/2)$. For a target vertex $c_j$ in body coordinates the allowance beyond initial translation is $a^T_j=b_p+\|c_j\|w(b_\psi)$. All vertex allowances refer to the same nominal motion and hold uniformly over $\Theta_t$. In particular, a target already at its absorbing stop has zero displacement and retains its initial heading. If both moving and stopped states are compatible and the moving chart is inapplicable on the whole set, any common upper bound $s^+(h)$ on distance traveled gives $b_p(h)=s^+(h)+\hat s(h)$ by the triangle inequality, and $b_\psi(h)=\pi$ bounds the heading error. The initial relative-position allowance is taken uniformly from the sensor or observer bounds.
 
 For the ego motion, collect $\nu_E$ and the uncertain parameters and actuator states in $y$ with $\dot y=f_y(y,u)$, including zero derivatives for persistent parameters. Let $e_0$ enclose the initial Euclidean error. For the same input, put $e_y=y-\hat y$. A one-sided bound $e_y^\top(f_y(y,u)-f_y(\hat y,u))\le\alpha(h)\|e_y\|^2$ on the forecast domain yields
 $$
@@ -213,35 +211,35 @@ $$
 \end{aligned}
 $$
 
-**One polygon on a continuous time interval.** Fix a label $k$, an input, and $I_j=[a,b]$ of length $h_j$. At each endpoint $m\in\{a,b\}$ form the nominal footprint difference $Z_m=\widehat B_T(m)\oplus(-\widehat B_E(m))$ in the initial ego axes. For material vertices $i,\ell$, let $a_{ki\ell m}$ bound the norm of the error in their relative displacement $D_{i\ell}(m)$. On a moving section the preceding estimates give $a_{ki\ell m}=r_1+a_i^E(m)+a_\ell^T(m)$ with the label's radii. On a stopped section use its pose enclosure. Suppose each relative material-point velocity is absolutely continuous on $I_j$ and $\|\ddot D_{i\ell}\|\le M_{kj}$ almost everywhere throughout the label. Summing the two rigid-body bounds $\|\ddot p\|+\|c\|(|\dot r|+r^2)$ for corner $c$ suffices. An interval with a velocity jump requires separate bounds on its smooth pieces or a bound covering the jump.
+**One polygon on a continuous time interval.** Fix a common input and $I_j=[a,b]$ of length $h_j$. At each endpoint $m\in\{a,b\}$ form the nominal footprint difference $Z_m=\widehat B_T(m)\oplus(-\widehat B_E(m))$ in the initial ego axes. Let $a_m$ bound the norm error of every relative vertex difference at $m$ for every $z\in\Theta_t$. If $r_\rho$ bounds initial relative-position error ($r_\rho=r_1$ on the ISS chart), the triangle inequality gives $a_m=r_\rho+\max_i a_i^E(m)+\max_\ell a_\ell^T(m)$. Assume that throughout $\Theta_t$ the relative vertex velocities are absolutely continuous on $I_j$ with $\|\ddot D_{i\ell}\|\le M_j$ almost everywhere. Summing the two rigid-body bounds $\|\ddot p\|+\|c\|(|\dot r|+r^2)$ for corner $c$ suffices. An interval with a velocity jump requires separate bounds on its smooth pieces or a bound covering the jump.
 
 With $\mathbb B_2$ the closed unit disk, define
 $$
- P_{kj}=\operatorname{conv}(Z_a\cup Z_b),\qquad
- \varepsilon_{kj}=\max_{i,\ell,m} a_{ki\ell m}+M_{kj}h_j^2/8 .
+ P_j=\operatorname{conv}(Z_a\cup Z_b),\qquad
+ \varepsilon_j=\max_{m\in\{a,b\}} a_m+M_jh_j^2/8 .
 $$
 For any one physical trajectory and vertex pair, write $\theta=(h-a)/h_j$. The scalar interpolation remainder in every unit direction, followed by the supremum over directions, gives
 $$
  \|D_{i\ell}(h)-(1-\theta)D_{i\ell}(a)-\theta D_{i\ell}(b)\|
- \le \tfrac12 M_{kj}(h-a)(b-h).
+ \le \tfrac12 M_j(h-a)(b-h).
 $$
-The chord between the corresponding nominal endpoints belongs to $P_{kj}$. The norm of its endpoint-interpolation error is at most $\max a_{ki\ell m}$. Since a footprint difference is the convex hull of its vertex differences, the entire true difference lies in $P_{kj}\oplus\varepsilon_{kj}\mathbb B_2$ at every instant in $I_j$.
+The chord between the corresponding nominal endpoints belongs to $P_j$. The norm of its endpoint-interpolation error is at most $\max\{a_a,a_b\}$. Since a footprint difference is the convex hull of its vertex differences, the entire true difference lies in $P_j\oplus\varepsilon_j\mathbb B_2$ at every instant in $I_j$.
 
-Each endpoint polygon has at most eight vertices, hence $P_{kj}$ has at most sixteen. Write its actual edge half-spaces as $n_e^\top x\le c_e$ with unit outward normals. In direction $-n_e$ the inflated polygon's lower support is $-c_e-\varepsilon_{kj}$. Thus
+Each endpoint polygon has at most eight vertices, hence $P_j$ has at most sixteen. Write its actual edge half-spaces as $n_e^\top x\le c_e$ with unit outward normals. In direction $-n_e$ the inflated polygon's lower support is $-c_e-\varepsilon_j$. Thus
 $$
  s(P)=\max_e(-c_e),\qquad
- g(\Phi_h^u(z))\ge s(P_{kj})-\varepsilon_{kj}\quad
- (z\in\Theta_{t,k},\ h\in I_j). \tag{6a}
+ g(\Phi_h^u(z))\ge s(P_j)-\varepsilon_j\quad
+ (z\in\Theta_t,\ h\in I_j). \tag{6a}
 $$
-On and inside $P$, $s(P)$ is the signed distance of the origin to its boundary. Outside, a nearest vertex can yield a larger Euclidean distance than the best edge projection. Consequently (6a) is a sufficient certificate. Both its polygon and its supporting edge may change with the interval and label. For a rectangle centered at the reference point, all four corner radii coincide. Under the above vertex bounds the maximum at a given endpoint then costs no extra margin across corners; taking the larger of the two endpoint allowances can still cost margin.
+On and inside $P$, $s(P)$ is the signed distance of the origin to its boundary. Outside, a nearest vertex can yield a larger Euclidean distance than the best edge projection. Consequently (6a) is a sufficient certificate. The supporting edge may change from one interval to the next. If compatible motions pass on opposite sides, their common convex enclosure can contain the origin even when each motion is safe. For a rectangle centered at the reference point, all four corner radii coincide. Under the above vertex bounds the maximum at a given endpoint then costs no extra margin across corners; taking the larger of the two endpoint allowances can still cost margin.
 
-For design clearance $d_*>0$, choose the realizable constant terminal input $u_f=(0,b_f)$, $|b_f|<1$. Let $\mathcal A_f$ contain states admitting the handoff to $u_f$ and a unique, admissible forward flow under it. The application assumes that the common terminal command is realizable for every compatible state and that the terminal model covers its subsequent physical motion. With $g(z)$ denoting (5) at the relative pose of $z$, define
+After handoff the steering and longitudinal commands are both zero. Write $\Phi_h^0$ for the resulting joint flow and let $\mathcal A_f$ contain the states that admit this handoff and a unique admissible zero-input trajectory for all future times. The terminal model is assumed to cover the subsequent physical motion. Fix $d_*>0$. With $g(z)$ denoting (5) at the relative pose of $z$, define
 $$
- K_f=\{z\in\mathcal A_f:\ g(\Phi_h^{u_f}(z))\ge d_*\quad\forall h\ge0\}. \tag{7}
+ K_f=\{z\in\mathcal A_f:\ g(\Phi_h^0(z))\ge d_*\quad\forall h\ge0\}. \tag{7}
 $$
-For $z\in K_f$ and $s,h\ge0$, the suffix remains admissible and $g(\Phi_h^{u_f}(\Phi_s^{u_f}(z)))=g(\Phi_{s+h}^{u_f}(z))\ge d_*$. Hence $\Phi_s^{u_f}(K_f)\subseteq K_f$. Every nonempty information set contained in $K_f$ has this common continuation.
+For $z\in K_f$ and $s,h\ge0$, the suffix remains admissible and $g(\Phi_h^0(\Phi_s^0(z)))=g(\Phi_{s+h}^0(z))\ge d_*$. Hence $\Phi_s^0(K_f)\subseteq K_f$. Every nonempty information set contained in $K_f$ has this common continuation.
 
-**Terminal dissipation under neutral input.** Put $x=(v_y,r)^\top$, $D=\operatorname{diag}(m,I_z)$, $d=\sqrt{I_z/m}$ and $y=\sqrt{x^\top D x/m}$. Then $E=my^2/2$ is the lateral and yaw kinetic energy. With $u_f=0$, the wheel lateral velocities are $w_i=b_i^\top x$ with $b_{\rm front}=(1,l_f)^\top$ and $b_{\rm rear}=(1,-l_r)^\top$. Multiplying the two Fiala equations by $v_y$ and $r$ gives
+**Terminal dissipation under neutral input.** Put $x=(v_y,r)^\top$, $D=\operatorname{diag}(m,I_z)$, $d=\sqrt{I_z/m}$ and $y=\sqrt{x^\top D x/m}$. Then $E=my^2/2$ is the lateral and yaw kinetic energy. Under zero input, the wheel lateral velocities are $w_i=b_i^\top x$ with $b_{\rm front}=(1,l_f)^\top$ and $b_{\rm rear}=(1,-l_r)^\top$. Multiplying the two Fiala equations by $v_y$ and $r$ gives
 $$
  \dot E=\sum_i w_i F_{yi}-m v_x v_y r .
 $$
@@ -266,7 +264,7 @@ Substitution gives $\dot S\le0$, $\dot Q\ge-\ell Q$ and $y(h)\le y(0)e^{-\lambda
 $$
  I=[\psi_E-\Gamma,\psi_E+\Gamma],\qquad \Gamma=y/(d\lambda)
 $$
-is nested along the coast since $|\dot\psi_E|\le-\dot\Gamma$ almost everywhere. Its limit is the single heading $\Psi_\infty=\psi_E+\int_0^\infty r(s)\,ds$, with $\Psi_\infty(\Phi_h^{u_f}(z))=\Psi_\infty(z)$ by additivity of the yaw integral. Take $\Gamma<\pi/2$. For any $\phi\in I$ and $n=\pm Je(\phi)$, the instantaneous projected speed of an ego material point $p$ satisfies
+is nested along the coast since $|\dot\psi_E|\le-\dot\Gamma$ almost everywhere. Its limit is the single heading $\Psi_\infty=\psi_E+\int_0^\infty r(s)\,ds$, with $\Psi_\infty(\Phi_h^0(z))=\Psi_\infty(z)$ by additivity of the yaw integral. Take $\Gamma<\pi/2$. For any $\phi\in I$ and $n=\pm Je(\phi)$, the instantaneous projected speed of an ego material point $p$ satisfies
 $$
  |n^\top\dot p|\le V_+\Gamma+|v_y|+a|r|\le K y,
  \qquad W=K y/\lambda ,
@@ -289,11 +287,11 @@ Only the two endpoint directions are needed for each common sign. Every interven
 
 To prove invariance, keep a sign witnessing $F(z(0))\ge0$. Each endpoint of $I(h)$ belonged to the original sector. Along that fixed direction the target's remaining projection can only shrink, and the ego advances by at most $W(0)-W(h)$. Therefore $F(z(h))\ge F(z(0))$. This proves terminal membership on the invariant speed region. Strict inequalities give interior, for instance for a braking target sufficiently far to one side of a nearly straight ego vehicle. The finite-arc extrema vary continuously there. Information sets must fit within the certified domain, and reachability from a particular encounter remains a separate feasibility condition.
 
-A fresh handoff may use a uniform entry margin $Q\ge q_0>0$. Only $Q(h)>0$ is needed along the continuation. The target projection must cover the entire target label. For an unbounded arc initially directed along the longitudinal axis, the minimum longitudinal displacement is $-1/\kappa$ for $\kappa>0$. A uniform finite lower projection can therefore fail as $\kappa\downarrow0$, even though a target with zero curvature advances on a ray.
+A fresh handoff may use a uniform entry margin $Q\ge q_0>0$. Only $Q(h)>0$ is needed along the continuation. For a uniform handoff test, the speed bounds must hold throughout $\mathcal X_t(H;u)$. Enclose all its heading sectors in one sector of width less than $\pi$. A single sign in the two endpoint tests suffices if the lower projections cover every compatible target sweep and ego footprint, and $W$ is bounded from above over the same set. For an unbounded arc initially directed along the longitudinal axis, the minimum longitudinal displacement is $-1/\kappa$ for $\kappa>0$. A uniform finite lower projection can therefore fail as $\kappa\downarrow0$, even though a target with zero curvature advances on a ray.
 
 ## 5. The predictive barrier and its time shift
 
-Fix $d_*>0$ throughout the encounter. For $T>0$, let $\mathcal U_t(T)$ contain the common admissible controls, extended to $[0,\infty)$ by the terminal command. For some $H\le T$, $\mathcal X_t(H;u)\subseteq K_f$ and $u(h)=u_f$ for $h\ge H$. Actuator bounds and handoff apply to every compatible state. Choosing $H=T$ extends every feasible finite plan. Conversely, (7) ensures terminal membership at $T$ for every such extension. Its exact deficit and primary value are
+Fix $d_*>0$ throughout the encounter. For $T>0$, let $\mathcal U_t(T)$ contain the common admissible controls, extended to $[0,\infty)$ by the terminal command. For some $H\le T$, $\mathcal X_t(H;u)\subseteq K_f$ and $u(h)=0$ for $h\ge H$. Actuator bounds and handoff apply to every compatible state. Choosing $H=T$ extends every feasible finite plan. Conversely, (7) ensures terminal membership at $T$ for every such extension. Its exact deficit and primary value are
 $$
  c_t(h;u)=[d_*-G_t(h;u)]_+,\qquad D_t(u)=\int_0^\infty c_t(h;u)\,dh,\qquad
  \mathcal V(\Theta_t,T)=\inf_{u\in\mathcal U_t(T)}D_t(u). \tag{8}
@@ -302,7 +300,7 @@ The integrand vanishes for $h\ge H$ and is the least nonnegative slack satisfyin
 
 **Main theorem.** On the feasible joint information states, assume true-state containment and (4), continuous footprint trajectories, admissibility under restriction and the terminal continuation (7), and attainment of (8). Then $\mathcal V(\cdot,T)$ is a trajectory-wise output-feedback control barrier function, with controlled invariant zero level.
 
-**Proof.** Write $(\mathsf S_\delta f)(h)=f(h+\delta)$, so $\mathsf S_s\mathsf S_\delta=\mathsf S_{s+\delta}$. After applying the first $\delta$ units of $u$, the same continuation reaches or remains in $K_f$ by $(H-\delta)_+$. For any $T'\ge(H-\delta)_+$ it belongs to $\mathcal U_{t+\delta}(T')$. At matching physical times (4) restricts the infimum in (6) to a subset, so $c_{t+\delta}(h;\mathsf S_\delta u)\le(\mathsf S_\delta c_t(\cdot;u))(h)$. Integrating gives
+**Proof.** Write $(\mathsf S_\delta f)(h)=f(h+\delta)$, so $\mathsf S_s\mathsf S_\delta=\mathsf S_{s+\delta}$. After applying the first $\delta$ units of $u$, $(\mathsf S_\delta u)(h)=0$ for $h\ge(H-\delta)_+$. By (4) and invariance under $\Phi^0$, the shifted plan reaches or remains in $K_f$ by that time. For any $T'\ge(H-\delta)_+$ it belongs to $\mathcal U_{t+\delta}(T')$. At matching physical times (4) restricts the infimum in (6) to a subset, so $c_{t+\delta}(h;\mathsf S_\delta u)\le(\mathsf S_\delta c_t(\cdot;u))(h)$. Integrating gives
 $$
  D_{t+\delta}(\mathsf S_\delta u)+\int_0^\delta c_t(h;u)\,dh\le D_t(u). \tag{9}
 $$
@@ -310,7 +308,7 @@ This gives recursive feasibility for every feasible input. At a primary minimize
 
 **One budget for a certified control.** Cover the preterminal interval with consecutive $I_j$. For an admissible plan $U$ satisfying terminal inclusion, (6a) yields a single density and budget
 $$
- \xi_j(U)=\max_k[d_*+\varepsilon_{kj}(U)-s(P_{kj}(U))]_+,\qquad
+ \xi_j(U)=[d_*+\varepsilon_j(U)-s(P_j(U))]_+,\qquad
  B(U)=\sum_j |I_j|\xi_j(U).
 $$
 Here $\xi(h)=\xi_j(U)$ on the half-open interval $I_j$ and $\xi(h)=0$ for $h\ge H$. Then $\mathcal V(\Theta_t,T)\le D_t(U)\le B(U)$. For a newly constructed certificate the control criterion is $\operatorname{lex\,min}_U(B(U),J_{\rm CLF}(U))$ under robust admissibility, terminal membership and the available common budget cap. A representable feasible nominal control with $B=J_{\rm CLF}=0$ attains both minima. The polygon approximation can reject a plan feasible for (8).
