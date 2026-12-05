@@ -164,22 +164,17 @@ force-balance lateral-velocity correction, the observer admits a
 continuous-time cascade input-to-state stability (ISS) bound and yields
 explicit, time-varying state-error enclosures
 (Section~\ref{sec:estimator}).
-\item We map the ego and target observer enclosures into vertex-displacement
-allowances, evaluate exact signed clearance between oriented vehicle
-rectangles through linear-programming duality under a common ego input, and
-derive a sufficient terminal condition for neutral coasting from Fiala tire
-dissipation without forecasting the limiting coasting heading. A lexicographic
-PCBF--CLF formulation minimizes the clearance-deficit budget before tracking a
-nominal path-following control Lyapunov function (CLF) command
-(Section~\ref{sec:control}).
-\item We prove that under conditioned joint-set nesting and closure of
-certified plans under time restriction (Lemma~\ref{lem:restriction}), the
-primary PCBF value forms a trajectory-wise control barrier function on the
-joint information state whose zero level set is robustly controlled invariant
-(Theorem~\ref{thm:shift}), while accepted plan replacements bound the
-accumulated metre-second clearance deficit and certify positive physical
-clearance under an admission budget cap (Corollaries~\ref{cor:accepted}
-and~\ref{cor:noContact}).
+\item In axes fixed at the initial ego pose, the two endpoint footprint
+differences generate a polygon with at most sixteen vertices. A single
+inflation accounts for observer uncertainty and motion between the endpoints.
+Its supporting edges bound the clearance deficit under a common ego input.
+A terminal heading sector derived from Fiala dissipation certifies neutral
+coasting (Section~\ref{sec:control}).
+\item We prove that the minimum accumulated clearance deficit is a
+trajectory-wise control barrier function on the joint information state
+(Theorem~\ref{thm:shift}). Time translation of an admissible plan gives both
+recursive feasibility and the corresponding bound on realized deficit
+for an accepted plan (Corollaries~\ref{cor:accepted} and~\ref{cor:noContact}).
 \end{enumerate}
 
 The remainder of this paper is organized as follows.
@@ -653,19 +648,17 @@ composition of $\Phi$ yields the nested forecast inclusions
 \begin{aligned}
  \Theta_{t+\Delta}&\subseteq\Phi_\Delta^u(\Theta_t),\\
  X_{t+\Delta}(h;\vct u_{\rm tail})&\subseteq X_t(h+\Delta;\vct u),
- \quad 0\le h\le T-\Delta.
+ \quad h\ge0,
 \end{aligned}
 \end{equation}
 
-Equations \eqref{eq:observer} and \eqref{eq:conditioning} separate two distinct
-properties: Lemma~\ref{lem:hgo} guarantees that the true trajectory lies inside
-each re-centered ISS ellipsoid in $C_t$, whereas restricting the propagated
-prior $\Phi_\Delta^u(\Theta_t)$ by new observations establishes the nested
-reachable-set inclusion \eqref{eq:conditioning} at identical absolute times.
+where both forecasts follow the common continuation. Lemma~\ref{lem:hgo}
+encloses the truth in each current ISS ellipsoid. Conditioning the propagated
+prior by new observations yields \eqref{eq:conditioning} at matching
+absolute times.
 For a finite cover of the admission prior, let $\Theta_{t,k}$ contain the
 states descended from subset $k$ that remain compatible with the observations.
-Equation~\eqref{eq:conditioning} holds for each surviving subset. Its label $k$
-therefore identifies the same hypotheses in the past and future deficit bounds.
+Each surviving subset satisfies \eqref{eq:conditioning}, and their union covers $\Theta_t$.
 
 \section{Controller Design}\label{sec:control}
 \subsection{Robust Rectangle Clearance}\label{subsec:robust}
@@ -676,7 +669,7 @@ target occupies $\vct\rho+\mtx Q B_C$ with relative rotation
  \mtx Q=\mtx R(\psi_E)^\top\mtx R(\psi_C),
 \end{equation*}
 so footprint overlap is equivalent to membership of $\vct\rho$ in the Minkowski
-difference $Z(\mtx Q)$, an octagon with at most eight edges:
+difference $Z(\mtx Q)$, a polygon with at most eight edges:
 \begin{equation*}
  B_E\cap(\vct\rho+\mtx Q B_C)\ne\varnothing
  \quad\Longleftrightarrow\quad
@@ -692,23 +685,9 @@ $\vct n$ defines the exact signed clearance
  &-h_{B_C}(-\mtx Q^\top\vct n)\big\}.
 \end{aligned}
 \end{equation}
-Outside $Z(\mtx Q)$, projecting $\vct\rho$ onto $Z(\mtx Q)$ attains the maximum
-in \eqref{eq:distance} and equals the Euclidean separation. Inside $Z(\mtx Q)$,
-the least supporting-plane slack yields the negative penetration depth, with
-$g(\vct\rho,\mtx Q)=0$ at boundary contact. Expressing the four half-space
-inequalities of rectangle $i\in\{E,C\}$ as $\mtx D_i\vct x\le\vct k_i$, linear
-programming duality \cite{ZhangLinigerBorrelli2021} reformulates
-\eqref{eq:distance} without inner maxima as
-\begin{equation*}
-\begin{aligned}
- g(\vct\rho,\mtx Q)=\max_{\vct n,\vct\lambda,\vct\mu}\quad
- &\vct n^\top\vct\rho-\vct k_E^\top\vct\lambda-\vct k_C^\top\vct\mu\\
- \text{subject to}\quad
- &\mtx D_E^\top\vct\lambda=\vct n,\quad
- \mtx D_C^\top\vct\mu=-\mtx Q^\top\vct n,\\
- &\|\vct n\|=1,\quad \vct\lambda,\vct\mu\ge\vct 0.
-\end{aligned}
-\end{equation*}
+Outside $Z(\mtx Q)$ the direction from its nearest point to $\vct\rho$
+attains the Euclidean separation. Inside, the least supporting-plane slack
+gives the negative distance to the boundary. Boundary contact gives zero.
 
 Because one candidate control trajectory $\vct u$ must serve every state in the
 joint information set $\Theta_t$, the worst-case clearance at prediction time
@@ -717,39 +696,10 @@ $h$ is
  G_t(h;\vct u)=\inf_{z\in\Theta_t}
  g\big(\vct\rho_z(t+h),\mtx Q_z(t+h)\big).
 \end{equation}
-Although each hypothesis $z\in\Theta_t$ admits its own maximizing normal in
-\eqref{eq:distance}, fixing a single unit witness $\vct n$ yields a tractable
-lower bound. In a common coordinate frame, let $\vct D_{ij}(z)$ denote target
-vertex $j$ minus ego vertex $i$, decomposed around a nominal displacement
-$\bar{\vct D}_{ij}$ with error set $U_{ij}$ such that
-$\vct D_{ij}(z)-\bar{\vct D}_{ij}\in U_{ij}$ for all $z\in\Theta_t$. Evaluating
-the objective of \eqref{eq:distance} at $\vct n$ gives
-\begin{equation}\label{eq:directionalcertificate}
- G_t(h;\vct u)\ge
- \min_{i,j}\big\{\vct n^\top\bar{\vct D}_{ij}-h_{U_{ij}}(-\vct n)\big\}.
-\end{equation}
-If $\mathcal D$ denotes the closed convex hull of all compatible vertex
-differences $\vct D_{ij}(z)$, convexity preserves linear-functional infima, and
-projecting the origin onto $\mathcal D$ characterizes the tightest common
-directional bound whenever $\vct 0\notin\mathcal D$:
-\begin{equation*}
- \operatorname{dist}(\vct 0,\mathcal D)=\max_{\|\vct n\|=1}\inf_{\vct d\in\mathcal D}\vct n^\top\vct d,\qquad \vct 0\notin\mathcal D,
-\end{equation*}
-attained by the unit vector toward that projection. When $\vct 0\in\mathcal D$,
-no single strict separating normal exists, even if the two rectangles remain
-disjoint in every individual hypothesis.
-
-Partitioning or covering the prior by persistent admission labels $k$ mitigates
-this conservatism: on $\Theta_{t,k}$ with vertex-difference convex hull
-$\mathcal D_k(h;\vct u)$, any label-specific unit witness $\vct n_k$ satisfies
-\begin{equation*}
- \inf_{z\in\Theta_{t,k}}g\big(\vct\rho_z(t+h),\mtx Q_z(t+h)\big)
- \ge\inf_{\vct d\in\mathcal D_k(h;\vct u)}\vct n_k^\top\vct d.
-\end{equation*}
-Replacing $\mathcal D_k(h;\vct u)$ by any outer enclosure preserves this lower
-bound, and retaining the signed projection preserves penetration depth when
-$\vct 0\in\mathcal D_k(h;\vct u)$, whereas unsigned distance to the hull would
-discard overlap.
+In any common frame, if $Z$ is the target footprint minus the ego footprint,
+\eqref{eq:distance} reads $g=\max_{\|\vct n\|=1}\inf_{\vct d\in Z}
+\vct n^\top\vct d$. A lower projection of any enclosure of $Z$ therefore
+bounds the physical clearance in that direction.
 
 \subsubsection{From observer error to clearance}
 To map the observer bounds of Section~\ref{sec:estimator} into vertex error
@@ -850,56 +800,56 @@ position error of ego body vertex $\vct e_i$:
           +\|\vct e_i\|w\big(b_\theta(h)\big).
 \end{equation*}
 
-Let $\vct t_j(h)$ denote the nominal target vertex displacement from its initial
-reference point and $\vct p_i(h)$ the nominal ego vertex position in the
-initial ego axes. Combining the four target and four ego vertex allowances in
-\eqref{eq:directionalcertificate} yields the pointwise clearance lower bound
-\begin{equation*}
+\subsubsection{One polygon for a continuous interval}
+Fix a common control and a label $k$ on $I_j=[a,b]$ of length $h_j$.
+At each endpoint $m\in\{a,b\}$, the nominal posed rectangles in the initial
+ego axes give $Z_m=\widehat B_C(m)\oplus(-\widehat B_E(m))$. For material
+vertices $i,\ell$, let $a_{ki\ell m}$ enclose the norm error of the relative
+displacement $\vct D_{i\ell}(m)$. On a moving section the preceding bounds give
+$a_{ki\ell m}=r_1+a_i^E(m)+a_\ell^C(m)$. An absorbed section uses its
+constant-pose enclosure. With $\mathbb B_2$ the unit disk, put
+\begin{equation}\label{eq:inflatedHull}
 \begin{aligned}
- H(h,\vct n)={}&\vct n^\top\hat{\vct\rho}-r_1+\min_j\big(\vct n^\top\vct t_j(h)-a_j^C(h)\big)\\
- &-\max_i\big(\vct n^\top\vct p_i(h)+a_i^E(h)\big)\ \le\ G_t(h;\vct u),
+ P_{kj}&=\operatorname{conv}(Z_a\cup Z_b),\\
+ \varepsilon_{kj}&=\max_{i,\ell,m} a_{ki\ell m}+\tfrac18 M_{kj}h_j^2 .
 \end{aligned}
-\end{equation*}
-where separate block radii $r_1,r_2,r_3$ conservatively neglect cross-block
-correlations inside the ISS ellipsoid. Given a design clearance $d_*>0$ and a
-measurable witness trajectory $\vct n(h)$, the nonnegative slack
-$\xi(h)=[d_*-H(h,\vct n(h))]_+$ bounds the true horizon deficit:
-\begin{equation*}
- \int_0^T[d_*-G_t(h;\vct u)]_+\,dh\ \le\ \int_0^T\xi(h)\,dh.
-\end{equation*}
+\end{equation}
+Here $M_{kj}$ bounds $\|\ddot{\vct D}_{i\ell}\|$ for each compatible trajectory
+almost everywhere on $I_j$, with absolutely continuous vertex velocities.
+Summing the two rigid-body bounds
+$\|\ddot{\vct p}\|+\|\vct c\|(|\dot r|+r^2)$ at the respective body corners
+$\vct c$ suffices. An interval containing a velocity jump requires a
+separate bound or a split at the jump.
 
-To certify clearance across an entire smooth interval $[a,b]$ from endpoint
-evaluations using one constant unit witness $\vct n$, suppose every projected
-vertex difference $f_{ij}(h)=\vct n^\top\vct D_{ij}(z(t+h))$ has absolutely
-continuous velocity with $|\ddot f_{ij}(h)|\le M_2$ almost everywhere across
-compatible trajectories. Bounding each body's material-point acceleration by
-$\|\ddot{\vct p}\|+\|\vct c\|(|\dot r|+r^2)$ and summing the two body bounds
-supplies $M_2$. With endpoint lower bounds $H_a,H_b$ and normalized time
-$\theta=(h-a)/(b-a)\in[0,1]$, concavity of $f_{ij}(h)-\frac{1}{2}M_2 h^2$ yields
+For one trajectory and vertex pair, set $\theta=(h-a)/h_j$.
+The scalar interpolation remainder along each unit direction gives
 \begin{equation*}
-\begin{aligned}
- G_t(h;\vct u)&\ge(1-\theta)H_a+\theta H_b-\frac{M_2}{2}(h-a)(b-h)\\
- &=H_a+(\delta-4p)\theta+4p\theta^2,
-\end{aligned}
+ \left\|\vct D_{i\ell}(h)-(1-\theta)\vct D_{i\ell}(a)
+                 -\theta\vct D_{i\ell}(b)\right\|
+ \le \tfrac12 M_{kj}(h-a)(b-h).
 \end{equation*}
-where $p=M_2(b-a)^2/8$ and $\delta=H_b-H_a$. Minimizing this convex quadratic in
-$\theta$ over $[0,1]$ gives the exact interval lower bound
-\begin{equation}\label{eq:quadraticHold}
- H_{\rm hold}=\min(H_a,H_b)-
- \begin{cases}
- p\big[1-|\delta|/(4p)\big]_+^2,&p>0,\\
- 0,&p=0,
- \end{cases}.
+The chord between its nominal endpoints belongs to $P_{kj}$. Its displacement
+from the true endpoint chord is at most $\max_{i,\ell,m}a_{ki\ell m}$.
+Taking convex combinations of vertex differences encloses the entire
+physical footprint difference in $P_{kj}\oplus\varepsilon_{kj}\mathbb B_2$
+throughout $I_j$.
+
+Each $Z_m$ has at most eight vertices, so $P_{kj}$ has at most sixteen.
+Write its edge half-spaces as $\vct n_e^\top\vct x\le c_e$ with unit
+outward normals. The lower projection of the inflated polygon along
+$-\vct n_e$ is $-c_e-\varepsilon_{kj}$. Consequently, for every state
+in label $k$ and every $h\in I_j$,
+\begin{equation}\label{eq:hullBound}
+ g(\Phi_h^u(z))\ge s(P_{kj})-\varepsilon_{kj},\qquad
+ s(P)=\max_e(-c_e).
 \end{equation}
-The minimum occurs in the interior when $p>0$ and $|\delta|<4p$.
-For zero deficit let $x=H_a-d_*$ and $y=H_b-d_*$. At interior times,
-divide the interpolated margin by $\theta(1-\theta)$. For $x,y\ge0$,
-the infimum of $x/\theta+y/(1-\theta)$ equals $(\sqrt{x}+\sqrt{y})^2$
-by Cauchy--Schwarz, with endpoint limits if either margin vanishes. Hence
-\begin{equation}\label{eq:rootHold}
- H_{\rm hold}\ge d_*
- \ \Longleftrightarrow\ x,y\ge0,\quad \sqrt{x}+\sqrt{y}\ge2\sqrt p .
-\end{equation}
+Inside $P$, the closest supporting line gives the signed distance to its
+boundary. Outside, a nearest vertex can give a strictly larger Euclidean
+separation than the edge bound. Each interval and label uses the edges of
+its own polygon. For centered rectangles the four corners have equal radius.
+With the vertex bounds above, taking the maximum across corners at one
+endpoint therefore adds no margin. Taking the larger allowance across the two
+endpoints can still increase the deficit.
 
 \subsection{Terminal Continuation}
 Fix a design clearance $d_*>0$ and a realizable constant terminal input
@@ -926,21 +876,10 @@ from sensing range, after which any subsequent encounter requires fresh
 admission.
 \end{definition}
 
-\begin{lemma}[Terminal invariance]\label{lem:terminal}
-For every $s\ge0$,
-\begin{equation*}
- \Phi_s^{u_f}(\mathcal K_f)\subseteq\mathcal K_f.
-\end{equation*}
-\end{lemma}
-\begin{proof}
-For any $z\in\mathcal K_f$ and $s\ge0$, the shifted trajectory suffix remains in
-$\mathcal A_f$, and semigroup composition gives
-\begin{equation*}
- g\big(\Phi_h^{u_f}(\Phi_s^{u_f}(z))\big)=g\big(\Phi_{s+h}^{u_f}(z)\big)\ge d_*,
- \qquad \forall h\ge0,
-\end{equation*}
-which establishes $\Phi_s^{u_f}(z)\in\mathcal K_f$.
-\end{proof}
+The admissible terminal flow satisfies
+$\Phi_h^{u_f}(\Phi_s^{u_f}(z))=\Phi_{s+h}^{u_f}(z)$. Thus every suffix
+from $\mathcal K_f$ again satisfies \eqref{eq:terminalset}, giving
+$\Phi_s^{u_f}(\mathcal K_f)\subseteq\mathcal K_f$ for $s\ge0$.
 
 \subsubsection{Terminal dissipation under neutral input}
 To construct a finitely verifiable subset of $\mathcal K_f$ under neutral
@@ -1099,287 +1038,58 @@ lie inside this certified domain, while reachability of that domain from a
 given encounter remains a separate admission requirement.
 
 \subsection{Predictive Barrier Synthesis}
-\subsubsection{Minimum Safety Deficit}
-Over prediction horizon $[t,t+T]$, let $\mathcal U_t(T)$ collect all common
-control inputs admissible across $\Theta_t$ that steer every compatible state
-into the terminal safe set:
+\subsubsection{Minimum clearance deficit}
+Let $\mathcal U_t(T)$ consist of common admissible plans on $[0,\infty)$
+with a handoff by $T$. For some $H\in[0,T]$ they satisfy
 \begin{equation*}
- \mathcal U_t(T)=\big\{\vct u\ \text{admissible across }\Theta_t:\
- X_t(T;\vct u)\subseteq\mathcal K_f\big\}.
+ X_t(H;\vct u)\subseteq\mathcal K_f,\qquad \vct u(h)=\vct u_f\quad(h\ge H).
 \end{equation*}
-Introducing a nonnegative slack function $\xi(h)$ to measure the instantaneous
-shortfall of $G_t(h;\vct u)$ below the design clearance $d_*$, the predictive
-control barrier value \cite{HuangWangMargellosGoulart2025} is
+Taking $H=T$ extends every feasible finite-horizon plan. Conversely,
+terminal invariance gives $X_t(T;\vct u)\subseteq\mathcal K_f$ after
+an earlier handoff. For the fixed design clearance $d_*$ the least common
+slack at time $h$ is $c_t(h;\vct u)=[d_*-G_t(h;\vct u)]_+$. It vanishes
+on the terminal tail. The predictive barrier value
+\cite{HuangWangMargellosGoulart2025} is therefore
 \begin{equation}\label{eq:barrier}
-\begin{aligned}
- \mathcal V(\Theta_t,T)=
- \inf_{\vct u\in\mathcal U_t(T),\,\xi}\quad
-       &\int_0^T\xi(h)\,dh\\
- \text{subject to}\quad
-       &G_t(h;\vct u)+\xi(h)\ge d_*,\\
-       &\xi(h)\ge0,\qquad 0\le h\le T.
-\end{aligned}
-\end{equation}
-A zero value certifies $G_t(h;\vct u)\ge d_*$ across $[0,T]$, whereas a
-positive deficit permits margin shortfall, including contact or overlap. Once incoming observations and joint conditioning confirm that the target has
-left sensing range, the active encounter ends and any subsequent detection
-requires new admission. Until departure is confirmed,
-Definition~\ref{def:terminal} provides a common safe continuation.
-
-Minimizing \eqref{eq:barrier} over $\xi$ pointwise for a fixed $\vct u$ yields
-the pointwise deficit $c_t$ and horizon deficit functional $D_t$:
-\begin{equation}\label{eq:deficit}
- c_t(h;\vct u)=\big(d_*-G_t(h;\vct u)\big)_+,\qquad
- D_t(\vct u)=\int_0^T c_t(h;\vct u)\,dh,
-\end{equation}
-so that
-\begin{equation*}
  \mathcal V(\Theta_t,T)=\inf_{\vct u\in\mathcal U_t(T)}D_t(\vct u),
-\end{equation*}
-with $\mathcal V(\Theta_t,T)=+\infty$ whenever $\mathcal U_t(T)=\varnothing$.
-When the primary minimum in \eqref{eq:barrier} is attained, a secondary
-quadratic stage resolves ties in favor of a nominal path-following CLF command
-forecast $\bar{\vct u}_t$ with weight $\mtx W=\mtx W^\top\succ0$:
-\begin{equation}\label{eq:secondary}
-\begin{aligned}
- \min_{\vct u\in\mathcal U_t(T)}\quad&
- \int_0^T (\vct u-\bar{\vct u}_t)^\top\mtx W
-                     (\vct u-\bar{\vct u}_t)\,dh\\
- \text{subject to}\quad&D_t(\vct u)=\mathcal V(\Theta_t,T).
-\end{aligned}
+ \qquad D_t(\vct u)=\int_0^\infty c_t(h;\vct u)\,dh .
 \end{equation}
-Whenever $\bar{\vct u}_t$ itself attains $\mathcal V(\Theta_t,T)$, its secondary
-tracking cost in \eqref{eq:secondary} vanishes.
+The empty family has value $+\infty$. Among primary minimizers choose the
+plan closest to the nominal path-following CLF forecast $\bar{\vct u}_t$,
+with $\mtx W\succ0$ and
+\begin{equation*}
+ J_{\rm CLF}(\vct u)=\int_0^T
+   \|\vct u(h)-\bar{\vct u}_t(h)\|_{\mtx W}^2\,dh .
+\end{equation*}
+The guarantee applies until confirmed departure from the sensing range
+under the stated motion contract. A later encounter requires fresh admission.
 
 \subsubsection{Finite-horizon problem on control holds}\label{sec:holdProblem}
-Let $0=t_0<t_1<\cdots<t_N=T$ and $h_j=t_{j+1}-t_j$.
-The common control sequence $U=(\vct u_0,\ldots,\vct u_{N-1})$ applies
-$\vct u_j$ on $[t_j,t_{j+1})$ to all $K$ surviving admission labels.
-For label $k$, ego vertex $i$,
-target vertex $\ell$, and endpoint node $m\in\{j,j+1\}$ at horizon offset $t_m$,
-let $\vct D_{ki\ell m}(U)$ denote the nominal vertex displacement in the
-initial ego axes, with error allowance $a_{ki\ell m}$ (given on a moving branch
-by $a_{ki\ell m}=r_1+a_i^E(t_m)+a_\ell^C(t_m)$) and relative material-point
-acceleration bound $M_{kj}$ across hold $j$. Take $a_{ki\ell m}\ge0$ and $p_{kj}=M_{kj}h_j^2/8$ independent of
-direction for fixed $U$. Write $H_{kj,m}(\vct n)=
-\min_{i,\ell}(\vct n^\top\vct D_{ki\ell m}-a_{ki\ell m})$.
-For one label and hold, the endpoint rows require
-\begin{equation}\label{eq:holdRows}
- \min_{m\in\{j,j+1\}}H_{kj,m}(\vct n_{kj})+b_{kj}\ge d_*+p_{kj},
-\end{equation}
-with $\|\vct n_{kj}\|=1$ and $0\le b_{kj}\le b_j$. A single planar set contains all the data in these
-rows. With $\mathbb B_2$ the closed unit disk, define
-\begin{equation*}
- \mathcal C_{kj}(U)=\operatorname{conv}\!
- \bigcup_{m,i,\ell}\big(\vct D_{ki\ell m}(U)+a_{ki\ell m}\mathbb B_2\big).
-\end{equation*}
-For every unit $\vct n$ its lower projection equals $\min_m H_{kj,m}(\vct n)$.
-Maximizing that projection gives
-\begin{equation}\label{eq:holdSigned}
- \gamma_{kj}(U)=\max_{\|\vct n\|=1}\inf_{\vct d\in\mathcal C_{kj}}
-                 \vct n^\top\vct d
-               =\operatorname{sdist}(\vct 0,\mathcal C_{kj}).
-\end{equation}
-Outside the hull the nearest point supplies the maximizing unit direction.
-Inside, $-\gamma_{kj}=\min_{\|\vct n\|=1}h_{\mathcal C_{kj}}(\vct n)$
-is the radius of the largest origin-centered disk in the hull. Boundary
-contact gives zero. If every row has the same radius $a_0$, then
-$\gamma_{kj}=\operatorname{sdist}(\vct 0,\operatorname{conv}\{\vct D_{ki\ell m}\})-a_0$
-on both sides of contact.
-
-The maximizing direction has a finite characterization in the plane.
-With $\vct n=\vct e(\phi)$, an individual row is
-$f_r(\phi)=\vct n^\top\vct d_r-a_r$. Between row crossings the active
-row is fixed. Its extrema occur at arc endpoints or at
-$\vct n=\pm\vct d_r/\|\vct d_r\|$ for $\vct d_r\ne0$.
-Two rows with $\vct d_r\ne\vct d_s$ meet at
-\begin{equation*}
- \vct n=\eta\vct v\ \pm\sqrt{1-\eta^2}\,\mtx J\vct v,
-\end{equation*}
-where $\vct v=(\vct d_r-\vct d_s)/\|\vct d_r-\vct d_s\|$ and
-$\eta=(a_r-a_s)/\|\vct d_r-\vct d_s\|$, provided $|\eta|\le1$.
-Rows with identical displacement are ordered by their
-allowances. A constant active arc attains its endpoint value, and any
-one reference direction covers a constant envelope on the whole circle.
-For $a_{ki\ell m}=r_1+a_i^E+a_\ell^C$, the target minimum and ego maximum
-each involve four vertices. The two bodies at the two endpoints give at
-most $4\cdot2\binom{4}{2}=48$ switch angles before duplicates are removed.
-On each resulting arc only the two active endpoint functions need be
-compared at their crossings, stationary directions and arc boundaries.
-
-The least slacks satisfying \eqref{eq:holdRows} at fixed $U$ are
-\begin{equation}\label{eq:leastHoldSlacks}
- b^*_{kj}(U)=[d_*+p_{kj}-\gamma_{kj}(U)]_+,
- \qquad b^*_j(U)=\max_k b^*_{kj}(U).
-\end{equation}
-Every feasible witness requires at least $b^*_{kj}$, and each label and
-hold can attain this minimum independently. With $Q_k$ the spent deficit
-bound of label $k$, set
-\begin{equation*}
+For controls $U=(\vct u_0,\ldots,\vct u_{N-1})$ held on intervals $I_j$
+up to handoff, \eqref{eq:hullBound} gives a common upper bound on
+$c_t$ over each interval. Extending this density by zero on the terminal
+tail gives a single certified budget
+\begin{equation}\label{eq:planbudget}
 \begin{aligned}
- B(U)&=\sum_j h_j b^*_j(U),\\
- L(U)&=\max_k\left(Q_k+\sum_j h_j b^*_{kj}(U)\right).
+ \xi_j(U)&=\max_k[d_*+\varepsilon_{kj}(U)-s(P_{kj}(U))]_+,\\
+ B(U)&=\sum_j |I_j|\,\xi_j(U)\ \ge D_t(U).
 \end{aligned}
-\end{equation*}
-Let $P_{kj}(U)$ bound the physical and actuator residuals and let
-$\mathcal T_k(U)$ certify admissible terminal handoff for label $k$.
-Both caps are upper bounds with nonnegative slack coefficients. Substituting
-\eqref{eq:leastHoldSlacks} therefore preserves the feasible controls and
-the lexicographic optimum. The reduced problem is
+\end{equation}
+Let $\mathcal U_{\rm adm}$ enforce vehicle and actuator limits for every
+compatible state, including transitions between holds and the handoff from
+the last command. For a fresh certificate with available budget $B^{\rm cap}$, solve
 \begin{equation}\label{eq:finitePcbf}
 \begin{aligned}
- \underset{U}{\operatorname{lex\,min}}\quad&
- \left(B(U),\ \sum_j h_j\|\vct u_j-\bar{\vct u}_j\|_{\mtx W}^2\right)\\
- \text{subject to}\quad&
- B(U)\le B^{\rm cap},\quad L(U)\le L^{\rm cap},\\
- &P_{kj}(U)\le\vct 0,\quad \mathcal T_k(U)\quad\text{for all }k,j .
+ \underset{U\in\mathcal U_{\rm adm}}{\operatorname{lex\,min}}\quad&
+             \big(B(U),J_{\rm CLF}(U)\big)\\
+ \text{subject to}\quad &B(U)\le B^{\rm cap},\\
+ &X_t(H;U)\subseteq\mathcal K_f .
 \end{aligned}
 \end{equation}
-There are $2N$ control coordinates and $KN$ planar certificate evaluations
-per sequence on the stated partition. The target terms in each endpoint
-projection depend only on the label and forecast time.
-Active vertices, labels and maximizing directions may change with $U$.
-Equivalence holds for \eqref{eq:holdRows} with the same enclosures and
-terminal constraints. These rows give a sufficient bound on the robust
-physical clearance. At admission $Q_k=0$ and the caps may be infinite or
-chosen by Corollary~\ref{cor:noContact}. Thereafter the common suffix budget
-in \eqref{eq:planbudget} and the paired bound in \eqref{eq:pairedBudget}
-supply the two caps.
-
-\paragraph{Certifying zero deficit}
-For a threshold $\tau=d_*+p_{kj}>0$, a row with
-$\|\vct d_r\|<a_r+\tau$ excludes every direction. Otherwise set
-$\phi_r=\arg\vct d_r$ and
-$\omega_r=\arccos((a_r+\tau)/\|\vct d_r\|)$. The row admits the closed
-arc $[\phi_r-\omega_r,\phi_r+\omega_r]$ modulo $2\pi$. Lift each center
-into $[\phi_1-\pi,\phi_1+\pi)$ about the first center. Since
-$\omega_1+\omega_r<\pi$, only that lift can meet the first arc. Thus
-\begin{equation}\label{eq:arcThreshold}
- b^*_{kj}=0
- \ \Longleftrightarrow\
- \max_r(\phi_r-\omega_r)\le\min_r(\phi_r+\omega_r).
-\end{equation}
-Any angle in the intersection is a witness, including a singleton at equality.
-The test takes one pass through the endpoint rows.
-
-A witness also certifies nearby row data. At fixed label, interval, axes
-and row correspondence, denote quantities for a changed control by primes.
-Set $\varepsilon=\max_r(\|\vct d'_r-\vct d_r\|+|a'_r-a_r|)$. Each unit
-projection changes by at most $\varepsilon$, whence
-$|\gamma'_{kj}-\gamma_{kj}|\le\varepsilon$. A stored witness with certified
-lower projection $\ell$ suffices whenever
-\begin{equation*}
- \ell-\varepsilon\ge d_*+p'_{kj}.
-\end{equation*}
-For $\varepsilon\le L_D\|\Delta U\|$ and
-$p'_{kj}-p_{kj}\le L_p\|\Delta U\|$ on a control domain, the same
-witness covers its intersection with
-$(L_D+L_p)\|\Delta U\|\le\ell-d_*-p_{kj}$. Physical admissibility
-and terminal handoff remain separate constraints.
-
-\begin{lemma}[Strong concavity of the directional clearance margin]\label{lem:zeroHold}
-Fix a control sequence, a label and a hold $I=[a,b]$. Suppose $d_*>0$
-and the row radii $a_{rm}\ge0$ and reserve $p=p_{kj}\ge0$ are independent
-of direction. Write $\vct n=\vct e(\phi)$, $x=H_a(\vct n)-d_*$,
-$y=H_b(\vct n)-d_*$. Let $I_\phi$ be the lifted intersection of the
-endpoint arcs at threshold $d_*$. On any nonempty $I_\phi$ the margin
-\begin{equation}\label{eq:directionalHold}
-\begin{aligned}
- G_I(\phi)&=H_{\rm hold}(\vct n)-d_*\\
- &=\min_{0\le\theta\le1}\big[(1-\theta)x+\theta y-4p\theta(1-\theta)\big]
-\end{aligned}
-\end{equation}
-is $d_*$-strongly concave. Its unique maximizer certifies zero deficit
-exactly when its value is nonnegative. An empty arc excludes every
-common witness for this interpolation bound.
-\end{lemma}
-\begin{proof}
-On $I_\phi$ each row $f_{rm}=\vct e(\phi)^\top\vct d_{rm}-a_{rm}-d_*$
-satisfies $f_{rm}''=-\vct e(\phi)^\top\vct d_{rm}\le-d_*$. Hence
-$f_{rm}+d_*\phi^2/2$ is concave. Taking the endpoint minima, their
-convex combination at each $\theta$, and finally the time minimum shows
-that $G_I+d_*\phi^2/2$ is concave. Continuity on the compact arc
-gives attainment, and strong concavity gives uniqueness. A singleton
-has only one direction. Any zero-deficit witness must cover both endpoints.
-\end{proof}
-
-For $p>0$ the minimizing time is
-$\theta_*=\operatorname{proj}_{[0,1]}((4p+x-y)/(8p))$.
-For $p=0$, choose an endpoint attaining $\min(x,y)$.
-At a trial $\phi$, let $r_a,r_b$ attain the endpoint row minima.
-Holding those rows and $\theta_*$ fixed gives a smooth upper bound
-touching $G_I$ at $\phi$. Its slope is
-\begin{equation*}
- g=(\mtx J\vct e(\phi))^\top
-       \big[(1-\theta_*)\vct d_{r_a a}+\theta_*\vct d_{r_b b}\big].
-\end{equation*}
-For any closed bracket $J_\phi\subseteq I_\phi$ containing $\phi$ and the
-maximizer, set $s=\operatorname{proj}_{J_\phi-\phi}(g/d_*)$. Maximizing
-the tangent quadratic of this upper bound over the bracket yields
-\begin{equation}\label{eq:directionalHoldBracket}
- G_I(\phi)\ \le\ \max_{I_\phi}G_I\
- \le\ G_I(\phi)+gs-\tfrac12d_*s^2 .
-\end{equation}
-A nonnegative lower bound yields a witness. A strictly negative upper
-bound rules out this certificate. At a midpoint the sign of $g$ retains
-the half containing the maximizer, including the midpoint itself. Zero
-slope gives the maximum value. The bound holds for any active rows at a
-tie. With $R$ rows, an angular resolution $\varepsilon>0$ requires
-$O(R[1+\log^+(|I_\phi|/\varepsilon)])$ operations on a nontrivial arc,
-where $\log^+ z=\max(0,\log z)$. A numerical sign decision requires valid
-bounds on the arc and on both sides of \eqref{eq:directionalHoldBracket}.
-If activity is uncertain, any fixed rows and time still give an upper
-quadratic using their own value and slope. The slope-sign cut uses a
-touching upper bound. A near-zero margin can remain undecided.
-
-For a fixed direction, the padded endpoint condition $x,y\ge p$ implies
-\eqref{eq:rootHold}. At $x=0$, $y=4p$ and $p>0$, the interpolated
-margin is $4p\theta^2$, so this direction still certifies zero deficit.
-
-If the representable nominal sequence satisfies physical, terminal and
-budget constraints and certifies zero deficit on every label and hold,
-it attains $(B,J_{\rm CLF})=(0,0)$ provided its tracking cost vanishes
-on the full horizon. Nonnegativity proves global lexicographic optimality
-without a search. For \eqref{eq:finitePcbf}, zero deficit must hold in
-\eqref{eq:holdRows}. Lemma~\ref{lem:zeroHold} suffices for the formulation
-using the quadratic certificate. In either case the paired cap must
-cover $\max_k Q_k$.
-
-A tighter budget follows by retaining the complete interpolation bound
-preceding \eqref{eq:quadraticHold}. For a chosen unit witness on label $k$
-and hold $j$, write $H_a,H_b$ for its endpoint projections and set
-\begin{equation*}
-\begin{aligned}
- q_k(\theta)&=c_{0k}+c_{1k}\theta-4p_{kj}\theta^2,\\
- c_{0k}&=d_*-H_a,\qquad c_{1k}=4p_{kj}+H_a-H_b .
-\end{aligned}
-\end{equation*}
-The label slack is $[q_k]_+$ and the common slack is
-$\max(0,q_1,\ldots,q_K)$. On a subinterval $[l,r]\subseteq[0,1]$
-where $q_k$ supplies the positive integrand, its budget contribution is
-\begin{equation*}
- h_j\left[c_{0k}\theta+\tfrac12 c_{1k}\theta^2-
-               \tfrac43p_{kj}\theta^3\right]_{l}^{r}.
-\end{equation*}
-Including zero, there are at most $K+1$ distinct polynomials on the
-common interval. Ignoring isolated ties, the active sequence cannot
-contain $i,j,i,j$ for distinct $i,j$ since their difference has at most
-two roots. The order-two Davenport--Schinzel bound gives at most $2K+1$
-pieces~\cite{LaValle2006Envelopes}. Merging two envelopes splits each
-overlap at at most two crossings of the active pair. Balanced merges
-take $O(K\log K)$ arithmetic operations and comparisons. The resulting
-common integral and the separate positive-part integrals need $O(K)$
-primitive evaluations. If all $p_{kj}$ coincide, the label envelope is a
-line envelope plus a common quadratic term before clipping at zero.
-At any witness attaining
-\eqref{eq:holdSigned}, $[q_k]_+\le b^*_{kj}$ throughout the hold.
-Thus this integrated certificate can tighten both budgets. For
-$H_a=H_b=d_*$ its label contribution is $2h_jp_{kj}/3$.
-A direction maximizing \eqref{eq:holdSigned} need not minimize the
-integrated loss or maximize \eqref{eq:quadraticHold}. Under restriction,
-the retained witness and density use the original interval clock.
-A control hold may be certified in pieces using a valid acceleration bound
-and endpoint projections on each piece. The command is common to the pieces.
+A feasible nominal plan with $B=J_{\rm CLF}=0$ attains both minima.
+The common density applies even if different labels give the largest
+deficit on successive intervals. It can overestimate the realized
+deficit on any one trajectory.
 
 For a concrete terminal condition in \eqref{eq:finitePcbf}, suppose the states of label
 $k$ at handoff to the neutral input satisfy $v_x\in[v^-,v^+]$ and $y\le\overline y_k$. Define
@@ -1414,257 +1124,93 @@ $\overline V_C^2/(2a_0)$. Enlarging the corresponding center enclosure by
 the target vertex radius bounds the footprint in either case. A straight
 target has the segment or ray projection derived above. For unbounded travel
 with curvature arbitrarily close to zero, a directional lower bound can be
-$-\infty$. Let $\mathcal T_k$ require the speed, sector, and separation
-inequalities above and an admissible transition from $\vct u_{N-1}$ to the
-common neutral command.
-
-The hold residuals include slew relative to the preceding command. On an enclosure $|z_i-z_{c,i}|\le d_i$, a residual $p$
-with $|\partial_i p|\le L_i$ has the finite upper bound
-$p(z_c,\vct u_j)+\sum_i L_i d_i$.
-
-\subsubsection{Restriction of a certified plan}\label{sec:certifiedTail}
-Represent an accepted plan at time $t$ by the tuple
-\begin{equation*}
- \Pi_t=\big((I_j,\vct u_j,\mathcal C_j)_{j=0}^{m-1},
-               \,\vct u_f,\mathcal C_f\big),
-\end{equation*}
-where intervals $I_j$ partition an active prefix $[t,t+H]$ of length $H\le T$,
-each $\mathcal C_j$ certifies physical admissibility and bounds the deficit by
-a density $\xi_k(h)$ on each surviving label throughout $I_j$
-(with $\xi_k=b^*_{kj}$ for \eqref{eq:leastHoldSlacks}), and $\mathcal C_f$ certifies common handoff at $t+H$ and
-zero-slack continuation under $\vct u_f$ on $[t+H,\infty)$ (extending the plan
-over $[t+H,t+T]$ in both constraints and tracking cost).
-
-\begin{lemma}[Closure of certified plans under restriction]\label{lem:restriction}
-Under \eqref{eq:conditioning}, restricting an executed certified plan $\Pi_t$
-after elapsed time $\Delta>0$ defines an operator $\mathcal R_\Delta(\Pi_t)$
-that yields a feasible certified plan on the surviving labels with active
-prefix duration $(H-\Delta)_+$ and satisfies the semigroup identity
-\begin{equation*}
- \mathcal R_{\Delta_2}\big(\mathcal R_{\Delta_1}(\Pi_t)\big)
-       =\mathcal R_{\Delta_1+\Delta_2}(\Pi_t)
-\end{equation*}
-along any common observation history.
-\end{lemma}
-\begin{proof}
-After executing $\Pi_t$ over $(t,t+\Delta]$, discard fully elapsed intervals
-$I_j$ and restrict any partially elapsed interval and its certificate
-$\mathcal C_j$ to its remaining subinterval. By
-\eqref{eq:conditioning}, each surviving label's state set at every remaining
-absolute time is a subset of the previously certified set, so all physical and
-deficit bounds remain valid. When $\Delta<H$, the terminal handoff stays fixed at $t+H$. When $\Delta\ge H$,
-only the suffix of $\mathcal C_f$ remains, which stays valid with zero slack by
-Lemma~\ref{lem:terminal}. Hence the active duration becomes $(H-\Delta)_+$ with
-$\vct u_f$ filling the remainder of any horizon, and intersecting identical time
-domains and observation preimages along the same suffix establishes the
-composition identity.
-\end{proof}
-
-The feasible family at an update contains the restricted plan
-$\mathcal R_\Delta(\Pi_t)$ and any new plan satisfying
-\eqref{eq:finitePcbf}. The restricted plan retains the original terminal
-handoff and its zero-slack continuation. This gives closure even when the
-remaining active intervals differ from the partition for a new plan.
-Changing the executed prefix changes the state at the join. A replacement
-prefix ending at the same absolute time can use the old suffix if, on every
-surviving label, its reachable join states lie in a domain on which that
-suffix is certified, including the preceding actuator command. The new
-prefix must satisfy its own constraints, and the concatenated plan must
-meet both budget caps. Restriction alone supplies this inclusion only for the original
-executed prefix.
+$-\infty$. Imposing these conditions on every label, together with an
+admissible handoff to the common neutral command, gives the terminal inclusion
+in \eqref{eq:finitePcbf}.
 
 \subsection{The Primary Value as a Control Barrier Function}
-For a fixed horizon $T>0$, a trajectory-wise output-feedback CBF on the
-information state requires a common admissible input under which
-$\mathcal V(\Theta_t,T)$ is nonincreasing along every compatible observation
-history and the zero level set $\{\Theta:\mathcal V(\Theta,T)=0\}$ certifies
-$g\ge d_*$.
+On feasible information states we use the trajectory-wise CBF condition:
+a common admissible input makes the value nonincreasing along every compatible
+observation trajectory, and its zero level certifies design clearance.
 
 \begin{theorem}[Main result]\label{thm:shift}
-Under the stated vehicle, target, and observer error models, suppose
-\eqref{eq:conditioning} holds from an admission prior containing the true
-state, admissible inputs are closed under time restriction and terminal
-continuation by $\vct u_f$ in Lemma~\ref{lem:terminal}, and
-\eqref{eq:barrier} attains its minimum whenever $\mathcal U_t(T)\ne\varnothing$.
-Then $\mathcal V(\cdot,T)$ is a control barrier function on the joint
-information state.
+Assume a truth-containing prior, information consistency
+\eqref{eq:conditioning}, continuous footprint motion, admissibility under
+restriction and terminal continuation \eqref{eq:terminalset}, and attainment
+of every feasible minimum in \eqref{eq:barrier}. Then $\mathcal V(\cdot,T)$
+is a control barrier function on the feasible joint information states.
 \end{theorem}
 \begin{proof}
-Take any feasible input $\vct u\in\mathcal U_t(T)$, any prefix
-$0<\Delta\le T$, any compatible observation history on $(t,t+\Delta]$, and set
-$S=T-\Delta$. For any horizon $T'\ge S$, construct the shifted-and-extended
-candidate input
+Write $(\mathsf S_\Delta f)(h)=f(h+\Delta)$, so
+$\mathsf S_s\mathsf S_\Delta=\mathsf S_{s+\Delta}$. After applying the
+prefix of any $\vct u\in\mathcal U_t(T)$ of duration $\Delta$, the shifted
+plan reaches or remains in $\mathcal K_f$ by $(H-\Delta)_+$. Hence
+$\mathsf S_\Delta\vct u\in\mathcal U_{t+\Delta}(T')$ for any
+$T'\ge(H-\Delta)_+$. At matching physical times \eqref{eq:conditioning}
+restricts the infimum in \eqref{eq:gap} to a subset. Thus
 \begin{equation*}
- \vct u'(h)=\begin{cases}
-    \vct u(h+\Delta),&0\le h<S,\\
-    \vct u_f,&S\le h\le T'.
- \end{cases}
+ c_{t+\Delta}(h;\mathsf S_\Delta\vct u)\le c_t(h+\Delta;\vct u),
 \end{equation*}
-On the shared suffix $0\le h\le S$, the nested forecast inclusion in
-\eqref{eq:conditioning} implies
-\begin{equation*}
-\begin{aligned}
- G_{t+\Delta}(h;\vct u')&\ge G_t(h+\Delta;\vct u),\\
- X_{t+\Delta}(S;\vct u')&\subseteq X_t(T;\vct u)\subseteq\mathcal K_f.
-\end{aligned}
-\end{equation*}
-On the terminal extension $S\le h\le T'$, Lemma~\ref{lem:terminal} preserves
-membership in $\mathcal K_f$ with clearance at least $d_*$. Thus
-$\vct u'\in\mathcal U_{t+\Delta}(T')$, and its pointwise deficit satisfies
-\begin{equation*}
- c_{t+\Delta}(h;\vct u')\le
- \begin{cases}
- c_t(h+\Delta;\vct u),&0\le h<S,\\
- 0,&S\le h\le T'.
- \end{cases}
-\end{equation*}
-Integrating over $[0,T']$ establishes recursive feasibility and value
-decrease:
-\begin{equation*}
- \mathcal V(\Theta_{t+\Delta},T')\le D_{t+\Delta}(\vct u')
- \le D_t(\vct u)-\int_0^\Delta c_t(h;\vct u)\,dh.
-\end{equation*}
-Evaluating this bound at a primary minimizer $\vct u^\star$ with
-$D_t(\vct u^\star)=\mathcal V(\Theta_t,T)$ yields
+and integration gives the shift inequality
 \begin{equation}\label{eq:descent}
- \mathcal V(\Theta_{t+\Delta},T')+\int_0^\Delta c_t(h;\vct u^\star)\,dh
- \le \mathcal V(\Theta_t,T).
+ D_{t+\Delta}(\mathsf S_\Delta\vct u)
+  +\int_0^\Delta c_t(h;\vct u)\,dh\le D_t(\vct u).
 \end{equation}
-Setting $T'=T$ in \eqref{eq:descent}, nonnegativity of $\mathcal V$ and $c_t$
-forces $\mathcal V(\Theta_{t+\Delta},T)=0$ whenever $\mathcal V(\Theta_t,T)=0$.
-Because any strict clearance shortfall below $d_*$ along a continuous footprint
-trajectory persists on an interval of positive length and produces positive
-integral deficit, whereas any feasible common plan maintaining $d_*$ achieves
-zero deficit, the zero level set consists precisely of the information states
-admitting a clearance-preserving common plan to $\mathcal K_f$.
+This gives recursive feasibility for every feasible plan. For a primary
+minimizer $\vct u^\star$ and $T'=T$, it gives
+\begin{equation*}
+ \mathcal V(\Theta_{t+\Delta},T)+\int_0^\Delta c_t(h;\vct u^\star)\,dh
+ \le \mathcal V(\Theta_t,T).
+\end{equation*}
+A zero value persists under this input. Any strict shortfall along a
+compatible continuous footprint trajectory would contribute positive
+integral, so the zero level certifies $g\ge d_*$. Moreover, $c_t$ is a
+supremum of continuous individual deficits and is lower semicontinuous.
+Dividing the last inequality by $\Delta$ and taking the upper limit as
+$\Delta\downarrow0$ gives the trajectory-wise upper Dini derivative bound
+$D^+\mathcal V\le-c_t(0;\vct u^\star)$.
 \end{proof}
 
-Dividing \eqref{eq:descent} at $T'=T$ by $\Delta>0$ and using lower
-semicontinuity of $h\mapsto c_t(h;\vct u^\star)$ (as a supremum of continuous
-individual deficits) gives the trajectory-wise upper Dini-derivative CBF
-inequality along every compatible information trajectory driven by
-$\vct u^\star$:
-\begin{equation*}
- \limsup_{\Delta\downarrow0}
- \frac{\mathcal V(\Theta_{t+\Delta},T)-\mathcal V(\Theta_t,T)}{\Delta}
- \le -c_t(0;\vct u^\star),
-\end{equation*}
-whereas continuity of $\mathcal V$ on the space of sets or a classical gradient
-CBF inequality would require additional regularity assumptions.
-
-\subsubsection{Cumulative Clearance Deficit}
 \begin{corollary}[Budget of an accepted plan]\label{cor:accepted}
-Suppose a certified plan $\Pi_a$ from Section~\ref{sec:certifiedTail} with
-initial slack budget $B_a$ is admitted at encounter start $a$, the certified
-input is applied between locally finite switch times covering the encounter,
-true-state containment holds under \eqref{eq:conditioning}, and every accepted
-replacement plan satisfies the budget cap \eqref{eq:planbudget}. Then a feasible continuation exists at every switch and the realized physical
-clearance deficit $C(t)$ satisfies $C(t)\le B_a$ throughout the encounter. In
-particular, $B_a=0$ certifies $g(z(t))\ge d_*$ at all times along continuous
-footprint trajectories.
+Starting from a feasible certificate at admission $a$, extend its common
+density $\xi$ by zero under terminal continuation. At any plan change after
+an applied prefix of length $\Delta$, require
+\begin{equation}\label{eq:budgetUpdate}
+ B_{t+\Delta}\le \int_\Delta^\infty\xi_t(h)\,dh
+      = B_t-\int_0^\Delta\xi_t(h)\,dh .
+\end{equation}
+For locally finite changes covering the encounter, let $B_{\rm rem}(t)$
+denote the remaining integral of the active certificate. Then
+\begin{equation}\label{eq:dissipation}
+ C(t)+B_{\rm rem}(t)\le B_a,\qquad
+ C(t)=\int_a^t[d_*-g(z(s))]_+\,ds .
+\end{equation}
 \end{corollary}
 \begin{proof}
-For any certified pair $(\vct u,\xi)$ in \eqref{eq:barrier} extended by
-$\xi=0$ on the terminal tail, define its horizon budget and the realized
-physical deficit from admission $a$:
-\begin{equation*}
- B_t=\int_0^T\xi(h)\,dh,\qquad
- C(t)=\int_a^t\big[d_*-g(z(s))\big]_+\,ds.
-\end{equation*}
-By Lemma~\ref{lem:restriction}, restricting $\Pi_t$ after prefix $\Delta>0$
-retains at most the unspent slack integral (which conditioning can only reduce),
-providing a feasible witness for the acceptance bound
-\begin{equation}\label{eq:planbudget}
- B_{t+\Delta}\le B_t-\int_0^\Delta\xi(h)\,dh.
-\end{equation}
-While $\vct u$ is applied on $[t,t+\Delta]$, \eqref{eq:conditioning} and
-\eqref{eq:gap} imply $g(z(t+h))\ge G_t(h;\vct u)\ge d_*-\xi(h)$, whence
-\begin{equation*}
- C(t+\tau)-C(t)\le\int_0^\tau\xi(h)\,dh,\qquad 0\le\tau\le\Delta.
-\end{equation*}
-Defining the running unspent budget
-$\mathcal B(t+\tau)=B_t-\int_0^\tau\xi(h)\,dh$ on each inter-switch interval and
-setting $\mathcal L=\mathcal B+C$ gives the following bounds along a plan and at a change of plan
-\begin{equation}\label{eq:dissipation}
-\begin{aligned}
- \dot{\mathcal L}(t+\tau)&=\big[d_*-g(z(t+\tau))\big]_+-\xi(\tau)\le0
-             \quad\text{a.e.},\\
- \mathcal L(s^+)&\le\mathcal L(s^-) \quad\text{at each switch time }s,
-\end{aligned}
-\end{equation}
-where the jump inequality follows from \eqref{eq:planbudget} and continuity of
-$C$. Because $\mathcal B\ge0$ and $C(a)=0$, \eqref{eq:dissipation} implies
-$C(t)\le\mathcal L(t)\le\mathcal L(a)=B_a$ in metre-seconds throughout the
-encounter, and if $B_a=0$, continuity of $t\mapsto g(z(t))$ rules out any
-pointwise shortfall below $d_*$.
+The same shift sends $(\vct u,\xi)$ to $(\mathsf S_\Delta\vct u,
+\mathsf S_\Delta\xi)$. Every retained physical time still satisfies its
+original enclosure by \eqref{eq:conditioning}. This applies to a cut
+inside a hold when its remaining interval, input, actuator handoff and
+original bound are retained. The certified plan family must admit these
+restrictions. Its shifted member attains equality in \eqref{eq:budgetUpdate},
+even if a new enclosure would exceed the cap in \eqref{eq:finitePcbf}. Between
+changes the realized deficit is at most the density spent, so
+$\frac{d}{dt}(C+B_{\rm rem})\le0$ almost everywhere. At a change $C$ is
+continuous and \eqref{eq:budgetUpdate} bounds the jump. Initially $C(a)=0$,
+which proves \eqref{eq:dissipation} for every accepted plan.
 \end{proof}
-
-For any accepted plan, $\mathcal V(\Theta_t,T)\le D_t(\vct u)\le B_t$, and
-combining the prefix increment of $C$ with \eqref{eq:planbudget} at the switch
-time gives
-\begin{equation*}
- B_{t+\Delta}+C(t+\Delta)-C(t)\le B_t.
-\end{equation*}
-
-Conditioning on persistent admission labels sharpens this budget cap. Let $I$
-index the currently surviving labels, let $\xi_k(h)$ bound the deficit of label
-$k$ under the accepted common plan, and let $Q_k$ accumulate its executed slack
-from $Q_k(a)=0$, so the common future budget is
-$B=\int_0^T\max_{k\in I}\xi_k(h)\,dh$. After executing a prefix of length
-$\Delta$ leaving surviving label set $J\subseteq I$, updating the history bounds
-and restricting the shifted slack to $J$ yields
-\begin{equation*}
-\begin{aligned}
- Q'_j&=Q_j+\int_0^\Delta\xi_j(h)\,dh,\qquad j\in J,\\
- B'&\le\int_\Delta^T\max_{j\in J}\xi_j(h)\,dh,
-\end{aligned}
-\end{equation*}
-which implies nonincrease of the total bound across updates:
-\begin{equation*}
- \max_{j\in J}Q'_j+B'\le\max_{k\in I}Q_k+B,
-\end{equation*}
-an inequality that also holds under the looser unconditioned suffix cap in
-\eqref{eq:planbudget} and bounds $C(t)$ via retention of the true label while
-leaving the primary objective \eqref{eq:barrier} unchanged.
-
-Pairing each label's own past and future budgets tightens the bound further.
-With $B_k=\int_0^T\xi_k(h)\,dh$, define the paired label budget
-\begin{equation}\label{eq:pairedBudget}
- L_t=\max_{k\in I}(Q_k+B_k)
- \le \max_{k\in I}Q_k+\max_{k\in I}B_k
- \le \max_{k\in I}Q_k+B.
-\end{equation}
-Although a single label may still aggregate distinct physical trajectories over
-time, conditioning along the identical physical suffix leaves $\xi_j(h+\Delta)$
-(or its pointwise minimum with any newly verified bound) valid on $[0,T-\Delta]$
-with zero terminal slack, so that
-\begin{equation*}
-\begin{aligned}
- B'_{j,\mathrm{shift}}&\le B_j-\int_0^\Delta\xi_j(h)\,dh,\\
- Q'_j+B'_{j,\mathrm{shift}}&\le Q_j+B_j,\qquad j\in J.
-\end{aligned}
-\end{equation*}
-Hence the restricted plan from Section~\ref{sec:certifiedTail} (including when
-its active prefix is empty) simultaneously satisfies \eqref{eq:planbudget} and
-$L_{t+\Delta}\le L_t$. Enforcing both caps independently on every replacement
-plan guarantees $C(t)\le L_t\le L_a$ at switch times and within holds (by
-transferring executed slack from $B_k$ to $Q_k$). While \eqref{eq:barrier}
-remains the primary objective, adding acceptance caps restricts the feasible
-replacement set, so Theorem~\ref{thm:shift} applies to the unconstrained
-primary minimizer under its stated hypotheses.
 
 \begin{corollary}[Admission with a positive deficit budget]\label{cor:noContact}
 Suppose the hypotheses of Corollary~\ref{cor:accepted} hold, $g(z(a))\ge d_*$,
 and $t\mapsto g(z(t))$ is uniformly $L_g$-Lipschitz with $L_g>0$ throughout the
-encounter. Let $B_{\rm adm}=B_a$ (or $B_{\rm adm}=\min(B_a,L_a)$ when both
-common and paired caps are enforced). Then throughout the encounter,
+encounter. Then throughout the encounter,
 \begin{equation*}
- g\big(z(t)\big)\ge d_*-\sqrt{2L_g B_{\rm adm}}.
+ g\big(z(t)\big)\ge d_*-\sqrt{2L_g B_a}.
 \end{equation*}
-In particular, $2L_g B_{\rm adm}<d_*^2$ guarantees strictly positive clearance,
+In particular, $2L_g B_a<d_*^2$ guarantees strictly positive clearance,
 and for any floor $0<d_{\min}\le d_*$, enforcing
 \begin{equation*}
- B_{\rm adm}\le\frac{(d_*-d_{\min})^2}{2L_g}
+ B_a\le\frac{(d_*-d_{\min})^2}{2L_g}
 \end{equation*}
 at admission guarantees $g(z(t))\ge d_{\min}$ for the entire encounter.
 \end{corollary}
@@ -1674,9 +1220,9 @@ $c(t)/L_g\le t-a$ and $c(t-s)\ge c(t)-L_g s$ for all $0\le s\le c(t)/L_g$.
 Integrating over that triangle gives
 \begin{equation*}
  \frac{c(t)^2}{2L_g}\le\int_0^{c(t)/L_g}(c(t)-L_g s)\,ds
- \le C(t)\le B_{\rm adm},
+ \le C(t)\le B_a,
 \end{equation*}
-from which rearranging yields $g(z(t))\ge d_*-\sqrt{2L_g B_{\rm adm}}$.
+from which rearranging yields $g(z(t))\ge d_*-\sqrt{2L_g B_a}$.
 \end{proof}
 
 If $V_E^+,V_C^+$ bound the ego and target center speeds, $r_E^+,r_C^+$ bound

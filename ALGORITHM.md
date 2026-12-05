@@ -152,11 +152,11 @@ The true state satisfies each restriction. Let $\mathcal X_t(h;u)=\Phi^u_h(\Thet
 $$
  \Theta_{t+\delta}\subseteq\mathcal X_t(\delta;u),\qquad
  \mathcal X_{t+\delta}(h;u_{\rm tail})\subseteq\mathcal X_t(\delta+h;u),
- \quad 0\le h\le T-\delta. \tag{4}
+ \quad h\ge0 \text{ on the common continuation}. \tag{4}
 $$
 The ISS bound establishes containment of the true moving target in (3). Restriction of the propagated joint set establishes (4). A pair of true-state enclosures with different centers need not be nested.
 
-For a finite admission cover, each persistent label denotes the compatible descendants of its original subset. Inclusion (4) holds separately on each surviving label, so its past and forecast deficits refer to the same hypotheses.
+For a finite admission cover, each persistent label denotes the compatible descendants of its original subset. These subsets cover $\Theta_t$, and each surviving subset satisfies (4) under its original label.
 
 ## 4. Robust clearance and terminal continuation
 
@@ -167,30 +167,12 @@ $$
 $$
 Outside $Z(Q)$, projection of $\rho$ onto the polygon gives the maximizing normal and the Euclidean distance. Inside, the smallest supporting-plane slack gives the distance to the boundary with the opposite sign. At contact $g=0$.
 
-Write $B_i=\{x:P_i x\le k_i\}$ using the four faces of rectangle $i$. By linear programming duality, (5) equivalently maximizes $n^\top\rho-k_E^\top\lambda-k_T^\top\mu$ subject to
-$$
- \|n\|=1,\qquad P_E^\top\lambda=n,\qquad P_T^\top\mu=-Q^\top n,\qquad
- \lambda,\mu\ge0 .
-$$
 For a common input $u$, each joint state $z$ predicts a relative pose $(\rho_z(h;u),Q_z(h;u))$. The robust gap is
 $$
  G_t(h;u)=\inf_{z\in\Theta_t}g(\rho_z(h;u),Q_z(h;u)). \tag{6}
 $$
 
-Each joint state and time admits its own separating normal. The actuator input is common to every state in $\Theta_t$.
-
-A sufficient clearance bound follows from one such dual direction. At a fixed prediction time and input, let $D_{ij}(z)$ be target vertex $j$ minus ego vertex $i$, in a common frame. Suppose $D_{ij}(z)-\bar D_{ij}\in U_{ij}$ for every compatible $z$, where $\bar D_{ij}$ is its nominal value. For any unit $n$, the support $h_U(q)=\sup_{v\in U}q^\top v$ gives
-$$
- G_t(h;u)\ \ge\ \inf_{z\in\Theta_t}\min_{i,j}n^\top D_{ij}(z)
- \ \ge\ \min_{i,j}\{n^\top\bar D_{ij}-h_{U_{ij}}(-n)\}. \tag{6a}
-$$
-Let $\mathcal D$ be the closed convex hull of the relative vertex differences over the compatible states. Taking a convex hull preserves the infimum of a linear functional. Projection of the origin onto $\mathcal D$ therefore gives
-$$
-\operatorname{dist}(0,\mathcal D)=\max_{\|n\|=1}\inf_{d\in\mathcal D} n^\top d,\qquad 0\notin\mathcal D .
-$$
-The unit vector toward the projection attains the maximum. When the hull contains the origin, a common strict separator may fail even for disjoint rectangles in every hypothesis.
-
-For a persistent label $k$, restrict the joint information set to $\Theta_{t,k}$ and form $\mathcal D_{t,k}$ from its reachable relative vertex differences. With a common input and any unit witness $n_k$, $\inf_{d\in\mathcal D_{t,k}}n_k^\top d$ lower-bounds the signed clearance of every trajectory of that label by (6a). Each label may use a different witness. Taking the best unit witness strengthens this lower bound. The directional formula still applies when the origin is inside the hull. Replacing it there by unsigned distance would discard penetration. A certified superset of the relative differences suffices for the directional infimum.
+For a relative footprint $Z=B_T^{\rm pose}\oplus(-B_E^{\rm pose})$, (5) reads $g=\max_{\|n\|=1}\inf_{d\in Z}n^\top d$. Any unit direction thus gives a lower bound. The same input acts on all compatible states.
 
 **From observer error to clearance.** Express each motion in axes fixed at its own initial ego pose. In these coordinates the initial ego pose is the origin with heading zero, and the target starts at $\rho$. Common translation and yaw cancel exactly. A unit direction in these axes provides a valid geometric witness in each hypothesis.
 
@@ -230,72 +212,28 @@ $$
  &+\|e_i\|w(b_\theta(h)).
 \end{aligned}
 $$
-At time $h$ let $t_j$ be the nominal target vertex relative to its initial reference point, and $p_i$ the nominal ego vertex in the initial axes. For any unit $n$ the projection bound now reads
-$$
-\begin{aligned}
- H(h,n)={}&n^\top\hat\rho-r_1+\min_j(n^\top t_j-a^T_j)\\
- &-\max_i(n^\top p_i+a^E_i)\ \le G_t(h;u).
-\end{aligned}
-$$
-Four target and four ego projections suffice given the radii. The separate block bounds can lose correlations within the ISS ellipsoid. For design clearance $d_*>0$, if an admissible input satisfies terminal inclusion and a measurable witness supplies an integrable clearance lower bound $H(h,n(h))$, then the slack $\xi(h)=[d_*-H(h,n(h))]_+$ gives
-$$
- \int_0^T[d_*-G_t(h;u)]_+\,dh\ \le\ \int_0^T\xi(h)\,dh .
-$$
-This bound applies to a fixed input and requires an ego incremental bound valid over the forecast. Its decrease under continuation is a separate condition derived below.
 
-On any interval $[a,b]$ use the same unit witness $n$ at both ends in the fixed prediction axes. Suppose each projected vertex difference $f_{ij}=n^\top D_{ij}$ has absolutely continuous velocity and $|\ddot f_{ij}|\le M_2$ almost everywhere, uniformly over the compatible trajectories. Each body's material-point acceleration is bounded by $\|\ddot p\|+\|c\|(|\dot r|+r^2)$, so the sum of the two body bounds suffices. With $H_a,H_b$ endpoint lower bounds for all the projected differences and $\theta=(h-a)/(b-a)$, concavity of $f_{ij}(h)-M_2h^2/2$ gives
-$$
- G_t(h;u)\ge(1-\theta)H_a+\theta H_b-\tfrac{M_2}{2}(h-a)(b-h).
-$$
-Put $p=M_2(b-a)^2/8$ and $\delta=H_b-H_a$. Minimizing the quadratic $H_a+(\delta-4p)\theta+4p\theta^2$ gives the hold bound $\min(H_a,H_b)-p[1-|\delta|/(4p)]_+^2$ for $p>0$, and $\min(H_a,H_b)$ for $p=0$. Both endpoints use the same unit witness.
+**One polygon on a continuous time interval.** Fix a label $k$, an input, and $I_j=[a,b]$ of length $h_j$. At each endpoint $m\in\{a,b\}$ form the nominal footprint difference $Z_m=\widehat B_T(m)\oplus(-\widehat B_E(m))$ in the initial ego axes. For material vertices $i,\ell$, let $a_{ki\ell m}$ bound the norm of the error in their relative displacement $D_{i\ell}(m)$. On a moving section the preceding estimates give $a_{ki\ell m}=r_1+a_i^E(m)+a_\ell^T(m)$ with the label's radii. On a stopped section use its pose enclosure. Suppose each relative material-point velocity is absolutely continuous on $I_j$ and $\|\ddot D_{i\ell}\|\le M_{kj}$ almost everywhere throughout the label. Summing the two rigid-body bounds $\|\ddot p\|+\|c\|(|\dot r|+r^2)$ for corner $c$ suffices. An interval with a velocity jump requires separate bounds on its smooth pieces or a bound covering the jump.
 
-**Eliminating the common direction on an interval.** Fix the input, one label and $I=[a,b]$ with $p=M_2|I|^2/8$ independent of direction. At its two ends let $d_r$ be the nominal relative vertex differences and $a_r\ge0$ their Euclidean error radii. With $\mathbb B_2$ the closed unit disk, define
+With $\mathbb B_2$ the closed unit disk, define
 $$
- C_I=\operatorname{conv}\!\bigcup_r(d_r+a_r\mathbb B_2),\qquad
- \gamma_I=\max_{\|n\|=1}\min_r(n^\top d_r-a_r)
-         =\operatorname{sdist}(0,C_I).
+ P_{kj}=\operatorname{conv}(Z_a\cup Z_b),\qquad
+ \varepsilon_{kj}=\max_{i,\ell,m} a_{ki\ell m}+M_{kj}h_j^2/8 .
 $$
-Indeed the inner minimum is $\inf_{x\in C_I}n^\top x$. Outside $C_I$, projection gives the maximizing direction as in (6a). Inside, $-\gamma_I=\min_{\|n\|=1}h_{C_I}(n)$ is the radius of the largest disk centered at zero contained in $C_I$, hence the distance to its boundary. At boundary contact $\gamma_I=0$, also for a lower-dimensional hull containing zero. Thus the least constant slack satisfying *all* padded endpoint rows on label $k$ is $b^*_{kI}=[d_*+p-\gamma_I]_+$. Its direction is a geometric witness and can be chosen independently for each label and interval. Any feasible slack dominates this value, and a maximizing direction attains it. Consequently the least common slack is $\max_k b^*_{kI}$. Substitution preserves every feasible control, both upper budget caps and both lexicographic objectives at their optimum. This equality is for the chosen endpoint certificate. Equation (6) still takes its infimum over compatible physical states.
+For any one physical trajectory and vertex pair, write $\theta=(h-a)/h_j$. The scalar interpolation remainder in every unit direction, followed by the supremum over directions, gives
+$$
+ \|D_{i\ell}(h)-(1-\theta)D_{i\ell}(a)-\theta D_{i\ell}(b)\|
+ \le \tfrac12 M_{kj}(h-a)(b-h).
+$$
+The chord between the corresponding nominal endpoints belongs to $P_{kj}$. The norm of its endpoint-interpolation error is at most $\max a_{ki\ell m}$. Since a footprint difference is the convex hull of its vertex differences, the entire true difference lies in $P_{kj}\oplus\varepsilon_{kj}\mathbb B_2$ at every instant in $I_j$.
 
-In the plane, write $n=e(\phi)$. Between crossings of distinct rows $e(\phi)^\top d_r-a_r$ the lower envelope follows one sinusoid. Its maximum is attained at a crossing, at a stationary direction $\pm d_r/\|d_r\|$ of a nonconstant row, or on a constant arc whose endpoints have the same value. One arbitrary direction covers an everywhere constant envelope. With $v=(d_r-d_s)/\|d_r-d_s\|$ and $\eta=(a_r-a_s)/\|d_r-d_s\|$, the crossing directions are $\eta v\pm\sqrt{1-\eta^2}Jv$ when $d_r\ne d_s$ and $|\eta|\le1$. Equal centers are ordered by radius. Thus a finite set determined by the predicted geometry attains $\gamma_I$. For the separable vertex allowances in $H$, the four-vertex support envelopes of each body at each end determine the arcs first. On each arc only the two endpoint sinusoids remain. If all rows have the same radius $a_0$, lower projection subtracts $a_0$ in every direction, giving $\gamma_I=\operatorname{sdist}(0,\operatorname{conv}\{d_r\})-a_0$ on both sides of contact.
-
-**Testing a prescribed clearance.** For $\tau>0$, each row with $\|d_r\|<a_r+\tau$ excludes every direction. Otherwise put $\phi_r=\arg d_r$ and $\omega_r=\arccos((a_r+\tau)/\|d_r\|)$. Lift the centers into $[\phi_1-\pi,\phi_1+\pi)$ about the first center. Then
+Each endpoint polygon has at most eight vertices, hence $P_{kj}$ has at most sixteen. Write its actual edge half-spaces as $n_e^\top x\le c_e$ with unit outward normals. In direction $-n_e$ the inflated polygon's lower support is $-c_e-\varepsilon_{kj}$. Thus
 $$
- \gamma_I\ge\tau
- \quad\Longleftrightarrow\quad
- \max_r(\phi_r-\omega_r)\le\min_r(\phi_r+\omega_r).
+ s(P)=\max_e(-c_e),\qquad
+ g(\Phi_h^u(z))\ge s(P_{kj})-\varepsilon_{kj}\quad
+ (z\in\Theta_{t,k},\ h\in I_j). \tag{6a}
 $$
-Indeed a row admits exactly the closed arc of half-width $\omega_r<\pi/2$. Only its nearest lift can meet the first arc because the two half-widths sum to less than $\pi$. Equality retains a singleton witness. Any angle in the intersection certifies the threshold. Thus $\tau=d_*+p$ decides zero constant deficit with one pass through the rows.
-
-For the same interval, label, prediction axes and row correspondence, compare two controls $u,u'$. Let $\varepsilon=\max_r(\|d'_r-d_r\|+|a'_r-a_r|)$. Every unit projection changes by at most $\varepsilon$, so taking the row minimum and direction maximum gives $|\gamma'_I-\gamma_I|\le\varepsilon$. Even a suboptimal stored direction $n$ with lower bound $\ell\le\min_r(n^\top d_r-a_r)$ still proves zero deficit if
-$$
- \varepsilon+p'-p\le\ell-d_*-p.
-$$
-For a held control vector $U$, suppose $\varepsilon\le L_D\|\Delta U\|$ and $p'-p\le L_p\|\Delta U\|$ on a specified control domain. With $\eta=\ell-d_*-p\ge0$, the same witness covers every control in that domain satisfying $(L_D+L_p)\|\Delta U\|\le\eta$. This implication concerns the geometric rows on that interval. The changed plan must also satisfy the physical, terminal and budget conditions.
-
-**Lemma (strong concavity of the directional clearance margin).** Fix the control, label and interval $I=[a,b]$, with $d_*>0$, nonnegative direction-independent row radii and direction-independent $p\ge0$. Write $n=e(\phi)$, $x(\phi)=H_a(n)-d_*$ and $y(\phi)=H_b(n)-d_*$. Intersect the endpoint arcs at threshold $d_*$ to obtain the lifted interval $I_\phi=\{\phi:x(\phi),y(\phi)\ge0\}$. If it is empty, no direction can certify the design clearance at both endpoints. On a nonempty $I_\phi$, the continuous-time margin
-$$
- G_I(\phi)=H_{\rm hold}(e(\phi))-d_*=
- \min_{0\le\theta\le1}\{(1-\theta)x(\phi)+\theta y(\phi)-4p\theta(1-\theta)\}
-$$
-is $d_*$-strongly concave and has a unique maximum point, including for a singleton interval. A common direction certifies zero deficit for the quadratic interpolation bound exactly when $\max_{\phi\in I_\phi}G_I(\phi)\ge0$.
-
-*Proof.* Each endpoint row $f_{rm}(\phi)=e(\phi)^\top d_{rm}-a_{rm}-d_*$ satisfies $f_{rm}''=-e(\phi)^\top d_{rm}\le-d_*$ on $I_\phi$. Thus $f_{rm}+d_*\phi^2/2$ is concave. Row minima, convex combinations at fixed $\theta$, and the infimum over $\theta$ preserve this concavity after the same quadratic is added. The margin is continuous on the compact arc. Strict concavity gives uniqueness on a nontrivial arc. Every zero-deficit witness lies on this arc since the interpolant includes both endpoints. $\square$
-
-For $p>0$ the minimizing time is $\theta_*=\operatorname{proj}_{[0,1]}((4p+x-y)/(8p))$. For $p=0$ take $\min(x,y)$ at a minimizing endpoint, either at a tie. At any trial angle $\phi$ choose active rows $r_a,r_b$ attaining the two endpoint minima. The smooth row combination with these indices and this $\theta_*$ majorizes $G_I$ with equality at $\phi$. Its slope
-$$
- g=(Je(\phi))^\top\big((1-\theta_*)d_{r_a a}+\theta_* d_{r_b b}\big)
-$$
-therefore obeys $G_I(\psi)\le G_I(\phi)+g(\psi-\phi)-d_*(\psi-\phi)^2/2$ throughout the arc, even at a vertex switch. On a closed subinterval $J_\phi$ containing the maximizer and $\phi$, put $s=\operatorname{proj}_{J_\phi-\phi}(g/d_*)$. A nonnegative $G_I(\phi)$ certifies the hold. A strictly negative $G_I(\phi)+gs-d_*s^2/2$ excludes all common directions for this certificate. Otherwise the sign of $g$ retains the half containing the maximizer when $\phi$ is the midpoint, with $g=0$ certifying optimality. For $R$ rows, each evaluation costs $O(R)$ and $j$ midpoint cuts give angular width $2^{-j}|I_\phi|$. Dropping the bracket restriction gives the looser upper bound $G_I(\phi)+g^2/(2d_*)$. A finite-precision decision requires validated bounds on the arc, value and slope. If row activity is uncertain, any fixed pair of rows and any fixed $\theta$ still give a valid upper quadratic using their own value and slope at $\phi$. Only a touching bound justifies the slope-sign cut above. An unresolved sign gives no verdict.
-
-At a fixed angle, the zero-deficit condition reads $x,y\ge0$ and $\sqrt{x}+\sqrt{y}\ge2\sqrt p$. Divide the interior margin by $\theta(1-\theta)$ and take $\inf_{0<\theta<1}(x/\theta+y/(1-\theta))=(\sqrt{x}+\sqrt y)^2$, allowing endpoint limits. The padded endpoint condition $x,y\ge p$ suffices. For $x=0$, $y=4p$ and $p>0$, the interpolated margin is $4p\theta^2$, so this direction still certifies zero deficit.
-
-**Integrated interval deficit.** For any fixed witness of label $k$, let $H_a,H_b$ be its endpoint bounds. The interpolation inequality gives the slack density
-$$
- q_k(\theta)=d_*-H_a+(4p-H_b+H_a)\theta-4p\theta^2,\qquad
- \xi_k(\theta)=[q_k(\theta)]_+ .
-$$
-Its integral on $I$ is $|I|$ times the integral of $q_k$ over its positive part in $[0,1]$. The common density is $\max(0,q_1,\ldots,q_K)$. Roots against zero and pairwise crossings partition the interval into pieces with a single polynomial integrand, also for constant, linear or coincident rows. At the direction attaining $\gamma_I$ the density is pointwise at most $b^*_{kI}$. The resulting integral can be strictly smaller. When $H_a=H_b=d_*$ the label budget is $2p|I|/3$ in place of $p|I|$. A direction maximizing the minimum endpoint projection need not minimize this area. Restricting the original densities to the unexecuted time interval preserves the certificate and subtracts the exact spent area, as used in (10). The certificate intervals may subdivide any interval of constant control. Each subinterval needs its own valid endpoint and acceleration bounds.
+On and inside $P$, $s(P)$ is the signed distance of the origin to its boundary. Outside, a nearest vertex can yield a larger Euclidean distance than the best edge projection. Consequently (6a) is a sufficient certificate. Both its polygon and its supporting edge may change with the interval and label. For a rectangle centered at the reference point, all four corner radii coincide. Under the above vertex bounds the maximum at a given endpoint then costs no extra margin across corners; taking the larger of the two endpoint allowances can still cost margin.
 
 For design clearance $d_*>0$, choose the realizable constant terminal input $u_f=(0,b_f)$, $|b_f|<1$. Let $\mathcal A_f$ contain states admitting the handoff to $u_f$ and a unique, admissible forward flow under it. The application assumes that the common terminal command is realizable for every compatible state and that the terminal model covers its subsequent physical motion. With $g(z)$ denoting (5) at the relative pose of $z$, define
 $$
@@ -353,107 +291,37 @@ To prove invariance, keep a sign witnessing $F(z(0))\ge0$. Each endpoint of $I(h
 
 A fresh handoff may use a uniform entry margin $Q\ge q_0>0$. Only $Q(h)>0$ is needed along the continuation. The target projection must cover the entire target label. For an unbounded arc initially directed along the longitudinal axis, the minimum longitudinal displacement is $-1/\kappa$ for $\kappa>0$. A uniform finite lower projection can therefore fail as $\kappa\downarrow0$, even though a target with zero curvature advances on a ray.
 
-## 5. Predictive barrier
+## 5. The predictive barrier and its time shift
 
-For a horizon $T>0$, let $\mathcal U_t(T)$ consist of common inputs admissible for every $z\in\Theta_t$ such that
+Fix $d_*>0$ throughout the encounter. For $T>0$, let $\mathcal U_t(T)$ contain the common admissible controls, extended to $[0,\infty)$ by the terminal command. For some $H\le T$, $\mathcal X_t(H;u)\subseteq K_f$ and $u(h)=u_f$ for $h\ge H$. Actuator bounds and handoff apply to every compatible state. Choosing $H=T$ extends every feasible finite plan. Conversely, (7) ensures terminal membership at $T$ for every such extension. Its exact deficit and primary value are
 $$
- \mathcal X_t(T;u)\subseteq K_f .
+ c_t(h;u)=[d_*-G_t(h;u)]_+,\qquad D_t(u)=\int_0^\infty c_t(h;u)\,dh,\qquad
+ \mathcal V(\Theta_t,T)=\inf_{u\in\mathcal U_t(T)}D_t(u). \tag{8}
 $$
-The single clearance condition is $G_t(h;u)+\xi(h)\ge d_*$, with $\xi(h)\ge0$. A zero deficit certifies the design clearance. A positive deficit can include contact or overlap.
+The integrand vanishes for $h\ge H$ and is the least nonnegative slack satisfying $G_t+\xi\ge d_*$. An empty feasible family has value $+\infty$. Among primary minimizers choose the least $J_{\rm CLF}(u)=\int_0^T(u-\bar u_t)^\top W(u-\bar u_t)\,dh$, where $W\succ0$ and $\bar u_t$ is the nominal path-following CLF forecast. This uses the accumulated deficit of the predictive barrier construction of Huang, Wang, Margellos and Goulart. [Predictive Control Barrier Functions](https://arxiv.org/abs/2502.08400)
 
-The guarantee covers the active encounter. A departure ends it once the measurements and joint information establish that the target is outside sensing range. A later detection requires feasible admission for the new encounter. While the encounter is active, (7) supplies a common continuation even for trajectories on which departure has yet to be established.
+**Main theorem.** On the feasible joint information states, assume true-state containment and (4), continuous footprint trajectories, admissibility under restriction and the terminal continuation (7), and attainment of (8). Then $\mathcal V(\cdot,T)$ is a trajectory-wise output-feedback control barrier function, with controlled invariant zero level.
 
-With $G_t$ from (6), the minimum required common slack is $c_t(h;u)=[d_*-G_t(h;u)]_+$. For bounded measurable deficits the continuous predictive barrier is
+**Proof.** Write $(\mathsf S_\delta f)(h)=f(h+\delta)$, so $\mathsf S_s\mathsf S_\delta=\mathsf S_{s+\delta}$. After applying the first $\delta$ units of $u$, the same continuation reaches or remains in $K_f$ by $(H-\delta)_+$. For any $T'\ge(H-\delta)_+$ it belongs to $\mathcal U_{t+\delta}(T')$. At matching physical times (4) restricts the infimum in (6) to a subset, so $c_{t+\delta}(h;\mathsf S_\delta u)\le(\mathsf S_\delta c_t(\cdot;u))(h)$. Integrating gives
 $$
- \begin{aligned}
- D_t(u)&=\int_0^T c_t(h;u)\,dh,\\
- \mathcal V_t(T)&=\inf_{\substack{u\in\mathcal U_t(T),\ \xi\ge0\\
-                               G_t(h;u)+\xi(h)\ge d_*\ \forall h}}
-                       \int_0^T\xi(h)\,dh
-             =\inf_{u\in\mathcal U_t(T)}D_t(u).
- \end{aligned} \tag{8}
+ D_{t+\delta}(\mathsf S_\delta u)+\int_0^\delta c_t(h;u)\,dh\le D_t(u). \tag{9}
 $$
-The equality follows by taking $\xi=c_t$ for each input. An empty family has value $+\infty$. The primary criterion uses the accumulated safety deficit in the predictive-barrier construction of Huang, Wang, Margellos and Goulart. [Predictive Control Barrier Functions](https://arxiv.org/abs/2502.08400)
+This gives recursive feasibility for every feasible input. At a primary minimizer $u^\star$, (9) gives $\mathcal V(\Theta_{t+\delta},T')+\int_0^\delta c_t(h;u^\star)\,dh\le\mathcal V(\Theta_t,T)$. Set $T'=T$. The value is nonincreasing along every compatible observation trajectory. From value zero, any strict shortfall on an individual continuous trajectory would incur positive integral on a time interval. Hence the zero level certifies $g\ge d_*$ and is controlled invariant. The corresponding upper Dini derivative is at most $-c_t(0;u^\star)$ since $c_t$ is a supremum of continuous individual deficits and is lower semicontinuous. This trajectory-wise statement requires no derivative of the value with respect to a set. $\square$
 
-When the primary minimum is attained, choose among its minimizers the input minimizing $\int_0^T(u-\bar u_t)^\top W(u-\bar u_t)\,dh$, where $W\succ0$ and $\bar u_t$ is the nominal path-following CLF command forecast. If the nominal plan is admissible through terminal handoff and certified at design clearance, it attains the global pair $(0,0)$ by nonnegativity. For an interval formulation the same conclusion requires zero deficit under its own certificate, a representable nominal plan with zero tracking cost over the entire horizon, and satisfaction of its caps, including the spent label budgets. A quadratic zero-deficit witness can thus establish optimality for the quadratic formulation even when the padded endpoint formulation assigns a positive cost.
+**One budget for a certified control.** Cover the preterminal interval with consecutive $I_j$. For an admissible plan $U$ satisfying terminal inclusion, (6a) yields a single density and budget
+$$
+ \xi_j(U)=\max_k[d_*+\varepsilon_{kj}(U)-s(P_{kj}(U))]_+,\qquad
+ B(U)=\sum_j |I_j|\xi_j(U).
+$$
+Here $\xi(h)=\xi_j(U)$ on the half-open interval $I_j$ and $\xi(h)=0$ for $h\ge H$. Then $\mathcal V(\Theta_t,T)\le D_t(U)\le B(U)$. For a newly constructed certificate the control criterion is $\operatorname{lex\,min}_U(B(U),J_{\rm CLF}(U))$ under robust admissibility, terminal membership and the available common budget cap. A representable feasible nominal control with $B=J_{\rm CLF}=0$ attains both minima. The polygon approximation can reject a plan feasible for (8).
 
-## 6. The primary value as a control barrier function
-
-Write $V(\Theta_t,T)=\mathcal V_t(T)$ for (8). For a fixed horizon the barrier is a function of the joint information state. We use the nonnegative deficit convention. The trajectory-wise CBF condition requires that a common admissible input keeps the value nonincreasing for every compatible observation and preserves the design clearance from the zero level.
-
-**Main theorem.** Under the stated model and error bounds, assume (4) holds from a prior containing the true state, admissible inputs are closed under restriction and the terminal continuation (7), and (8) attains its minimum on the feasible domain. Then $V(\cdot,T)$ is a control barrier function on the joint information state.
-
-**Proof.** Take any feasible $u$, any prefix $0<\delta\le T$ and any compatible observation on that prefix. Set $S_*=T-\delta$. For any $T'>0$ with $T'\ge S_*$, use $u'(h)=u(\delta+h)$ for $0\le h<S_*$ and $u'(h)=u_f$ for $S_*\le h\le T'$. On the common suffix, (4) yields
+Restriction applies to $\xi$ just as it does to $u$. The original bound remains valid at every surviving physical time, even when a cut falls inside an interval. The plan family must admit the resulting shortened first interval and the certified terminal tail, with the actual actuator state at the cut. If the new intervals or outer enclosures differ, (9) alone says nothing about a freshly computed polygon budget. The inherited density on the original intervals supplies the feasible continuation. New certificates may replace it when their common budget satisfies
 $$
- G_{t+\delta}(h;u')\ge G_t(\delta+h;u),\qquad
- \mathcal X_{t+\delta}(S_*;u')\subseteq\mathcal X_t(T;u)\subseteq K_f .
+ B_{t+\delta}\le\int_\delta^\infty \xi_t(h)\,dh
+ =B_t-\int_0^\delta \xi_t(h)\,dh . \tag{10}
 $$
-On the extension, (7) gives clearance at least $d_*$ and preserves terminal membership. Thus $u'$ is admissible and feasible. Integration of the suffix bound and the zero terminal deficit gives
+At first admission a feasible certificate is required. On an executed prefix its density dominates the physical deficit. For locally finite plan changes covering the encounter, let $C(t)=\int_a^t[d_*-g(z(s))]_+\,ds$ and let $B_{\rm rem}(t)$ be the remaining integral of the active density. Between changes $\frac{d}{dt}(C+B_{\rm rem})\le0$ almost everywhere. At a change (10) gives the same inequality across the jump. Thus
 $$
- V(\Theta_{t+\delta},T')\le D_{t+\delta}(u')
- \le D_t(u)-\int_0^\delta c_t(h;u)\,dh .
+ C(t)+B_{\rm rem}(t)\le B_a. \tag{11}
 $$
-This proves recursive feasibility for any feasible prefix. For a primary minimizer $u^\star$, $D_t(u^\star)=V(\Theta_t,T)$, whence
-$$
- V(\Theta_{t+\delta},T')+\int_0^\delta c_t(h;u^\star)\,dh
- \le V(\Theta_t,T). \tag{9}
-$$
-Take $T'=T$ and write $\mathcal S_T=\{\Theta:V(\Theta,T)=0\}$. At value zero, nonnegativity forces every successor value to be zero. A strict clearance shortfall on any compatible continuous footprint trajectory would persist on a time interval and give a positive integral. Conversely, a feasible common plan maintaining the design clearance has zero deficit. Thus $\mathcal S_T$ consists exactly of the information states admitting such a plan to the terminal set. $\square$
-
-For fixed $T$, (9) also gives the upper right derivative *along each compatible information trajectory* driven by $u^\star$,
-$$
- \limsup_{\delta\downarrow0}\frac{V(\Theta_{t+\delta},T)-V(\Theta_t,T)}{\delta}
- \le -c_t(0;u^\star).
-$$
-Indeed $c_t(h;u^\star)$ is a supremum of continuous individual clearance deficits and is lower semicontinuous in $h$. This is a trajectory-wise CBF statement. Continuity of $V$ with respect to the information set or a classical state-gradient CBF condition would require additional regularity.
-
-**Lemma (closure of certified plans under restriction).** Represent a plan by $\Pi_t=(((I_j,u_j,\mathcal C_j))_{j=0}^{m-1},u_f,\mathcal C_f)$. Its active intervals have total duration $H\le T$. Each certificate covers physical admissibility and the per-label deficit over its entire interval. The terminal certificate covers the actual common handoff and safe admissible continuation for every compatible state indefinitely. Complete the plan through $T$ with this tail and zero slack. The update family contains fresh certified plans and restriction of the previously accepted plan to the surviving trajectories. After executing $\delta$, delete elapsed intervals and restrict the first remaining interval at the same absolute times. By (4) the old bounds apply on each remaining domain. If $\delta<H$, the terminal handoff remains at the same absolute time; if $\delta\ge H$, only the safe suffix of the terminal law remains. The successor active duration is $(H-\delta)_+$, including zero. Along a common observation history, $\mathcal R_{s_2}(\mathcal R_{s_1}(\Pi_t))=\mathcal R_{s_1+s_2}(\Pi_t)$ because both restrictions intersect the same physical trajectory and time domain with the same suffix. This constructs a feasible successor in this family even when a tighter fresh handoff margin or intersample test excludes the same trajectory on a new grid.
-
-A changed prefix may reuse the old suffix at the same joining time if the reachable states of each surviving label, including actuator handoff data, lie in a certified domain of that suffix. The new prefix must be admissible and the concatenation must meet both budget caps. A change of input requires a fresh proof of this inclusion.
-
-**Corollary (cumulative clearance deficit).** For a feasible pair $(u,\xi)$ in (8), put $B_t=\int_0^T\xi(h)\,dh$. Since $\xi\ge c_t(\cdot;u)$, the feasible continuation in the proof admits the slack $\xi(\delta+h)$ on the common suffix and zero on the terminal extension. Thus a feasible continuation exists with
-$$
- B_{t+\delta}\le B_t-\int_0^\delta\xi(h)\,dh. \tag{10}
-$$
-Let $a$ be the start of the encounter and $C(t)=\int_a^t[d_*-g(z(s))]_+\,ds$ the accumulated shortfall along the true trajectory. By (4) and (6), $g(z(t+h))\ge G_t(h;u)$ while the input agrees with $u$. For $0\le\tau\le\delta$, it follows that
-$$
- C(t+\tau)-C(t)\le\int_0^\tau\xi(h)\,dh.
-$$
-Along any succession of continuations satisfying (10) with locally finite change times covering the encounter, put $\mathcal B(t+\tau)=B_t-\int_0^\tau\xi(h)\,dh$ inside each interval. Its left limit at the right endpoint is the remaining integral. For $\mathcal L=\mathcal B+C$,
-$$
-\begin{aligned}
- \dot{\mathcal L}(t+\tau)&=[d_*-g(z(t+\tau))]_+-\xi(\tau)\le0
-             &&\text{a.e.},\\
- \mathcal L(s^+)&\le\mathcal L(s^-) &&\text{at a change time }s .
-\end{aligned}\tag{11}
-$$
-The first inequality follows from true-state containment and the slack constraint. The second follows from (10) and continuity of $C$. Since $\mathcal B\ge0$ and $C(a)=0$, $C(t)\le B_a$ throughout the encounter. The initial budget bounds the realized clearance deficit in metre-seconds.
-
-For every accepted feasible pair, $V(\Theta_t,T)\le D_t(u)\le B_t$. The budget corollary applies at the actual switch time, using the prefix actually applied. Restriction of $\Pi_t$ supplies the backup whenever the admitted certificates are sound, the physical input is executed as certified and conditioning follows (4). The cap gives $B_{t+\delta}+C(t+\delta)-C(t)\le B_t$. If $B_a=0$, continuity of the footprints gives $g(z(t))\ge d_*$ throughout the encounter, since any strict shortfall would contribute positive integral on an interval.
-
-**Conditioning a common budget on surviving admission labels.** Index a finite cover of the admission prior by persistent labels $k$. A label denotes the physical hypotheses it contains. Each observation restricts those hypotheses along the applied input history. Discard a label only when its compatible subset is empty. Let $I$ be the labels currently retained, and let $\xi_k(h)\ge 0$ upper-bound the clearance deficit of every trajectory in label $k$ under the accepted common plan. Write $Q_k$ for the accumulated upper bound on that label's executed deficit, initially zero. The common future budget is $B=\int_0^T\max_{k\in I}\xi_k(h)\,dh$. Using a common future slack preserves the order of maximization and integration in (8).
-
-After executing a prefix of length $\delta$, let $J\subseteq I$ be the nonempty set of surviving labels. Update $Q'_j=Q_j+\int_0^\delta\xi_j(h)\,dh$ for $j\in J$. On the identical suffix, the old bounds for these labels still apply by (4). Terminal membership and admissible continuation supply zero slack on the extension. Thus the shifted plan provides the following cap on the common future budget of a replacement plan:
-$$
- B'\le\int_\delta^T\max_{j\in J}\xi_j(h)\,dh .
-$$
-This is an existence statement for the shifted certificate under the theorem's hypotheses. Since $\max_{j\in J}Q'_j\le\max_{k\in I}Q_k+\int_0^\delta\max_{k\in I}\xi_k(h)\,dh$, the computable upper bound $\max_{k\in I}Q_k+B$ is nonincreasing across accepted updates and bounds $C(t)$ by retention of the true label. The same inequality holds with the original common suffix cap from (10), since the past increment is bounded by the original common prefix integral. This permits use of that cap when only the looser continuation has been validated. The previous corollary applies between updates. A change of design clearance defines a new deficit functional and starts a new accounting interval.
-
-**Pairing history and forecast on an accepted plan.** Put $B_k=\int_0^T\xi_k(h)\,dh$. The three bounds satisfy
-$$
- L_t=\max_{k\in I}(Q_k+B_k)
- \le\max_{k\in I}Q_k+\max_{k\in I}B_k
- \le\max_{k\in I}Q_k+B .
-$$
-The first inequality separates two maxima. The second moves the maximum inside the integral. For interval certificates with constant slack, substitution of the least slacks from Section 4 gives the two control-only functionals
-$$
- B(u)=\sum_I |I|\max_k b^*_{kI}(u),\qquad
- L(u)=\max_k\left(Q_k+\sum_I |I| b^*_{kI}(u)\right).
-$$
-For a retained quadratic density, the corresponding terms are $\int_I\max_k\xi_k$ and $\int_I\xi_k$ respectively. A label that covers several physical trajectories can still switch its worst member in time.
-
-For $K$ quadratic label deficits on the same interval, include the zero polynomial and merge coincident polynomials. On positive-length pieces the maximizers cannot alternate $i,j,i,j$, which would require three crossings of a quadratic difference. An order-two Davenport–Schinzel sequence on $m$ symbols has length at most $2m-1$. Indeed the gaps between successive occurrences of its first symbol and the trailing block use disjoint alphabets, so induction gives this bound. Thus the common integrand has at most $2K+1$ pieces after adjacent identical winners are coalesced. Merging two envelopes compares only their current pieces and splits each overlap at at most two roots. Balanced merges take $O(K\log K)$ arithmetic and comparison operations, with $O(K)$ primitive evaluations for the final integral. Individual label integrals split only at their own zeros. With a common $p$ the label envelope reduces to a line envelope plus $-4p\theta^2$ before clipping at zero. These counts concern arithmetic operations on full-interval polynomials.
-
-For the identical physical suffix and every surviving label $j$, (4) restricts the domain at each absolute prediction time. Thus $\xi_j(\delta+h)$ remains valid through $T-\delta$ and may be replaced by its pointwise minimum with any valid new slack there. Append zero slack under (7). Then $B'_{j,\mathrm{shift}}\le B_j-\int_0^\delta\xi_j(h)\,dh$, so $Q'_j+B'_{j,\mathrm{shift}}\le Q_j+B_j$. This proves existence of a witness satisfying both the common suffix cap and $L'\le L_t$ under the original restrictions on the flow, inputs and terminal handoff. Every replacement plan must satisfy (10) and the paired cap independently. A validated tighter common cap may also be used. Along accepted plans $C(t)\le L_t\le L_a$ since the true label's past bounds the executed deficit. Within a prefix the amount transferred from each $B_k$ to $Q_k$ cancels exactly. This bound uses the same physical label through each change of plan. It holds on an accounting interval with fixed clearance. The primary objective (8) is unchanged, but the accepted feasible family may be smaller. Equation (9) for the original optimal value requires its original minimizer.
-
-**Corollary (admission with a positive budget).** Suppose $g(z(a))\ge d_*$ and $g$ along every compatible physical trajectory has a common Lipschitz constant $L_g>0$ through the encounter. Take $B_{\rm adm}=B_a$, tightened to $\min(B_a,L_a)$ when both caps hold. The function $c(t)=[d_*-g(z(t))]_+$ is $L_g$-Lipschitz with $c(a)=0$, so $c(t)/L_g\le t-a$. Integrate $c(t-s)\ge c(t)-L_gs$ on $0\le s\le c(t)/L_g$ to get $c(t)^2/(2L_g)\le C(t)\le B_{\rm adm}$. Hence $g(z(t))\ge d_*-\sqrt{2L_g B_{\rm adm}}$. For $0<d_{\min}\le d_*$ the cap $B_{\rm adm}\le(d_*-d_{\min})^2/(2L_g)$ suffices. Strict positivity follows from $2L_g B_{\rm adm}<d_*^2$. Each unit projection of a relative vertex pair has speed bounded by the two center-speed bounds plus the two products of maximum vertex radius and absolute yaw-rate bound. Finite minima and the maximum over unit directions preserve that Lipschitz constant. The speed and rate bounds must hold over the interval claimed. If $L_g=0$, clearance is constant.
+In particular, $B_a=0$ preserves $d_*$. If $g(z(a))\ge d_*$ and the realized clearance is $L_g$-Lipschitz with $L_g>0$, a current shortfall $q$ costs at least $q^2/(2L_g)$ by integrating the backward triangle with slope $L_g$. Hence $g(z(t))\ge d_*-\sqrt{2L_gB_a}$, strictly positive when $2L_gB_a<d_*^2$. One valid $L_g$ is the sum of both center-speed bounds and both products of maximum corner radius and yaw-rate bound. For $L_g=0$ the initial clearance persists. A positive budget by itself permits contact. The guarantee covers the active encounter under the stated physical contract. Confirmed departure ends it and any later detection requires fresh admission.
