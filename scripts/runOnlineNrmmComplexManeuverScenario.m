@@ -357,6 +357,7 @@ function estimate = localRunObserver(time, measurements, initial, cfg, design, o
     stepSeconds = NaN(sampleCount, 1);
     relativePositionErrorBound = NaN(sampleCount,1);
     positionErrorBoundAvailable = false(sampleCount,1);
+    componentRadii=NaN(sampleCount,3);fullRegression=NaN(sampleCount,1);
     if isfield(runtime,"positionErrorBound")
         relativePositionErrorBound(1) = runtime.positionErrorBound.targetComponents(1);
         positionErrorBoundAvailable(1) = runtime.positionErrorBound.valid(1);
@@ -409,6 +410,13 @@ function estimate = localRunObserver(time, measurements, initial, cfg, design, o
         [runtime, output] = options.runtimeFunction( ...
             "step", runtime, frame);
         stepSeconds(sampleIdx+1) = toc(timer);
+        if isfield(output.targetEstimate,'algebraicCertificate')
+            cert=output.targetEstimate.algebraicCertificate;
+            componentRadii(sampleIdx+1,:)=cert.radii.';
+            fullRegression(sampleIdx+1)=double(cert.usedFullRegression);
+        elseif isfield(runtime,'positionErrorBound')
+            componentRadii(sampleIdx+1,:)=runtime.positionErrorBound.targetComponents.';
+        end
         if isfield(output,"relativePositionErrorBound")
             relativePositionErrorBound(sampleIdx+1) = output.relativePositionErrorBound;
             positionErrorBoundAvailable(sampleIdx+1) = output.positionErrorBoundAvailable;
@@ -435,7 +443,7 @@ function estimate = localRunObserver(time, measurements, initial, cfg, design, o
         "targetHeadingInertial", targetHeadingInertial, ...
         "targetSpeed", targetSpeed, ...
         "targetYawRate", targetYawRate, ...
-        "stepSeconds", stepSeconds, ...
+        "stepSeconds", stepSeconds,"componentRadii",componentRadii,"usedFullRegression",fullRegression, ...
         "relativePositionErrorBound",relativePositionErrorBound, ...
         "positionErrorBoundAvailable",positionErrorBoundAvailable, ...
         "finalOutput", output, ...
@@ -563,7 +571,11 @@ function localReport(metrics,design,samplePeriod)
         samplePeriod,design.target.bandwidth);
     fprintf("  position / velocity / acceleration RMSE: %.6g m / %.6g m/s / %.6g m/s^2\n", ...
         metrics.relativePositionRmse,metrics.targetVelocityRmse,metrics.targetAccelerationRmse);
-    fprintf("  slowest transformed decay: %.4g /s\n",design.target.lambda);
+    if isfield(design.target,'order')
+        fprintf("  repeated Jordan pole: %.4g /s (order %d)\n",design.target.lambda,design.target.order);
+    else
+        fprintf("  certified high-gain decay: %.4g /s\n",design.target.lambda);
+    end
     fprintf("  mean / maximum step time: %.4g / %.4g ms\n", ...
         metrics.meanStepMilliseconds,metrics.maximumStepMilliseconds);
     fprintf("  truth domain valid: %d; estimated domain fraction: %.4f\n", ...

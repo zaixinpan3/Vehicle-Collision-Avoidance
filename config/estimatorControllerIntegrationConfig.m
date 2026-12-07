@@ -29,7 +29,7 @@ function cfg = estimatorControllerIntegrationConfig()
     % The low-speed heading channel in the reference synthetic perception model.
     cfg.sensor.radar.perceivedHeadingSpeedMaximum = 0.08/0.2375; % m/s
     observer = nrmmTrackingConfig();
-    % The adapter advances the matched-vector filters and KKL moments at
+    % The adapter advances the matched displacements and Jordan moments at
     % 80 Hz between the separately configured controller instants.
     observer.runtime.samplePeriod = 0.0125;           % s
     observer.runtime.integrationStepMaximum = 0.0025; % s

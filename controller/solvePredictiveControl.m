@@ -578,7 +578,7 @@ function [track,gauge,fixes]=localTransportTarget(track,gauge,old,errors,current
         gauge.image=R*gauge.image+shift;
         gauge.angle=gauge.angle+angle;gauge.angleError=gauge.angleError+yawRadius;
     end
-    if isfield(track,'kkl')
+    if isfield(track,'kkl') && isfield(track.kkl,'P')
         track.kkl=kklTargetObserver.transport(track.kkl,R,shift,origin,travel,chord);
     end
     noise=chord*vecnorm([track.center(:,1)-origin,track.center(:,2:3)]).';

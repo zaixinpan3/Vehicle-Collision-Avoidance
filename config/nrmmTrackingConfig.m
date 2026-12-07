@@ -1,21 +1,23 @@
 function cfg = nrmmTrackingConfig()
 % nrmmTrackingConfig Physical bounds and sampled NRMM estimator settings.
 %
-% Geometric gains set the matched ego filter and the three KKL poles.
+% Geometric gains set the displacement filter and repeated Jordan pole.
 % The physical and sensor domains are shared with the Sharma comparator.
 
     cfg.runtime.samplePeriod = 0.02;                 % s
     cfg.runtime.integrationStepMaximum = 0.005;      % s, RK4 step limit
     % Zero retains constant scalar acceleration and constant curvature.
-    % Nonzero rates enter the final chain equation as bounded model jerk;
-    % the observer model itself remains the nominal Sharma NRMM.
+    % Nonzero rates are model-mismatch experiments for the chirp decoder.
+    % The high-gain comparator can accept a separate jerk disturbance.
     cfg.target.model.scalarAccelerationRateMaximum = 0.0; % m/s^3
     cfg.target.model.curvatureRateMaximum = 0.0;      % 1/(m s)
 
-    cfg.geometric.filterPole = 1.5;              % 1/s, matched acceleration filters
+    cfg.geometric.filterPole = 0.7;              % 1/s, displacement memory
     cfg.geometric.headingGain = 1.0;             % 1/s
-    cfg.geometric.accelerationScale = 0.5;       % m/s^2
-    cfg.geometric.targetBandwidth = 6.0;         % 1/s, fastest KKL pole
+    cfg.geometric.displacementScale = 0.5;       % m
+    cfg.geometric.velocityGain = 2;              % 1/s
+    cfg.geometric.targetBandwidth = 6;           % 1/s, repeated Jordan pole
+    cfg.geometric.targetOrder = 4;               % number of two-vector moments
 
     %% Ego operating domain (Assumption 1)
     % The body-frame core permits a zero lower speed. A positive value here

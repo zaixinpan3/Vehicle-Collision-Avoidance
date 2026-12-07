@@ -136,6 +136,8 @@ function campaign = runJointOutputFeedbackScenario(options)
                 else
                     posteriorCount=numel(state.hypotheses);targetEstimate=localTargetEstimate(state);
                 end
+                % Read accepted forecast diagnostics outside the timed call.
+                forecast=localForecastMetrics(state,q,cfg);
                 try
                     [truth,samples,clearance,nodeClearance]=localReplay(truth,input,cfg,time,stream, ...
                         ismember(frame,options.DropoutHolds));
@@ -151,7 +153,7 @@ function campaign = runJointOutputFeedbackScenario(options)
                     'controllerCallSeconds',elapsed,'deadlineMissed',elapsed>cfg.controller.sampleTime, ...
                     'minimumReplayClearanceMeters',clearance,'minimumNodeClearanceMeters',nodeClearance, ...
                     'stateAfterHold',truth.ego, ...
-                    'rawSensorBlock',samples,'targetEstimateAtDecision',targetEstimate);
+                    'rawSensorBlock',samples,'targetEstimateAtDecision',targetEstimate,'forecast',forecast);
                 if isempty(trace),trace=entry;else,trace(end+1)=entry;end %#ok<AGROW>
                 time=time+cfg.controller.sampleTime;
                 % Positive clearance below the planning margin is diagnostic.
@@ -341,6 +343,31 @@ end
 
 function block=localSensorBlock(time,input,samples)
     block=struct('kind',"jointSensorBlock-v1",'time',time,'heldInput',input,'samples',samples);
+end
+
+function metrics=localForecastMetrics(state,target,cfg)
+    % Compare a one-second target envelope with the physical rectangle.
+    % Only explicit stored occupancy boxes support the area measurement.
+    metrics=struct('oneSecondTargetAreaRatio',NaN,'representedGapLowerMeters',NaN);
+    if ~isfield(state,'retainedTrajectories') || isempty(target),return;end
+    node=1+round(1/cfg.controller.sampleTime);
+    if abs((node-1)*cfg.controller.sampleTime-1)<1e-10
+        ratios=NaN(1,numel(state.retainedTrajectories));
+        for j=1:numel(ratios)
+            trajectory=state.retainedTrajectories{j};
+            if isfield(trajectory,'footprints') && size(trajectory.footprints,2)>=node
+                boxes=trajectory.footprints;
+                ratios(j)=prod(boxes(8:9,node))/prod(target(8:9));
+            end
+        end
+        if ~isempty(ratios) && all(isfinite(ratios)),metrics.oneSecondTargetAreaRatio=max(ratios);end
+    end
+    if isfield(state,'deficitCertificate') && isfield(state.deficitCertificate,'stageMeters')
+        loss=state.deficitCertificate.stageMeters;
+        if ~isempty(loss)
+            metrics.representedGapLowerMeters=cfg.outputFeedback.clearanceMeters-max(loss(:));
+        end
+    end
 end
 
 function estimate=localTargetEstimate(state)

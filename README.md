@@ -18,34 +18,32 @@ certification, a complete physical-feasibility test, or guaranteed deadlines.
 
 ## Geometric observer
 
-The MATLAB raw-sensor and standalone paths use one extended ego pose and three
-two-dimensional target position moments. The ego filters match GNSS-derived
-and IMU-derived acceleration. The target filters use physical gyro increments.
-The nominal decoder fits signed speed, tangential acceleration and curvature
-after eliminating translation and course. It includes the admission transient
-and splits the backward integral at zero speed. The quadrature and local fit
-only select the nominal point.
+The raw-sensor controller matches inertial and body displacements to correct
+ego heading on SO(2). The body velocity integrates IMU acceleration and the
+physical gyro, constrained by the held-input force and momentum bounds.
+Straight cruise supplies a heading reference when velocity is informative.
 
-The sampled enclosure charges GNSS interpolation, held acceleration, gyro
-integration, radar coasting and gauge-transport errors. The target position,
-velocity and acceleration radii use outer bounds on the exact moment preimage,
-recentered on the numerical decoder. Physical position disks, velocity strips
-and the absorbing speed clock further restrict the controller hypotheses.
-This outer approximation can be wider than the exact nonlinear preimage.
-For a positive-speed chart, `kklMovingChartBound(domain,omega)` evaluates a
-sufficient inverse-conditioning bound using unit SI block scales. The current
-poles are 6, 3 and 2 per second. The sufficient bound on the default
-10–20 m/s chart is 144.46 at this gain and 0.746 at 300 per second.
-The operating gain uses set-valued uncertainty. A stopped target can retain
-indistinguishable body headings. The continuous-time theorem and its sampled
-implementation have distinct guarantees.
+The target observer propagates four planar gamma moments in a Jordan chain at
+one repeated pole (6 per second) and a joint deterministic shape matrix. The
+quadratic phase of constant-curvature, constant-tangential-acceleration motion
+gives a six-column real linear regression. The decoder checks its singular
+values, charges the residual of the physical point it returns, and uses signed
+row combinations and physical bounds when the regression is poorly
+conditioned. A declared constant-speed domain also supports two moments
+through an explicit ratio. Unknown stopped headings stay in the physical set.
+
+The static decoder uses the current moments and radar fix. The target filter
+has no measurement window, periodic reset or online trajectory inversion.
+The PCBF also retains its physical measurement constraints, forecast
+intersection and accepted control tail. The continuous derivation and
+conditions for the exact information update are in [ALGORITHM.md](ALGORITHM.md).
 
 ## Run an experiment
 
 The tested environment is MATLAB R2026a with external CasADi 3.8.2 and IPOPT.
 The default generated-C compiler is Clang at `-O0`; GCC and `cc` are also
 selectable. Solver distributions and compiled kernels stay outside the
-repository. The geometric observer uses three positive KKL poles. The explicit
+repository. The geometric observer uses a single repeated KKL pole. The explicit
 high-gain comparison design uses YALMIP and SeDuMi. The scenario driver
 prepares its shared target design before timing controller calls. Load the
 external CasADi installation once per MATLAB session:
@@ -56,6 +54,18 @@ setupJointNlpSolver; % Optional installation path, or CASADI_PATH.
 result = runJointOutputFeedbackScenario( ...
     Scenarios=["headOn","intersectionCrossing"], Speeds=8, Frames=160, ...
     OutputDirectory=string(tempname));
+```
+
+For a paired open-loop observer comparison, use the same bounded sensor draws.
+The returned estimate includes component radii, update times and the indicator
+for use of the full six-parameter regression.
+
+```matlab
+addpath('scripts','estimator');
+for design = {@synthesizeNrmmObserverGains, @geometricObserverDesign}
+    runOnlineNrmmComplexManeuverScenario('Plot',false, ...
+        'NoiseModel','boundedUniform','Seed',7,'DesignFunction',design{1});
+end
 ```
 
 For the complete encounter suite:

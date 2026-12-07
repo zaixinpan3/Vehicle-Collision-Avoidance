@@ -92,6 +92,7 @@ function [runtime,out]=localEgoSample(runtime,y,input,member,cfg,known,~,publish
         if ~isempty(known) && all(known(5:6)==0),runtime.straightHeading=known(3);end
     end
     if input(1)~=0 && isfield(runtime,'straightHeading'),runtime=rmfield(runtime,'straightHeading');end
+    if ~isfield(runtime.ego,'v'),[runtime.ego,runtime.cfg]=invariantEgoObserver.upgrade(runtime.ego,runtime.cfg);end
     c=runtime.cfg;vmax=c.ego.domain.speedMaximum;
     spread=c.ego.model.parameterUncertainty;
     increment=[];limits=runtime.rollingLimits;
@@ -103,11 +104,27 @@ function [runtime,out]=localEgoSample(runtime,y,input,member,cfg,known,~,publish
             runtime.rollingSettings,vmax,c.ego.yaw.sideslipDomainMaximum);
         [increment,limits]=nrmmRollingBounds.increment(prior.body,h,runtime.rate,rate,noise(3),input, ...
             limits,runtime.rollingLimits,runtime.rollingCalibration,cfg.vehicle.wheelbase,spread,vmax,rolling,@nrmmRollingBounds.interval);
-        runtime.ego=invariantEgoObserver.advance(runtime.ego,position,a,h,increment(1),increment(2),limits,c);
+        % The previous body box and held force bound give an endpoint
+        % proxy in body axes, independently of estimated world heading.
+        bodyBox=prior.body(1:2,:);
+        proxy=mean(bodyBox,2);
+        s=runtime.ego;alpha=c.geometric.filterPole;
+        % Correct speed with the mismatch between the two displacement
+        % lengths. Their common lag cancels when the body estimate is exact,
+        % including during acceleration. The physical box bounds the proxy.
+        if s.mass>0 && diff(bodyBox(1,:))/2>alpha*(s.previousFixRadius+s.pfRadius)/s.mass
+            mismatch=norm(s.previousFix-s.pf)-norm(s.b);
+            speed=max(0,norm(s.v)+alpha*mismatch);
+            forward=sqrt(max(0,speed^2-proxy(2)^2));
+            proxy(1)=min(bodyBox(1,2),max(bodyBox(1,1),forward));
+        end
+        change=h*(limits.acceleration+c.ego.domain.yawRateMaximum*vmax);
+        proxyRadius=min(vmax+norm(proxy),norm(max(abs(bodyBox-proxy),[],2))+change);
+        runtime.ego=invariantEgoObserver.advance(runtime.ego,position,a,h,increment(1),increment(2),limits,c,proxy,proxyRadius);
     end
     s=runtime.ego;
-    v=invariantEgoObserver.rotate(-s.yaw,s.w);
-    vr=s.velocityRadius+2*norm(v)*sin(s.angleRadius/2);
+    v=s.v;
+    vr=s.velocityRadius;
     rateRadius=noise(3);
     if ~isempty(known),rateRadius=0;end
     bounds=[s.positionRadius;s.positionRadius;s.angleRadius;vr;vr;rateRadius];
@@ -115,11 +132,9 @@ function [runtime,out]=localEgoSample(runtime,y,input,member,cfg,known,~,publish
         assert(abs(rate)<=noise(3)+1e-9 && abs(a(2))<=noise(2)+1e-9, ...
             'onlineNrmmTrackingRuntime:inconsistentStraightMotion','Gyro or IMU contradicts the straight prior.');
         s.yaw=runtime.straightHeading;s.angleRadius=0;s.gyroYaw=s.yaw;s.gyroRadius=0;
-        v=invariantEgoObserver.rotate(-s.yaw,s.w);v(2)=0;
-        s.w=invariantEgoObserver.rotate(s.yaw,v);rate=0;
+        v=s.v;v(2)=0;
+        s.v=v;s.w=invariantEgoObserver.rotate(s.yaw,v);rate=0;
         % Projection on the known line can only reduce the velocity error.
-        % Recenter the mixed (w-omega*p) error after the projection.
-        s.mixedRadius=s.velocityRadius+c.ego.positionVelocity.bandwidth*s.positionRadius;
         bounds([3,5,6])=0;bounds(4)=s.velocityRadius;
     end
     runtime.ego=s;runtime.currentTime=y.time;runtime.rate=rate;
@@ -134,21 +149,17 @@ function [runtime,out]=localEgoSample(runtime,y,input,member,cfg,known,~,publish
         end
     end
     runtime.rollingMomentum=nrmmRollingBounds.momentum(prior,~first,y.time,box,true,input,a,runtime.rollingCalibration,limits,spread);
-    % Project the velocity onto the independent physical consistency box.
-    % Intersecting the box with the invariant estimate does not change the
-    % heading innovation or introduce another velocity filter.
+    % Recenter the body-speed disk after projecting onto force-consistent velocities.
     body=runtime.rollingMomentum.body;
     v=min(body(1:2,2),max(body(1:2,1),v));
-    newW=invariantEgoObserver.rotate(s.yaw,v);
-    shift=norm(s.w-newW);s.w=newW;
+    shift=norm(s.v-v);s.v=v;s.w=invariantEgoObserver.rotate(s.yaw,v);
     physicalRadius=norm(max(abs(body(1:2,:)-v),[],2));
-    s.velocityRadius=min(s.velocityRadius+shift,physicalRadius+2*norm(v)*sin(s.angleRadius/2));
-    s.mixedRadius=min(s.mixedRadius+shift,s.velocityRadius+c.ego.positionVelocity.bandwidth*s.positionRadius);
+    s.velocityRadius=min(s.velocityRadius+shift,physicalRadius);
     runtime.ego=s;
-    bounds(4:5)=max(abs(body(1:2,:)-v),[],2);
-    vr=physicalRadius;
+    bounds(4:5)=min(s.velocityRadius,max(abs(body(1:2,:)-v),[],2));
+    vr=min(s.velocityRadius,norm(bounds(4:5)));
     out=struct('egoPositionInertial',s.p,'egoYaw',s.yaw,'egoBodyVelocity',v,'egoYawRate',rate, ...
-        'inertialVelocityEstimateErrorBound',s.velocityRadius,'stateTime',y.time,'controllerStateErrorBound',bounds,'egoBodyVelocityErrorBound',vr, ...
+        'inertialVelocityEstimateErrorBound',s.velocityRadius+2*norm(v)*sin(s.angleRadius/2),'stateTime',y.time,'controllerStateErrorBound',bounds,'egoBodyVelocityErrorBound',vr, ...
         'controllerErrorBound',struct('available',true,'bounds',bounds), ...
         'heldYawIncrement',increment,'measuredHoldBounds',limits);
     if publish,out.controllerErrorBound.generator=diag(bounds);end
@@ -237,7 +248,7 @@ function [track,motion]=localTargetSample(track,time,reading,egoHeading,~,relati
     end
     h=time-track.time;
     assert(h>=0,'onlineNrmmTrackingRuntime:nonmonotonicTime','Target samples must be time ordered.');
-    if ~isfield(track,'kkl')
+    if ~isfield(track,'kkl') || ~isfield(track.kkl,'P')
         track.kkl=kklTargetObserver.initialize(track.state(1:2),max(track.errorBound.targetComponents(1), ...
             norm(track.state(1:2)-track.center(:,1))+sum(abs(track.generators(1,:)))),design);
     end
@@ -401,12 +412,6 @@ function [track,motion]=localTargetSample(track,time,reading,egoHeading,~,relati
         end
     end
     track.positionMoment=moment;
-    [pRadius,kklVelocity,kklRadius]=kklTargetObserver.outer(track.kkl,track.kkl.fix,track.kkl.fixRadius,design);
-    track.positionBounds=[max(track.positionBounds(:,1),track.kkl.fix-pRadius), ...
-        min(track.positionBounds(:,2),track.kkl.fix+pRadius)];
-    if kklRadius<velocityRadius
-        velocity=kklVelocity;velocityRadius=kklRadius;
-    end
     track.velocityDisk=[velocity;velocityRadius];
     growth=domain.accelerationNormBound*h;
     track.velocityBounds=[max(center(:,2)-radii(2),priorVelocity(:,1)-growth), ...
@@ -496,23 +501,22 @@ function [track,motion]=localTargetSample(track,time,reading,egoHeading,~,relati
         track.initialized=true;
     end
     kappa=sin(track.motionBounds(:,2))/domain.rearAxleDistance;
-    speedLo=max(0,lo);
-    speedPrior=norm(velocity);
-    if stopped
-        % Include histories which reached zero since admission. At rest A and
-        % course need not be identifiable. Keep the whole physical rest set.
-        speedLo=-domain.scalarAccelerationMaximum*(time-track.acquiredAt);
-        speedPrior=min(track.kkl.signedSpeed,0);
-    end
-    [track.state,fit]=kklTargetObserver.decode(track.kkl,[speedPrior,mean(track.motionBounds(:,1)),mean(kappa)], ...
-        [speedLo,track.motionBounds(1,1),kappa(1);track.speedUpper,track.motionBounds(2,1),kappa(2)],design);
+    [track.state,fit,algebraic]=kklTargetObserver.decode(track.kkl,design, ...
+        [lo,track.motionBounds(1,1),kappa(1);track.speedUpper,track.motionBounds(2,1),kappa(2)],stopped);
     track.kkl.signedSpeed=fit(1);
     track.state(1:2)=max(track.positionBounds(:,1),min(track.positionBounds(:,2),track.state(1:2)));
     % Recenter the independent physical enclosure about the actual decoder.
     track.errorBound.targetComponents=radii+vecnorm(center-reshape(track.state,2,3)).';
     track.errorBound.targetComponents(2)=min(track.errorBound.targetComponents(2), ...
         norm(velocity-track.state(3:4))+velocityRadius);
-    track.errorBound.targetComponents=min(track.errorBound.targetComponents,kklTargetObserver.jetRadii(track.kkl,track.state,design));
+    algebraic.radii(1)=algebraic.radii(1)+norm(track.state(1:2)-track.kkl.fix);
+    track.errorBound.targetComponents=min(track.errorBound.targetComponents,algebraic.radii);
+    if algebraic.radii(2)<velocityRadius
+        velocity=track.state(3:4);velocityRadius=algebraic.radii(2);
+        track.velocityDisk=[velocity;velocityRadius];
+        track.speedUpper=min(track.speedUpper,norm(velocity)+velocityRadius);
+    end
+    moving=norm(velocity)>velocityRadius;
     if moving
         parameters=nrmmControllerErrorBounds("targetParameters",velocity,center(:,3),velocityRadius,radii(3),0);
         A=dot(velocity,center(:,3))/norm(velocity);
@@ -549,7 +553,9 @@ function [track,motion]=localTargetSample(track,time,reading,egoHeading,~,relati
     beta=asin(max(-1,min(1,domain.rearAxleDistance*fit(3))));
     if yawMeasured
         track.heading=atan2(sin(track.lastReturnHeading),cos(track.lastReturnHeading));
-    elseif fit(1)>0
+    elseif stopped && track.courseArc(2)<pi/2
+        track.heading=track.courseArc(1)-mean(track.motionBounds(:,2));
+    elseif ~stopped && fit(1)>0
         track.heading=atan2(track.state(4),track.state(3))-beta;
     elseif track.courseArc(2)<pi/2
         track.heading=track.courseArc(1)-mean(track.motionBounds(:,2));
@@ -1562,17 +1568,19 @@ function localAddProjectPaths()
 end
 
 function rt=localGeometricInitialize(cfg,o,design)
+    cfg=invariantEgoObserver.defaults(cfg);
     p=localRequiredOptionVector(o,"egoInitialPosition",2);
     v=localRequiredOptionVector(o,"egoInitialBodyVelocity",2);
     yaw=localOptionFiniteScalar(o,"egoInitialYaw",0);
     yawRadius=pi;wRadius=cfg.ego.domain.speedMaximum+norm(v);
     if isfield(o,'initialErrorBounds') && isfield(o.initialErrorBounds,'yaw')
         yawRadius=o.initialErrorBounds.yaw;
-        wRadius=o.initialErrorBounds.bodyVelocity+2*norm(v)*sin(yawRadius/2);
+        wRadius=o.initialErrorBounds.bodyVelocity;
     end
     if isfield(o,'inertialVelocityInitialization')
         wRadius=o.inertialVelocityInitialization.radius;
         v=invariantEgoObserver.rotate(-yaw,o.inertialVelocityInitialization.value);
+        wRadius=wRadius+2*norm(v)*sin(yawRadius/2);
     end
     ego=invariantEgoObserver.initialize(p,yaw,v,cfg.measurement.gps.positionNoiseMaximum,yawRadius,wRadius,cfg);
     d=cfg.ego.domain;
@@ -1586,18 +1594,24 @@ function rt=localGeometricInitialize(cfg,o,design)
 end
 
 function rt=localGeometricMeasure(rt,u)
+    if ~isfield(rt.ego,'v')
+        [rt.ego,rt.cfg]=invariantEgoObserver.upgrade(rt.ego,rt.cfg);
+        rt.observerDesign=geometricObserverDesign(rt.cfg);
+        if ~isempty(rt.kkl)
+            rt.kkl=kklTargetObserver.initialize(rt.kkl.fix,rt.kkl.fixRadius,rt.observerDesign.target);
+        end
+    end
     cfg=rt.cfg;d=rt.observerDesign.target;
     if isnan(rt.lastInputSampleTime)
         % An arbitrary initial position guess has no error certificate.
         % Align its origin to the first bounded GNSS fix.
         shift=u.gnssPosition-rt.ego.p;
-        rt.ego.p=u.gnssPosition;rt.ego.p1=rt.ego.p1+shift;rt.ego.p2=rt.ego.p2+shift;
+        rt.ego.p=u.gnssPosition;rt.ego.pf=rt.ego.pf+shift;
     end
     rt.ego.previousFix=u.gnssPosition;
     if u.radarDetectionAvailable
         if isempty(rt.kkl)
             rt.kkl=kklTargetObserver.initialize(u.radarRelativePosition,cfg.measurement.radar.noiseMaximum,d);
-            rt.admitted=rt.currentTime;
         end
         rt.kkl.fix=u.radarRelativePosition;rt.kkl.fixRadius=cfg.measurement.radar.noiseMaximum;
     end
@@ -1611,11 +1625,10 @@ function [rt,out]=localGeometricStep(rt,u,current)
     turn=h*u.yawRate;
     rateError=min(c.ego.domain.yawRateMaximum+abs(u.yawRate), ...
         c.measurement.gyroscope.noiseMaximum+h*rt.hold.yawAcceleration);
-    v=invariantEgoObserver.rotate(-s.yaw,s.w);
+    v=s.v;
     if ~isempty(rt.kkl)
         R=localRotation(-turn);
-        travel=h*min(c.ego.domain.speedMaximum+norm(v),s.velocityRadius ...
-            +2*norm(v)*sin(s.angleRadius/2)+rt.hold.acceleration*h/2);
+        travel=h*min(c.ego.domain.speedMaximum+norm(v),s.velocityRadius+rt.hold.acceleration*h/2);
         rt.kkl=kklTargetObserver.transport(rt.kkl,R,-R*v*h,v*h,travel,2*sin(min(pi,h*rateError)/2));
         velocity=R*rt.targetState(3:4);
         fix=rt.kkl.fix+h*velocity;
@@ -1623,9 +1636,11 @@ function [rt,out]=localGeometricStep(rt,u,current)
         rt.kkl=kklTargetObserver.advance(rt.kkl,fix,radius,h,rt.observerDesign.target);
     end
     % Extrapolate the measured position to the end of this causal hold.
-    % Its worst-case input defect is included throughout both GNSS filters.
+    % Its input defect is included in the displacement and position filters.
     c.measurement.gps.positionNoiseMaximum=c.measurement.gps.positionNoiseMaximum+h*(c.ego.domain.speedMaximum+norm(s.w));
-    rt.ego=invariantEgoObserver.advance(s,u.gnssPosition+h*s.w,u.bodyAcceleration,h,turn,h*rateError,rt.hold,c);
+    [proxy,radius]=invariantEgoObserver.velocityProxy(s,u,rt.hold,rt.cfg);
+    radius=radius+min(2*c.ego.domain.speedMaximum,h*(rt.hold.acceleration+c.ego.domain.yawRateMaximum*c.ego.domain.speedMaximum));
+    rt.ego=invariantEgoObserver.advance(s,u.gnssPosition+h*s.w,u.bodyAcceleration,h,turn,h*rateError,rt.hold,c,proxy,radius);
     rt.currentTime=u.time+h;
     [advanced,rt.targetState]=localGeometricOutput(rt,u);
     rt.minimumReconstructedTargetSpeed=advanced.minimumReconstructedTargetSpeed;
@@ -1641,26 +1656,24 @@ function [out,x]=localGeometricOutput(rt,u)
     valid=~isempty(rt.kkl) && design.target.modelJerkMaximum==0;
     if ~isempty(rt.kkl)
         k=sin(d.sideslipMaximum)/d.rearAxleDistance;A=d.scalarAccelerationMaximum;
-        lo=-A*(rt.currentTime-rt.admitted);
-        if rt.kkl.age==0
-            speed=norm(x(3:4));along=0;curvature=0;
-            if speed>0
-                direction=x(3:4)/speed;along=direction.'*x(5:6);
-                curvature=[-direction(2),direction(1)]*x(5:6)/speed^2;
-            end
-            fit=[speed,along,min(k,max(-k,curvature))];
-        else
-            [x,fit]=kklTargetObserver.decode(rt.kkl,[norm(x(3:4)),0,0],[lo,-A,-k;d.speedMaximum,A,k],design.target);
+        speed=norm(x(3:4));course=atan2(x(4),x(3));along=0;curvature=0;
+        if speed>0
+            direction=x(3:4)/speed;along=direction.'*x(5:6);
+            curvature=[-direction(2),direction(1)]*x(5:6)/speed^2;
         end
-        [pr,vcenter,vr]=kklTargetObserver.outer(rt.kkl,rt.kkl.fix,rt.kkl.fixRadius,design.target);
-        radii=[min(pr,rt.kkl.fixRadius)+norm(rt.kkl.fix-x(1:2)); ...
-            min(norm(x(3:4))+d.speedMaximum,vr+norm(x(3:4)-vcenter)); ...
-            norm(x(5:6))+d.accelerationNormBound];
-        radii=min(radii,kklTargetObserver.jetRadii(rt.kkl,x,design.target));
+        fit=[speed,along,min(k,max(-k,curvature))];
+        if ~rt.kkl.fresh
+            [x,fit,cert]=kklTargetObserver.decode(rt.kkl,design.target, ...
+                [0,-A,-k;d.speedMaximum,A,k],true);
+            radii=cert.radii;
+        else
+            radii=[rt.kkl.fixRadius+norm(rt.kkl.fix-x(1:2)); ...
+                norm(x(3:4))+d.speedMaximum;norm(x(5:6))+d.accelerationNormBound];
+        end
     else
         fit=[0,0,0];radii=Inf(3,1);
     end
-    R=localRotation(s.yaw);v=R.'*s.w;acc=R*u.bodyAcceleration;
+    R=localRotation(s.yaw);v=s.v;acc=R*u.bodyAcceleration;
     speed=norm(x(3:4));course=atan2(x(4),x(3));beta=asin(d.rearAxleDistance*fit(3));
     est=struct('relativePosition',x(1:2),'targetVelocity',x(3:4),'targetAcceleration',x(5:6), ...
         'targetPositionInertial',s.p+R*x(1:2),'targetVelocityInertial',R*x(3:4), ...
@@ -1669,6 +1682,7 @@ function [out,x]=localGeometricOutput(rt,u)
         'targetHeadingInertial',localWrapToPi(s.yaw+course-beta),'targetRearAxleDistance',d.rearAxleDistance, ...
         'stateTime',rt.currentTime,'estimateTime',rt.currentTime,'lastRadarTime',rt.lastRadarTime, ...
         'relativePositionErrorBound',radii(1));
+    if ~isempty(rt.kkl) && ~rt.kkl.fresh,est.algebraicCertificate=cert;end
     est.positionErrorBound=struct('time',rt.currentTime,'available',valid,'radius',radii(1), ...
         'frame',"ego-body-at-state-time",'integrationErrorIncluded',true,'floatingPointVerified',false);
     if strlength(rt.targetIdentifier)>0,est.trackId=rt.targetIdentifier;end
@@ -1684,21 +1698,20 @@ function [out,x]=localGeometricOutput(rt,u)
         'egoYaw',s.yaw,'egoYawRate',u.yawRate,'egoBodyVelocity',v,'egoAccelerationBody',u.bodyAcceleration, ...
         'egoAccelerationInertial',acc,'targetEstimate',est,'targetState',x,'lastRadarTime',rt.lastRadarTime, ...
         'radarDetectionAvailable',u.radarDetectionAvailable,'relativePositionErrorBound',radii(1), ...
-        'positionErrorBoundAvailable',valid,'egoInertialVelocityErrorBound',s.velocityRadius, ...
+        'positionErrorBoundAvailable',valid,'egoInertialVelocityErrorBound',s.velocityRadius+2*norm(v)*sin(s.angleRadius/2), ...
         'minimumReconstructedTargetSpeed',min(rt.minimumReconstructedTargetSpeed,speed), ...
         'targetCertifiedSpeedDomainValidThisInterval',speedOK,'targetCertifiedSpeedDomainValid',rt.minimumReconstructedTargetSpeed>=d.speedMinimum && speedOK, ...
         'estimatedOperatingDomainValidThisInterval',domainOK,'estimatedOperatingDomainValid',rt.domainValid && domainOK, ...
         'estimatedOperatingDomainAudit',audit,'orientationSet',orientation,'kkl',rt.kkl, ...
         'orientationCertificateAvailable',true,'yawCourseChannelValid',false, ...
-        'velocitySource',"invariant-extended-pose",'yawEstimator',"matched-filter-invariant", ...
+        'velocitySource',"invariant-extended-pose",'yawEstimator',"matched-displacement", ...
         'lastGnssTime',rt.lastGnssTime,'lastImuTime',rt.lastImuTime,'lastGyroscopeTime',rt.lastGyroscopeTime, ...
         'certificateScope',struct('sampledImplementationCertified',false,'continuousVectorField',true));
     out.currentMeasurement=u;
-    bound=struct('yaw',s.angleRadius,'bodyVelocity',s.velocityRadius+2*norm(v)*sin(s.angleRadius/2), ...
+    bound=struct('yaw',s.angleRadius,'bodyVelocity',s.velocityRadius, ...
         'holdBounds',rt.hold,'egoValid',true,'valid',valid,'orientationSet',orientation, ...
         'trueRangeMaximum',d.relativePositionMaximum,'targetComponents',radii,'scope',"geometric observer sampled outer enclosure");
-    % The moving-chart floor only enters the inverse theorem. A stopped
-    % member always remains eligible in a physical prediction.
+    % Include rest in the physical prediction even on a moving test chart.
     design.target.domain.speedMinimum=0;
     out=nrmmControllerErrorBounds("publish",out,bound,u,design);
 end
