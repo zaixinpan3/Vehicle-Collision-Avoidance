@@ -16,6 +16,89 @@ classdef geometricObserverTest < matlab.unittest.TestCase
             test.verifyEqual(fit,[15,1.5,.008],AbsTol=1e-8);
         end
 
+        function fifthMomentResolvesTheConstantTurnRankResonance(test)
+            lambda=1;speed=3;course=exp(.42i);orders=1:5;
+            for omega=[-sqrt(2),-1,-sqrt(.5),-sqrt(.4),.4,sqrt(1/3),1,sqrt(2)]
+                offsets=complex(zeros(1,5));
+                for j=orders
+                    kernel=@(x) exp(-x).*x.^(j-1)/factorial(j-1);
+                    offsets(j)=-course*integral(@(x) kernel(x).* ...
+                        localChord(x,speed,0,omega/speed),0,80,AbsTol=1e-13,RelTol=1e-13);
+                end
+                p=lambda/(lambda+1i*omega);
+                test.verifyEqual(offsets,speed*course*(p.^orders-1)/(1i*omega),AbsTol=2e-12);
+                rows=(1:4).'/lambda;
+                angular=[-1i*offsets(1:4).',1i*rows.*offsets(2:5).'];
+                reduced=diff(angular,2,1);
+                test.verifyEqual(imag(reduced(:,2)./reduced(:,1)), ...
+                    ((1:2).'*omega^2-2*lambda^2)/(omega*(lambda^2+omega^2)),AbsTol=2e-11);
+                inc=diff([0,offsets]);indices=2:3;
+                left=inc(indices)./inc(indices+1)-1;
+                right=inc(indices+2)./inc(indices+1)-1;
+                slopes=real(-1-(indices+1).*left-left.*(indices+1).*conj(2+right));
+                test.verifyEqual(slopes,(indices*omega^2-1)/(1+omega^2),AbsTol=2e-11);
+                test.verifyGreaterThanOrEqual(max(abs(slopes)),1/7-2e-11);
+                realRows=[-ones(4,1),-1i*ones(4,1),rows,1i*rows,angular];
+                four=realRows(1:3,:);
+                test.verifyEqual(rank([real(four);imag(four)],1e-10),6-(abs(omega)==sqrt(2)));
+                test.verifyEqual(rank([real(realRows);imag(realRows)],1e-10),6);
+            end
+        end
+
+        function fourMomentsAloneRecoverMotionOnThePhysicalChart(test)
+            lambda=6;bound=1/30;
+            for b=bound*[-1,-.4,0,.4,1]
+                for o=bound*[-1,-.5,0,.5,1]
+                    speed=15;acceleration=lambda*b*speed;curvature=lambda*o/speed;
+                    s=localArc(speed,acceleration,curvature,.8);
+                    shift=13-7i;moments=complex(s.z(1,:),s.z(2,:))+shift;
+                    inc=diff(moments);
+                    left=inc(1)/inc(2)-1;right=inc(3)/inc(2)-1;
+                    n=[-1-3*left,left];k=[6+6*right,-6-3*right,1];
+                    cubic=real(conv(n,conj(k)));
+                    candidates=roots(cubic);
+                    candidates=real(candidates(abs(imag(candidates))<1e-9 & ...
+                        abs(real(candidates))<=bound+1e-10));
+                    test.assertNumElements(candidates,1);
+                    x=candidates(1);rate=imag(polyval(n,x)/polyval(k,x));
+                    centered=moments-moments(1);
+                    H=(inc(1)-1i*rate*(2*x*centered(3)-centered(2)))/(2*x-1);
+                    D1=(x-1)*H+1i*rate*x*centered(2);
+                    W=H-1i*rate*D1;
+                    test.verifyEqual([x,rate,moments(1)-D1,lambda*W], ...
+                        [b,o,6-3i+shift,speed*exp(.8i)],AbsTol=1e-9);
+                    % The secant from the physical root is quadratic.
+                    % Evaluate its maximum over the entire admissible interval.
+                    [secant,remainder]=deconv(cubic,[1,-b]);
+                    test.verifyLessThan(norm(remainder),1e-10);
+                    vertex=-secant(2)/(2*secant(1));
+                    points=[-bound,bound,max(-bound,min(bound,vertex))];
+                    test.verifyLessThan(max(polyval(secant,points)),-1/3);
+                end
+            end
+        end
+
+        function jointMomentErrorsBoundThePhysicalCubicResidual(test)
+            lambda=6;speed=15;along=-1.5;b=along/(lambda*speed);
+            s=localArc(speed,along,.006,-.7);
+            error=[.002-.001i,-.0005+.0013i,.0015+.0002i,-.002-.0004i];
+            readings=complex(s.z(1,:),s.z(2,:))+error;
+            components=[real(error);imag(error)];
+            shape=2*(components.'*components);
+            rows=diff(eye(4),1,1);
+            radii=sqrt(diag(rows*shape*rows.')).';
+            inc=diff(readings);ratios=inc([1,3])/inc(2);
+            test.assertGreaterThan(abs(inc(2)),radii(2));
+            ratioErrors=(radii([1,3])+abs(ratios)*radii(2))/(abs(inc(2))-radii(2));
+            for x=[-1/30,b,0,1/30]
+                n=-x+(1-3*x)*(ratios(1)-1);
+                k=1-6*x+6*x^2-3*x*(1-2*x)*(ratios(2)-1);
+                en=abs(1-3*x)*ratioErrors(1);ek=abs(3*x*(1-2*x))*ratioErrors(2);
+                bound=3*(abs(real(n*conj(k)))+abs(n)*ek+abs(k)*en+en*ek);
+                test.verifyLessThanOrEqual(abs(x-b),bound);
+            end
+        end
+
         function ratioDecodesBothTurningDirectionsAndStraightCruise(test)
             for curvature=[-.008,0,.008]
                 [s,d,limits,truth]=localArc(15,0,curvature,-.4);

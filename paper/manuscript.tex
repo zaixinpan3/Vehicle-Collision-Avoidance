@@ -155,7 +155,7 @@ tires. The observer uses ego position, body acceleration, yaw rate, and
 target relative position. The main contributions are as follows.
 
 \begin{enumerate}
-\item We obtain a displacement-based ego heading innovation and a covariant target observer from the quadratic phase of constant-curvature motion. An exact gamma-moment recurrence gives a real linear regression on moving arcs and a two-moment ratio for known constant speed. A recursive joint ellipsoid bounds shared sensor and ego errors.
+\item We obtain a displacement-based ego heading innovation and a covariant target observer from the quadratic phase of constant-curvature motion. An exact gamma-moment recurrence gives a real linear regression on moving arcs and a two-moment ratio for known constant speed. We prove that four moments have a unique physical inverse on an explicit moving domain by reducing reconstruction to one real cubic. A recursive joint ellipsoid bounds shared sensor and ego errors.
 \item In axes fixed at the initial ego pose, the two endpoint footprint
 differences generate a polygon with at most sixteen vertices. A single
 inflation accounts for observer uncertainty and motion between the endpoints.
@@ -354,7 +354,35 @@ Write $R=R(\psi)$ and let $J$ rotate a planar vector by $\pi/2$. The invariant i
  \dot{\hat p}&=\hat R\hat v+k_p(p_m-\hat p).
 \end{aligned}
 \end{equation*}
-Here $\nabla_r x=\dot x+rJx$, $p_f(0)=p(0)$ and $b(0)=0$. All gains are positive. The physical gyro rate $r_m$ drives the target observer. Under a change of world frame $(S,c)$, $g$ and $\hat R$ rotate together while $b,\hat v$ and the innovations are invariant. In particular $\hat w=\hat R\hat v$ rotates with a heading correction. It is a derived quantity. The proxy may be obtained from a body-frame speed prior, held actuation and force-consistent lateral-velocity intervals. Its radius must cover every admissible tire branch, including saturation. For a wide forward-speed interval, the difference between the inertial and body displacement lengths supplies a heading-independent speed correction. Matched filter lag cancels when the body velocity is exact. The proxy disk still covers the entire force-consistent box about this center.
+Here $\nabla_r x=\dot x+rJx$, $p_f(0)=p(0)$ and $b(0)=0$. All gains are positive. The physical gyro rate $r_m$ drives the target observer. Under a change of world frame $(S,c)$, $g$ and $\hat R$ rotate together while $b,\hat v$ and the innovations are invariant. In particular $\hat w=\hat R\hat v$ rotates with a heading correction. It is a derived quantity.
+
+For the sampled body-velocity proxy, let $[L,U]$ be a componentwise box
+containing the previous body velocity, with midpoint $m$. A self-contained
+initial box is $[-V_E^+,V_E^+]^2$. At each update the preceding box expanded
+by a disk of radius $h(a_E^++r_E^+V_E^+)$ encloses the next body velocity
+by $\dot v=a-rJv$. Its componentwise enclosure may be intersected with the
+speed prior and any boxes containing all states consistent with the measured
+acceleration and the held-input tire forces, including saturated branches.
+Here $a_E^+,r_E^+$ bound acceleration norm and absolute yaw rate on the
+hold. For the forward-driving model, start with $v_m=m$. Write
+$g=p_m-p_f$ at the preceding sample, $\dot M=\alpha(1-M)$ with $M(t_0)=0$ and let
+$e_m,e_f$ bound the position fix and filter errors there. When $M>0$ and
+$(U_1-L_1)/2>\alpha(e_m+e_f)/M$, replace its first component by
+\begin{equation*}
+\begin{aligned}
+ v_s&=[\|\hat v\|+\alpha(\|g\|-\|b\|)]_+,\\
+ (v_m)_1&=\operatorname{clip}_{[L_1,U_1]}\sqrt{[v_s^2-m_2^2]_+}.
+\end{aligned}
+\end{equation*}
+For the next endpoint a valid disk about this point has radius
+\begin{equation*}
+\begin{aligned}
+ e_B&=\|\max(|L-v_m|,|U-v_m|)\|,\\
+ d_m&=\min\{V_E^++\|v_m\|,e_B+h(a_E^++r_E^+V_E^+)\}.
+\end{aligned}
+\end{equation*}
+The maximum is componentwise. The box-to-disk conversion covers the proxy
+also when tire forces give a wide velocity interval.
 
 With exact signals and $\hat v=v$, both $g$ and $Rb$ satisfy $\dot x=-\alpha x+Rv$ with zero initial data. Thus $g=Rb$ and $\dot\theta=-k_\psi q\sin\theta$, $q=\|b\|^2/(\|b\|^2+\sigma^2)$, $\theta=\psi-\hat\psi$. At straight cruise $b=(1-e^{-\alpha t})v/\alpha$ supplies excitation for every nonzero speed. Integrating the half-angle equation gives $\tan(\theta(t)/2)=\tan(\theta(0)/2)\exp(-k_\psi\int_0^t q)$. Rest with position and gyro alone retains the heading ambiguity.
 
@@ -405,6 +433,165 @@ On the declared $A=0$ chart, $L_1=-i\Omega D_1-w$ and subtracting the first two 
 \end{equation*}
 This includes straight motion. Near rest, retain the physical prior and all compatible orientations. A constant-speed chart cannot certify an unknown accelerating target solely from a small residual.
 
+\paragraph{Constant-speed turns}
+For $A=0$, $V>0$ and $\Omega\ne0$, set $p=\lambda/(\lambda+i\Omega)$.
+The gamma integral gives $D_j=w(p^j-1)/(i\Omega)$. With $\delta_k^2$
+starting at row $k$, define $u_k=-i\delta_k^2D$ and
+$v_k=i\delta_k^2(t_jD_{j+1})$. Since $\delta_k^2 p^j=p^k(p-1)^2$,
+$u_k\ne0$. Differencing $jp^{j+1}$ gives
+\begin{equation*}
+ \frac{v_k}{u_k}=\frac{(k+2)p-k}{i\Omega},\qquad
+ \Im\frac{v_k}{u_k}=\frac{k\Omega^2-2\lambda^2}
+ {\Omega(\lambda^2+\Omega^2)} .
+\end{equation*}
+Thus the four-moment six-column regression with measured $\rho$ has rank
+five precisely at $\Omega=\pm\sqrt{2}\lambda$ on this branch. Five moments
+supply $k=1,2$, whose singular rates are disjoint, so the stacked regression
+has full column rank at every nonzero constant turn rate. Its smallest singular
+value can still approach zero near straight motion.
+
+Even at the two four-moment resonances, a constant-speed turn has a unique
+physical preimage given $(\rho,T_1,\ldots,T_4)$, allowing competing states
+with unknown acceleration. To see this, write $o_0=\pm\sqrt2$,
+$W_0=w_0/\lambda$ for the generating turn and $o=\Omega/\lambda$,
+$z=\chi/\lambda^2$, $W=w/\lambda$, $Q=a_\parallel/\lambda^2$ for a
+competitor. Here $v_1/u_1=-1/\lambda$, hence $o=o_0+z$. Put
+$m_j=p^j-jp^{j+1}+j-1$. Substitution of the observed moments into the
+first two rows gives
+\begin{equation*}
+\begin{aligned}
+ W/W_0&=1+(z/o_0)(m_2-2m_1),\\
+ Q/W_0&=(z/o_0)(m_2-m_1).
+\end{aligned}
+\end{equation*}
+If $z\ne0$, the physical identity $oQ=zW$ then requires
+\begin{equation*}
+ z/o_0=(1+m_1-m_2)/m_1=1/3+io_0/6,
+\end{equation*}
+where $p=(1-io_0)/3$ and $m_1=p(1-p)\ne0$. The nonzero imaginary part
+excludes a real $z$. Thus $z=0$, $o=o_0$, $W=W_0$ and $Q=0$.
+
+\begin{theorem}[Four-moment physical identifiability]\label{thm:physical-moments}
+Fix $\lambda>0$. On the signed moving chart
+\begin{equation*}
+\begin{gathered}
+ V>0,\qquad |b|\le B,\quad |o|\le B,\\
+ b=\frac{A}{\lambda V},\qquad o=\frac{\kappa V}{\lambda},\qquad B=\frac1{30},
+\end{gathered}
+\end{equation*}
+the four complex moments $(T_1,\ldots,T_4)$ uniquely determine
+$(\rho,V,d,A,\kappa)$. The inverse requires one real polynomial of degree at
+most three and complex arithmetic. The current radar fix is optional.
+\end{theorem}
+
+\begin{proof}
+Put $W=w/\lambda$, $\ell_j=T_j-T_{j-1}$, $X_j=T_j-T_1$ and
+$H=W+ioD_1$. Physical collinearity and $\chi/\lambda^2=bo$
+give the moment identities
+\begin{equation*}
+ \ell_j=(jb-1)H+io(jbX_{j+1}-X_j).
+\end{equation*}
+Eliminate $H$ between rows 2 and 3. Dividing by $\ell_3$ and writing
+$r_-=\ell_2/\ell_3-1$, $r_+=\ell_4/\ell_3-1$ gives $n(b)=io k(b)$, where
+\begin{equation*}
+\begin{aligned}
+ n(x)&=-x+(1-3x)r_-,\\
+ k(x)&=1-6x+6x^2-3x(1-2x)r_+,\\
+ F(x)&=\Re\{n(x)\overline{k(x)}\}.
+\end{aligned}
+\end{equation*}
+We prove $|k(x)|>0.78$ and $|F(x)|\ge |x-b|/3$ on $[-B,B]$.
+
+Let $E_j$ denote expectation for a unit-rate gamma variable $z$ of shape $j$.
+An integration by parts in the chord integral yields
+$S_j=-\ell_j/W=E_j f(z)$ with
+$f(z)=(1-bz)\exp[-io(z-bz^2/2)]$. Another gives
+$S_j-S_{j-1}=E_j f'(z)$ for $j\ge2$. Using
+$|e^{it}-1|\le |t|$, $E_j z=j$ and $E_j z^2=j(j+1)$ gives
+\begin{equation*}
+\begin{aligned}
+ |S_3-1|&\le 3B+B(3+6B)<0.21,\\
+ |S_j-S_{j-1}|&\le B+B[1+2jB+j(j+1)B^2]\\
+ &<0.077\qquad (j=3,4).
+\end{aligned}
+\end{equation*}
+In particular $|\ell_3|>0.79|W|$ and $|r_\pm|<0.1$.
+Write $k_0=1-6x+6x^2\ge0.8$. Then $|k-k_0|<0.011$.
+For the divided difference $k[x,b]$ (the derivative at $x=b$),
+$|k[x,b]|\le6+12B+3(1+4B)/10<6.75$. Hence
+$h=n'-io k[x,b]$ satisfies $|h+1|<0.3+6.75B=0.525$.
+Subtracting $n(b)=io k(b)$ gives
+\begin{equation*}
+\begin{aligned}
+ F(x)&=(x-b)\Re\{h\overline{k(x)}\},\\
+ -\Re\{h\overline{k(x)}\}&\ge(1-0.525)k_0-(1+0.525)0.011>1/3 .
+\end{aligned}
+\end{equation*}
+Thus $b$ is the unique root in the declared interval, including at either
+endpoint. Recover $o=\Im(n(b)/k(b))$ and use rows 2 and 1 in that order:
+\begin{equation*}
+\begin{aligned}
+ H&=[\ell_2-io(2bX_3-X_2)]/(2b-1),\\
+ D_1&=(b-1)H+io b X_2,\qquad \rho=T_1-D_1,\\
+ W&=H-ioD_1,\quad V=\lambda|W|,\quad d=W/|W|,\\
+ A&=\lambda b V,\qquad \kappa=\lambda o/V .
+\end{aligned}
+\end{equation*}
+Every physical preimage in the chart must satisfy these same equations.
+\end{proof}
+
+On compact subsets of this chart with $V\ge V_->0$, the inverse is
+Lipschitz in fixed physical units (with chord distance for $d$). Indeed,
+for two exact data sets $X,Y$, the secant bound gives
+$|b_X-b_Y|\le3|F_X(b_Y)-F_Y(b_Y)|$. The increment ratios have denominators
+bounded below by $0.79V_-/\lambda$. The remaining divisions in the inverse
+also have positive uniform margins there. The forward moments are Lipschitz
+by the chord integral and the finite gamma moments of its parameter
+derivative bounds.
+
+\begin{corollary}[Five moments at a prescribed bandwidth]
+Fix $\lambda>0$ and any finite $O\ge0$. There exists $\epsilon(O)>0$ such
+that five moments alone give a unique algebraic physical inverse on
+$V>0$, $|o|\le O$, $|b|\le\epsilon(O)$.
+\end{corollary}
+\begin{proof}
+Eliminate rows $j,j+1$ for $j=2,3$. For each pair put
+$r_-^{j}=\ell_j/\ell_{j+1}-1$, $r_+^{j}=\ell_{j+2}/\ell_{j+1}-1$,
+$c=j+1$. Its cubic is $F_j=\Re(n_j\overline{k_j})$, where
+\begin{equation*}
+\begin{aligned}
+ n_j(x)&=-x+(1-cx)r_-^{j},\\
+ k_j(x)&=1-2cx+jcx^2-cx(1-jx)r_+^{j}.
+\end{aligned}
+\end{equation*}
+Both cubics vanish at the physical $x=b$. On $b=0$, the exact increments
+are $-Wp^j$ with $p=(1+io)^{-1}$, including $p=1$ at straight cruise.
+Here $r_-^{j}=io$, $r_+^{j}=p-1$. Holding these data fixed gives
+\begin{equation*}
+ F_j'(0)=-1+c\Re(io p)=(j o^2-1)/(1+o^2).
+\end{equation*}
+The larger absolute slope for $j=2,3$ is at least $1/7$ (its minimum
+occurs at $o^2=2/5$). On the compact strip $b=x=0$, $|o|\le O$, the
+normalized increment denominators $p^{j+1}$ are bounded away from zero
+and $k_j(0)=1$. Continuity of the gamma integrals and of the polynomial
+coefficients therefore gives one $\epsilon(O)<1/4$ keeping the
+denominators nonzero and each $F_j'(x)$ within $1/14$ of its corresponding
+constant-speed value $F_j'(0)$ at $b=0$, for all
+$|b|,|x|\le\epsilon(O)$. At each $o$ the pair with larger initial slope
+is strictly monotone on the entire candidate interval. Thus the two
+cubics have precisely one common real root there. Rows 2 and 1 recover
+the remaining state as above.
+\end{proof}
+
+At $\lambda=6$ s$^{-1}$ the bounds $10\le V\le20$ m/s, $|A|\le2$ m/s$^2$,
+$|\beta_C|\le0.015$ rad and $l_C=1.6$ m give $|b|\le1/30$ and
+$|o|\le20\sin(0.015)/(6\cdot1.6)<1/32$. The four-moment theorem covers this entire
+moving domain, including braking and straight motion. The dimensionless
+restrictions are sufficient. Identifiability on arbitrary moving domains
+with larger rates remains open. The construction uses the signed virtual
+history on a moving arc. The absorbing stop retains its separate physical
+consistency set.
+
 \subsection{Recursive joint error certificate}
 
 Let $e=\hat Z-T$, $A_J=\lambda(N-I)$ with ones on the first subdiagonal of $N$, $b_J=\lambda e_1$, $\delta v=\hat v-v$, $\delta r=r_m-r$. Then
@@ -422,6 +609,27 @@ Nominal propagation is the tensor product of a common rotation and $e^{-\lambda 
 The shape $P\otimes I$ bounds the joint error. To see this, apply $2xy\le\mu_i x^2+y^2/\mu_i$ to each common input in the derivative of $e^\top(P^{-1}\otimes I)e$ on the unit boundary. The skew rotation cancels. For the yaw input, Cauchy--Schwarz on the two coordinate components gives $|\sum p_j^\top J\hat Z_j|^2\le 2p^\top(G\otimes I)p$. For a singular shape use its closed ellipsoid obtained by a positive-definite limit. Thus $u(q)=\sqrt{q^\top Pq}$ bounds every vector combination $\sum q_j e_j$. At admission initialize all estimates at the radar fix. The travel part of row $j$ has radius $r_j=V_+j/\lambda+A_+j(j+1)/(2\lambda^2)$ by the first two gamma moments. A valid initial shape is $2(\epsilon_\rho^2\mathbf1\mathbf1^\top+m\operatorname{diag}(r_j^2))$.
 
 For the measured moving regression use the same units and scales in $M,\vartheta$ and its singular values. Let $e_j$ now denote the $j$th coordinate vector and $u_j=u(e_j)$, $\eta_j=u_j+\epsilon_\rho$, $\ell_1=\lambda\eta_1$, $\ell_j=\lambda u(e_j-e_{j-1})$ for $j>1$. With $|\Omega|\le\Omega_+$ and $|\chi|\le\chi_+$, the norm of the measured system residual at the true parameter is bounded by $E=\|(\ell_j+\Omega_+\eta_j+\chi_+ t_j\eta_{j+1})_j\|_2$. Any returned physical representative has parameter error at most $(E+\|\hat M\hat\vartheta-\hat b\|_2)/\sigma_{\min}(\hat M)$ when the denominator is positive. This includes projection and fit residuals. Even at rank loss, with $C_j=L_j+i\Omega D_j-i\chi t_jD_{j+1}$, the identities $w=C_2-2C_1$ and $a_\parallel=\lambda(C_2-C_1)$ bound the two vectors by applying the joint supports to these signed row combinations and the physical bounds to the two angular coefficients. For the two-moment ratio, if $H=\hat T_2-\hat T_1$ and $u_{21}=u(e_2-e_1)<|H|$, its angular-rate error is at most $\lambda(\eta_1+|\hat D_1/H|u_{21})/(|H|-u_{21})$. A compatible stopped branch contributes $w=f=0$ and its unresolved body headings. When rest is admissible, the sampled decoder may select a parked representative if $\max_j|\hat Z_j-\hat Z_1|\le2\epsilon_\rho$ and $|\hat D_1|\le\eta_1$. The moving-state bound is evaluated about that same point. If a parked representative retains a nonzero tangential acceleration parameter, the acceleration radius includes the distance between its moving-chart acceleration and zero. The union supplies the radii used below.
+
+The cubic also gives a physical error bound on the chart of
+Theorem~\ref{thm:physical-moments}. Let $U_j=u(e_j-e_{j-1})$ for
+$j=2,3,4$. If $|\hat\ell_3|>U_3$, division of the increment disks bounds the
+errors in $r_-,r_+$, respectively, by
+\begin{equation*}
+ \eta_j=\frac{U_j+|\hat\ell_j/\hat\ell_3|U_3}
+ {|\hat\ell_3|-U_3},\qquad j=2,4 .
+\end{equation*}
+For any candidate $x\in[-B,B]$, form $\hat n,\hat k,\hat F$ from the measured
+increments. Put $e_n=|1-3x|\eta_2$, $e_k=3|x(1-2x)|\eta_4$. Expanding the
+product and applying the theorem gives
+\begin{equation*}
+ |x-b|\le3\big(|\hat F(x)|+|\hat n(x)|e_k+|\hat k(x)|e_n+e_n e_k\big).
+\end{equation*}
+The residual accounts for an approximate root and for measurements that
+have no root in the chart. Enclosing the reconstruction formulas over the
+resulting interval and moment disks gives physical parameter intervals.
+For unresolved divisions use the physical prior. This certificate is an
+analytical alternative to the sampled implementation's six-column
+regression and signed-row bounds.
 
 \subsection{Information Consistency}
 Let $z$ collect the physical states of both vehicles, any actuator
@@ -551,6 +759,20 @@ estimates alone satisfy the chart inequalities, one may set
 tightened by any narrower physical bounds. On each moving arc the initial ISS
 radius must cover every compatible state. Outside the chart, the physical
 prior and the sensor bounds determine the compatible states.
+
+When the initial intervals come directly from the physical moment inverse,
+let $b_V,b_A,b_\kappa,b_\gamma$ bound deviations in speed, tangential
+acceleration, curvature and course from the nominal motion. In particular,
+intersect the curvature prior with the interval quotient $\lambda o/V$
+whenever the speed interval is strictly positive. If a complex disk of
+radius $e_W<|\hat W|$ encloses $W$, take
+$b_\gamma=\arcsin(e_W/|\hat W|)$ about $\arg\hat W$; otherwise a full
+course circle suffices. The sideslip interval is the image of the curvature
+interval under $\arcsin(l_C\kappa)$. These quantities enter the same
+arc-length and vertex bounds below with $b_V$ in place of $r_2$.
+This route avoids the acceleration-to-curvature divisions by $v_-^2$ and
+$v_-^3$. When zero speed is compatible, retain the physical curvature
+and heading priors for any unresolved branch.
 
 Over prediction horizon $h\ge0$, let $s(h)$ and $\hat s(h)$ denote the true and
 nominal arc lengths of an initially moving target, including absorbing stops:
