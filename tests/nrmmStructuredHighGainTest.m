@@ -141,7 +141,7 @@ classdef nrmmStructuredHighGainTest < matlab.unittest.TestCase
             cfg = testCase.Config;
             cfg.runtime.samplePeriod = 0.04;
             result = runOnlineNrmmComplexManeuverScenario("Plot",false,"Report",false, ...
-                "Seed",23,"NoiseModel","boundedUniform","Config",cfg);
+                "Seed",23,"NoiseModel","boundedUniform","DesignFunction",@synthesizeNrmmObserverGains,"Config",cfg);
 
             testCase.verifyTrue(result.metrics.allSamplesFinite);
             testCase.verifyTrue(result.metrics.truthOperatingDomainValid);
@@ -156,7 +156,7 @@ classdef nrmmStructuredHighGainTest < matlab.unittest.TestCase
             cfg.target.model.scalarAccelerationRateMaximum = 1.5;
             cfg.target.model.curvatureRateMaximum = 0.0175;
             result = runOnlineNrmmComplexManeuverScenario("Plot",false,"Report",false, ...
-                "Seed",23,"NoiseModel","boundedUniform","Config",cfg, ...
+                "Seed",23,"NoiseModel","boundedUniform","DesignFunction",@synthesizeNrmmObserverGains,"Config",cfg, ...
                 "TargetMotion","varying");
 
             testCase.verifyTrue(result.metrics.allSamplesFinite);

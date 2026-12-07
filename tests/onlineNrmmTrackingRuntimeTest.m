@@ -335,7 +335,7 @@ classdef onlineNrmmTrackingRuntimeTest < matlab.unittest.TestCase
             [~,raw]=nrmmObserverVectorField("targetDerivative",track.state, ...
                 struct('bodyVelocity',zeros(2,1),'yawRate',0),domain);
             testCase.assertNotEmpty(motion);
-            testCase.verifyEqual(motion(4),raw.targetSideslip);
+            testCase.verifyEqual(motion(4),raw.targetSideslip,AbsTol=1e-12);
             testCase.verifyLessThanOrEqual(track.motionBounds(1,2),q(6));
             testCase.verifyGreaterThanOrEqual(track.motionBounds(2,2),q(6));
             testCase.verifyLessThanOrEqual(max(abs(track.motionBounds(:,2))),domain.sideslipMaximum);

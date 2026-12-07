@@ -29,11 +29,8 @@ function cfg = estimatorControllerIntegrationConfig()
     % The low-speed heading channel in the reference synthetic perception model.
     cfg.sensor.radar.perceivedHeadingSpeedMaximum = 0.08/0.2375; % m/s
     observer = nrmmTrackingConfig();
-    % The scalar gain SDPs use sample time to bound the one-sample
-    % correction, and the predictor-reset realization also depends on it.
-    % The 80 Hz observer rate keeps the target innovation well resolved
-    % during the avoidance maneuvers. The adapter runs observer samples
-    % between the separately configured controller instants.
+    % The adapter advances the matched-vector filters and KKL moments at
+    % 80 Hz between the separately configured controller instants.
     observer.runtime.samplePeriod = 0.0125;           % s
     observer.runtime.integrationStepMaximum = 0.0025; % s
 
@@ -53,13 +50,8 @@ function cfg = estimatorControllerIntegrationConfig()
 
     % Standalone target operating domain. The closed-loop drivers replace
     % it by the hull of the scenario targets (scripts/collisionThreatContract).
-    % The physical domain includes rest. The Cartesian jerk extension uses
-    % a positive speed floor in its Lipschitz certificate.
+    % The KKL physical domain includes moving targets and absorbing rest.
     observer.target.domain.speedMinimum = 0.0;        % m/s
-    % The normalized target direction is recovered from an observer LMI;
-    % its physical bandwidth is then solved by the normalized certified-
-    % state minimax problem. The resulting omega_T*T_s is reported for the
-    % sampled-realization audit rather than configured as a gain.
 
     observer.measurement.gps.positionNoiseMaximum = ...
         cfg.sensor.gnss.positionNoiseMaximum;

@@ -1,12 +1,9 @@
 function cfg = nrmmTrackingConfig()
 % nrmmTrackingConfig Physical bounds and sampled NRMM estimator settings.
 %
-% The observer retains the Sharma NRMM ego-to-target cascade and covariant
-% third-order high-gain chain. Gains follow a normalized observer LMI and a
-% structured Lyapunov/Lipschitz ISS design. Sensor biases are compensated
-% upstream. See ALGORITHM.md.
+% Geometric gains set the matched ego filter and the three KKL poles.
+% The physical and sensor domains are shared with the Sharma comparator.
 
-    % Realization settings are consumed only after continuous gain synthesis.
     cfg.runtime.samplePeriod = 0.02;                 % s
     cfg.runtime.integrationStepMaximum = 0.005;      % s, RK4 step limit
     % Zero retains constant scalar acceleration and constant curvature.
@@ -14,6 +11,11 @@ function cfg = nrmmTrackingConfig()
     % the observer model itself remains the nominal Sharma NRMM.
     cfg.target.model.scalarAccelerationRateMaximum = 0.0; % m/s^3
     cfg.target.model.curvatureRateMaximum = 0.0;      % 1/(m s)
+
+    cfg.geometric.filterPole = 1.5;              % 1/s, matched acceleration filters
+    cfg.geometric.headingGain = 1.0;             % 1/s
+    cfg.geometric.accelerationScale = 0.5;       % m/s^2
+    cfg.geometric.targetBandwidth = 6.0;         % 1/s, fastest KKL pole
 
     %% Ego operating domain (Assumption 1)
     % The body-frame core permits a zero lower speed. A positive value here

@@ -16,12 +16,37 @@ numerical integration and sampled checks are deployment approximations. The
 implementation does not claim universal uncertainty coverage, continuous-time
 certification, a complete physical-feasibility test, or guaranteed deadlines.
 
+## Geometric observer
+
+The MATLAB raw-sensor and standalone paths use one extended ego pose and three
+two-dimensional target position moments. The ego filters match GNSS-derived
+and IMU-derived acceleration. The target filters use physical gyro increments.
+The nominal decoder fits signed speed, tangential acceleration and curvature
+after eliminating translation and course. It includes the admission transient
+and splits the backward integral at zero speed. The quadrature and local fit
+only select the nominal point.
+
+The sampled enclosure charges GNSS interpolation, held acceleration, gyro
+integration, radar coasting and gauge-transport errors. The target position,
+velocity and acceleration radii use outer bounds on the exact moment preimage,
+recentered on the numerical decoder. Physical position disks, velocity strips
+and the absorbing speed clock further restrict the controller hypotheses.
+This outer approximation can be wider than the exact nonlinear preimage.
+For a positive-speed chart, `kklMovingChartBound(domain,omega)` evaluates a
+sufficient inverse-conditioning bound using unit SI block scales. The current
+poles are 6, 3 and 2 per second. The sufficient bound on the default
+10–20 m/s chart is 144.46 at this gain and 0.746 at 300 per second.
+The operating gain uses set-valued uncertainty. A stopped target can retain
+indistinguishable body headings. The continuous-time theorem and its sampled
+implementation have distinct guarantees.
+
 ## Run an experiment
 
 The tested environment is MATLAB R2026a with external CasADi 3.8.2 and IPOPT.
 The default generated-C compiler is Clang at `-O0`; GCC and `cc` are also
 selectable. Solver distributions and compiled kernels stay outside the
-repository. NRMM gain synthesis uses YALMIP and SeDuMi. The scenario driver
+repository. The geometric observer uses three positive KKL poles. The explicit
+high-gain comparison design uses YALMIP and SeDuMi. The scenario driver
 prepares its shared target design before timing controller calls. Load the
 external CasADi installation once per MATLAB session:
 

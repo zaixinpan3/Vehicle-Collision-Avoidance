@@ -49,8 +49,7 @@ classdef perceptionRangeTest < matlab.unittest.TestCase
             context=nrmmEstimatorControllerAdapter('initialize',cfg,ego,target);
             [~,estimate,~,frame]=nrmmEstimatorControllerAdapter('sample',context,0,ego,target(0,ego));
             testCase.verifyEqual([frame.heldSteeringAngle;frame.heldBrakingRatio],trim.input,AbsTol=0);
-            testCase.verifyTrue(estimate.controllerErrorBound.jointPrediction.heldInputAvailable);
-            testCase.verifyEqual(estimate.controllerErrorBound.jointPrediction.currentMeasurement.heldInput,trim.input,AbsTol=0);
+            testCase.verifyEqual(estimate.currentMeasurement.heldInput,trim.input,AbsTol=0);
         end
         function aDiscardedStartupProbePreservesTheFirstPublicationAndRandomStream(testCase)
             cfg=estimatorControllerIntegrationConfig();

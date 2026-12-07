@@ -2093,7 +2093,7 @@ classdef compactPredictiveControlTest < matlab.unittest.TestCase
             for k=1:2
                 [~,inputs,prediction,state]=collisionAvoidanceController(block,[],[],cfg,state);
                 replay=solvePredictiveControl('outputFeedback',struct('operation',"validateInputSequence", ...
-                    'cfg',cfg,'hypotheses',state.hypotheses,'input',block.heldInput,'inputs',inputs));
+                    'cfg',cfg,'hypotheses',state.hypotheses,'input',block.heldInput,'inputs',inputs,'coastProof',state.coastProof));
                 testCase.verifyTrue(replay.accepted);
                 testCase.verifyEqual(numel(prediction.scenarios),2);
                 testCase.verifyEqual(replay.maximumViolation,prediction.metadata.maximumConstraintViolation,AbsTol=1e-12);

@@ -35,9 +35,9 @@ $$
 $$
 Conversely, for $V=\|q\|>0$ recover $A=d_B^\top s_B$, $N=(Jd_B)^\top s_B$, $\Omega=N/V$ and $\kappa=N/V^2$. Along (2), $\dot V=A$, $\dot A=\Omega N-\Omega^2 V=0$ and $\dot N=-A\Omega+3A\Omega=2A\Omega$, hence $\dot\kappa=0$. The physical body yaw is $\psi_T=\psi+\arg q-\arcsin(l_T\kappa)$ modulo $2\pi$. Substitution recovers (1), the same relative-position output and the same four body corners for every admissible ego input. These maps give a bijection of moving trajectories on $|l_T\kappa|<1$. At an absorbing stop the pose is supplied by the forward motion law.
 
-## 2. High-gain observation and joint uncertainty
+## 2. Invariant–covariant observation and joint uncertainty
 
-The target point estimate follows the NRMM with position feedback. Its error bound restricts the joint physical states on which the controller evaluates clearance.
+The observer restricts the joint physical states on which the controller evaluates clearance.
 
 At the current time $t$ let $z$ contain the ego and target states, persistent parameters, actuator state and any sensor bias $\eta$. The current joint physical domain imposes $V\ge0$, $|l_T\kappa|<1$ and $\beta=\arcsin(l_T\kappa)$. Relative position, ego position, yaw rate and body-frame inertial acceleration obey
 $$
@@ -50,98 +50,85 @@ $$
 $$
 The current errors $n$ belong to the declared joint sensor error set $\mathcal N$. Use the physical input that generated each observation. Relative position is available throughout the in-range encounter.
 
-### Ego velocity, heading and their uncertainty
+### Invariant ego observer
 
-Write $w=R(\psi)v$ for ego inertial velocity. After bias compensation write the GNSS, accelerometer and gyro outputs as $p_m,a_m,r_m$, with residual radii $\epsilon_p,\epsilon_a,\epsilon_r$. The identity $\dot w=R(\psi)a^B$ gives a position innovation for velocity. With $k_1,k_2>0$ define
+The extended pose $(R,w,p)\in SE_2(2)$ has rotation $R=R(\psi)$ and inertial velocity $w=Rv$. Its matrix representation, with the two translational columns in inertial axes, is
 $$
- \dot z_p=\hat w+k_1(p_m-z_p),\qquad
- \dot{\hat w}=R(\hat\psi)a_m+k_2(p_m-z_p).
+ \mathcal X_E=\begin{bmatrix}R&w&p\\0_{1\times2}&1&0\\0_{1\times2}&0&1\end{bmatrix}.
 $$
-Let $v_m$ denote the ego body-velocity correction derived from the current inertial-velocity estimate and measured force balance, and $c$ its course direction corrected for body sideslip. Both are functions of the available ego information. With positive gains the ego observer satisfies
-$$
- \hat r=r_m,\qquad
- \dot{\hat\psi}=r_m+k_\psi(Je(\hat\psi))^\top c,\qquad
- \dot{\hat v}=a_m-r_m J\hat v+k_v(v_m-\hat v),\qquad
- \dot{\hat p}=\hat w+k_p(p_m-\hat p).
-$$
-At $t_0$ assume the ego pose $g_E^0=(p_0,R(\psi_0))$ and body motion $\nu_E^0=(v_0,r_0)$ are known. Initialize
-$$
- E_{t_0}=\{(g_E^0,\nu_E^0)\},\quad z_p(t_0)=\hat p(t_0)=p_0,\quad
- \hat w(t_0)=R(\psi_0)v_0,\quad
- (\hat\psi,\hat v,\hat r)(t_0)=(\psi_0,v_0,r_0).
-$$
-The gyro output supplies $\hat r$ for $t>t_0$. The target retains its radar-conditioned prior.
-
-To enclose the uncertainty, let $d_\psi$ bound circular distance from $\hat\psi$ and let $e=(p-z_p,w-\hat w)$. Direct subtraction gives
-$$
-\dot e=(F\otimes I_2)e+
- \binom{-k_1 n_p}{-k_2 n_p+d_a},\quad
- F=\begin{bmatrix}-k_1&1\\-k_2&0\end{bmatrix},\qquad
- \|d_a\|\le \epsilon_a+2\|a_m\|\sin(d_\psi/2).
-$$
-Here $n_p=p_m-p$. The matrix $F$ is Hurwitz. Starting at zero error, its forced response bounds the inertial velocity error for any sound heading radius $d_\psi\in[0,\pi]$. Let $\psi_g(t)=\psi_0+\int_{t_0}^t r_m(s)\,ds$. Integration of $|r-r_m|\le\epsilon_r$ bounds the circular distance from $\psi$ to $\psi_g$. The triangle inequality then gives a radius about the corrected estimate,
-$$
- d_\psi(t)=\min\{\pi,\ \epsilon_r(t-t_0)+\operatorname{dist}_{\mathbb S^1}(\psi_g(t),\hat\psi(t))\}.
-$$
-
-For a bounded rolling domain let $V_E^+$ bound $\|v\|$ and $d_m(t)$ bound $\|v-v_m\|$ over body velocities consistent with the ego measurements. Subtracting the observer equation cancels the skew term in the norm derivative and gives
-$$
- D^+\|v-\hat v\|\le-k_v\|v-\hat v\|+\epsilon_a+\epsilon_r V_E^++k_v d_m(t).
-$$
-With exact ego initialization, comparison bounds $\|v-\hat v\|$ by the forced response of this scalar inequality. Together with $\|p-p_m\|\le\epsilon_p$, the heading radius and $|r-r_m|\le\epsilon_r$, this gives an enclosure $(g_E(t),\nu_E(t))\in E_t$. Denote its bounds on $\|v-\hat v\|$ and $|r-\hat r|$ by $\bar v_e(t)$ and $\bar r_e(t)$, respectively.
-
-### A position innovation for the NRMM
-
-Let $X=(\rho,q,s_B)$ in ego axes as in (2), and write $\phi(q,s_B)=-\Omega^2q+3A\Omega Jq/\|q\|$. Use the ego observer outputs $\hat v,\hat r$ above. With $d=y_\rho-\hat\eta_\rho-\hat\rho$ and $\nabla_{\hat r}=\tfrac{d}{dt}+\hat rJ$, choose a bandwidth $\omega>0$ and a shape $\ell$ such that $s^3+\ell_1s^2+\ell_2s+\ell_3$ is Hurwitz. The point observer is
+The IMU measures body-frame inertial acceleration $a=\dot v+rJv$. Thus $\dot R=RrJ$, $\dot w=Ra$ and $\dot p=w$ also during combined steering and braking. Write $p_m,a_m,r_m,\rho_m$ for the compensated readings and $\epsilon_p,\epsilon_a,\epsilon_r,\epsilon_\rho$ for their residual bounds. Initialize from the known ego state. For $\alpha>0$ form
 $$
 \begin{aligned}
-\nabla_{\hat r}\hat\rho&=\hat q-\hat v+\omega\ell_1d,\\
-\nabla_{\hat r}\hat q&=\hat s_B+\omega^2\ell_2d,\\
-\nabla_{\hat r}\hat s_B&=\phi(\hat q,\hat s_B)+\omega^3\ell_3d .
-\end{aligned}\tag{2a}
+\dot p_1&=\alpha(p_m-p_1),&\dot p_2&=\alpha(p_1-p_2),&
+g&=\alpha^2(p_m-2p_1+p_2),\\
+\nabla_{r_m} b_1&=\alpha(a_m-b_1),&\nabla_{r_m} b_2&=\alpha(b_1-b_2),& b&=b_2 .
+\end{aligned}
 $$
-On a moving arc, $\hat V=\|\hat q\|$, $\hat A=\hat q^\top\hat s_B/\hat V$, and $\hat\kappa=\det(\hat q,\hat s_B)/\hat V^3$. For a physically admissible estimate, $\hat\beta=\arcsin(l_T\hat\kappa)$. Starting (1) at the current estimate gives the nominal target forecast. The feedback in (2a) uses the instantaneous position residual. Relative and inertial NRMMs in high-gain observer coordinates have also been studied by [Sharma, Alai and Rajamani](https://doi.org/10.1016/j.trc.2025.105411).
+Take $p_i(0)=p(0)-iw(0)/\alpha$ and $b_i(0)=0$. With exact readings the initial conditions give $g(0)=\dot g(0)=0$. Both $g$ and $Rb$ solve $(D+\alpha)^2 z=\alpha^2 Ra$ with those data, so $g=Rb$.
 
-### A bound during the encounter
+Let $d_p=\hat R^\top(p_m-\hat p)$, $d_\psi=\det[b,\hat R^\top g]/(\|b\|^2+\sigma^2)$, $r_o=r_m+k_\psi d_\psi$ and $\sigma,k_\psi,k_w,k_p>0$. Use
+$$
+ \dot{\hat R}=\hat R r_oJ,\qquad \dot{\hat w}=\hat R(a_m+k_w d_p),\qquad
+ \dot{\hat p}=\hat w+k_p\hat R d_p,\qquad \hat v=\hat R^\top\hat w,\quad\hat r=r_m .
+$$
+Translations cancel in $d_p,g$ and a common inertial rotation rotates $g,\hat R$ together. With $Q=\hat R^\top R=R(\theta)$ and $q_b=\|b\|^2/(\|b\|^2+\sigma^2)$ the nominal error obeys $\dot\theta=-k_\psi q_b\sin\theta$. Thus $\tan(\theta/2)$ decays by the factor $\exp(-k_\psi\int q_b)$, except at the antipode. A uniform positive lower bound on the integral of $q_b$ over consecutive windows gives local exponential convergence. Constant straight speed supplies no acceleration excitation.
 
-Use a compact moving region with speed bounded away from zero. Assume the true and estimated arguments of $\phi$ admit incremental slopes $(D_q,D_s)$ from a bounded family on that region, so $\Delta\phi=D_q(q-\hat q)+D_s(s_B-\hat s_B)$. A differentiable extension agreeing with the physical field on the region and bounded in derivative on the connecting segments suffices. The bound below applies while these premises hold. Let $e=X-\hat X$, $S=\operatorname{diag}(1,\omega^{-1},\omega^{-2})$, $z_e=(S\otimes I_2)e$, and let $e_i$ be the coordinate columns of $\mathbb R^3$. Write $C=e_1^\top$ and $A_0=e_1e_2^\top+e_2e_3^\top$. Subtracting (2a) from (2) yields
+For residual inputs let $B_0=\epsilon_a$, $\dot B_i=-\alpha B_i+\alpha B_{i-1}+\epsilon_r\|b_i\|$, $B_i(0)=0$ for $i=1,2$. Rotating each measured filter into true inertial axes and subtracting its ideal counterpart proves the comparison. The GNSS feedthrough and the two stable GNSS filters contribute at most $4\alpha^2\epsilon_p$. Consequently $|d_\psi-q_b\sin\theta|\le D_\psi=\|b\|(4\alpha^2\epsilon_p+B_2)/(\|b\|^2+\sigma^2)$. Integrate
+$$
+ \dot{\bar\theta}=-k_\psi q_b\sin\bar\theta+\epsilon_r+k_\psi D_\psi
+$$
+from the prior radius, making $\pi$ absorbing. A gyro-only arc may be intersected after recentering about $\hat\psi$.
+
+In the left-invariant error coordinates $e_T=(\hat R^\top(p-\hat p),\hat R^\top(w-\hat w))$, the homogeneous matrix is $F\otimes I_2-I_2\otimes r_o J$ with $F=\left[\begin{smallmatrix}-k_p&1\\-k_w&0\end{smallmatrix}\right]$. The forcing is $-k\otimes\hat R^\top n_p+(0,Qa-a_m)$ with $k=(k_p,k_w)^\top$. Choose $P\succ0$ and $\lambda_E>0$ with $F^\top P+PF\preceq-2\lambda_E P$. The skew term drops out of the derivative of $\|e_T\|_{P\otimes I_2}^2$. Cauchy--Schwarz and $Qa-a_m=Q(a-a_m)+(Q-I)a_m$ give the radius
+$$
+ \dot U_E=-\lambda_E U_E+\sqrt{k^\top Pk}\epsilon_p+
+ \sqrt{P_{22}}\big(\epsilon_a+2\|a_m\|\sin(\bar\theta/2)\big).
+$$
+Initialize $U_E$ above the prior metric error. The position and inertial velocity radii are $u_j=U_E\sqrt{(P^{-1})_{jj}}$, $j=1,2$. The ego set $E_t$ uses $\bar v_e=u_2+2\|\hat v\|\sin(\bar\theta/2)$ and $\bar r_e=\epsilon_r$.
+
+### Covariant target flow and analytical KKL coordinates
+
+Carry the signed speed $\nu$, unit course $d$ in ego axes, and persistent $A,\kappa$. Set $V=[\nu]_+$, $\dot\nu=A$, $\nabla_r d=\kappa VJd$ and $\nabla_r\rho=Vd-v$. A braking trajectory continues to negative latent speed with zero physical velocity. An initially stationary member can take $\nu=A=0$ with all admissible headings. The forward model excludes launch from a nonpositive latent speed with $A>0$.
+
+In frozen axes define $s_-(\tau)=\int_0^\tau[\nu-Au]_+du$ and $h_-(\tau)=\rho-s_-\operatorname{sinc}(\kappa s_-/2)R(-\kappa s_-/2)d$. For each $\lambda_i=\omega/i$, $i=1,2,3$, set
+$$
+ T_i=\lambda_i\int_0^\infty e^{-\lambda_i\tau}h_-(\tau)\,d\tau .
+$$
+The polynomial growth bound on $s_-$ gives absolute convergence. Translating the virtual history translates each $T_i$ by the same amount. Rotating the history rotates the three vectors. Shifting the integration origin along the extended flow and differentiating gives $D T_i F_0=\lambda_i(\rho-T_i)$ in frozen axes, with the same along-flow identity through absorption. The virtual backward extension also covers times before admission. Equivariance restores the ego translation and rotation:
+$$
+ \nabla_r T_i=-\lambda_i T_i+\lambda_i\rho-v,\qquad
+ \nabla_{\hat r}\hat Z_i=-\lambda_i\hat Z_i+\lambda_i\rho_m-\hat v .
+$$
+For $e_i=T_i-\hat Z_i$ subtraction yields $\dot e_i=-(\lambda_i I+rJ)e_i+(\hat v-v)+(\hat r-r)J\hat Z_i-\lambda_i n_\rho$. In the ideal cascade $\|e_i(t)\|=e^{-\lambda_i(t-a)}\|e_i(a)\|$. In the disturbed cascade the common rotation makes zero contribution to the norm derivative. With $\hat Z_i(a)=\rho_m(a)$ the comparison filters
 $$
 \begin{aligned}
-\dot z_e&=[F_\omega-I_3\otimes\hat rJ]z_e+d_e,\\
-F_\omega&=\omega(A_0-\ell C)\otimes I_2
- +(e_3\otimes I_2)[\,0,\ \omega^{-1}D_q,\ D_s\,],\\
-d_e&=e_1\otimes(\hat v-v)+(\hat r-r)(S\otimes J)X
-       -\omega\,\ell\otimes(n_\rho+\eta_\rho-\hat\eta_\rho).
-\end{aligned}\tag{2b}
+ U_i(a)&=\epsilon_\rho+V_+/\lambda_i+A_+/\lambda_i^2,\\
+ \dot U_i&=-\lambda_i U_i+\bar v_e+\bar r_e\|\hat Z_i\|+\lambda_i\epsilon_\rho
+\end{aligned}
 $$
-Choose $P=P^\top\succ0$, $M=P\otimes I_2$ and $\lambda>0$ such that $F_\omega^\top M+MF_\omega\preceq-2\lambda M$ for all admissible slopes. Such a design exists for sufficiently large $\omega$ on a fixed bounded slope family: solve $(A_0-\ell C)^\top P+P(A_0-\ell C)=-I_3$. The nominal dissipation is then $-\omega I_6$, while the slope term is bounded independently of $\omega\ge1$. Increasing bandwidth also increases noise injection.
+bound $\|e_i\|$. The initial bound follows by integrating $s_-\le V_+\tau+A_+\tau^2/2$. Each radius is its exponentially decaying initial value plus the exponential convolution of its forcing.
 
-Let $\|x\|_M=\sqrt{x^\top Mx}$. Since $J^\top=-J$, the common rotation contributes exactly zero to $\tfrac{d}{dt}\|z_e\|_M^2$. If $\bar v_e,\bar r_e,\bar n$ bound respectively the ego-velocity error, yaw-rate error and effective radar residual, one may take
-$$
-b(t)=\sqrt{P_{11}}\,\bar v_e+
-\bar r_e\sup_{X\ {\rm admissible}}\|(S\otimes J)X\|_M+
-\omega\sqrt{\ell^\top P\ell}\,\bar n .
-$$
+### Moving-chart reconstruction and physical uncertainty
 
-Cauchy--Schwarz gives $D^+\|z_e\|_M\le-\lambda\|z_e\|_M+b(t)$. Let $R_a$ bound the initial scaled target error at encounter time $a$. Comparison gives the input-to-state stability (ISS) estimate
+Write $X=(\rho,w_C,f_C)$ with $w_C=Vd$ and $f_C=Ad+\kappa V^2Jd$ on a moving arc. At an absorbed state $w_C=f_C=0$. On a compact chart $0<v_-\le\|w_C\|\le V_+$ the maps $d=w_C/\|w_C\|$, $A=d^\top f_C$ and $\kappa=(Jd)^\top f_C/\|w_C\|^2$ are Lipschitz in a fixed block norm with specified physical scales. A common backward interval stays moving. On this interval Taylor expansion through acceleration has an incremental remainder bounded by $L\tau^3\|X-Y\|$ since the jerk along the explicit flow is Lipschitz there. On the tail, $|s_{-,X}-s_{-,Y}|\le\tau|\Delta V|+\tau^2|\Delta A|/2$. The chord difference is bounded by this term plus $s_{\max}\|\Delta d\|+s_{\max}^2|\Delta\kappa|/2$. Its exponential integral over the tail decays faster than any inverse power of the pole. Hence
 $$
- \begin{aligned}
- \|z_e(t)\|_M &\le R(t)
- = e^{-\lambda(t-a)}R_a+\int_a^t e^{-\lambda(t-s)} b(s)\,ds\\
- &\le e^{-\lambda(t-a)}R_a
-       +\frac{1-e^{-\lambda(t-a)}}{\lambda}\,\|b\|_{L^\infty([a,t])}.
- \end{aligned}\tag{2c}
+ T_i=\rho-w_C/\lambda_i+f_C/\lambda_i^2+\mathcal R_i,\qquad
+ \operatorname{Lip}(\mathcal R_i)=O(\lambda_i^{-3}).
 $$
-This bounds target estimation error relative to ego estimation errors and effective radar noise on the declared moving domain. A known initial ego state gives zero initial ego error. The target prior must enclose all initial motions compatible with its first measured position.
+Let $H_{i,:}=(1,-i,i^2)$ and $Q_\omega=(\operatorname{diag}(1,\omega,\omega^2)H^{-1})\otimes I_2$. Then $Q_\omega T=I+\Delta_\omega$ as a map on $X$, with $\operatorname{Lip}(\Delta_\omega)=O(1/\omega)$. A verified upper bound $L<1$ gives a lower Lipschitz constant $1-L$ for the preconditioned map. This statement requires a positive moving-speed floor. At rest an entire family of headings has the same stationary output.
+
+On the moving chart $Q_\omega\hat Z$ initializes the minimization of $\|Q_\omega(T(X)-\hat Z)\|_*$. For fixed $(\nu,A,\kappa)$ write $T_i=\rho+M_i d$, $M_i=a_i I+b_i J$. With $Y=Q_\omega\hat Z$ and preconditioned coefficients $N_j$, eliminate $\rho=Y_1-N_1d$. The remaining cost is a constant minus $2d^\top c$, $c=\sum_{j=2,3}\chi_j^2 N_j^\top Y_j$ for block weights $\chi_j$. Choose $d=c/\|c\|$ when $c\ne0$; every unit direction minimizes the cost at $c=0$. Three real nonlinear parameters remain. For a global minimizer and a certified $L<1$, the physical error is bounded by $2\sup_{\|e_i\|\le U_i}\|Q_\omega e\|_* /(1-L)$. For any approximate point in the chart the numerator can instead use the measured fit residual plus the error support and a certified map-evaluation defect.
+
+For safety use the full preimage $\mathcal K_t=\{\xi\in\mathcal K_{\rm adm}:\|T_i(\xi)-\hat Z_i\|\le U_i,\ i=1,2,3\}$. This includes every indistinguishable stopped heading and all compatible signed clocks. Any outer enclosure of its physical image gives valid radii about the actual nominal decoder. High bandwidth multiplies velocity and acceleration noise by factors of order $\omega$ and $\omega^2$ in the preconditioner.
 
 ## 3. From ISS to a joint prediction
 
-Let $z$ denote a joint physical state and $\Phi_h^u(z)$ its flow under a common admissible input. It carries the same persistent parameters through the encounter. At time $s$, let $C_s$ contain the states consistent with the current output and observer bounds. With $H$ the bias-inclusive sensor map above, its restriction to the moving observer domain is
+Let $z$ denote a joint physical state and $\Phi_h^u(z)$ its flow under a common admissible input. It carries the same persistent parameters through the encounter. At time $s$, let $C_s$ contain the states consistent with the current output and observer bounds. With $H$ the bias-inclusive sensor map above, the joint restriction on the extended state is
 $$
  C_s=\left\{z:\ (g_{E,z},\nu_{E,z})\in E_s,\quad y(s)-H(z,u^-)\in\mathcal N,\quad
- \|(S\otimes I_2)(X_z-\hat X(s))\|_M\le R(s)\right\}. \tag{3}
+ \|T_i(\xi_z)-\hat Z_i(s)\|\le U_i(s),\ i=1,2,3\right\}. \tag{3}
 $$
-Here $u^-$ denotes the applied input that generated the observation. Outside the moving observer domain, retain the admissible physical images consistent with the sensors, including the pose at an absorbing stop.
+Here $u^-$ denotes the applied input that generated the observation. The latent clock is propagated through an absorbing stop.
 
 Starting from a joint prior containing the truth, propagate under the applied input and restrict by $C_s$ as measurements arrive continuously. In particular, for a prefix $u$ of duration $\delta$ this evolution is
 $$
@@ -154,7 +141,7 @@ $$
  \mathcal X_{t+\delta}(h;u_{\rm tail})\subseteq\mathcal X_t(\delta+h;u),
  \quad h\ge0 \text{ on the common continuation}. \tag{4}
 $$
-The ISS bound establishes containment of the true moving target in (3). Restriction of the propagated joint set establishes (4). A pair of true-state enclosures with different centers need not be nested.
+The ISS bound establishes containment of the true extended target in (3). Restriction of the propagated joint set establishes (4). A pair of true-state enclosures with different centers need not be nested.
 
 ## 4. Robust clearance and terminal continuation
 
@@ -174,11 +161,7 @@ For a relative footprint $Z=B_T^{\rm pose}\oplus(-B_E^{\rm pose})$, (5) reads $g
 
 **From observer error to clearance.** Express each motion in axes fixed at its own initial ego pose. In these coordinates the initial ego pose is the origin with heading zero, and the target starts at $\rho$. Common translation and yaw cancel exactly. A unit direction in these axes provides a valid geometric witness in each hypothesis.
 
-Write the NRMM blocks as $(\rho,q,f)$, with $f$ the initial target inertial acceleration in these axes. The ISS ellipsoid gives their Euclidean error radii directly,
-$$
- r_i=R(t)\,\omega^{i-1}\sqrt{(P^{-1})_{ii}},\qquad i=1,2,3 .
-$$
-Here $P$ is the observer metric factor. Each block support is the dual norm of the corresponding coordinate functional. On a moving initial section let $V,\hat V\ge v_->0$ and $|\kappa|,|\hat\kappa|\le k_+<1/l_T$. For $d=q/V$, both $A=d^\top f$ and $N=(Jd)^\top f$ have error at most $b_A$ below. The identity $\|q-\hat q\|^2=(V-\hat V)^2+V\hat V\|d-\hat d\|^2$ bounds the chord and angle errors by $b_d$ and $b_\gamma$. Applying the mean value theorem to $\kappa=N/V^2$ and $\beta=\arcsin(l_T\kappa)$ gives
+Write the NRMM blocks as $(\rho,q,f)$, with $f$ the initial target inertial acceleration in these axes. For each block $j$, take $r_j\ge\sup_{\xi\in\mathcal K_t}\|X_j(\xi)-\hat X_j\|$. On a moving initial section let $V,\hat V\ge v_->0$ and $|\kappa|,|\hat\kappa|\le k_+<1/l_T$. For $d=q/V$, both $A=d^\top f$ and $N=(Jd)^\top f$ have error at most $b_A$ below. The identity $\|q-\hat q\|^2=(V-\hat V)^2+V\hat V\|d-\hat d\|^2$ bounds the chord and angle errors by $b_d$ and $b_\gamma$. Applying the mean value theorem to $\kappa=N/V^2$ and $\beta=\arcsin(l_T\kappa)$ gives
 $$
 \begin{aligned}
  b_d&=\min(2,r_2/v_-),\quad b_\gamma=2\arcsin(b_d/2),\\

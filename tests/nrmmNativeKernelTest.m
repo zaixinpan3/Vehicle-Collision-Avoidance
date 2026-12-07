@@ -41,8 +41,7 @@ classdef nrmmNativeKernelTest < matlab.unittest.TestCase
                 testCase.verifyEqual(block.generator,out.controllerErrorBound.generator,AbsTol=1e-9);
                 testCase.verifyEqual(actual.currentTime,reference.currentTime,AbsTol=1e-12);
                 testCase.verifyEqual(actual.rollingMomentum.body,reference.rollingMomentum.body,AbsTol=1e-9);
-                testCase.verifyEqual(actual.positionVelocity.generator,reference.positionVelocity.generator,AbsTol=1e-10);
-                testCase.verifyEqual(actual.positionErrorBound.orientationSet.intervals,reference.positionErrorBound.orientationSet.intervals,AbsTol=1e-10);
+                testCase.verifyEqual(actual.ego,reference.ego,AbsTol=1e-10);
             end
         end
 

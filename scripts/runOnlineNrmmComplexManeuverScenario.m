@@ -13,8 +13,8 @@ function result = runOnlineNrmmComplexManeuverScenario(varargin)
 % TargetInitialSpeed (m/s), NoiseScale (multiplies every bounded draw, so a
 % value above 1 exceeds the declared sensor bounds) and InitialOffsetScale
 % (multiplies the documented initial estimate offsets).
-% Lyapunov ultimate bounds are reported separately for the continuous model;
-% they are not asserted as certified sample-by-sample digital error radii.
+% Error metrics use simulated truth. Varying target acceleration or curvature
+% exercises the estimator outside the constant-parameter KKL contract.
 
     options = localOptions(varargin{:});
     localAddProjectPaths();
@@ -32,14 +32,16 @@ function result = runOnlineNrmmComplexManeuverScenario(varargin)
     estimate = localRunObserver(time, measurements, initial, cfg, design, options);
     metrics = localMetrics(truth, estimate, time, transientDuration, cfg, options);
     metrics.curvatureLagSeconds = localCurvatureLag(truth,estimate,options);
-    metrics.continuousUltimateBounds = [design.ultimateBounds.relativePosition, ...
-        design.ultimateBounds.targetVelocity,design.ultimateBounds.targetAcceleration];
+    if isfield(design,'ultimateBounds')
+        metrics.continuousUltimateBounds = [design.ultimateBounds.relativePosition, ...
+            design.ultimateBounds.targetVelocity,design.ultimateBounds.targetAcceleration];
+    end
     metrics.continuousTargetDecayRate = design.target.lambda;
     metrics.targetBandwidth = design.target.bandwidth;
     requiredModelJerk = hypot(cfg.target.model.scalarAccelerationRateMaximum, ...
         cfg.target.domain.speedMaximum^2*cfg.target.model.curvatureRateMaximum);
     coveredModelJerk = 0;
-    if isfield(design.target,"modelJerkMaximum")
+    if ~isfield(design.target,"poles") && isfield(design.target,"modelJerkMaximum")
         coveredModelJerk = design.target.modelJerkMaximum;
     end
     metrics.declaredModelJerkCovered = coveredModelJerk+1e-12 >= requiredModelJerk;
@@ -556,14 +558,12 @@ function value = localVectorRmse(error, evaluation)
 end
 
 function localReport(metrics,design,samplePeriod)
-    fprintf("\nMultistage high-gain NRMM observer\n");
+    fprintf("\nRelative-motion observer\n");
     fprintf("  sample period: %.3g s; target bandwidth: %.4g /s\n", ...
         samplePeriod,design.target.bandwidth);
     fprintf("  position / velocity / acceleration RMSE: %.6g m / %.6g m/s / %.6g m/s^2\n", ...
         metrics.relativePositionRmse,metrics.targetVelocityRmse,metrics.targetAccelerationRmse);
-    fprintf("  continuous target decay: %.4g /s; position ultimate bound: %.4g m\n", ...
-        design.target.lambda,design.ultimateBounds.relativePosition);
-    fprintf("  These continuous-flow bounds are not digital samplewise certificates.\n");
+    fprintf("  slowest transformed decay: %.4g /s\n",design.target.lambda);
     fprintf("  mean / maximum step time: %.4g / %.4g ms\n", ...
         metrics.meanStepMilliseconds,metrics.maximumStepMilliseconds);
     fprintf("  truth domain valid: %d; estimated domain fraction: %.4f\n", ...
@@ -646,7 +646,7 @@ function options = localOptions(varargin)
     addParameter(parser,"InitialOffsetScale",1.0, ...
         @(x) isnumeric(x) && isscalar(x) && isfinite(x) && x >= 0);
     addParameter(parser,"RuntimeFunction",@onlineNrmmTrackingRuntime,@(x) isa(x,"function_handle"));
-    addParameter(parser,"DesignFunction",@synthesizeNrmmObserverGains,@(x) isa(x,"function_handle"));
+    addParameter(parser,"DesignFunction",@geometricObserverDesign,@(x) isa(x,"function_handle"));
     parse(parser, varargin{:});
     options = struct( ...
         "runtimeFunction", parser.Results.RuntimeFunction, "designFunction", parser.Results.DesignFunction, ...

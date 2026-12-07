@@ -6,6 +6,8 @@ function [result,diagnostics,problem] = solvePredictiveControl(interface,request
 % with commonCapMeterSeconds and pairedCapMeterSeconds. accepted requires
 % physical and terminal checks and both caps. The returned certificate
 % describes the represented numerical trajectories.
+% Pass the controller state's coastProof flag to replay its choice of
+% terminal witness. An independent replay enables the coast check by default.
     assert(nargin==2 && (ischar(interface) || isstring(interface)) && isequal(string(interface),"outputFeedback"), ...
         'collisionAvoidanceController:invalidSolverInterface','Expected the outputFeedback interface.');
     % Fixed-type build entries reuse the online numerical functions.
@@ -66,7 +68,9 @@ function [result,diagnostics,problem] = solvePredictiveControl(interface,request
             boundaries=localCompactBoundaries(count,cfg,avoidance);
             kernel=localCompactKernel(cfg,diff(boundaries),~isempty(hypotheses(1).target));
             hypotheses=localCompactPlanningMembers(hypotheses,cfg,size(request.inputs,2));
-            [valid,traces,violation,~,slacks]=localCompactValidate(request.inputs,hypotheses,request.input,kernel,cfg,true,[],[],[],true);
+            coastProof=true;
+            if isfield(request,'coastProof'),coastProof=request.coastProof;end
+            [valid,traces,violation,~,slacks]=localCompactValidate(request.inputs,hypotheses,request.input,kernel,cfg,true,[],[],[],coastProof);
             traces=localPublishObserverMotion(traces,hypotheses);
             result=struct('accepted',false,'maximumViolation',violation,'trajectories',{traces}, ...
                 'stageDeficits',slacks,'pcbfDeficit',sum(slacks), ...
@@ -574,6 +578,9 @@ function [track,gauge,fixes]=localTransportTarget(track,gauge,old,errors,current
         gauge.image=R*gauge.image+shift;
         gauge.angle=gauge.angle+angle;gauge.angleError=gauge.angleError+yawRadius;
     end
+    if isfield(track,'kkl')
+        track.kkl=kklTargetObserver.transport(track.kkl,R,shift,origin,travel,chord);
+    end
     noise=chord*vecnorm([track.center(:,1)-origin,track.center(:,2:3)]).';
     noise(1)=noise(1)+travel;
     if isfield(track,'motionStrips')
@@ -866,7 +873,7 @@ function [members,consistent]=localCompactPlanningMembers(members,cfg,count,prio
             end
             if norm(velocity)>velocityRadius
                 % Center the geometric enclosure on its current velocity disk.
-                % The high-gain point can lie near or beyond one edge.
+                % The decoded point can lie near or beyond one edge.
                 if ~isfinite(track.lastReturnHeading) || track.lastReturn~=track.time
                     q(3)=atan2(velocity(2),velocity(1))-mean(bounds(:,2));
                 end
