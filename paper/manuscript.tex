@@ -1035,49 +1035,8 @@ since finite minima and maxima over unit normals preserve a common Lipschitz
 bound. If $L_g=0$, clearance equals its initial value throughout the encounter.
 
 \section{Results}\label{sec:results}
-Table~\ref{tab:kkl-bandwidth} compares the same 12 s synthetic maneuver
-and bounded sensor draws at three bandwidths (20 ms sampling, seed 7).
-Errors are scored after the first 2 s. We selected $\omega=6$ s$^{-1}$
-for its position and velocity accuracy on this maneuver. This single
-trajectory does not establish an optimal gain for other encounters.
-\begin{table}[t]
-\caption{Target estimation RMSE under bounded sensor noise}
-\label{tab:kkl-bandwidth}
-\centering
-\begin{tabular}{rrrr}
-\hline
-$\omega$ (s$^{-1}$) & Position (m) & Velocity (m/s) & Accel. (m/s$^2$)\\
-\hline
-3 & 0.0582 & 0.3575 & 0.4225\\
-6 & 0.0292 & 0.2068 & 0.4311\\
-12 & 0.0368 & 0.2589 & 0.5954\\
-\hline
-\end{tabular}
-\end{table}
-
-At a cruise reference of 15 m/s, the raw-sensor MATLAB controller
-completed 200 holds in each of the stopped-lead and head-on traffic
-scenarios (sensor seed 20261104, 12.5 ms sensor period, 50 ms control
-period, ordinary private solver warm-up). The minimum rectangle clearances
-in independent plant replay were 0.167 m and 0.838 m, respectively.
-One stopped-lead controller call exceeded the control period. Earlier
-cold-start runs exhausted the solve budget at target acquisition. These are
-sampled replay outcomes under the specified initialization and timing.
 
 \section{Discussion}\label{sec:discussion}
-The sampled implementation propagates the three position moments on the
-measured ego increments. Its nominal decoder accounts for the admission
-transient by placing the remaining exponential mass at the oldest available
-position. Independent physical and moment bounds are recentered on the
-returned point. The positive-speed inverse condition can be conservative.
-For the $10$--$20$ m/s chart, $|A|\le2$ m/s$^2$,
-$|\beta|\le0.015$ rad and $l_C=1.6$ m, a sufficient incremental
-bound in unit SI block scales is $0.746$ at $\omega=300$ s$^{-1}$.
-The bound at the operating bandwidth exceeds one. On the domain including
-rest, safety therefore uses outer projections retaining ambiguous motions.
-The executable uses sampled physical enclosures and a finite prediction
-approximation. The recursive-feasibility result concerns the exact
-trajectory-wise information update and the stated terminal handoff.
 
 \section{Conclusion}\label{sec:conclusion}
 
