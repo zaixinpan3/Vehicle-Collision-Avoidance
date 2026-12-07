@@ -190,9 +190,17 @@ function output = localPublish(output, bound, input, design, publishGenerator)
     if components(2) < speed
         courseRadius = asin(min(1.0, components(2)/speed));
     end
+    if isfield(target,'intrinsicCourseRadius')
+        courseRadius=min(courseRadius,target.intrinsicCourseRadius);
+    end
     yawRateRadius = domain.yawRateMaximum+abs(target.targetYawRate);
     sideslipRadius = domain.sideslipMaximum+abs(target.targetSideslip);
-    if components(2) < speed
+    if isfield(target,'intrinsicBounds')
+        k=target.intrinsicBounds(:,3);beta=asin(max(-1,min(1,domain.rearAxleDistance*k)));
+        sideslipRadius=max(abs(beta-target.targetSideslip));
+        rates=jordanMomentConsistency.product(target.intrinsicBounds(:,1),k);
+        yawRateRadius=min(yawRateRadius,max(abs(rates-target.targetYawRate)));
+    elseif components(2) < speed
         % Compare projected normal accelerations at the estimated speed.
         % Projection onto each physical interval can only reduce the error.
         directionError = 2*sin(courseRadius/2);
@@ -228,21 +236,29 @@ function output = localPublish(output, bound, input, design, publishGenerator)
             "curvatureMaximum",sin(domain.sideslipMaximum)/domain.rearAxleDistance, ...
             "speedRateMaximum",domain.scalarAccelerationMaximum, ...
             "scalarAccelerationMaximum",domain.accelerationNormBound);
-        parameters = localTargetParameterBounds(target.targetVelocity, ...
-            target.targetAcceleration, components(2), components(3), bound.yaw);
-        % The inverse reconstruction clips A. Recenter its enclosure at the
-        % value actually published to the controller, not the raw projection.
-        rawAcceleration = 0;
-        if speed > 0
-            rawAcceleration = dot(target.targetVelocity,target.targetAcceleration)/speed;
+        parameterAvailable=available;
+        if isfield(target,'intrinsicBounds')
+            parameterAvailable=egoAvailable && bound.valid && isfinite(components(1)) && isfinite(courseRadius);
+            box=target.intrinsicBounds;
+            parameters=struct('speedErrorBound',max(abs(box(:,1)-speed)), ...
+                'courseErrorBound',min(pi,bound.yaw+courseRadius), ...
+                'speedRateErrorBound',max(abs(box(:,2)-target.targetScalarAcceleration)), ...
+                'curvatureInterval',box(:,3));
+        else
+            parameters = localTargetParameterBounds(target.targetVelocity, ...
+                target.targetAcceleration, components(2), components(3), bound.yaw);
+            % The inverse reconstruction clips A. Recenter its enclosure at the
+            % value actually published to the controller, not the raw projection.
+            rawAcceleration = 0;
+            if speed > 0
+                rawAcceleration = dot(target.targetVelocity,target.targetAcceleration)/speed;
+            end
+            parameters.speedRateErrorBound = parameters.speedRateErrorBound ...
+                + abs(rawAcceleration-target.targetScalarAcceleration);
         end
-        parameters.speedRateErrorBound = parameters.speedRateErrorBound ...
-            + abs(rawAcceleration-target.targetScalarAcceleration);
-        relativeCourseRadius = pi;
-        if components(2)<speed,relativeCourseRadius=asin(components(2)/speed);end
         output.targetEstimate.predictionErrorSet = localPredictionSet( ...
-            output,target,components,parameters,domain,available,relativeCourseRadius);
-        if ~available
+            output,target,components,parameters,domain,parameterAvailable,courseRadius);
+        if ~parameterAvailable
             parameters = struct("speedErrorBound", Inf, "courseErrorBound", Inf, ...
                 "speedRateErrorBound", Inf, "curvatureInterval", [-Inf; Inf]);
         end
@@ -255,15 +271,20 @@ end
 
 function set = localPredictionSet(output,target,components,parameters,domain,available,courseRadius)
     curvatureLimit = sin(domain.sideslipMaximum)/domain.rearAxleDistance;
-    speed = norm(target.targetVelocity);
-    speedInterval = [max(domain.speedMinimum,speed-parameters.speedErrorBound); ...
-        min(domain.speedMaximum,speed+parameters.speedErrorBound)];
-    accelerationInterval = [max(-domain.scalarAccelerationMaximum, ...
-        target.targetScalarAcceleration-parameters.speedRateErrorBound); ...
-        min(domain.scalarAccelerationMaximum, ...
-        target.targetScalarAcceleration+parameters.speedRateErrorBound)];
     curvatureInterval = [max(-curvatureLimit,parameters.curvatureInterval(1)); ...
         min(curvatureLimit,parameters.curvatureInterval(2))];
+    if isfield(target,'intrinsicBounds')
+        speedInterval=target.intrinsicBounds(:,1);
+        accelerationInterval=target.intrinsicBounds(:,2);
+    else
+        speed = norm(target.targetVelocity);
+        speedInterval = [max(domain.speedMinimum,speed-parameters.speedErrorBound); ...
+            min(domain.speedMaximum,speed+parameters.speedErrorBound)];
+        accelerationInterval = [max(-domain.scalarAccelerationMaximum, ...
+            target.targetScalarAcceleration-parameters.speedRateErrorBound); ...
+            min(domain.scalarAccelerationMaximum, ...
+            target.targetScalarAcceleration+parameters.speedRateErrorBound)];
+    end
     yaw = NaN;
     if isfield(output,'egoYaw'),yaw = output.egoYaw;end
     intervals = [speedInterval,accelerationInterval,curvatureInterval];

@@ -11,7 +11,7 @@ classdef geometricObserverTest < matlab.unittest.TestCase
         function fourChirpMomentsRecoverAnAcceleratingTurn(test)
             [s,d,limits,truth]=localArc(15,1.5,.008,.3);
             [point,fit,cert]=kklTargetObserver.decode(s,d,limits,false);
-            test.verifyTrue(cert.fullRank);
+            test.verifyTrue(cert.usedMomentIdentity);
             test.verifyEqual(point,truth,AbsTol=1e-8);
             test.verifyEqual(fit,[15,1.5,.008],AbsTol=1e-8);
         end
@@ -78,24 +78,109 @@ classdef geometricObserverTest < matlab.unittest.TestCase
             end
         end
 
-        function jointMomentErrorsBoundThePhysicalCubicResidual(test)
-            lambda=6;speed=15;along=-1.5;b=along/(lambda*speed);
-            s=localArc(speed,along,.006,-.7);
-            error=[.002-.001i,-.0005+.0013i,.0015+.0002i,-.002-.0004i];
-            readings=complex(s.z(1,:),s.z(2,:))+error;
-            components=[real(error);imag(error)];
-            shape=2*(components.'*components);
-            rows=diff(eye(4),1,1);
-            radii=sqrt(diag(rows*shape*rows.')).';
-            inc=diff(readings);ratios=inc([1,3])/inc(2);
-            test.assertGreaterThan(abs(inc(2)),radii(2));
-            ratioErrors=(radii([1,3])+abs(ratios)*radii(2))/(abs(inc(2))-radii(2));
-            for x=[-1/30,b,0,1/30]
-                n=-x+(1-3*x)*(ratios(1)-1);
-                k=1-6*x+6*x^2-3*x*(1-2*x)*(ratios(2)-1);
-                en=abs(1-3*x)*ratioErrors(1);ek=abs(3*x*(1-2*x))*ratioErrors(2);
-                bound=3*(abs(real(n*conj(k)))+abs(n)*ek+abs(k)*en+en*ek);
-                test.verifyLessThanOrEqual(abs(x-b),bound);
+        function projectedMomentDiskContainsThePhysicalPair(test)
+            lambda=6;course=.7;
+            for v=[.08,12]
+                for a=[-1.6,0,1.6]
+                    for k=[-.008,.008]
+                        [s,d,limits]=localArc(v,a,k,course);
+                        b=a/(lambda*v);o=k*v/lambda;
+                        noise=[.002,.005,-.002,.003;.001,-.004,-.002,.001];
+                        P=2*(noise.'*noise);
+                        [bp,op]=jordanMomentConsistency.prior(lambda,limits,d.domain.yawRateMaximum);
+                        data=jordanMomentConsistency.coefficients(s.z+noise,P);
+                        abc=([1,b,b^2,b^3,b^4]*data.quadratic);
+                        test.verifyLessThanOrEqual(polyval(abc,o),1e-13);
+                        [br,orr]=jordanMomentConsistency.project(data,bp,op);
+                        test.verifyLessThanOrEqual([br(1),orr(1)],[b,o]);
+                        test.verifyGreaterThanOrEqual([br(2),orr(2)],[b,o]);
+                        [~,~,cert]=kklTargetObserver.decode(s,d,limits,false);
+                        test.verifyLessThanOrEqual(cert.movingBounds(1,:),[v,a,k]+1e-10);
+                        test.verifyGreaterThanOrEqual(cert.movingBounds(2,:),[v,a,k]-1e-10);
+                    end
+                end
+            end
+        end
+
+        function complexMomentProjectionAttainsItsRadiusAtSingularShape(test)
+            q=[.3,-1.2,.8,0];p=[0,.45,-.6,.7];o=-.27;
+            H=[.1,-.3;.4,.8;.7,-.1;.15,-.5];P=H*H.';
+            L=kron(q,eye(2))-o*kron(p,[0,-1;1,0]);
+            radius=sqrt(q*P*q.'+o^2*p*P*p.');
+            map=L*kron(H,eye(2));
+            test.verifyEqual(map*map.',radius^2*eye(2),AbsTol=1e-14);
+            direction=[cos(.8);sin(.8)];
+            witness=map.'*direction/radius;
+            test.verifyEqual(norm(witness),1,AbsTol=1e-14);
+            test.verifyEqual(map*witness,radius*direction,AbsTol=1e-14);
+        end
+
+        function quadraticSectionsKeepBothTailsTangenciesAndZeroIncrements(test)
+            hull=@jordanMomentConsistency.quadraticHull;
+            test.verifyEqual(hull(-1,0,1,-2,3),[-2;3]);
+            test.verifyEqual(hull(-1,0,1,0,2),[1;2],AbsTol=1e-12);
+            test.verifyEqual(hull(1,-2,1,-2,3),[1;1],AbsTol=1e-12);
+            test.verifyEqual(hull(0,2,-1,-2,3),[-2;.5],AbsTol=1e-12);
+            test.verifyEqual(hull(0,0,1,-2,3),[Inf;-Inf]);
+            z=[2,4,4,-1;-5,3,3,2];b=.2;o=-.28;
+            data=jordanMomentConsistency.coefficients(z,zeros(4));
+            moments=complex(z(1,:),z(2,:)).';
+            N=[3*b-1,2-5*b,2*b-1,0]*moments;
+            K=[0,3*b-1,1-6*b^2,-3*b*(1-2*b)]*moments;
+            test.verifyEqual(polyval([1,b,b^2,b^3,b^4]*data.quadratic,o),abs(N-1i*o*K)^2,AbsTol=1e-12);
+            data=jordanMomentConsistency.coefficients(repmat(z(:,1),1,4),zeros(4));
+            [br,orr]=jordanMomentConsistency.project(data,[-Inf;Inf],[-1;1]);
+            test.verifyEqual(br,[-Inf;Inf]);test.verifyEqual(orr,[-1;1]);
+        end
+
+        function fixedSpeedAndAccelerationIdentifyTurnRateInThePresenceOfCommonShift(test)
+            [s,d,limits]=localArc(12,0,.008,-.4);
+            s.P=9*ones(4);s.z=s.z+[25;-43];s.fix=s.fix+[25;-43];
+            data=jordanMomentConsistency.coefficients(s.z,s.P);
+            [br,orr]=jordanMomentConsistency.project(data,[0;0],[-1;1]);
+            o=.008*12/d.bandwidth;
+            test.verifyEqual(br,[0;0]);
+            test.verifyLessThanOrEqual(orr(1),o);
+            test.verifyGreaterThanOrEqual(orr(2),o);
+            test.verifyLessThan(diff(orr),1e-4);
+            limits(:,1)=12;limits(:,2)=0;
+            [~,~,cert]=kklTargetObserver.decode(s,d,limits,false);
+            test.verifyLessThan(diff(cert.movingBounds(:,3)),diff(limits(:,3)));
+        end
+
+        function aConstantStraightAccelerationGivesTheExactNominalSpeed(test)
+            cfg=nrmmTrackingConfig();alpha=cfg.geometric.filterPole;t=1.2;
+            v=[9;.3];acc=-.8*v/norm(v);yaw=.7;
+            s=invariantEgoObserver.initialize([0;0],yaw,v,0,0,0,cfg);
+            s.mass=-expm1(-alpha*t);c=s.mass/alpha;
+            firstMoment=(c-t*exp(-alpha*t))/alpha;
+            s.b=c*v-firstMoment*acc;s.speedDefect=firstMoment*norm(acc);
+            fix=invariantEgoObserver.rotate(yaw,s.b);
+            [interval,nominal]=invariantEgoObserver.speedInterval(s,fix,0,cfg,acc);
+            test.verifyEqual(nominal,norm(v),AbsTol=1e-12);
+            test.verifyLessThanOrEqual(interval(1),nominal);
+            test.verifyGreaterThanOrEqual(interval(2),nominal);
+        end
+
+        function displacementSpeedIntervalCoversMeasuredInitializationAndAcceleration(test)
+            cfg=nrmmTrackingConfig();alpha=cfg.geometric.filterPole;ep=.15;v0=12;
+            cfg.measurement.gps.positionNoiseMaximum=ep;
+            cfg.measurement.imu.noiseMaximum=0;
+            h=.05;hold=struct('acceleration',1.2,'bodyAccelerationRate',0);
+            for e0=[0,ep]
+                s=invariantEgoObserver.initialize([e0;0],0,[v0;0],e0,0,0,cfg);
+                s.previousFix=[ep;0];s.previousFixRadius=ep;
+                test.verifyEqual(invariantEgoObserver.speedInterval(s,s.previousFix,ep,cfg),[0;cfg.ego.domain.speedMaximum]);
+                for j=1:50
+                    t=j*h;v=v0+hold.acceleration*t;
+                    fix=[v0*t+hold.acceleration*t^2/2+(-1)^j*ep;0];
+                    s=invariantEgoObserver.advance(s,fix,[hold.acceleration;0],h,0,0,hold,cfg);
+                    interval=invariantEgoObserver.speedInterval(s,fix,ep,cfg);
+                    expected=hold.acceleration*((1-exp(-alpha*t))/alpha^2-t*exp(-alpha*t)/alpha);
+                    test.verifyEqual(s.speedDefect,expected,AbsTol=1e-12);
+                    test.verifyLessThanOrEqual(interval(1),v);
+                    test.verifyGreaterThanOrEqual(interval(2),v);
+                end
             end
         end
 
@@ -125,7 +210,7 @@ classdef geometricObserverTest < matlab.unittest.TestCase
             [s,d,limits,truth]=localArc(12,0,0,0);
             s.z(1,:)=s.fix(1)-12*(1:d.order)/d.bandwidth;
             [point,~,cert]=kklTargetObserver.decode(s,d,limits,false);
-            test.verifyFalse(cert.fullRank);
+            test.verifyTrue(cert.usedMomentIdentity);
             test.verifyEqual(point,truth,AbsTol=1e-10);
             test.verifyTrue(all(isfinite(cert.radii)));
         end

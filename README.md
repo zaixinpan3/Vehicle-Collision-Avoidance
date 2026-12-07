@@ -21,16 +21,20 @@ certification, a complete physical-feasibility test, or guaranteed deadlines.
 The raw-sensor controller matches inertial and body displacements to correct
 ego heading on SO(2). The body velocity integrates IMU acceleration and the
 physical gyro, constrained by the held-input force and momentum bounds.
+A filtered GNSS displacement and an acceleration allowance bound speed magnitude.
 Straight cruise supplies a heading reference when velocity is informative.
 
 The target observer propagates four planar gamma moments in a Jordan chain at
 one repeated pole (6 per second) and a joint deterministic shape matrix. The
 quadratic phase of constant-curvature, constant-tangential-acceleration motion
-gives a six-column real linear regression. The decoder checks its singular
-values, charges the residual of the physical point it returns, and uses signed
-row combinations and physical bounds when the regression is poorly
-conditioned. A declared constant-speed domain also supports two moments
-through an explicit ratio. Unknown stopped headings stay in the physical set.
+gives a division-free complex identity for two dimensionless motion parameters.
+Its real cubic supplies nominal candidates. Projecting the joint ellipsoid
+onto the same identity gives a quadratic inequality in the normalized turn
+rate at each normalized acceleration. The decoder encloses complete parameter
+intervals, including unresolved branches. The PCBF uses physical speed,
+tangential acceleration, curvature and course to predict footprint motion.
+A declared constant-speed domain also supports the two-moment ratio.
+Stopped headings remain in the physical prior.
 
 The static decoder uses the current moments and radar fix. The target filter
 has no measurement window, periodic reset or online trajectory inversion.
@@ -58,7 +62,7 @@ result = runJointOutputFeedbackScenario( ...
 
 For a paired open-loop observer comparison, use the same bounded sensor draws.
 The returned estimate includes component radii, update times and the indicator
-for use of the full six-parameter regression.
+for use of the four-moment identity.
 
 ```matlab
 addpath('scripts','estimator');

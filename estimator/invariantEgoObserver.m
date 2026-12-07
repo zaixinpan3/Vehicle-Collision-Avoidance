@@ -5,7 +5,7 @@ classdef invariantEgoObserver
             gains=cfg.geometric;
             assert(all([gains.filterPole,gains.headingGain,gains.displacementScale,gains.velocityGain]>0));
             s=struct('p',p,'v',v,'w',invariantEgoObserver.rotate(yaw,v),'yaw',yaw, ...
-                'pf',p,'pfRadius',pRadius,'mass',0,'b',zeros(2,1),'bRadius',0, ...
+                'pf',p,'pfRadius',pRadius,'mass',0,'speedDefect',0,'b',zeros(2,1),'bRadius',0, ...
                 'previousFix',p,'previousFixRadius',pRadius,'positionRadius',pRadius, ...
                 'angleRadius',angleRadius,'velocityRadius',vRadius,'gyroYaw',yaw,'gyroRadius',angleRadius);
         end
@@ -60,6 +60,12 @@ classdef invariantEgoObserver
                 s.v=predicted;s.velocityRadius=predictedRadius;
             end
             mass=-expm1(-alpha*h);decay=exp(-alpha*h);
+            % Exact integral of c(s) against exp(-alpha*(t-s)) on this hold.
+            % An older checkpoint can always use the global speed disk.
+            if ~isfield(s,'speedDefect'),s.speedDefect=2*vmax*s.mass/alpha;end
+            aMax=min(limits.acceleration,norm(a)+cfg.measurement.imu.noiseMaximum+h*limits.bodyAccelerationRate);
+            weight=(mass/alpha-(1-s.mass)*h*decay)/alpha;
+            s.speedDefect=decay*s.speedDefect+max(0,weight)*aMax;
             s.mass=decay*s.mass+mass;
             right=1-mass/(alpha*h);left=mass-right;
             s.pf=decay*s.pf+left*s.previousFix+right*p;
@@ -98,17 +104,56 @@ classdef invariantEgoObserver
             s.previousFix=p;s.previousFixRadius=ep;
         end
 
-        function [proxy,radius]=velocityProxy(s,u,limits,cfg)
+        function [interval,nominal]=speedInterval(s,fix,fixRadius,cfg,acceleration)
+            % The ideal displacement differs from c*w by at most speedDefect.
+            vmax=cfg.ego.domain.speedMaximum;
+            interval=[0;vmax];nominal=norm(s.v);c=s.mass/cfg.geometric.filterPole;
+            if c>0 && isfield(s,'speedDefect')
+                distance=norm(fix-s.pf);error=s.speedDefect+fixRadius+s.pfRadius;
+                interval=[max(0,(distance-error)/c);min(vmax,(distance+error)/c)];
+                nominal=distance/c;
+                % On a straight arc with constant tangential acceleration,
+                % the first moment gives the exact speed lag. Normal
+                % acceleration makes no contribution to dot(norm(v)).
+                if nargin>=5 && norm(s.v)>0
+                    decay=max(0,1-s.mass);
+                    moment=s.mass;
+                    if decay>0,moment=moment+decay*log1p(-s.mass);end
+                    lag=max(0,moment)/(s.mass*cfg.geometric.filterPole);
+                    nominal=nominal+lag*dot(s.v/norm(s.v),acceleration);
+                end
+                if interval(1)>interval(2),interval=[0;vmax];end
+                nominal=min(interval(2),max(interval(1),nominal));
+            end
+        end
+
+        function [proxy,radius]=boxProxy(box,speed,nominal)
+            % Enclose the intersection of the speed annulus and a body box.
+            % Square-root bounds use the nearest/farthest lateral velocity.
+            prior=box;vy=box(2,:);near=max([0,vy(1),-vy(2)]);
+            xmax=sqrt(max(0,speed(2)^2-near^2));
+            box(1,:)=[max(box(1,1),-xmax),min(box(1,2),xmax)];
+            if box(1,1)>=0
+                box(1,1)=max(box(1,1),sqrt(max(0,speed(1)^2-max(abs(vy))^2)));
+            end
+            box(2,:)=[max(vy(1),-speed(2)),min(vy(2),speed(2))];
+            % An incompatible speed slab supplies no tightening. The joint
+            % measurement checks still apply to the original body hypothesis.
+            if any(box(:,1)>box(:,2)),box=prior;end
+            proxy=mean(box,2);
+            if isfinite(nominal)
+                forward=sqrt(max(0,nominal^2-proxy(2)^2));
+                proxy(1)=min(box(1,2),max(box(1,1),forward));
+            end
+            radius=norm(max(abs(box-proxy),[],2));
+        end
+
+        function [proxy,radius]=velocityProxy(s,u,~,cfg)
             % Magnitude of filtered inertial displacement is heading invariant.
             % Under forward motion the physical sideslip cone bounds v_x.
-            V=cfg.ego.domain.speedMaximum;alpha=cfg.geometric.filterPole;
             epsP=cfg.measurement.gps.positionNoiseMaximum;model=cfg.ego.yaw;
-            speed=norm(s.v);err=s.velocityRadius;
-            if s.mass>0
-                speed=min(V,alpha*norm(u.gnssPosition-s.pf)/s.mass);
-                err=min(V+speed,(alpha*(epsP+s.pfRadius)+limits.acceleration/alpha)/s.mass);
-            end
-            lo=max(0,speed-err);hi=min(V,speed+err);
+            [interval,nominal]=invariantEgoObserver.speedInterval(s,u.gnssPosition,epsP,cfg,u.bodyAcceleration);
+            lo=interval(1);hi=interval(2);speed=mean(interval);err=(hi-lo)/2;
             cone=model.sideslipDomainMaximum;
             vy=model.rearAxleDistance*u.yawRate;
             ey=model.rearAxleDistance*(cfg.measurement.gyroscope.noiseMaximum+model.singleTrackYawRateMismatchMaximum);
@@ -119,16 +164,13 @@ classdef invariantEgoObserver
                 lateral=nrmmEgoCourseGeometry("lateralVelocity",[speed;0],u.yawRate,u.bodyAcceleration, ...
                     u.heldInput,cfg.ego.model,sensors,cone);
                 if lateral.consistent
-                    yl=lateral.lower;yu=lateral.upper;vy=lateral.center;
+                    yl=lateral.lower;yu=lateral.upper;
                 else
                     yl=-hi*sin(cone);yu=hi*sin(cone);
                 end
             end
             if yl>yu,yl=-hi*sin(cone);yu=hi*sin(cone);end
-            vy=max(yl,min(yu,vy));
-            proxy=[sqrt(max(0,speed^2-vy^2));vy];
-            box=[lo*cos(cone),hi;yl,yu];
-            radius=norm(max(abs(box-proxy),[],2));
+            [proxy,radius]=invariantEgoObserver.boxProxy([lo*cos(cone),hi;yl,yu],interval,nominal);
         end
 
         function y=rotate(theta,x)

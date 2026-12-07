@@ -82,7 +82,7 @@ function [runtime,out]=localEgoSample(runtime,y,input,member,cfg,known,~,publish
         wr=d.speedMaximum+norm(x(4:5));
         if ~isempty(known),x=known;p=x(1:2);pr=0;yr=0;wr=0;rate=x(6);end
         runtime.ego=invariantEgoObserver.initialize(p,x(3),x(4:5),pr,yr,wr,c);
-        runtime.ego.previousFix=position;
+        runtime.ego.previousFix=position;runtime.ego.previousFixRadius=noise(1);
         runtime.cfg=c;runtime.controllerConfig=cfg;
         runtime.rollingLimits=struct('acceleration',d.accelerationNormMaximum,'bodyAccelerationRate', ...
             d.bodyAccelerationRateMaximum,'yawAcceleration',d.yawAccelerationMaximum);
@@ -107,19 +107,11 @@ function [runtime,out]=localEgoSample(runtime,y,input,member,cfg,known,~,publish
         % The previous body box and held force bound give an endpoint
         % proxy in body axes, independently of estimated world heading.
         bodyBox=prior.body(1:2,:);
-        proxy=mean(bodyBox,2);
-        s=runtime.ego;alpha=c.geometric.filterPole;
-        % Correct speed with the mismatch between the two displacement
-        % lengths. Their common lag cancels when the body estimate is exact,
-        % including during acceleration. The physical box bounds the proxy.
-        if s.mass>0 && diff(bodyBox(1,:))/2>alpha*(s.previousFixRadius+s.pfRadius)/s.mass
-            mismatch=norm(s.previousFix-s.pf)-norm(s.b);
-            speed=max(0,norm(s.v)+alpha*mismatch);
-            forward=sqrt(max(0,speed^2-proxy(2)^2));
-            proxy(1)=min(bodyBox(1,2),max(bodyBox(1,1),forward));
-        end
+        s=runtime.ego;
+        [interval,nominal]=invariantEgoObserver.speedInterval(s,s.previousFix,s.previousFixRadius,c,a);
+        [proxy,proxyRadius]=invariantEgoObserver.boxProxy(bodyBox,interval,nominal);
         change=h*(limits.acceleration+c.ego.domain.yawRateMaximum*vmax);
-        proxyRadius=min(vmax+norm(proxy),norm(max(abs(bodyBox-proxy),[],2))+change);
+        proxyRadius=min(vmax+norm(proxy),proxyRadius+change);
         runtime.ego=invariantEgoObserver.advance(runtime.ego,position,a,h,increment(1),increment(2),limits,c,proxy,proxyRadius);
     end
     s=runtime.ego;
@@ -467,6 +459,7 @@ function [track,motion]=localTargetSample(track,time,reading,egoHeading,~,relati
         track.speedUpper=min(track.speedUpper,max(0,max(polygon(1,:))+guard));
     else
         track.speedUpper=0;
+        track.movingAcceleration=movingAcceleration;
     end
     track.expired=time-track.lastReturn>settings.sensor.radar.maximumTrackCoastDuration;
     if track.expired
@@ -517,17 +510,13 @@ function [track,motion]=localTargetSample(track,time,reading,egoHeading,~,relati
         track.speedUpper=min(track.speedUpper,norm(velocity)+velocityRadius);
     end
     moving=norm(velocity)>velocityRadius;
-    if moving
-        parameters=nrmmControllerErrorBounds("targetParameters",velocity,center(:,3),velocityRadius,radii(3),0);
-        A=dot(velocity,center(:,3))/norm(velocity);
-        a=A+[-1;1]*parameters.speedRateErrorBound;
-        speedLower=norm(velocity)-velocityRadius;
-        curvatureLimit=domain.yawRateMaximum/speedLower;
-        curvature=[max(-curvatureLimit,parameters.curvatureInterval(1)); ...
-            min(curvatureLimit,parameters.curvatureInterval(2))];
-        b=asin(max(-1,min(1,domain.rearAxleDistance*curvature)));
-        track.motionBounds=[max(track.motionBounds(1,:),[a(1),b(1)]); ...
-            min(track.motionBounds(2,:),[a(2),b(2)])];
+    track.speedUpper=min(track.speedUpper,algebraic.intrinsicBounds(2,1));
+    track.movingAcceleration=jordanMomentConsistency.intersect(track.movingAcceleration,algebraic.movingBounds(:,2));
+    if ~stopped
+        a=track.movingAcceleration;
+        beta=asin(max(-1,min(1,domain.rearAxleDistance*algebraic.intrinsicBounds(:,3))));
+        track.motionBounds(:,1)=a;
+        track.motionBounds(:,2)=jordanMomentConsistency.intersect(track.motionBounds(:,2),beta);
     end
     if moving && chordHalfWidth<pi
         % On a circular arc, kappa*chordLength equals twice the sine of
@@ -1608,7 +1597,7 @@ function rt=localGeometricMeasure(rt,u)
         shift=u.gnssPosition-rt.ego.p;
         rt.ego.p=u.gnssPosition;rt.ego.pf=rt.ego.pf+shift;
     end
-    rt.ego.previousFix=u.gnssPosition;
+    rt.ego.previousFix=u.gnssPosition;rt.ego.previousFixRadius=cfg.measurement.gps.positionNoiseMaximum;
     if u.radarDetectionAvailable
         if isempty(rt.kkl)
             rt.kkl=kklTargetObserver.initialize(u.radarRelativePosition,cfg.measurement.radar.noiseMaximum,d);
@@ -1656,17 +1645,18 @@ function [out,x]=localGeometricOutput(rt,u)
     valid=~isempty(rt.kkl) && design.target.modelJerkMaximum==0;
     if ~isempty(rt.kkl)
         k=sin(d.sideslipMaximum)/d.rearAxleDistance;A=d.scalarAccelerationMaximum;
-        speed=norm(x(3:4));course=atan2(x(4),x(3));along=0;curvature=0;
-        if speed>0
-            direction=x(3:4)/speed;along=direction.'*x(5:6);
-            curvature=[-direction(2),direction(1)]*x(5:6)/speed^2;
-        end
-        fit=[speed,along,min(k,max(-k,curvature))];
         if ~rt.kkl.fresh
             [x,fit,cert]=kklTargetObserver.decode(rt.kkl,design.target, ...
                 [0,-A,-k;d.speedMaximum,A,k],true);
             radii=cert.radii;
         else
+            % Convert a supplied Cartesian initialization once at admission.
+            speed=norm(x(3:4));along=0;curvature=0;
+            if speed>0
+                direction=x(3:4)/speed;along=direction.'*x(5:6);
+                curvature=[-direction(2),direction(1)]*x(5:6)/speed^2;
+            end
+            fit=[speed,along,min(k,max(-k,curvature))];
             radii=[rt.kkl.fixRadius+norm(rt.kkl.fix-x(1:2)); ...
                 norm(x(3:4))+d.speedMaximum;norm(x(5:6))+d.accelerationNormBound];
         end
@@ -1682,7 +1672,13 @@ function [out,x]=localGeometricOutput(rt,u)
         'targetHeadingInertial',localWrapToPi(s.yaw+course-beta),'targetRearAxleDistance',d.rearAxleDistance, ...
         'stateTime',rt.currentTime,'estimateTime',rt.currentTime,'lastRadarTime',rt.lastRadarTime, ...
         'relativePositionErrorBound',radii(1));
-    if ~isempty(rt.kkl) && ~rt.kkl.fresh,est.algebraicCertificate=cert;end
+    kmax=sin(d.sideslipMaximum)/d.rearAxleDistance;
+    est.intrinsicBounds=[0,-d.scalarAccelerationMaximum,-kmax;d.speedMaximum,d.scalarAccelerationMaximum,kmax];
+    est.intrinsicCourseRadius=pi;
+    if ~isempty(rt.kkl) && ~rt.kkl.fresh
+        est.algebraicCertificate=cert;est.intrinsicBounds=cert.intrinsicBounds;
+        est.intrinsicCourseRadius=cert.courseRadius;
+    end
     est.positionErrorBound=struct('time',rt.currentTime,'available',valid,'radius',radii(1), ...
         'frame',"ego-body-at-state-time",'integrationErrorIncluded',true,'floatingPointVerified',false);
     if strlength(rt.targetIdentifier)>0,est.trackId=rt.targetIdentifier;end

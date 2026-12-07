@@ -142,6 +142,23 @@ classdef nrmmControllerErrorBoundsTest < matlab.unittest.TestCase
             testCase.verifyGreaterThanOrEqual(intervals(2,:),actual-1e-12);
             testCase.verifyFalse(set.futureMeasurementsAssumed);
         end
+        function footprintParametersUseTheIntrinsicIntervalsAtLowSpeed(testCase)
+            design=testCase.Design;
+            [~,~,~,out,bound,input]=localReconstruction(design,[0;0;0]);
+            design.target.domain.speedMinimum=0;
+            out.targetEstimate.targetVelocity=[.05;0];
+            out.targetEstimate.targetYawRate=0;
+            box=[0,-.3,-.004;.12,.1,.006];
+            out.targetEstimate.intrinsicBounds=box;
+            out.targetEstimate.intrinsicCourseRadius=pi;
+            bound.targetComponents(2:3)=[Inf;Inf];
+            result=nrmmControllerErrorBounds("publish",out,bound,input,design);
+            set=result.targetEstimate.predictionErrorSet;
+            testCase.verifyTrue(set.available);
+            testCase.verifyEqual([set.speedInterval,set.accelerationInterval,set.curvatureInterval],box);
+            testCase.verifyEqual(set.courseRadius,pi);
+        end
+
         function aModelErrorPublishesNoMotionContract(testCase)
             % Preserve the observer API for previously declared model errors;
             % the current controller study uses the exact NRMM contract only.
