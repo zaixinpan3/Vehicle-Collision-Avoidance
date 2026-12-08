@@ -48,7 +48,7 @@ $$
  y_a&=\dot v_z+r_zJv_z+\eta_a+n_a .
  \end{aligned}
 $$
-The current errors $n$ belong to the declared joint sensor error set $\mathcal N$. Use the physical input that generated each observation. Relative position is available throughout the in-range encounter.
+The current errors $n$ belong to the declared joint sensor error set $\mathcal N$. Use the physical input that generated each observation. The continuous observation model assumes relative position is available throughout the in-range encounter. At each actual return the compensated input is $\rho_m=y_\rho-\hat\eta_\rho$. Its residual $e_\rho=\rho_m-\rho=(\eta_\rho-\hat\eta_\rho)+n_\rho$ has bound $\|e_\rho\|\le\epsilon_\rho$, for example the sum of the bias-compensation and noise bounds. The joint state retains the same sensor-frame bias across returns.
 
 ### Invariant displacement and body velocity
 
@@ -88,9 +88,25 @@ $$
 At $c=0$ use the speed prior. At exact straight cruise a certified $a_E^+=0$
 gives $D=0$. A larger acceleration allowance widens the interval.
 
-Intersect the resulting speed annulus with the body-velocity box from the
-physical prior, held-input tire forces and IMU. Keep every saturated force
-branch. In a rectangular enclosure $[L,U]$ of this intersection, choose
+At a sample let $I_V$ be this speed interval and $\mathcal V^-$ the
+predicted body-velocity prior. Let $\mathcal P_t$ contain the feasible
+yaw rates and vehicle parameters, including $|r-r_m|\le\epsilon_r$.
+For the input $u^-$ that generated the IMU reading, set
+$$
+\begin{aligned}
+ \mathcal V_m=\{v\in\mathcal V^-:\;&\|v\|\in I_V,\ \exists(r,\vartheta)\in\mathcal P_t,\\
+ &\|a_E^\vartheta(v,r,u^-)-a_m\|\le\epsilon_a\}.
+\end{aligned}
+$$
+Here $a_E^\vartheta=\dot v+rJv$ is the resultant body force divided by
+mass in the single-track dynamics. A computable outer box $[L,U]$ is obtained by
+covering the prior by boxes in $(v,r,\vartheta)$ and enclosing the
+speed norm and both acceleration components on each box. Discard a box only
+if its speed interval misses $I_V$ or its acceleration enclosure
+misses the IMU error disk. Take coordinate minima and maxima of all
+remaining velocity boxes, including unresolved and saturated branches.
+The sampled observer uses the available force-consistent lateral interval
+and propagated body box for this enclosure. In $[L,U]$ choose
 the lateral midpoint. To select a speed inside the certified interval,
 put $d_c=\int_0^t e^{-\alpha(t-s)}c(s)\,ds=(c-t e^{-\alpha t})/\alpha$.
 For constant inertial acceleration $g_0=cw_E-d_cR_Ea$ exactly.
@@ -132,7 +148,26 @@ $$
  d_-=d\exp(-i\kappa s),\qquad
  h_-=\rho-d\int_0^s e^{-i\kappa x}\,dx.
 $$
-This smooth extension for a moving accelerating target may have negative virtual speed before admission. The forward physical speed is positive until a braking target stops and then stays zero. At a stop of elapsed duration $d_s$, take $h_-=\rho$ for $\tau\le d_s$ and append the pre-stop braking history shifted by $d_s$ thereafter. A target stationary throughout has constant history. Retaining the stopped clock and incoming direction as latent hypotheses makes this continuation consistent at the handoff. There is no reset in the filter.
+The signed backward extension for an accelerating moving target may have
+negative virtual speed before admission. For the forward moving-to-stop
+branch carry $(p_T,d_I,\nu,A,\kappa)$ in inertial axes, with $|d_I|=1$,
+$\nu=V>0$ at a moving state, and
+$$
+ \dot p_T=[\nu]_+d_I,\quad \dot d_I=i\kappa[\nu]_+d_I,\quad
+ \dot\nu=A,\quad \dot A=\dot\kappa=0 .
+$$
+After braking to rest ($A<0$, $\nu\le0$), $d_I$ keeps the incoming course
+and $d_s=\nu/A$ is the elapsed time since stopping. In the current
+frozen axes put $d=e^{-i\psi_E}d_I$. The backward position $h_-$ above uses
+$s_-(\tau)=-A[\tau-d_s]_+^2/2$. This follows by integrating
+$[\nu-Au]_+$ from $0$ to $\tau$. The history is constant up to $d_s$
+and joins the moving braking history at the stop. A distinct
+always-stationary hypothesis holds its pose, has $h_-=\rho$ for all
+$\tau$, and retains every compatible body heading. The augmented flow has the semigroup property. The clock advances
+additively and integrating speed and course over successive intervals
+gives the same pose as integrating over their union. This fixes the moment history at the handoff.
+The sampled tracker encloses compatible clocks and retains a stationary
+hypothesis whenever its observations permit rest.
 
 For $j=1,\ldots,m$, put $k_j(\tau)=\lambda^j\tau^{j-1}e^{-\lambda\tau}/(j-1)!$ and $T_j=\int_0^\infty k_jh_-d\tau$, $T_0=\rho$. The polynomial travel bound ensures convergence. Each kernel has unit mass. Integration by parts, using $k_j'=\lambda(k_{j-1}-k_j)$ for $j>1$ and the boundary term for $j=1$, gives $DT_jF_0=\lambda(T_{j-1}-T_j)$. Along the extended flow this also holds through the stop. A common translation shifts every moment by the same amount and a common rotation rotates every moment. Thus
 $$
@@ -360,14 +395,14 @@ consistency set.
 
 Let $e=\hat Z-T$, $A_J=\lambda(N-I)$ with ones on the first subdiagonal of $N$, $b_J=\lambda e_1$, $\delta v=\hat v-v$, $\delta r=r_m-r$. Then
 $$
- \dot e=(A_J\otimes I-I\otimes rJ)e+(b_J\otimes I)n_\rho-
+ \dot e=(A_J\otimes I-I\otimes rJ)e+(b_J\otimes I)e_\rho-
  (\mathbf1\otimes I)\delta v-\delta r(I\otimes J)\hat Z .
 $$
 Nominal propagation is the tensor product of a common rotation and $e^{-\lambda h}\sum_{j=0}^{m-1}(\lambda hN)^j/j!$. In the maximum of the four channel Euclidean norms the induced factor is
 $M_4(h)=e^{-\lambda h}\sum_{j=0}^3(\lambda h)^j/j!$.
 The last row attains this bound for equal initial channel errors.
 At $\lambda=6$ s$^{-1}$ and $h=0.5$ s, $M_4=0.6472$, and
-the single-pole factor is $0.0498$. In fixed axes with constant radar and velocity errors, $e_j^{\rm ss}=n_\rho-j\delta v/\lambda$, so its second channel difference vanishes. With rotating axes the common skew transport remains in the error equation. The controller conditions on one persistent sensor bias per physical hypothesis. With $G_{ij}=\hat Z_i^\top\hat Z_j$, positive Young rates of sum $\mu<2\lambda$, propagate
+the single-pole factor is $0.0498$. In fixed axes with constant radar and velocity errors, $e_j^{\rm ss}=e_\rho-j\delta v/\lambda$, so its second channel difference vanishes. With rotating axes the common skew transport remains in the error equation. The controller conditions on one persistent sensor bias per physical hypothesis. With $G_{ij}=\hat Z_i^\top\hat Z_j$, positive Young rates of sum $\mu<2\lambda$, propagate
 $$
  \dot P=A_JP+PA_J^\top+\mu P+
  \epsilon_\rho^2 b_J b_J^\top/\mu_\rho+
@@ -375,6 +410,33 @@ $$
  2\epsilon_r^2 G/\mu_r .
 $$
 The shape $P\otimes I$ bounds the joint error. To see this, apply $2xy\le\mu_i x^2+y^2/\mu_i$ to each common input in the derivative of $e^\top(P^{-1}\otimes I)e$ on the unit boundary. The skew rotation cancels. For the yaw input, Cauchy--Schwarz on the two coordinate components gives $|\sum p_j^\top J\hat Z_j|^2\le 2p^\top(G\otimes I)p$. For a singular shape use its closed ellipsoid obtained by a positive-definite limit. Thus $u(q)=\sqrt{q^\top Pq}$ bounds every vector combination $\sum q_j e_j$. At admission initialize all estimates at the radar fix. The travel part of row $j$ has radius $r_j=V_+j/\lambda+A_+j(j+1)/(2\lambda^2)$ by the first two gamma moments. A valid initial shape is $2(\epsilon_\rho^2\mathbf1\mathbf1^\top+m\operatorname{diag}(r_j^2))$.
+
+For a held radar input $\rho_m(t_k)$ in body coordinates, with age at most $h_s$, the
+kinematics $\dot\rho=w-v-rJ\rho$ give the intersample residual bound
+$$
+ \epsilon_\rho^{\rm hold}
+ =\epsilon_\rho+h_s(V_C^++V_E^++r_E^+\rho^+),
+$$
+where all four maxima cover the entire hold. Use this bound in the
+radar forcing of the comparison for such an input. The sampled tracker
+instead interpolates endpoint fixes transported to common frozen axes.
+Given valid endpoint enclosures, the chord defect in those axes is at
+most $a_C^+h_s^2/8$ under an inertial acceleration bound. A missed
+return requires a propagated endpoint enclosure.
+
+To transfer an enclosure to floating point, suppose validated step
+bounds, accumulated from admission, give
+$\|\hat Z-\widetilde Z\|_2\le d_Z$ and
+$P\preceq\widetilde P+d_P I$ for a symmetric computed shape.
+For any $\xi>0$ a sufficient shape about $\widetilde Z$ is
+$$
+ (1+\xi)(\widetilde P+d_P I)+(1+\xi^{-1})d_Z^2 I .
+$$
+This follows by adding the two support bounds in each unit direction
+and squaring. Such validation must cover the actual sampled inputs,
+frame transport, integration and roundoff, with outward enclosures
+through decoding and prediction. The current tolerance padding alone establishes no
+floating-point inclusion guarantee.
 
 Write $T=(T_1,\ldots,T_4)^\top$ in complex coordinates. The real rows
 $$
@@ -477,9 +539,7 @@ unconditioned disk and $d_q$. Unbounded cells retain their physical and
 radar bounds. The sampled predictor takes marginal disks on each cell, encloses their
 union and intersects independent radar constraints. This preserves
 coverage and can discard some of the joint position--velocity information.
-The containment proof uses real arithmetic. The implementation pads
-floating-point comparisons and falls back when the support is poorly
-resolved. A more precise current radar fix may
+The implementation uses the unconditioned bound when a numerical support is poorly resolved. A more precise current radar fix may
 also supply a nominal representative through the first two moment rows.
 Propagate each velocity disk with its associated parameter cell through
 $V=\lambda|W|$, $A=\lambda bV$ and, for strictly positive lower speed,
@@ -495,7 +555,7 @@ $$
  C_s=\left\{z:\ (g_{E,z},\nu_{E,z})\in E_s,\quad y(s)-H(z,u^-)\in\mathcal N,\quad
  \hat Z(s)-T(\xi_z)\in\mathcal E(P(s)\otimes I)\right\}. \tag{3}
 $$
-Here $u^-$ denotes the applied input that generated the observation. The latent clock is propagated through an absorbing stop. Every moving member of this set satisfies the quadratic moment constraint. Its interval projections enclose the physical parameters used for clearance. Successive forecasts inherit nesting from the propagated joint prior.
+Here $u^-$ denotes the applied input that generated the observation. The target component of $z$ retains its branch and the signed clock and incoming course where applicable. In a sampled update, impose raw measurements at their observation times, and use propagated bounds or a validated intersample enclosure between returns. Every moving member of this set satisfies the quadratic moment constraint. Its interval projections enclose the physical parameters used for clearance. Successive forecasts inherit nesting from the propagated joint prior.
 
 Starting from a joint prior containing the truth, propagate under the applied input and restrict by $C_s$ as measurements arrive continuously. In particular, for a prefix $u$ of duration $\delta$ this evolution is
 $$
@@ -528,7 +588,77 @@ For a relative footprint $Z=B_T^{\rm pose}\oplus(-B_E^{\rm pose})$, (5) reads $g
 
 **From observer error to clearance.** Express each motion in axes fixed at its own initial ego pose. In these coordinates the initial ego pose is the origin with heading zero, and the target starts at $\rho$. Common translation and yaw cancel exactly. A unit direction in these axes provides a valid geometric witness in each hypothesis.
 
-The target input to the clearance calculation is a relative-position disk
+**Corollary (direct prediction from conditioned moments).** Fix the axes and origin at the current ego pose. At a moving state
+and fixed $(b,o)$ put $\tau=\lambda h$ and define
+$$
+\begin{aligned}
+ S&=S_b(\tau)=\int_0^\tau[1+bu]_+\,du,\\
+ D_h&=\int_0^S e^{iox}\,dx
+     =S\operatorname{sinc}(oS/2)e^{ioS/2},\\
+ q_h&=q_\rho+D_h q_W .
+\end{aligned}
+$$
+If $1+b\tau<0$, the integral for $S$ ends at $-1/b$, so the
+prediction stays at the stopping pose. For every $h\ge0$, the target center is
+$p_T^{E_t}(h)=\rho+D_hW=q_h^\top T$. On a nonempty conditional moment
+section its image is exactly the complex disk with center $q_h^\top T_c$
+and squared radius
+$$
+\begin{aligned}
+ r_h^2&=\eta q_h^\top P_c\bar q_h\\
+ &=\Sigma_{\rho\rho}+2\Re(\overline{D_h}\Sigma_{\rho W})
+       +|D_h|^2\Sigma_{WW},
+\end{aligned}
+$$
+where $\Sigma=\eta LP_cL^*$. Physical priors may restrict this disk
+further. For a redundant constraint use the original center and shape
+with $\eta=1$.
+
+**Proof.** The substitutions $V=\lambda|W|$, $A=\lambda bV$ give
+$s(h)=|W|S$ and $\kappa s(h)=oS$. Integrating the rotating course
+over this arc gives $D_hW$, also at $o=0$ and after a future stop.
+Applying the row $(1,D_h)$ to the joint image gives the disk.
+Positive semidefiniteness implies
+$r_h\le\sqrt{\Sigma_{\rho\rho}}+|D_h|\sqrt{\Sigma_{WW}}$
+for these same parameters and this same section.
+
+For a bounded cell centered at $(b_0,o_0)$ with half-widths
+$\delta_b,\delta_o$, put $S_0=S_{b_0}(\tau)$ and $D_0=D_h(b_0,o_0)$.
+The positive part is 1-Lipschitz. Splitting the chord at $S_0$ and
+using $|e^{iox}-e^{io_0x}|\le x\delta_o$ gives
+$$
+ |D_h-D_0|\le d_D=\tfrac12\tau^2\delta_b+\tfrac12S_0^2\delta_o .
+$$
+If $\Delta q_\rho,\Delta q_W$ bound the componentwise decoder-row
+variations, the prediction-row variation is bounded componentwise by
+$$
+ \Delta q_h=\Delta q_\rho+|D_0|\Delta q_W+
+               d_D(|q_{W,0}|+\Delta q_W).
+$$
+Since $q_h^\top\mathbf1=1$, multiplying these entries by bounds on
+$|T_i-T_1|$ and summing supplies $d_q$ for the whole-cell disk above.
+Retain physical travel bounds on unbounded or unresolved cells.
+For a moving candidate with $|W|>0$ and $|l_T o|<|W|$, the body heading in the fixed axes is
+$$
+ \arg W+oS-\arcsin(l_T o/|W|)\pmod{2\pi}.
+$$
+Enclose $oS$ by interval multiplication, using that $S_b(\tau)$ is
+nondecreasing in $b$. Combine the course arc of the velocity disk,
+this turn interval and the physical sideslip interval, then bound
+circular distance to the common nominal heading. A disk reaching zero
+can use the full course circle and the sideslip prior.
+An already absorbed branch contributes its current position enclosure
+and compatible fixed headings for every horizon.
+
+For cell or branch disks with centers $m_B(h)$ and radii $r_B(h)$,
+a bound about one nominal target center $\hat p_T(h)$ is
+$R_C(h)=\sup_B(|m_B(h)-\hat p_T(h)|+r_B(h))$.
+This includes initial position uncertainty. Additional physical or
+radar-derived bounds may be intersected at the same horizon. The
+current executable forms forecasts from marginal motion enclosures and
+physical constraints.
+
+The marginal clearance calculation starts from a relative-position disk
 of radius $r_\rho$ and enclosures for $(V,A,\kappa,\gamma)$ obtained from
 the physical parameter consistency set above. For each scalar interval
 take the largest deviation of its endpoints from the nominal value.
@@ -548,7 +678,7 @@ $$
  b_\psi&=b_\gamma+k_+b_s+\hat s b_\kappa+b_\beta .
 \end{aligned}
 $$
-Put $w(b)=2\sin(\min\{\pi,b\}/2)$. For a target vertex $c_j$ in body coordinates the allowance beyond initial translation is $a^T_j=b_p+\|c_j\|w(b_\psi)$. All vertex allowances refer to the same nominal motion and hold uniformly over $\Theta_t$. In particular, a target already at its absorbing stop has zero displacement and retains its initial heading. If both moving and stopped states are compatible and the moving chart is inapplicable on the whole set, any common upper bound $s^+(h)$ on distance traveled gives $b_p(h)=s^+(h)+\hat s(h)$ by the triangle inequality, and $b_\psi(h)=\pi$ bounds the heading error. The initial relative-position allowance is taken uniformly from the sensor or observer bounds.
+Put $w(b)=2\sin(\min\{\pi,b\}/2)$. With both center bounds about the same nominal and a uniform heading bound, the total target vertex allowance is $a^T_j=\min\{R_C,r_\rho+b_p\}+\|c_j\|w(b_\psi)$. Use the available center bound if only one is computed. All vertex allowances refer to the same nominal motion and hold uniformly over $\Theta_t$. In particular, a target already at its absorbing stop has zero displacement and retains its initial heading. If both moving and stopped states are compatible and the moving chart is inapplicable on the whole set, any common upper bound $s^+(h)$ on distance traveled gives $b_p(h)=s^+(h)+\hat s(h)$ by the triangle inequality, and $b_\psi(h)=\pi$ bounds the heading error. The initial relative-position allowance is taken uniformly from the sensor or observer bounds.
 
 For the ego motion, collect $\nu_E$ and the uncertain parameters and actuator states in $y$ with $\dot y=f_y(y,u)$, including zero derivatives for persistent parameters. Let $e_0$ enclose the initial Euclidean error. For the same input, put $e_y=y-\hat y$. A one-sided bound $e_y^\top(f_y(y,u)-f_y(\hat y,u))\le\alpha(h)\|e_y\|^2$ on the forecast domain yields
 $$
@@ -563,7 +693,7 @@ $$
 \end{aligned}
 $$
 
-**One polygon on a continuous time interval.** Fix a common input and $I_j=[a,b]$ of length $h_j$. At each endpoint $m\in\{a,b\}$ form the nominal footprint difference $Z_m=\widehat B_T(m)\oplus(-\widehat B_E(m))$ in the initial ego axes. Let $a_m$ bound the norm error of every relative vertex difference at $m$ for every $z\in\Theta_t$. If $r_\rho$ bounds initial relative-position error, the triangle inequality gives $a_m=r_\rho+\max_i a_i^E(m)+\max_\ell a_\ell^T(m)$. Assume that throughout $\Theta_t$ the relative vertex velocities are absolutely continuous on $I_j$ with $\|\ddot D_{i\ell}\|\le M_j$ almost everywhere. Summing the two rigid-body bounds $\|\ddot p\|+\|c\|(|\dot r|+r^2)$ for corner $c$ suffices. An interval with a velocity jump requires separate bounds on its smooth pieces or a bound covering the jump.
+**One polygon on a continuous time interval.** Fix a common input and $I_j=[a,b]$ of length $h_j$. At each endpoint $m\in\{a,b\}$ form the nominal footprint difference $Z_m=\widehat B_T(m)\oplus(-\widehat B_E(m))$ in the initial ego axes. Let $a_m$ bound the norm error of every relative vertex difference at $m$ for every $z\in\Theta_t$. With the total target vertex allowance, the triangle inequality gives $a_m=\max_i a_i^E(m)+\max_\ell a_\ell^T(m)$. Assume that throughout $\Theta_t$ the relative vertex velocities are absolutely continuous on $I_j$ with $\|\ddot D_{i\ell}\|\le M_j$ almost everywhere. Summing the two rigid-body bounds $\|\ddot p\|+\|c\|(|\dot r|+r^2)$ for corner $c$ suffices. An interval with a velocity jump requires separate bounds on its smooth pieces or a bound covering the jump.
 
 With $\mathbb B_2$ the closed unit disk, define
 $$
