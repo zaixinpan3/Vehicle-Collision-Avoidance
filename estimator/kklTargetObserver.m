@@ -108,12 +108,15 @@ classdef kklTargetObserver
             gap=D(2)-D(1);gapError=support(I(2,:)-I(1,:));
             constant=all(limits(:,2)==0);
             intrinsic=limits;
+            fix=complex(s.fix(1),s.fix(2));position=fix;
+            cells=zeros(4,48);cellCount=0;
             diskCenter=complex(0);diskRadius=Inf;
             turnRange=[-omegaMax;omegaMax];
             if m>=4
+                moments=complex(s.z(1,1:4),s.z(2,1:4)).';
                 data=jordanMomentConsistency.coefficients(s.z,s.P);
                 [bPrior,oPrior]=jordanMomentConsistency.prior(l,limits,omegaMax);
-                [br,orr]=jordanMomentConsistency.project(data,bPrior,oPrior);
+                [br,orr,cells,cellCount]=jordanMomentConsistency.project(data,bPrior,oPrior);
                 if br(1)<=br(2) && orr(1)<=orr(2)
                     turnRange=l*orr;
                     zr=jordanMomentConsistency.product(br,orr);
@@ -136,16 +139,16 @@ classdef kklTargetObserver
                         end
                     end
                 end
-                [w,a,omega]=jordanMomentConsistency.representative(data,D,l,limits,w,a,omega);
+                [w,a,omega,position]=jordanMomentConsistency.representative(data,D,l,limits,w,a,omega,fix,rad,s.P(1:4,1:4),moments);
             end
-            if constant && abs(gap)>gapError
+            if m<4 && constant && abs(gap)>gapError
                 omega=l*imag(D(1)/gap);w=-(l+1i*omega)*D(1);a=complex(0);
             end
             % A parked target has coincident moments. The common gauge can
             % still have considerable translation uncertainty at admission.
             % The moving-state certificate below still covers slow motion.
             if restPossible && limits(1,1)<=0 && max(abs(D-D(1)))<=2*rad && abs(D(1))<=dO(1)
-                w=complex(0);a=complex(0);omega=0;
+                w=complex(0);a=complex(0);omega=0;position=fix;
             end
             direction=exp(1i*angle(w));speed=min(limits(2,1),max(max(0,limits(1,1)),abs(w)));
             along=max(limits(1,2),min(limits(2,2),real(conj(direction)*a)));
@@ -157,7 +160,9 @@ classdef kklTargetObserver
             end
             omega=curvature*speed;chi=curvature*along;w=speed*direction;a=along*direction;
             f=(a+1i*omega*w)*(speed>0);
-            fit=[speed,along,curvature];point=[s.fix;real(w);imag(w);real(f);imag(f)];
+            fit=[speed,along,curvature];
+            point=[real(position);imag(position);real(w);imag(w);real(f);imag(f)];
+            positionRadius=rad+abs(position-fix);
             res=norm(differences+w-t*a+1i*omega*D(1:n)-1i*chi*t.*D(2:m));
             dv=min(d.domain.speedMaximum+speed,abs(w-diskCenter)+diskRadius);
             da=d.domain.scalarAccelerationMaximum+abs(a);
@@ -179,6 +184,48 @@ classdef kklTargetObserver
                 turnError=min(turnError,abs(omega-turn)+domega);
                 dv=min(dv,abs(w+(l+1i*turn)*D(1))+hypot(l,omegaMax)*dO(1)+abs(D(1))*domega);
             end
+            if cellCount>0
+                % Union across retained parameter cells, keeping each speed
+                % interval paired with its acceleration and turn rate.
+                velocityUnion=0;positionUnion=0;
+                lower=Inf(1,3);upper=-Inf(1,3);
+                moments=complex(s.z(1,1:4),s.z(2,1:4)).';
+                for index=1:cellCount
+                    box=cells(:,index);b=box(1:2);o=box(3:4);
+                    speedBox=intrinsic(:,1);
+                    minB=max([0,b(1),-b(2)]);
+                    if minB>0
+                        speedBox=jordanMomentConsistency.intersect(speedBox, ...
+                            [0;max(abs(limits(:,2)))/(l*minB)]);
+                    end
+                    wRadius=speed+speedBox(2);pRadius=positionRadius;
+                    if all(isfinite(b))
+                        midpoint=[mean(b);mean(o)];halfWidth=[diff(b);diff(o)]/2;
+                        [centers,radii]=jordanMomentConsistency.cellDisks( ...
+                            moments,s.P(1:4,1:4),midpoint,halfWidth);
+                        if all(isfinite(centers)) && all(isfinite(radii))
+                            cellW=l*centers(2);cellRadius=l*radii(2);
+                            wRadius=min(wRadius,abs(w-cellW)+cellRadius);
+                            pRadius=min(pRadius,abs(position-centers(1))+radii(1));
+                            speedBox=jordanMomentConsistency.intersect(speedBox, ...
+                                [abs(cellW)-cellRadius;abs(cellW)+cellRadius]);
+                        end
+                    end
+                    velocityUnion=max(velocityUnion,wRadius);
+                    positionUnion=max(positionUnion,pRadius);
+                    acc=jordanMomentConsistency.intersect(intrinsic(:,2), ...
+                        l*jordanMomentConsistency.product(b,speedBox));
+                    curvatureBox=intrinsic(:,3);
+                    if speedBox(1)>0
+                        curvatureBox=jordanMomentConsistency.intersect(curvatureBox, ...
+                            l*jordanMomentConsistency.product(o,1./flipud(speedBox)));
+                    end
+                    local=[speedBox,acc,curvatureBox];
+                    lower=min(lower,local(1,:));upper=max(upper,local(2,:));
+                end
+                dv=min(dv,velocityUnion);positionRadius=min(positionRadius,positionUnion);
+                intrinsic=[lower;upper];
+            end
             % At an absorbing stop the retained parameter A can be nonzero
             % although the physical acceleration of the representative is zero.
             chartShift=abs((a+1i*omega*w)-f);
@@ -192,11 +239,12 @@ classdef kklTargetObserver
             end
             if dv<speed,courseRadius=min(courseRadius,asin(dv/speed));end
             if restPossible
+                positionRadius=rad+abs(position-fix);
                 dv=max(dv,abs(w));df=max(df,abs(f));
                 intrinsic(1,1)=0;courseRadius=pi;
                 intrinsic(:,2:3)=limits(:,2:3); % Include latent stopped parameters.
             end
-            certificate=struct('radii',[rad;dv;df],'residual',res, ...
+            certificate=struct('radii',[positionRadius;dv;df],'residual',res, ...
                 'intrinsicBounds',intrinsic,'movingBounds',movingBounds,'courseRadius',courseRadius, ...
                 'usedMomentIdentity',m>=4,'usedFullRegression',false);
         end

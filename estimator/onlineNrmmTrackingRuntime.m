@@ -497,12 +497,17 @@ function [track,motion]=localTargetSample(track,time,reading,egoHeading,~,relati
     [track.state,fit,algebraic]=kklTargetObserver.decode(track.kkl,design, ...
         [lo,track.motionBounds(1,1),kappa(1);track.speedUpper,track.motionBounds(2,1),kappa(2)],stopped);
     track.kkl.signedSpeed=fit(1);
+    decodedPosition=track.state(1:2);
+    for axis=1:2
+        disk=decodedPosition(axis)+[-1;1]*algebraic.radii(1);
+        track.positionBounds(axis,:)=jordanMomentConsistency.intersect(track.positionBounds(axis,:).',disk).';
+    end
     track.state(1:2)=max(track.positionBounds(:,1),min(track.positionBounds(:,2),track.state(1:2)));
     % Recenter the independent physical enclosure about the actual decoder.
     track.errorBound.targetComponents=radii+vecnorm(center-reshape(track.state,2,3)).';
     track.errorBound.targetComponents(2)=min(track.errorBound.targetComponents(2), ...
         norm(velocity-track.state(3:4))+velocityRadius);
-    algebraic.radii(1)=algebraic.radii(1)+norm(track.state(1:2)-track.kkl.fix);
+    algebraic.radii(1)=algebraic.radii(1)+norm(track.state(1:2)-decodedPosition);
     track.errorBound.targetComponents=min(track.errorBound.targetComponents,algebraic.radii);
     if algebraic.radii(2)<velocityRadius
         velocity=track.state(3:4);velocityRadius=algebraic.radii(2);

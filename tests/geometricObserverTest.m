@@ -78,6 +78,63 @@ classdef geometricObserverTest < matlab.unittest.TestCase
             end
         end
 
+        function twoRowDecoderCoversBothIndividualRowSingularities(test)
+            v=1.4;heading=.37;o=-.021;lambda=6;
+            for b=[-1.7,0,1/3,5/13,.5]
+                s=localArc(v,b*lambda*v,o*lambda/v,heading);
+                z=complex(s.z(1,:),s.z(2,:)).';
+                [L,c]=jordanMomentConsistency.affineRows(b,o,0,0);
+                test.verifyEqual(L*ones(4,1),[1;0],AbsTol=1e-12);
+                test.verifyEqual(c*z,0,AbsTol=4e-11);
+                test.verifyEqual(L*z,[6-3i;v*exp(1i*heading)/lambda],AbsTol=5e-10);
+            end
+            [s,d,limits,truth]=localArc(15,-.6,.008,heading);
+            s.fix=s.fix+[1;-2];s.fixRadius=3;
+            limits(:,:)=repmat([15,-.6,.008],2,1);
+            [point,~,cert]=kklTargetObserver.decode(s,d,limits,false);
+            test.verifyEqual(point,truth,AbsTol=1e-8);
+            test.verifyLessThan(cert.radii(1),3);
+        end
+
+        function conditionedJointImageMatchesWhitenedNullSpace(test)
+            G=[.2,.8,.3;.1,-.3,.6;.7,.5,-.1;-.4,.2,.9];P=G*G.';
+            z=[.2-.1i;.01+.13i;.12+.04i;-.08i];
+            [L,c]=jordanMomentConsistency.affineRows(.22,-.8,0,0);
+            [center,shape,~,valid]=jordanMomentConsistency.sectionImage(z,P,L,c,0,0);
+            row=c*G;u=-pinv(row)*(c*z);basis=null(row);
+            map=sqrt(1-norm(u)^2)*L*G*basis;
+            test.verifyTrue(valid);
+            test.verifyEqual(center,L*(z+G*u),AbsTol=1e-12);
+            test.verifyEqual(shape,map*map',AbsTol=1e-12);
+            % Attain the boundary in a direction mixing position and speed.
+            select=[1+.3i,-.4i];v=(select*map)'/norm(select*map);
+            test.verifyEqual(abs(select*map*v)^2,real(select*shape*select'),AbsTol=1e-12);
+            [point,small,~,ok]=jordanMomentConsistency.sectionImage([1;0;0;0],eye(4),L,[1,0,0,0],0,0);
+            test.verifyTrue(ok);test.verifyEqual(small,zeros(2));test.verifyEqual(point,zeros(2,1));
+            for offset=[0,1]
+                z0=[0;offset;0;0];P0=diag([1,0,0,0]);
+                [point,full,~,ok]=jordanMomentConsistency.sectionImage(z0,P0,L,[0,1,0,0],0,0);
+                test.verifyEqual(ok,offset==0);
+                if ok
+                    test.verifyEqual(point,L*z0);test.verifyEqual(full,L*P0*L');
+                end
+            end
+        end
+
+        function parameterCellDisksCoverOffCenterMotion(test)
+            P=diag([.002,.001,.003,.002])+1.2*ones(4);
+            lambda=6;v=2.3;pair=[.41;-.17];width=[.11;.04];
+            for b=pair(1)+[-1,.18,1]*width(1)
+                for o=pair(2)+[-1,.2,1]*width(2)
+                    s=localArc(v,lambda*b*v,o*lambda/v,.63);
+                    z=complex(s.z(1,:),s.z(2,:)).'+20-11i;
+                    z=z+sqrtm(P)*[.5i;-.3;.6;.19i];
+                    [center,radius]=jordanMomentConsistency.cellDisks(z,P,pair,width);
+                    test.verifyLessThanOrEqual(abs([26-14i;v*exp(.63i)/lambda]-center),radius);
+                end
+            end
+        end
+
         function projectedMomentDiskContainsThePhysicalPair(test)
             lambda=6;course=.7;
             for v=[.08,12]

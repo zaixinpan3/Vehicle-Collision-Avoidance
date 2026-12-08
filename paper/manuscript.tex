@@ -395,7 +395,7 @@ Project the forward component implied by this speed and the lateral
 midpoint onto $[L_1,U_1]$. For time-varying acceleration and noisy
 directions the disk about the selected proxy still has radius
 $e_B=\|\max(|L-v_m|,|U-v_m|)\|$, with a componentwise maximum.
-A proxy from the preceding sample covers the next endpoint with
+The box midpoint gives the minimum enclosing disk of the box, with radius $\|U-L\|/2$, by its opposite corners. A proxy from the preceding sample covers the next endpoint with
 $d_m=\min\{V_E^++\|v_m\|,e_B+h(a_E^++r_E^+V_E^+)\}$ by
 $\dot v=a-rJv$. For sampled fixes use the current fix radius plus the
 propagated filter radius in place of $E_g$, including the position
@@ -569,15 +569,24 @@ Subtracting $n(b)=io k(b)$ gives
 \end{aligned}
 \end{equation*}
 Thus $|\widetilde F(x)|=|\ell_3|^2|F(x)|\ge |\ell_3|^2|x-b|/3$, and $b$ is the unique root in the declared interval, including at either
-endpoint. Recover $o=\Im(N(b)/K(b))$ and use rows 2 and 1 in that order:
+endpoint. Recover $o=\Im(N(b)/K(b))$. For a fixed real pair $(b,o)$ put
+$a_j=jb-1$ and $Y_j=\ell_j-io(jbX_{j+1}-X_j)$. Rows 2 and 3 give
+$Y_j=a_jH$. Their common solution and the first row give
 \begin{equation*}
 \begin{aligned}
- H&=[\ell_2-io(2bX_3-X_2)]/(2b-1),\\
- D_1&=(b-1)H+io b X_2,\qquad \rho=T_1-D_1,\\
+ H&=(a_2Y_2+a_3Y_3)/(a_2^2+a_3^2),\\
+ D_1&=(b-1)H+iobX_2,\quad \rho=T_1-D_1,\\
  W&=H-ioD_1,\quad V=\lambda|W|,\quad d=W/|W|,\\
- A&=\lambda b V,\qquad \kappa=\lambda o/V .
+ A&=\lambda bV,\qquad \kappa=\lambda o/V .
 \end{aligned}
 \end{equation*}
+The denominator is $13(b-5/13)^2+1/13$ for every real $b$.
+These equations define a complex linear map
+$(\rho,W)^\top=L(b,o)T$ at fixed parameters. Its rows have sums
+$1$ and $0$, respectively, because each $Y_j$ uses only differences.
+On compatible straight-cruise moments $W=T_1-T_2$ and
+$\rho=2T_1-T_2$. On arbitrary measured moments the two-row formula
+at $b=o=0$ gives $W=(T_1-T_3)/2$.
 Every physical preimage in the chart must satisfy these same equations.
 \end{proof}
 
@@ -620,8 +629,7 @@ denominators nonzero and each $F_j'(x)$ within $1/14$ of its corresponding
 constant-speed value $F_j'(0)$ at $b=0$, for all
 $|b|,|x|\le\epsilon(O)$. At each $o$ the pair with larger initial slope
 is strictly monotone on the entire candidate interval. Thus the two
-cubics have precisely one common real root there. Rows 2 and 1 recover
-the remaining state as above.
+cubics have precisely one common real root there. The two-row formula recovers the remaining state.
 \end{proof}
 
 At $\lambda=6$ s$^{-1}$ the bounds $10\le V\le20$ m/s, $|A|\le2$ m/s$^2$,
@@ -629,7 +637,12 @@ $|\beta_C|\le0.015$ rad and $l_C=1.6$ m give $|b|\le1/30$ and
 $|o|\le20\sin(0.015)/(6\cdot1.6)<1/32$. The four-moment theorem covers this entire
 moving domain, including braking and straight motion. The dimensionless
 restrictions give the sufficient relative bandwidth condition $\lambda\ge30\max\{|A|/V,|\kappa|V\}$. Identifiability on arbitrary moving domains
-with larger rates remains open. The construction uses the signed virtual
+with larger rates remains open. The stated sideslip limit corresponds to
+a minimum turn radius of $106.7$ m. At $V=10$ m/s on a $20$ m radius,
+the turn term alone requires $\lambda\ge15$ s$^{-1}$ for this theorem.
+Every positive bandwidth defines the observer and the moving-state
+containment test. As a braking target approaches rest, $b$ can be
+unbounded. Its physical prior must cover these moving states. The construction uses the signed virtual
 history on a moving arc. The absorbing stop retains its separate physical
 consistency set.
 
@@ -640,7 +653,11 @@ Let $e=\hat Z-T$, $A_J=\lambda(N-I)$ with ones on the first subdiagonal of $N$, 
  \dot e=(A_J\otimes I-I\otimes rJ)e+(b_J\otimes I)n_\rho-
  (\mathbf1\otimes I)\delta v-\delta r(I\otimes J)\hat Z .
 \end{equation*}
-Nominal propagation is the tensor product of a common rotation and $e^{-\lambda h}\sum_{j=0}^{m-1}(\lambda hN)^j/j!$. Jordan coupling contributes a polynomial transient. In fixed axes with constant radar and velocity errors, $e_j^{\rm ss}=n_\rho-j\delta v/\lambda$, so its second channel difference vanishes. With rotating axes the common skew transport remains in the error equation. The controller conditions on one persistent sensor bias per physical hypothesis. With $G_{ij}=\hat Z_i^\top\hat Z_j$, positive Young rates of sum $\mu<2\lambda$, propagate
+Nominal propagation is the tensor product of a common rotation and $e^{-\lambda h}\sum_{j=0}^{m-1}(\lambda hN)^j/j!$. In the maximum of the four channel Euclidean norms the induced factor is
+$M_4(h)=e^{-\lambda h}\sum_{j=0}^3(\lambda h)^j/j!$.
+The last row attains this bound for equal initial channel errors.
+At $\lambda=6$ s$^{-1}$ and $h=0.5$ s, $M_4=0.6472$, and
+the single-pole factor is $0.0498$. In fixed axes with constant radar and velocity errors, $e_j^{\rm ss}=n_\rho-j\delta v/\lambda$, so its second channel difference vanishes. With rotating axes the common skew transport remains in the error equation. The controller conditions on one persistent sensor bias per physical hypothesis. With $G_{ij}=\hat Z_i^\top\hat Z_j$, positive Young rates of sum $\mu<2\lambda$, propagate
 \begin{equation*}
  \dot P=A_JP+PA_J^\top+\mu P+
  \epsilon_\rho^2 b_J b_J^\top/\mu_\rho+
@@ -692,37 +709,71 @@ and tangent cases. As a test in $x$ these are univariate polynomial
 inequalities. A concave quadratic can retain both tails in $o$.
 Enclosing complete intervals of $x$ and retaining unresolved cells gives
 a finite-budget outer projection. Its soundness in real arithmetic is
-independent of the choice of a representative root. With perturbed data the
-sampled decoder uses the angular coefficients of a feasible nominal cubic
-candidate and the first two measured rows to recover velocity and tangential
-acceleration. It ranks candidates by their physical row residual and uses
-the bounded affine-row representative when the root is unresolved.
+independent of the choice of a representative root.
 
-To recover speed and course use the first two moving rows. For a compatible
-$(b,o)$ put $z=bo$, $D_j=T_j-\rho$, and
-\begin{equation*}
- W=D_2-3D_1+io(D_2-2D_1)-2iz(D_3-D_2).
-\end{equation*}
-For an explicit radius, take centers $o_c,z_c$ and half-widths
-$\delta_o,\delta_z$ of the projected intervals for $o,z$. Write
-$q_0=(-3,1,0,0)^\top$, $q_o=(-2,1,0,0)^\top$,
-$q_z=(0,-2,2,0)^\top$ and $q_c=o_cq_o-z_cq_z$.
-Let $r_\rho$ be the current radar or propagated position radius,
-$\hat D_j=\hat Z_j-\hat\rho$ and
-$\eta(q)=u(q)+|q^\top\mathbf1|r_\rho$. The disk for $W$ has center
-$W_c=(q_0+iq_c)^\top\hat D$ and radius
+Ellipsoidal calculus gives exact sections and affine images for real
+hyperplanes~\cite{KurzhanskiyVaraiya2006ET}. Here one complex constraint
+imposes two real equations. For a candidate $(b,o)$ write $c=q_N(b)-io q_K(b)$,
+$r=c^\top\hat Z$, $s=c^\top P\bar c$. Then $Q=|r|^2-s$. Write the moment
+ellipsoid as $\hat Z+P^{1/2}\mathbb B_{\mathbb C^4}$. When $s>0$ and
+$Q\le0$, its section by $c^\top T=0$ has center, shape factor and
+remaining squared radius
 \begin{equation*}
 \begin{aligned}
- e_W={}&\sqrt{u(q_0)^2+u(q_c)^2}+\sqrt{4+o_c^2}\,r_\rho\\
-       &+\delta_o(|q_o^\top\hat D|+\eta(q_o))\\
-       &+\delta_z(|q_z^\top\hat D|+\eta(q_z)).
+ T_c&=\hat Z-P\bar c\,r/s,\qquad \eta=1-|r|^2/s,\\
+ P_c&=P-P\bar c\,c^\top P/s .
 \end{aligned}
 \end{equation*}
-The first term is the exact joint moment projection at the central
-coefficients. The second bounds the common position error and the last
-two bound coefficient variation over the retained intervals. The physical
-bound $|z|=|\kappa A|/\lambda^2$ also holds arbitrarily close to rest.
-Propagate the resulting disk for $W$ and the prior through
+Indeed the minimum-norm solution of $c^\top P^{1/2}u=-r$ is
+$u_*=-P^{1/2}\bar c\,r/s$. All solutions add a Hermitian-orthogonal
+null-space vector with squared norm at most $\eta$ inside the unit ball.
+Thus the section is $T_c+\sqrt{\eta}\,P_c^{1/2}\mathbb B_{\mathbb C^4}$,
+including singular $P$. At tangency this section is a point. If $s=0$,
+the section is empty for $r\ne0$ and equals the original ellipsoid for
+$r=0$.
+
+Its joint image in $(\rho,W)$ has center $LT_c$ and Hermitian shape
+$\eta LP_cL^*$. For either complex decoder row $q^\top$ the exact marginal
+is a disk centered at $q^\top T_c$, with squared radius
+\begin{equation*}
+ e_q^2=\eta\left(q^\top P\bar q-
+                |q^\top P\bar c|^2/s\right).
+\end{equation*}
+Each disk lies inside its unconditioned projection. For $s>0$ and
+$q^\top P\bar q>0$, the two radii are equal precisely when
+$r=0$ and $q^\top P\bar c=0$. The joint image
+retains the position--velocity cross term. Exactness holds for this
+ellipsoid section at fixed parameters. The physical moment image may
+be smaller. A common translation of all moments cancels from $W$.
+A body-fixed radar bias during a turn need not induce such a translation.
+
+For uncertain parameters take the union over all surviving pairs.
+One finite-budget enclosure uses a central normal $c_0$ and output row
+$q_0^\top$ on each bounded cell. Bound the row variations on the whole
+cell by $|(c-c_0)^\top T|\le d_c$ and $|(q-q_0)^\top T|\le d_q$.
+The row sums are constant. Hence componentwise coefficient variations
+may be multiplied by bounds on $|T_i-T_1|$ and summed.
+Put $s_0=c_0^\top P\bar c_0$, $r_0=c_0^\top\hat Z$ and, for $s_0>0$,
+$g=q_0^\top P\bar c_0/s_0$. The same orthogonal decomposition gives a
+disk centered at $q_0^\top\hat Z-g r_0$ of radius
+\begin{equation*}
+\begin{aligned}
+ &d_q+|g|d_c+\sqrt{\eta_0 (q_0-gc_0)^\top P\overline{(q_0-gc_0)}},\\
+ &\eta_0=1-[|r_0|-d_c]_+^2/s_0 .
+\end{aligned}
+\end{equation*}
+Every compatible point satisfies $|c_0^\top T|\le d_c$ and consumes at
+least $[|r_0|-d_c]_+^2/s_0$ of the squared unit radius. This proves the
+cell bound when $\eta_0\ge0$. With unresolved numerical support use the
+unconditioned disk and $d_q$. Unbounded cells retain their physical and
+radar bounds. The sampled predictor takes marginal disks on each cell, encloses their
+union and intersects independent radar constraints. This preserves
+coverage and can discard some of the joint position--velocity information.
+The containment proof uses real arithmetic. The implementation pads
+floating-point comparisons and falls back when the support is poorly
+resolved. A more precise current radar fix may
+also supply a nominal representative through the first two moment rows.
+Propagate each velocity disk with its associated parameter cell through
 $V=\lambda|W|$, $A=\lambda bV$ and, for strictly positive lower speed,
 $\kappa=\lambda o/V$. Use the curvature prior when the speed interval
 reaches zero. Apply these moving constraints only to moving hypotheses.
