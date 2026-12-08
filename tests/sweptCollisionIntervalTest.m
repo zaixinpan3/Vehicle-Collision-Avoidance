@@ -7,6 +7,20 @@ classdef sweptCollisionIntervalTest < matlab.unittest.TestCase
         end
     end
     methods (Test)
+        function densitySwitchesBeforeIntegrationAndRetainsTheHoldClock(testCase)
+            % The two active deficits cross midway. Each label alone has
+            % area 1/4 while their pointwise maximum has area 1/2.
+            rows=[1,-2,0,1;-1,2,0,1];
+            cost=@(interval)predictiveSafetyGeometry.densityIntegral(rows,interval);
+            testCase.verifyEqual(cost([0,1]),.5,AbsTol=1e-12);
+            testCase.verifyEqual(cost([0,.37])+cost([.37,1]),cost([0,1]),AbsTol=1e-12);
+            testCase.verifyEqual(predictiveSafetyGeometry.densityIntegral([0,4,-4,1]),2/3,AbsTol=1e-12);
+            % Concave parabola crosses a constant cap twice.
+            testCase.verifyEqual(predictiveSafetyGeometry.densityIntegral([0,4,-4,.75]),7/12,AbsTol=1e-12);
+            testCase.verifyEqual(predictiveSafetyGeometry.densityIntegral([-.25,1,-1,2]),0,AbsTol=1e-12);
+            testCase.verifyEqual(predictiveSafetyGeometry.densityIntegral(rows,[.5,.5]),0);
+        end
+
         function batchedSweepsPreserveDistanceAndBothPoseDerivatives(testCase)
             shape=[2.4;.9;.2;-.1];
             x=[0,1,3,4;0,.3,.5,.6;.1,-.3,.2,.4];

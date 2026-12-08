@@ -1906,7 +1906,10 @@ classdef compactPredictiveControlTest < matlab.unittest.TestCase
             [command,~,prediction]=collisionAvoidanceController(block,[],[],cfg,state);
             testCase.verifyEqual(command.actuatorInput,expected,AbsTol=1e-12);
             testCase.verifyTrue(prediction.metadata.retainedFinePlanUsed);
-            testCase.verifyEqual(prediction.metadata.pcbfValue,0);
+            % The admission may carry a positive deficit. Its executable
+            % suffix inherits only the integral after the completed hold.
+            remaining=sum(state.stageDeficits(2:end));
+            testCase.verifyLessThanOrEqual(prediction.metadata.pcbfValue,remaining+1e-9);
             testCase.verifyLessThanOrEqual(prediction.metadata.maximumConstraintViolation,1e-6);
         end
         function aMissingRawReadingIsRejected(testCase)
@@ -2410,7 +2413,8 @@ classdef compactPredictiveControlTest < matlab.unittest.TestCase
             testCase.verifyTrue(nominal.accepted && nominal.trajectories{1}.terminal.member);
             request.operation="evaluateControlSequence";request.holds=ones(1,5);
             oracle=solvePredictiveControl("outputFeedback",request);
-            testCase.verifyEqual(max(0,oracle.stage),replay.stageDeficits,AbsTol=1e-11);
+            testCase.verifyGreaterThanOrEqual(max(0,oracle.stage)+1e-11,replay.trajectories{1}.density(:,4));
+            testCase.verifyEqual(max(0,oracle.densityStage),replay.stageDeficits,AbsTol=1e-11);
         end
         function fullObserverIntervalEntersEachNodeClearanceDirectly(testCase)
             cfg=testCase.cfg;item=testCase.block.initialHypotheses;
@@ -2427,7 +2431,22 @@ classdef compactPredictiveControlTest < matlab.unittest.TestCase
             shape=[cfg.vehicle.length/2;cfg.vehicle.width/2;cfg.vehicle.rectangleOffset];
             gap=predictiveSafetyGeometry.rectangleClearance(trace.collisionEgo,boxes,shape);
             expected=max(0,cfg.outputFeedback.clearanceMeters-min(gap(1:end-1),gap(2:end)));
-            testCase.verifyEqual(result.stageDeficits,expected(:),AbsTol=1e-10);
+            % Arc supports may tighten the endpoint rectangle. Every admitted
+            % concrete motion must still fit the stored density at both ends.
+            testCase.verifyLessThanOrEqual(trace.density(:,4),expected(:)+1e-10);
+            for beta=[-.015,0,.015]
+                target=item.target;target(6)=beta;
+                exact=predictiveSafetyGeometry.predictTarget(target,time);
+                gap=predictiveSafetyGeometry.rectangleClearance(trace.collisionEgo,exact,shape);
+                for endpoint=0:1
+                    row=trace.density;
+                    covered=min(row(:,4),max(0,row(:,1)+endpoint*(row(:,2)+row(:,3))));
+                    physical=max(0,cfg.outputFeedback.clearanceMeters-gap(1+endpoint:end-1+endpoint));
+                    testCase.verifyGreaterThanOrEqual(covered+1e-9,physical(:));
+                end
+            end
+            testCase.verifyLessThanOrEqual(result.stageDeficits,expected(:)+1e-10);
+            testCase.verifyLessThan(sum(result.stageDeficits),sum(expected));
         end
         function continuousMotionIntervalsContributeToThePrimaryDeficit(testCase)
             item=testCase.block.initialHypotheses;
@@ -2448,7 +2467,8 @@ classdef compactPredictiveControlTest < matlab.unittest.TestCase
             testCase.verifyGreaterThanOrEqual(replay.stageDeficits+1e-10,witness.stageDeficits);
             request.operation="evaluateControlSequence";request.holds=ones(1,28);
             oracle=solvePredictiveControl("outputFeedback",request);
-            testCase.verifyEqual(max(0,oracle.stage),replay.stageDeficits,AbsTol=1e-11);
+            testCase.verifyGreaterThanOrEqual(max(0,oracle.stage)+1e-11,replay.trajectories{1}.density(:,4));
+            testCase.verifyEqual(max(0,oracle.densityStage),replay.stageDeficits,AbsTol=1e-11);
         end
         function measuredJointMotionBoundsEnterTheSameStageAndTerminalReplay(testCase)
             item=testCase.block.initialHypotheses;
@@ -2466,7 +2486,7 @@ classdef compactPredictiveControlTest < matlab.unittest.TestCase
             testCase.verifyTrue(restricted.accepted && restricted.trajectories{1}.terminal.member);
             r.operation="evaluateControlSequence";r.holds=ones(1,28);
             oracle=solvePredictiveControl("outputFeedback",r);
-            testCase.verifyEqual(max(0,oracle.stage),restricted.stageDeficits,AbsTol=1e-11);
+            testCase.verifyGreaterThanOrEqual(max(0,oracle.stage)+1e-11,restricted.trajectories{1}.density(:,4));
         end
         function aStoredPlanCanResumeAfterReplayWithTheCurrentMargin(testCase)
             cfg=testCase.cfg;prior=testCase.state;

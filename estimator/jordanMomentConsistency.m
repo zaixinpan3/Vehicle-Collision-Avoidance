@@ -13,18 +13,18 @@ classdef jordanMomentConsistency
             Q=zeros(5,3);
             for i=1:3
                 for j=1:3
-                    Q(i+j-1,1)=Q(i+j-1,1)+real(K(i)*conj(K(j)))-k(i,:)*gram*k(j,:).';
+                    Q(i+j-1,1)=Q(i+j-1,1)+real(K(i)*conj(K(j)))-real(k(i,:)*gram*k(j,:).');
                 end
             end
             cubic=zeros(4,1);
             for i=1:2
                 for j=1:3
                     pair=N(i)*conj(K(j));
-                    Q(i+j-1,2)=Q(i+j-1,2)-2*imag(pair);
+                    Q(i+j-1,2)=Q(i+j-1,2)-2*imag(pair-n(i,:)*gram*k(j,:).');
                     cubic(i+j-1)=cubic(i+j-1)+real(pair);
                 end
                 for j=1:2
-                    Q(i+j-1,3)=Q(i+j-1,3)+real(N(i)*conj(N(j)))-n(i,:)*gram*n(j,:).';
+                    Q(i+j-1,3)=Q(i+j-1,3)+real(N(i)*conj(N(j)))-real(n(i,:)*gram*n(j,:).');
                 end
             end
             % Scale the cell allowance by uncancelled terms as well. Nearly
@@ -132,7 +132,7 @@ classdef jordanMomentConsistency
             [L,c,dL,dc]=jordanMomentConsistency.affineRows(pair(1),pair(2),halfWidth(1),halfWidth(2));
             D=eye(4)-[ones(4,1),zeros(4,3)];
             scale=real(abs(D)*abs(P)*abs(D).');
-            offsets=abs(z-z(1))+sqrt(max(0,diag(D*P*D.'))+64*eps*diag(scale));
+            offsets=abs(z-z(1))+sqrt(max(0,real(diag(D*P*D.')))+64*eps*diag(scale));
             padding=128*eps*(1+norm(z)+sqrt(norm(P,1)));
             rowError=dL*offsets+padding*(1+sum(abs(L)+dL,2));
             slab=dc*offsets+padding*(1+sum(abs(c)+dc));
@@ -153,6 +153,154 @@ classdef jordanMomentConsistency
             conditional=rowError+abs(gain)*slab+sqrt(max(0,real(diag(shape)))+roundoff);
             use=conditional<radius;
             center(use)=updated(use);radius(use)=conditional(use);
+        end
+
+        function [a,errorBound]=historyColumn(b,o,width)
+            % Integrate the linear interpolant of the signed history chord
+            % against the Gamma law. Bound interpolation, tails and the cell.
+            persistent nodes weights mass tail1 tail2
+            j=(1:4).';
+            j2=j.*(j+1);j3=j2.*(j+2);j4=j3.*(j+3);
+            variation=width(1)*j2/2+width(2)*(j2-b*j3+b^2*j4/4)/2;
+            if o==0 || b==0
+                if o==0
+                    a=-j+b*j2/2;
+                else
+                    a=expm1(-j*log1p(1i*o))/(1i*o);
+                end
+                errorBound=variation+128*eps*(1+abs(a)+abs(b)*j2);
+                return
+            end
+            if isempty(nodes)
+                nodes=linspace(0,40,321);step=nodes(2);
+                mass=zeros(4,numel(nodes)-1);weights=zeros(4,numel(nodes));
+                for row=1:4
+                    mass(row,:)=diff(gammainc(nodes,row,'lower'));
+                    moment=row*diff(gammainc(nodes,row+1,'lower'));
+                    right=(moment-nodes(1:end-1).*mass(row,:))/step;
+                    weights(row,1:end-1)=mass(row,:)-right;
+                    weights(row,2:end)=weights(row,2:end)+right;
+                end
+                tail1=j.*gammainc(nodes(end),j+1,'upper');
+                tail2=j.*(j+1).*gammainc(nodes(end),j+2,'upper');
+            end
+            s=nodes-b*nodes.^2/2;
+            chord=expm1(-1i*o*s)/(-1i*o);
+            a=-weights*chord.';
+            boundSlope=max(abs(1-b*nodes(1:end-1)),abs(1-b*nodes(2:end)));
+            errorBound=(nodes(2)^2/8)*(mass*(abs(b)+abs(o)*boundSlope.^2).') ...
+                +tail1+abs(b)*tail2/2;
+            errorBound=errorBound+variation;
+            errorBound=errorBound+512*eps*(1+abs(weights)*abs(s.')+abs(b)*j4);
+        end
+
+        function [center,shape,resolved,compatible]=physicalSection(z,P,H,columnError,wMax)
+            % Whiten the complete model and allow for its column error on
+            % the entire cell. Unresolved shapes retain the hyperplane bound.
+            center=complex(zeros(2,1));shape=complex(zeros(2));resolved=false;compatible=true;
+            [C,flag]=chol(P,'lower');
+            if flag~=0 || rcond(C)<sqrt(eps),return;end
+            [U,R]=qr(C\H,0);
+            if rcond(R)<sqrt(eps),return;end
+            y=C\z;center=R\(U'*y);
+            residual=norm(y-U*(U'*y));
+            bound=1+wMax*norm(abs(C\eye(size(C)))*columnError);
+            guard=256*eps*(1+norm(y)+bound)/(rcond(C)*rcond(R));
+            if ~isfinite(guard),return;end
+            resolved=true;compatible=residual<=bound+guard;
+            if ~compatible,return;end
+            factor=R\eye(2);
+            shape=max(0,(bound+guard)^2-max(0,residual-guard)^2)*(factor*factor');
+        end
+
+        function model=predictionModel(s,l,limits,omegaMax,rest)
+            % The reduced model is evaluated once per admission/update.
+            % All positions remain in the gauge of the synchronized fixes.
+            [bp,op]=jordanMomentConsistency.prior(l,limits,omegaMax);
+            data=jordanMomentConsistency.coefficients(s.z,s.P);
+            [~,~,boxes,count]=jordanMomentConsistency.project(data,bp,op);
+            z=complex(s.z(1,1:4),s.z(2,1:4)).';P=s.P(1:4,1:4);
+            origin=z(1);z=z-origin;
+            delta=eye(4)-[ones(4,1),zeros(4,3)];
+            offsets=abs(z)+sqrt(max(0,real(diag(delta*P*delta'))) ...
+                +128*eps*diag(abs(delta)*abs(P)*abs(delta).'));
+            model=struct('origin',origin,'fix',complex(s.fix(1),s.fix(2)), ...
+                'fixRadius',s.fixRadius,'bandwidth',l,'speed',limits(2,1), ...
+                'acceleration',max(abs(limits(:,2))),'rest',rest,'unresolved',count==0, ...
+                'tailSpeed',0,'tailAcceleration',0, ...
+                'cells',struct('pair',{},'width',{},'center',{},'shape',{}, ...
+                'extra',{},'physical',{},'gram',{},'resolved',{}));
+            wMax=limits(2,1)/l;
+            for index=1:count
+                box=boxes(:,index);
+                if any(~isfinite(box))
+                    minB=max([0,box(1),-box(2)]);
+                    if minB>0
+                        speed=min(limits(2,1),model.acceleration/(l*minB));
+                        acceleration=max(0,limits(2,2))*(box(2)>0);
+                        model.tailSpeed=max(model.tailSpeed,speed);
+                        model.tailAcceleration=max(model.tailAcceleration,acceleration);
+                    else
+                        model.unresolved=true;
+                    end
+                    continue
+                end
+                pair=[mean(box(1:2));mean(box(3:4))];width=[box(2)-box(1);box(4)-box(3)]/2;
+                [L,c,dL,dc]=jordanMomentConsistency.affineRows(pair(1),pair(2),width(1),width(2));
+                pad=256*eps*(1+norm(z)+sqrt(norm(P,1)));
+                slab=dc*offsets+pad*(1+sum(abs(c)+dc));
+                sPad=128*eps*(abs(c)*abs(P)*abs(c).');
+                [center,shape,gain,ok]=jordanMomentConsistency.sectionImage(z,P,L,c,slab,sPad);
+                if ~all(isfinite([L(:);c(:);dL(:);dc(:);slab;sPad]))
+                    model.unresolved=true;continue
+                end
+                if ~ok,continue;end
+                extra=dL*offsets+abs(gain)*slab+pad*(1+sum(abs(L)+dL,2));
+                [a,da]=jordanMomentConsistency.historyColumn(pair(1),pair(2),width);
+                if ~all(isfinite([a;da;extra;shape(:);center]))
+                    model.unresolved=true;continue
+                end
+                [physical,gram,resolved,ok]=jordanMomentConsistency.physicalSection( ...
+                    z,P,[ones(4,1),a],da,wMax);
+                if ~ok,continue;end
+                cell=struct('pair',pair,'width',width,'center',center,'shape',shape, ...
+                    'extra',extra,'physical',physical,'gram',gram,'resolved',resolved);
+                model.cells(end+1)=cell;
+            end
+            if isempty(model.cells) && ~rest && model.tailSpeed==0,model.unresolved=true;end
+        end
+
+        function radius=forecastRadius(model,time,nominal)
+            % Common-center bound including position uncertainty. An absorbed
+            % hypothesis adds zero travel. An unbounded cell keeps its prior.
+            time=reshape(time,1,[]);tau=model.bandwidth*time;
+            fixDistance=abs(model.fix-nominal)+model.fixRadius;
+            radius=zeros(size(time));
+            if model.rest,radius=fixDistance;end
+            if model.tailSpeed>0
+                radius=fixDistance+model.tailSpeed*time+model.tailAcceleration*time.^2/2;
+            end
+            if model.unresolved
+                radius=fixDistance+model.speed*time+model.acceleration*time.^2/2;
+            end
+            for index=1:numel(model.cells)
+                cell=model.cells(index);b=cell.pair(1);o=cell.pair(2);
+                duration=tau;if b<0,duration=min(duration,-1/b);end
+                S=duration.*(1+b*duration/2);D=S;
+                if o~=0,D=expm1(1i*o*S)/(1i*o);end
+                variation=(tau.^2*cell.width(1)+S.^2*cell.width(2))/2;
+                row=[ones(numel(D),1),D.'];
+                project=@(center,shape) abs(model.origin+(row*center).'-nominal) ...
+                    +sqrt(max(0,real(sum((row*shape).*conj(row),2))).' ...
+                    +128*eps*sum((abs(row)*abs(shape)).*abs(row),2).');
+                local=project(cell.center,cell.shape)+cell.extra(1)+abs(D)*cell.extra(2);
+                if cell.resolved,local=min(local,project(cell.physical,cell.gram));end
+                local=local+variation*(model.speed/model.bandwidth);
+                bad=~isfinite(local);
+                local(bad)=fixDistance(bad)+model.speed*time(bad)+model.acceleration*time(bad).^2/2;
+                radius=max(radius,local);
+            end
+            radius=radius+256*eps*(1+abs(nominal)+abs(model.origin)+radius);
         end
 
         function hull=quadraticHull(A,B,C,lo,hi)

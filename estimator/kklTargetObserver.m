@@ -13,18 +13,19 @@ classdef kklTargetObserver
             travel=d.domain.speedMaximum*j/l+d.domain.scalarAccelerationMaximum*j.*(j+1)/(2*l^2);
             % One common admission error and an outer product of travel disks.
             P=2*(radius^2*ones(d.order)+d.order*diag(travel.^2));
-            state=struct('z',repmat(position,1,d.order),'P',P, ...
+            state=struct('z',repmat(position,1,d.order),'P',complex(P), ...
                 'fix',position,'fixRadius',radius,'latentSpeed',[-Inf;d.domain.speedMaximum], ...
                 'signedSpeed',0,'fresh',true, ...
-                'transportTravel',0,'transportYaw',zeros(d.order));
+                'transportTravel',0,'transportYaw',complex(zeros(d.order)));
         end
 
         function s=transport(s,R,shift,origin,travel,chord)
             % All moments have unit translation mass. The yaw error multiplies
-            % a known stack; its isotropic block shape uses the rank-two Gram.
+            % a known complex stack by one common scalar of bounded modulus.
             lever=s.z-origin;
             s.transportTravel=travel;
-            s.transportYaw=2*chord^2*(lever.'*lever);
+            lever=complex(lever(1,:),lever(2,:)).';
+            s.transportYaw=chord^2*(lever*lever');
             s.fixRadius=s.fixRadius+travel+chord*norm(s.fix-origin);
             s.z=R*s.z+shift;s.fix=R*s.fix+shift;
         end
@@ -68,7 +69,7 @@ classdef kklTargetObserver
                 s.z=s.z*F.'+s.fix*left.'+position*right.';
                 er=max(radius,s.fixRadius)+d.domain.accelerationNormBound*h^2/8;
                 s.P=factor*(F*P*F.')+er^2*W;
-                s.P=(s.P+s.P.')/2;
+                s.P=(s.P+s.P')/2;
                 s.latentSpeed=s.latentSpeed+h*d.domain.scalarAccelerationMaximum*[-1;1];
                 s.latentSpeed(2)=min(s.latentSpeed(2),d.domain.speedMaximum);
                 s.fresh=false;
@@ -86,7 +87,7 @@ classdef kklTargetObserver
             chiMax=d.domain.scalarAccelerationMaximum*sin(d.domain.sideslipMaximum)/d.domain.rearAxleDistance;
             I=eye(m);L=I(1:n,:)-[zeros(1,m);I(1:n-1,:)];
             rad=s.fixRadius;
-            support=@(Q) sqrt(max(0,sum((Q*s.P).*Q,2)));
+            support=@(Q) sqrt(max(0,real(sum((Q*s.P).*conj(Q),2))));
             % Support of a signed row in the joint moment ellipsoid.
             dO=support(I(1:n,:))+rad;
             jet=d.jet*D;
@@ -126,7 +127,7 @@ classdef kklTargetObserver
                         q0=I(2,:)-3*I(1,:);qo=I(2,:)-2*I(1,:);qz=2*(I(3,:)-I(2,:));
                         oc=mean(orr);zc=mean(zr);
                         diskCenter=l*((q0+1i*(oc*qo-zc*qz))*D);
-                        diskRadius=l*(hypot(support(q0),support(oc*qo-zc*qz))+hypot(2,oc)*rad ...
+                        diskRadius=l*(support(q0+1i*(oc*qo-zc*qz))+hypot(2,oc)*rad ...
                             +diff(orr)/2*(abs(qo*D)+support(qo)+rad) ...
                             +diff(zr)/2*(abs(qz*D)+support(qz)));
                         speeds=[abs(diskCenter)-diskRadius;abs(diskCenter)+diskRadius];

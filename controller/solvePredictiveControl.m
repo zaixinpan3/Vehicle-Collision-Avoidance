@@ -75,8 +75,7 @@ function [result,diagnostics,problem] = solvePredictiveControl(interface,request
             result=struct('accepted',false,'maximumViolation',violation,'trajectories',{traces}, ...
                 'stageDeficits',slacks,'pcbfDeficit',sum(slacks), ...
                 'commonMeterSeconds',Inf,'pairedMeterSeconds',Inf,'certificate',[]);
-            % Budgets integrate the held deficits. pcbfDeficit retains its
-            % original meaning as their unweighted sum.
+            % Each stage is the mean of the common density on its hold.
             labels=1:numel(hypotheses);
             spent=zeros(size(labels));
             commonCap=Inf;
@@ -97,15 +96,16 @@ function [result,diagnostics,problem] = solvePredictiveControl(interface,request
                 columns=cellfun(@(t)t.stageMeters,traces,'UniformOutput',false);
                 stages=[columns{:}];
                 h=cfg.controller.sampleTime;
-                result.commonMeterSeconds=h*sum(max(stages,[],2));
+                result.commonMeterSeconds=h*sum(slacks);
                 result.pairedMeterSeconds=max(spent+h*sum(stages,1));
                 result.accepted=valid && isfinite(result.commonMeterSeconds) && isfinite(result.pairedMeterSeconds) ...
                     && result.commonMeterSeconds<=commonCap && result.pairedMeterSeconds<=pairedCap;
                 if result.accepted
+                    tracesDensity=cellfun(@(t)t.density,traces,'UniformOutput',false);
                     result.certificate=struct('labelIds',labels,'spentMeterSeconds',spent,'stageMeters',stages, ...
                         'hypotheses',request.hypotheses,'configuration',cfg,'holdSeconds',h,'previousInput',request.input, ...
                         'inputs',request.inputs,'terminal',{cellfun(@(t)t.terminal,traces,'UniformOutput',false)}, ...
-                        'scope',"representedNumericalTrajectories");
+                        'density',cat(3,tracesDensity{:}),'scope',"representedNumericalTrajectories");
                 end
             end
         case "evaluateControlSequence"
@@ -127,6 +127,7 @@ function [result,diagnostics,problem] = solvePredictiveControl(interface,request
             model.labelBudgetRows=true(1,numel(hypotheses));
             [~,rollouts]=localCondensedOracle(controls(:),model,false);
             result=localCondensedOracle(controls(:),model,true,rollouts);
+            [result.densityStage,result.labelMeanSum]=localDensityRows(rollouts,model,result.stage);
         case {"step","prepareStep"}
             [result,diagnostics]=localCompactStep(request,cfg);
         otherwise
@@ -930,6 +931,13 @@ function [members,consistent]=localCompactPlanningMembers(members,cfg,count,prio
             radius=members(j).positionRadius;
             if ~isempty(obs.current),radius=min(radius,norm(physical(1:2)-obs.current)+obs.radius);end
             coverRoot=physical;coverRoot(8:9)=physicalHalfSize+radius;
+            if isfield(track,'kkl') && ~track.kkl.fresh && size(track.kkl.z,2)>=4 && initialMotion.speed(2)>0
+                design=onlineNrmmTrackingRuntime("prepareTarget",cfg);
+                limits=[initialMotion.speed,bounds(:,1),sin(bounds(:,2))/physical(7)];
+                initialMotion.moments=jordanMomentConsistency.predictionModel(track.kkl,design.bandwidth, ...
+                    limits,design.domain.yawRateMaximum,track.restCompatible);
+                initialMotion.physicalHalfSize=physicalHalfSize;
+            end
             [tail,cover,clock]=localTerminalForecast(coverRoot,bounds,initialMotion,count,cfg);
             members(j).terminalForecast=tail;
             cover.boxes(:,1)=members(j).target;cover.boxes(8:9,1)=members(j).rootHalfSize;
@@ -997,7 +1005,12 @@ function [members,compatible]=localAdvanceJointPrediction(previous,indices,fresh
         if ~isequal(m.parameters,fresh(j).parameters) || ~isequal(m.sensorBias,fresh(j).sensorBias)
             return
         end
-        if isempty(m.cover)
+        fixedTarget=localFixedTargetWithEgoTube(m);
+        if fixedTarget
+            % The label has survived this sensor block. Its declared target
+            % stays in the same inertial pose while its prior ego tube flows.
+            if ~localFixedTargetWithEgoTube(fresh(j)) || ~isequal(m.target,fresh(j).target),return;end
+        elseif isempty(m.cover)
             % A deterministic admission member stays a point under the
             % executed input. Check its entire sensor block before using it.
             if ~localPointAdmission(m) || ~isempty(fresh(j).observerMotion),return;end
@@ -1009,8 +1022,9 @@ function [members,compatible]=localAdvanceJointPrediction(previous,indices,fresh
             end
             members(j)=localCompactPlanningMembers(point,cfg,count);
             continue
+        elseif isempty(fresh(j).cover) || fresh(j).acquiredAt~=m.acquiredAt
+            return
         end
-        if isempty(fresh(j).cover) || fresh(j).acquiredAt~=m.acquiredAt,return;end
         % Propagate the old ego root and its *same* generator columns through
         % the command actually applied. Retain only the successor root.
         [~,x]=localCompactHeldFlow(kernel,m.ego,input,m.parameters,[]);
@@ -1020,6 +1034,12 @@ function [members,compatible]=localAdvanceJointPrediction(previous,indices,fresh
             for field=["position","poseDisk","velocity","speed","yaw"]
                 values=m.egoTube.(field);m.egoTube.(field)=values(end);
             end
+        end
+        if fixedTarget
+            m.egoError=sum(abs(m.egoTube.generator),2);
+            if isfield(m,'egoGenerator'),m.egoGenerator=m.egoTube.generator;end
+            members(j)=m;
+            continue
         end
         age=tail.age+h;
         [nextTail,cover,clock]=localTerminalForecast(tail.root,tail.bounds,tail.motion,count,cfg,age);
@@ -1105,6 +1125,13 @@ function point=localPointAdmission(member)
     point=~isempty(member.target) && isempty(member.observerMotion) && ...
         isfield(member,'egoError') && ~isempty(member.egoError) && all(member.egoError==0) && ...
         isempty(member.egoTube) && isequal(member.rootHalfSize,member.target(8:9));
+end
+
+function fixed=localFixedTargetWithEgoTube(member)
+    fixed=~isempty(member.egoTube) && ~isempty(member.target) && member.target(4)==0 && ...
+        (~isfield(member,'targetObserver') || isempty(member.targetObserver)) && ...
+        isempty(member.cover) && isempty(member.observerMotion) && isempty(member.observedFootprint) && ...
+        isempty(member.motionLimits) && isequal(member.rootHalfSize,member.target(8:9));
 end
 
 function range=localRangeBoxes(pose,centers)
@@ -1230,7 +1257,11 @@ function [result,info] = localCondensedSolve(request,cfg,hypotheses,conditioning
             spent=certificate.spentMeterSeconds(survivors)+h*certificate.stageMeters(1,survivors);
             budgetStart=certificate.startTime;
             if numel(survivors)<numel(certificate.labelIds)
-                conditionedCap=sum(max(certificate.stageMeters(2:end,survivors),[],2));
+                if isfield(certificate,'density')
+                    conditionedCap=sum(predictiveSafetyGeometry.commonDensity(certificate.density(2:end,:,survivors)));
+                else
+                    conditionedCap=sum(max(certificate.stageMeters(2:end,survivors),[],2));
+                end
             end
         end
     end
@@ -1238,17 +1269,8 @@ function [result,info] = localCondensedSolve(request,cfg,hypotheses,conditioning
     labelCaps=max(0,(inheritedLabelTotal-spent)/h);
     pairedRows=[];
     lossFloor=0;
-    if ~isempty(item.target)
-        roots=[hypotheses.ego];targets=[hypotheses.target];targets(8:9,:)=[hypotheses.rootHalfSize];
-        shape=[cfg.vehicle.length/2;cfg.vehicle.width/2;cfg.vehicle.rectangleOffset];
-        rootGap=Inf;
-        for j=1:numel(hypotheses)
-            if ~isempty(hypotheses(j).cover),targets(:,j)=hypotheses(j).cover.boxes(:,1);end
-            rootGap=min(rootGap,localCompactNodeGap(hypotheses(j),roots(:,j),targets(:,j),1,shape));
-        end
-        lossFloor=max(0,cfg.outputFeedback.clearanceMeters-rootGap);
-
-    end
+    shape=[cfg.vehicle.length/2;cfg.vehicle.width/2;cfg.vehicle.rectangleOffset];
+    % A pointwise root deficit alone gives no lower bound on the mean.
     verifiedMembers=hypotheses;jointTried=false;usedPriorJoint=false;precise=[];checkedInheritedWitness=false;
     inheritedContact=false;fieldPending=false;fieldTried=false;
     deferredGuide=[];
@@ -1481,7 +1503,7 @@ function [result,info] = localCondensedSolve(request,cfg,hypotheses,conditioning
                 % The accepted nonlinear plan already separates the footprints
                 % throughout the checked nodes and satisfies both inherited caps.
                 separatedAfterSolve=~preparing && attempts>0 && ~isempty(best) && ...
-                    all(bestSlacks<cfg.outputFeedback.clearanceMeters);
+                    all(cellfun(@(trace)all(trace.density(:,4)<cfg.outputFeedback.clearanceMeters),traces));
                 timeForImprovement=~separatedAfterSolve && (isempty(best) || toc(timer)+ipoptSeconds/max(1,attempts)<deadline);
                 if (bestLoss>lossFloor+slackRoundoff && timeForImprovement) || (preparing && seekZero)
                     % A restoration merit can stall where the primary PCBF
@@ -1708,7 +1730,9 @@ function [result,info] = localCondensedSolve(request,cfg,hypotheses,conditioning
         stageMeters=cellfun(@(trace)trace.stageMeters,traces,'UniformOutput',false);
         stageMeters=[stageMeters{:}];
         labelTotal=max(spent+h*sum(stageMeters,1));
-        state.deficitCertificate=struct('startTime',budgetStart,'labelIds',labelIds, ...
+        densities=cellfun(@(trace)trace.density,traces,'UniformOutput',false);
+        state.deficitCertificate=struct('density',cat(3,densities{:}),'startTime',budgetStart, ...
+            'densityEpoch',request.block.time,'holdSeconds',h,'labelIds',labelIds, ...
             'spentMeterSeconds',spent,'stageMeters',stageMeters);
     end
     state.successorOutsideRange=false(size(verifiedMembers));
@@ -1723,7 +1747,7 @@ function [result,info] = localCondensedSolve(request,cfg,hypotheses,conditioning
     end
     % Keep one sufficient prediction state, with no raw measurement history.
     % The observer remains in its own current gauge, including after a recheck.
-    if all(arrayfun(@(m)~isempty(m.cover) || localPointAdmission(m),verifiedMembers))
+    if all(arrayfun(@(m)~isempty(m.cover) || localPointAdmission(m) || localFixedTargetWithEgoTube(m),verifiedMembers))
         state.jointPrediction=verifiedMembers;
     end
     info=struct('solver',"casadiIpoptCompactPcbf",'ipoptStatus',solverStatus,'ipoptSeconds',ipoptSeconds,'nlpStatus',"feasible", ...
@@ -1762,7 +1786,7 @@ function [result,info] = localCondensedSolve(request,cfg,hypotheses,conditioning
         'performanceAcceptedSteps',preferenceSteps, ...
         'searchRestartedAtRest',false, ...
         'deferredTrialAccepted',false,'deferredTrialStored',false, ...
-        'safetyObjective',"sumOfHorizonSafetySlacks",'nonlinearOracleEvaluations',calls, ...
+        'safetyObjective',"integralOfCommonDeficitDensity",'nonlinearOracleEvaluations',calls, ...
         'oraclePropagationReuses',reuseCount,'nonlinearDerivativeEvaluations',gradientCalls,'callBudgetSeconds',budget, ...
         'startupBuildSeconds',startupBuildSeconds,'budgetPhase',budgetPhase, ...
         'budgetScope',"completeWarmControllerCall",'budgetStopped',budgetStopped,'budgetStopPhase',budgetStopPhase);
@@ -1847,7 +1871,8 @@ function [result,info] = localCondensedSolve(request,cfg,hypotheses,conditioning
         clock=tic;
         [valid,checked,maximum,~,slacks]=localCompactValidate(inputs,hypotheses,previous,kernel,cfg,true,flows,clockCheck,min(bestLoss,priorCap+slackRoundoff),coastProof,labelBudget);
         replaySeconds=toc(clock);validationSeconds=validationSeconds+replaySeconds;
-        selected=false;peak=max(slacks);
+        selected=false;peak=Inf;
+        if valid,peak=max(cellfun(@(trace)max(trace.density(:,4)),checked));end
         loss=sum(slacks);
         if ~valid || loss>bestLoss || loss>priorCap+slackRoundoff,return;end
         if ~isempty(best) && loss==bestLoss
@@ -2179,8 +2204,12 @@ function [result,info] = localCondensedSolve(request,cfg,hypotheses,conditioning
 
     function output=ipoptValues(args)
         e=evaluate(knotOrigin+(full(args{1})-scaledOrigin).*controlScale,false);
-        output=[e.stage;e.forward;e.terminal];
-        if ~isempty(pairedRows),output=[output;e.labelLoss(pairedRows)];end
+        stage=e.stage;label=[];
+        if ~seekZero
+            [stage,label]=localDensityRows(rollouts,model,stage);
+        end
+        output=[stage;e.forward;e.terminal];
+        if ~isempty(pairedRows),output=[output;label(pairedRows)];end
         if seekZero
             residual=max(output,0);
             output=localFeasibilityMerit(residual,meritTransition,tolerance);
@@ -2202,6 +2231,27 @@ function [result,info] = localCondensedSolve(request,cfg,hypotheses,conditioning
         e=evaluate(u,true);
         gradients=[e.stageGradient,e.forwardGradient,e.terminalGradient];
         if ~isempty(pairedRows),gradients=[gradients,e.labelLossGradient(:,pairedRows)];end
+        if ~seekZero && any(e.stage>0)
+            % The swept normal and active polynomial can switch. Differentiate
+            % the same integrated values as the positive-budget callback.
+            active=find(e.stage>0);
+            columns=[active(:).',size(gradients,2)-numel(pairedRows)+(1:numel(pairedRows))];
+            gradients(:,columns)=0;
+            activeKnots=find(any(model.controlMap(1:2*active(end),:),1));
+            for knot=activeKnots
+                checkClock();step=eps^(1/3)*max(1,abs(u(knot)));
+                offsets=[-min(step,max(0,u(knot)-lower(knot))),min(step,max(0,upper(knot)-u(knot)))];
+                if diff(offsets)==0,continue;end
+                sideValues=zeros(numel(columns),2);
+                for side=1:2
+                    trial=u;trial(knot)=trial(knot)+offsets(side);
+                    [trialValue,trialFlow]=localCondensedOracle(trial,model,false,[],@checkClock,false);
+                    [stage,label]=localDensityRows(trialFlow,model,trialValue.stage);
+                    sideValues(:,side)=[stage(active);label(pairedRows)];
+                end
+                gradients(knot,columns)=diff(sideValues,1,2).'/diff(offsets);
+            end
+        end
         if seekZero
             [~,weights]=localFeasibilityMerit(residual,meritTransition,tolerance);
             gradients=gradients*weights;
@@ -2244,7 +2294,7 @@ function [result,info] = localCondensedSolve(request,cfg,hypotheses,conditioning
             end
         end
         loss=sum(max(0,cache.stage));
-        if loss>bestLoss+tolerance || loss>priorCap+slackRoundoff || ...
+        if (min(bestLoss,priorCap)==0 && loss>tolerance) || ...
                 max([cache.forward;cache.terminal;a*u-b;lower-u;u-upper])>tolerance
             return
         end
@@ -3191,6 +3241,56 @@ function [stages,side,detail]=localSweptStages(item,x,boxes,nodes,gap,shape,cfg,
     end
 end
 
+function [stage,label]=localDensityRows(rollouts,model,peak)
+    % Keep signed interior slack for the feasibility search. Positive rows
+    % use the mean of the pointwise common deficit on the original hold.
+    N=numel(peak);count=numel(model.hypotheses);rows=zeros(N,4,count);
+    label=zeros(count,1);stage=peak;
+    if ~any(peak>0),return;end
+    cfg=model.cfg;shape=[cfg.vehicle.length/2;cfg.vehicle.width/2;cfg.vehicle.rectangleOffset];
+    for index=1:count
+        trace=rollouts.trajectories{index};local=trace.oracle.localStage(1:N);
+        if ~any(local>0),continue;end
+        member=model.hypotheses(index);member.egoTube=trace.egoTube;
+        boxes=trace.oracle.boxes(:,1:N+1);
+        cap=localSweptStages(member,trace.collisionStates,boxes,1:N+1,trace.separation, ...
+            shape,cfg,trace.oracle.allInputs(:,1:N),local<=0);
+        rows(:,:,index)=localHoldDensity(member,trace.collisionStates,boxes,shape,cfg,max(0,cap));
+        label(index)=sum(predictiveSafetyGeometry.commonDensity(rows(:,:,index)));
+    end
+    meanDensity=predictiveSafetyGeometry.commonDensity(rows);
+    stage(peak>0)=meanDensity(peak>0);
+end
+
+function density=localHoldDensity(item,x,boxes,shape,cfg,peak)
+    % Each retained polynomial shares a single physical normal at both
+    % endpoints. Keep the pointwise cap from the independent swept proof.
+    peak=peak(:);density=[peak,zeros(numel(peak),2),peak];
+    use=find(peak>0).';
+    if isempty(use),return;end
+    boxes=localEgoPaddedBoxes(boxes,1:size(x,2),item.egoTube);
+    [~,left,right]=predictiveSafetyGeometry.sweptRectangleBatch(x,boxes,shape,use);
+    n=left(1:2,:)+right(1:2,:);lengths=vecnorm(n);
+    valid=isfinite(lengths) & lengths>0;
+    use=use(valid);n=n(:,valid)./lengths(valid);
+    if isempty(use),return;end
+    support=zeros(2,numel(use));
+    for side=1:2
+        k=use+side-1;e=predictiveSafetyGeometry.direction(x(3,k));
+        t=predictiveSafetyGeometry.direction(boxes(3,k));
+        ep=[-e(2,:);e(1,:)];tp=[-t(2,:);t(1,:)];
+        centers=x(1:2,k)+e*shape(3)+ep*shape(4)-boxes(1:2,k)-t.*boxes(10,k)-tp.*boxes(11,k);
+        support(side,:)=sum(n.*centers,1)-abs(sum(n.*e,1))*shape(1)-abs(sum(n.*ep,1))*shape(2) ...
+            -abs(sum(n.*t,1)).*boxes(8,k)-abs(sum(n.*tp,1)).*boxes(9,k);
+    end
+    % Even a straight accelerating path has a nonzero time-chord defect.
+    bend=4*localChordPad(x(:,use),(use-1)*cfg.controller.sampleTime,item.sweepBounds);
+    first=cfg.outputFeedback.clearanceMeters-support(1,:);
+    guard=256*eps*(1+vecnorm(x(1:2,use))+vecnorm(boxes(1:2,use))+abs(bend)+sum(abs(support),1));
+    poly=[first+guard;support(1,:)-support(2,:)+bend;-bend].';
+    valid=all(isfinite(poly),2);density(use(valid),1:3)=poly(valid,:);
+end
+
 function gradient=localSweepGradient(data,j,states,SE,member,start)
     k=data(1,j);ds=states(:,k);extra=zeros(3,1);
     if data(8,j)
@@ -3627,7 +3727,13 @@ function [cache,reusedHolds]=localCompactShiftedCache(prior,hypotheses,condition
                 cfg.outputFeedback.clearanceMeters==prior.configuration.outputFeedback.clearanceMeters && ...
                 isfield(prior,'deficitCertificate') && ~isempty(prior.deficitCertificate)
             cache.trajectories{s}.priorWidths=old.stationaryWidths(:,2:prefix+2);
-            cache.trajectories{s}.priorSlack=prior.deficitCertificate.stageMeters(2:prefix+1,original).';
+            cert=prior.deficitCertificate;
+            if isfield(cert,'density')
+                cache.trajectories{s}.priorDensity=cert.density(2:prefix+1,:,original);
+                cache.trajectories{s}.priorSlack=cache.trajectories{s}.priorDensity(:,4).';
+            else
+                cache.trajectories{s}.priorSlack=cert.stageMeters(2:prefix+1,original).';
+            end
         end
     end
 end
@@ -3672,10 +3778,16 @@ function [valid,traces,violation,nodeStates,slacks] = localCompactValidate(contr
             [item,matrices]=localEgoForecast(item,collisionStates,inputs,kernel,matrices);
         end
         times=(0:size(inputs,2))*h;q=[];remaining=[];stageMeters=zeros(size(slacks));
-        inheritedSlackHolds=0;
+        inheritedSlackHolds=0;eligible=[];density=zeros(numel(slacks),4);
         if ~isempty(item.target)
             if reuse && isfield(flow,'separation')
                 q=flow.targets;separation=flow.separation;stageLoss=flow.stageLoss;
+                boxes=flow.oracle.boxes(:,1:numel(times));
+                if any(stageLoss>0)
+                    shape=[cfg.vehicle.length/2;cfg.vehicle.width/2;cfg.vehicle.rectangleOffset];
+                    stageLoss=localSweptStages(item,collisionStates,boxes,1:numel(times),separation, ...
+                        shape,cfg,inputs,stageLoss<=0);
+                end
                 if ~isempty(item.cover),remaining=flow.remaining;end
             else
                 if item.target(4)>0,q=predictiveSafetyGeometry.predictTarget(item.target,times);
@@ -3707,15 +3819,6 @@ function [valid,traces,violation,nodeStates,slacks] = localCompactValidate(contr
                 else
                     [separation,boxes,remaining]=localCompactOccupied(item,collisionStates,times,shape,cfg,[],cfg.outputFeedback.clearanceMeters);
                 end
-                if nargin>=9 && ~isempty(admissibleLoss) && isfinite(admissibleLoss)
-                    margin=cfg.outputFeedback.clearanceMeters;
-                    endpointLoss=margin-min(separation(1:end-1),separation(2:end)).';
-                    if ~isempty(slackBound),endpointLoss=min(endpointLoss,slackBound.');end
-                    endpointLoss=max(slacks,endpointLoss);
-                    if any(endpointLoss>=margin & endpointLoss>0) && sum(endpointLoss)>admissibleLoss
-                        valid=false;slacks=endpointLoss;return
-                    end
-                end
                 if isempty(slackBound)
                     stageLoss=localSweptStages(item,collisionStates,boxes,1:numel(times),separation,shape,cfg,inputs);
                 else
@@ -3726,16 +3829,23 @@ function [valid,traces,violation,nodeStates,slacks] = localCompactValidate(contr
             if any(isnan(separation) | separation==-Inf) || any(isnan(stageLoss) | stageLoss==Inf)
                 valid=false;violation=Inf;return
             end
-            stageMeters=max(0,stageLoss.');
-            slacks=max(slacks,stageMeters);
+            shape=[cfg.vehicle.length/2;cfg.vehicle.width/2;cfg.vehicle.rectangleOffset];
+            density=localHoldDensity(item,collisionStates,boxes,shape,cfg,max(0,stageLoss));
+            if ~isempty(eligible) && isfield(flow,'priorDensity')
+                old=flow.priorDensity(eligible,:);
+                density(eligible,:)=old;
+            end
+            stageMeters=predictiveSafetyGeometry.commonDensity(density);
         end
         if nargin>=11 && labelBudget.spent(s)+h*sum(stageMeters)>labelBudget.limit
             valid=false;return
         end
         parameters=[];if ~isempty(item.target),parameters=item.target(5:6);end
         traces{s}=struct('ego',[item.ego,states],'inputs',inputs,'denseEgo',dense,'collisionEgo',collisionStates,'collisionTimes',times, ...
-            'egoTube',item.egoTube,'stateJacobians',matrices,'targets',q,'inheritedSlackHolds',inheritedSlackHolds,'stageMeters',stageMeters,'remainingParameterCells',remaining,'targetMotionParameters',parameters,'validationSubsteps',kernel.validationSubsteps);
+            'egoTube',item.egoTube,'stateJacobians',matrices,'targets',q,'inheritedSlackHolds',inheritedSlackHolds,'density',density,'stageMeters',stageMeters,'remainingParameterCells',remaining,'targetMotionParameters',parameters,'validationSubsteps',kernel.validationSubsteps);
     end
+    densities=cellfun(@(trace)trace.density,traces,'UniformOutput',false);
+    slacks=predictiveSafetyGeometry.commonDensity(cat(3,densities{:}));
     valid=isfinite(violation) && violation<=cfg.outputFeedback.nlpTolerance;
     % Admission callers need no terminal rollout after the driving prefix
     % already fails a hard constraint or exceeds the remaining PCBF budget.

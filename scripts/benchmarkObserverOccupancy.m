@@ -2,6 +2,9 @@ function result=benchmarkObserverOccupancy()
 %benchmarkObserverOccupancy Compare revisions on identical target-position samples.
 % Use the same script in each revision. The ego frame is fixed and known.
 % Each forecast is a fresh one-second box, before any controller horizon shift or intervention.
+% Areas are normalized by the physical rectangle area. The marginal column
+% queries the same estimate before intersecting with the direct moment disk.
+% The synthetic detector supplies body heading below 1 m/s.
     rootDirectory=fileparts(fileparts(mfilename('fullpath')));
     addpath(fullfile(rootDirectory,'estimator'),fullfile(rootDirectory,'controller'),fullfile(rootDirectory,'config'));
     cfg=collisionAvoidanceControllerConfig();
@@ -18,6 +21,7 @@ function result=benchmarkObserverOccupancy()
     for scenario=1:size(cases,1)
         initial=[20;4;.7;cases(scenario,:).';1.6;2.4;.95;0;0];
         track=[];values=NaN(numel(time),3);boxes=NaN(numel(time),5);
+        marginalAreaRatio=NaN(numel(time),1);
         for k=1:numel(time)
             now=predictiveSafetyGeometry.predictTarget(initial,time(k));
             position=now(1:2)+[real(noise(k));imag(noise(k))];
@@ -34,10 +38,24 @@ function result=benchmarkObserverOccupancy()
                     observation.clock=track.clock(:,1:track.clockSize);
                     if track.restCompatible,observation.clock(:,end+1)=[0;0];end
                 end
+                if isfield(track,'kkl') && ~track.kkl.fresh && size(track.kkl.z,2)>=4 && observation.speed(2)>0
+                    motionLimits=[observation.speed,limits(:,1),sin(limits(:,2))/root(7)];
+                    observation.moments=jordanMomentConsistency.predictionModel(track.kkl,design.bandwidth, ...
+                        motionLimits,design.domain.yawRateMaximum,track.restCompatible);
+                    observation.physicalHalfSize=root(8:9);
+                end
                 root(8:9)=root(8:9)+norm(diff(track.positionBounds,1,2))/2;
                 box=predictiveSafetyGeometry.targetMotionEnvelope(root,limits,1,[],design.domain,observation);
                 values(k,3)=toc(timer);
                 values(k,1)=prod(box(8:9))/prod(initial(8:9));
+                % Reuse the same observer state and physical priors for the
+                % marginal comparison. Exclude this second query from timing.
+                marginalAreaRatio(k)=values(k,1);
+                if isfield(observation,'moments')
+                    marginal=rmfield(observation,'moments');
+                    prior=predictiveSafetyGeometry.targetMotionEnvelope(root,limits,1,[],design.domain,marginal);
+                    marginalAreaRatio(k)=prod(prior(8:9))/prod(initial(8:9));
+                end
                 truth=predictiveSafetyGeometry.predictTarget(initial,time(k)+1);
                 rotor=@(a) [cos(a),-sin(a);sin(a),cos(a)];
                 boxCenter=box(1:2)+rotor(box(3))*box(10:11);
@@ -50,9 +68,9 @@ function result=benchmarkObserverOccupancy()
             end
         end
         records{scenario}=table(repmat(scenario,numel(time),1),time,values(:,1),values(:,2),values(:,3), ...
-            boxes(:,1),boxes(:,2),boxes(:,3),boxes(:,4),boxes(:,5), ...
+            boxes(:,1),boxes(:,2),boxes(:,3),boxes(:,4),boxes(:,5),marginalAreaRatio, ...
             'VariableNames',{'scenario','ageSeconds','areaRatio','maximumCornerExcessMeters','stepSeconds', ...
-            'centerX','centerY','heading','halfLength','halfWidth'});
+            'centerX','centerY','heading','halfLength','halfWidth','marginalAreaRatio'});
     end
     result=vertcat(records{:});
 end

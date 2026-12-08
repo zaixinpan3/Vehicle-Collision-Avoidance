@@ -395,21 +395,33 @@ consistency set.
 
 Let $e=\hat Z-T$, $A_J=\lambda(N-I)$ with ones on the first subdiagonal of $N$, $b_J=\lambda e_1$, $\delta v=\hat v-v$, $\delta r=r_m-r$. Then
 $$
- \dot e=(A_J\otimes I-I\otimes rJ)e+(b_J\otimes I)e_\rho-
- (\mathbf1\otimes I)\delta v-\delta r(I\otimes J)\hat Z .
+ \dot e=(A_J-irI)e+b_J e_\rho-\mathbf1\delta v-i\delta r\hat Z .
 $$
-Nominal propagation is the tensor product of a common rotation and $e^{-\lambda h}\sum_{j=0}^{m-1}(\lambda hN)^j/j!$. In the maximum of the four channel Euclidean norms the induced factor is
+Nominal propagation is the product of a common unit complex phase and $e^{-\lambda h}\sum_{j=0}^{m-1}(\lambda hN)^j/j!$. In the maximum of the four channel Euclidean norms the induced factor is
 $M_4(h)=e^{-\lambda h}\sum_{j=0}^3(\lambda h)^j/j!$.
 The last row attains this bound for equal initial channel errors.
 At $\lambda=6$ s$^{-1}$ and $h=0.5$ s, $M_4=0.6472$, and
-the single-pole factor is $0.0498$. In fixed axes with constant radar and velocity errors, $e_j^{\rm ss}=e_\rho-j\delta v/\lambda$, so its second channel difference vanishes. With rotating axes the common skew transport remains in the error equation. The controller conditions on one persistent sensor bias per physical hypothesis. With $G_{ij}=\hat Z_i^\top\hat Z_j$, positive Young rates of sum $\mu<2\lambda$, propagate
+the single-pole factor is $0.0498$. In fixed axes with constant radar and velocity errors, $e_j^{\rm ss}=e_\rho-j\delta v/\lambda$, so its second channel difference vanishes. With rotating axes the common skew transport remains in the error equation. The controller conditions on one persistent sensor bias per physical hypothesis. For positive Young rates with sum $\mu<2\lambda$, use the Hermitian shape $P=P^*\succeq0$ and $e\in P^{1/2}\mathbb B_{\mathbb C^m}$. Propagate
 $$
- \dot P=A_JP+PA_J^\top+\mu P+
- \epsilon_\rho^2 b_J b_J^\top/\mu_\rho+
- u_v^2\mathbf1\mathbf1^\top/\mu_v+
- 2\epsilon_r^2 G/\mu_r .
+\begin{aligned}
+ \dot P={}&A_JP+PA_J^*+\mu P+\epsilon_\rho^2 b_Jb_J^*/\mu_\rho\\
+ &+u_v^2\mathbf1\mathbf1^*/\mu_v+\epsilon_r^2\hat Z\hat Z^*/\mu_r .
+\end{aligned}
 $$
-The shape $P\otimes I$ bounds the joint error. To see this, apply $2xy\le\mu_i x^2+y^2/\mu_i$ to each common input in the derivative of $e^\top(P^{-1}\otimes I)e$ on the unit boundary. The skew rotation cancels. For the yaw input, Cauchy--Schwarz on the two coordinate components gives $|\sum p_j^\top J\hat Z_j|^2\le 2p^\top(G\otimes I)p$. For a singular shape use its closed ellipsoid obtained by a positive-definite limit. Thus $u(q)=\sqrt{q^\top Pq}$ bounds every vector combination $\sum q_j e_j$. At admission initialize all estimates at the radar fix. The travel part of row $j$ has radius $r_j=V_+j/\lambda+A_+j(j+1)/(2\lambda^2)$ by the first two gamma moments. A valid initial shape is $2(\epsilon_\rho^2\mathbf1\mathbf1^\top+m\operatorname{diag}(r_j^2))$.
+For $P\succ0$ put $y=P^{-1}e$. On $e^*y=1$, each common input
+$v_k d_k$ contributes at most $\mu_k+|d_k|^2|y^*v_k|^2/\mu_k$
+to the energy derivative. These terms are covered by $y^*\dot P y$,
+and $2\Re(-ir e^*y)=0$. Positive-definite initial limits give the
+closed ellipsoid for singular shapes. For the same nominal history,
+initial shape and rates, the real-channel comparison injects
+$2\Re(\hat Z\hat Z^*)$ in the yaw term. Subtracting the new yaw shape
+leaves $\bar{\hat Z}\hat Z^\top\succeq0$. Variation of constants
+propagates that difference by congruence, hence $P_{\rm Herm}\preceq
+P_{\rm real}$. Equality is possible. In the sampled frame update the
+rotation error is one complex multiplier on the vector of moment arms,
+with modulus bounded by the yaw chord. Its outer shape is the squared
+chord times the Hermitian outer product of these arms.
+At admission initialize all estimates at the radar fix. The travel part of row $j$ has radius $r_j=V_+j/\lambda+A_+j(j+1)/(2\lambda^2)$ by the first two gamma moments. A valid initial shape is $2(\epsilon_\rho^2\mathbf1\mathbf1^\top+m\operatorname{diag}(r_j^2))$.
 
 For a held radar input $\rho_m(t_k)$ in body coordinates, with age at most $h_s$, the
 kinematics $\dot\rho=w-v-rJ\rho$ give the intersample residual bound
@@ -427,7 +439,7 @@ return requires a propagated endpoint enclosure.
 To transfer an enclosure to floating point, suppose validated step
 bounds, accumulated from admission, give
 $\|\hat Z-\widetilde Z\|_2\le d_Z$ and
-$P\preceq\widetilde P+d_P I$ for a symmetric computed shape.
+$P\preceq\widetilde P+d_P I$ for a Hermitian computed shape.
 For any $\xi>0$ a sufficient shape about $\widetilde Z$ is
 $$
  (1+\xi)(\widetilde P+d_P I)+(1+\xi^{-1})d_Z^2 I .
@@ -445,15 +457,11 @@ $$
  q_K(x)^\top&=(0,\ 3x-1,\ 1-6x^2,\ -3x(1-2x))
 \end{aligned}
 $$
-give $N=q_N^\top T$ and $K=q_K^\top T$. For real $q,p,o$, the image of the
-joint error ellipsoid under $e\mapsto q^\top e-io p^\top e$ is a closed
-disk, including for singular $P$. Indeed, with
-$L=q^\top\otimes I-o p^\top\otimes J$, $J^\top=-J$ and $P=P^\top$ give
-$$
- L(P\otimes I)L^\top=(q^\top Pq+o^2p^\top Pp)I .
-$$
-The two cross terms cancel. Mapping the unit ball through
-$L(P^{1/2}\otimes I)$ proves that the full disk is attained.
+give $N=q_N^\top T$ and $K=q_K^\top T$. For the complex row $c^\top=q^\top-io p^\top$, the image of the error
+ellipsoid is the disk of squared radius $c^\top P\bar c$, since the row
+$c^\top P^{1/2}$ maps the complex unit ball onto the disk of radius
+$\|c^\top P^{1/2}\|_2$, including at zero support.
+Expansion gives $q^\top Pq+o^2p^\top Pp-2o\Im(q^\top Pp)$.
 
 Put $\hat N=q_N^\top\hat Z$, $\hat K=q_K^\top\hat Z$. For each candidate
 $(x,o)$ the ellipsoid intersects the complex hyperplane $N(x)=ioK(x)$
@@ -462,7 +470,7 @@ $$
 \begin{aligned}
  Q(x,o)&=\mathsf A(x)o^2+\mathsf B(x)o+\mathsf C(x)\le0,\\
  \mathsf A&=|\hat K|^2-q_K^\top Pq_K,\\
- \mathsf B&=-2\Im(\hat N\overline{\hat K}),\\
+ \mathsf B&=-2\Im(\hat N\overline{\hat K}-q_N^\top Pq_K),\\
  \mathsf C&=|\hat N|^2-q_N^\top Pq_N .
 \end{aligned}
 $$
@@ -536,9 +544,36 @@ Every compatible point satisfies $|c_0^\top T|\le d_c$ and consumes at
 least $[|r_0|-d_c]_+^2/s_0$ of the squared unit radius. This proves the
 cell bound when $\eta_0\ge0$. With unresolved numerical support use the
 unconditioned disk and $d_q$. Unbounded cells retain their physical and
-radar bounds. The sampled predictor takes marginal disks on each cell, encloses their
-union and intersects independent radar constraints. This preserves
-coverage and can discard some of the joint position--velocity information.
+radar bounds. A second conditioning step uses the complete signed moving history.
+For $z\sim\mathrm{Gamma}(j,1)$ set $s_z=z-bz^2/2$ and
+$$
+ a_j=-\mathbb E_j\!\int_0^{s_z} e^{-iox}dx,\qquad
+ H=[\mathbf1,a],\quad T=H\theta,\quad \theta=(\rho,W)^\top.
+$$
+This follows by scaling the backward arc by $|W|$. The cubic and
+quadratic tests keep their algebraic form. For a surviving pair with
+$P\succ0$ and $H$ of column rank two, set $M=H^*P^{-1}H$ and
+$\theta_0=M^{-1}H^*P^{-1}\hat Z$. Orthogonality of the whitened
+residual gives the exact fixed-pair section
+$$
+\begin{aligned}
+ r^2&=\|P^{-1/2}(\hat Z-H\theta_0)\|^2,\\
+ (\theta-\theta_0)^*M(\theta-\theta_0)&\le1-r^2 .
+\end{aligned}
+$$
+A negative right side excludes the pair. The physical speed, sideslip
+and other priors still apply. Since $c^\top H=0$, every physical
+section passes the first test. For a whole parameter cell, let
+$|a-a_0|\le d_a$ componentwise, including quadrature error.
+With $CC^*=P$, replace the whitened unit radius by
+$1+W_+\|\,|C^{-1}|d_a\|_2$ for $|W|\le W_+$. Whitened QR then
+gives an outer section using $H_0=[\mathbf1,a_0]$. The cell variation
+of the chord is at most
+$z^2\delta_b/2+s_{z,0}^2\delta_o/2$ before Gamma averaging.
+For numerical integration, linear interpolation on each bin of width
+$k$ costs at most $k^2\sup(|b|+|o|(1-bz)^2)/8$ times its Gamma mass;
+the remaining tail is bounded by the integral of $z+|b|z^2/2$.
+For a singular or unresolved solve keep the algebraic enclosure.
 The implementation uses the unconditioned bound when a numerical support is poorly resolved. A more precise current radar fix may
 also supply a nominal representative through the first two moment rows.
 Propagate each velocity disk with its associated parameter cell through
@@ -553,7 +588,7 @@ every compatible body heading.
 Let $z$ denote a joint physical state and $\Phi_h^u(z)$ its flow under a common admissible input. It carries the same persistent parameters through the encounter. At time $s$, let $C_s$ contain the states consistent with the current output and observer bounds. With $H$ the bias-inclusive sensor map above, the joint restriction on the extended state is
 $$
  C_s=\left\{z:\ (g_{E,z},\nu_{E,z})\in E_s,\quad y(s)-H(z,u^-)\in\mathcal N,\quad
- \hat Z(s)-T(\xi_z)\in\mathcal E(P(s)\otimes I)\right\}. \tag{3}
+ \hat Z(s)-T(\xi_z)\in P(s)^{1/2}\mathbb B_{\mathbb C^m}\right\}. \tag{3}
 $$
 Here $u^-$ denotes the applied input that generated the observation. The target component of $z$ retains its branch and the signed clock and incoming course where applicable. In a sampled update, impose raw measurements at their observation times, and use propagated bounds or a validated intersample enclosure between returns. Every moving member of this set satisfies the quadratic moment constraint. Its interval projections enclose the physical parameters used for clearance. Successive forecasts inherit nesting from the propagated joint prior.
 
@@ -655,8 +690,17 @@ a bound about one nominal target center $\hat p_T(h)$ is
 $R_C(h)=\sup_B(|m_B(h)-\hat p_T(h)|+r_B(h))$.
 This includes initial position uncertainty. Additional physical or
 radar-derived bounds may be intersected at the same horizon. The
-current executable forms forecasts from marginal motion enclosures and
-physical constraints.
+sampled controller queries the two conditional images with the row
+$(1,D_h)$ before each control solve. For the full model the fixed-pair
+disk has center $(1,D_h)\theta_0$ and squared radius
+$(1-r^2)(1,D_h)M^{-1}(1,D_h)^*$. Over a cell, using $D_0$ adds
+$d_D W_+$ to its radius. The controller bounds each disk about the
+common nominal center, takes the tighter valid radius on each cell,
+then the supremum over cells and compatible stopped states. It
+intersects the resulting footprint bounds with the separate physical
+forecast in the same axes. On an unbounded tail with $|b|\ge b_0>0$, the travel prior can
+use $V\le |A|_{\max}/(\lambda b_0)$. An entirely unresolved chart
+retains the full travel prior.
 
 The marginal clearance calculation starts from a relative-position disk
 of radius $r_\rho$ and enclosures for $(V,A,\kappa,\gamma)$ obtained from
@@ -707,13 +751,37 @@ $$
 $$
 The chord between the corresponding nominal endpoints belongs to $P_j$. The norm of its endpoint-interpolation error is at most $\max\{a_a,a_b\}$. Since a footprint difference is the convex hull of its vertex differences, the entire true difference lies in $P_j\oplus\varepsilon_j\mathbb B_2$ at every instant in $I_j$.
 
-Each endpoint polygon has at most eight vertices, hence $P_j$ has at most sixteen. Write its actual edge half-spaces as $n_e^\top x\le c_e$ with unit outward normals. In direction $-n_e$ the inflated polygon's lower support is $-c_e-\varepsilon_j$. Thus
+Each endpoint difference polygon has at most eight vertices, so the
+hull has at most sixteen. Put $s(P)=\operatorname{sd}_P(0)$, positive
+outside. The common-normal distance dual gives
 $$
- s(P)=\max_e(-c_e),\qquad
- g(\Phi_h^u(z))\ge s(P_j)-\varepsilon_j\quad
- (z\in\Theta_t,\ h\in I_j). \tag{6a}
+ s(P)=\max_{\|n\|=1}\min_{x\in P} n^\top x,\qquad
+ g(\Phi_h^u(z))\ge s(P_j)-\varepsilon_j .\tag{6a}
 $$
-On and inside $P$, $s(P)$ is the signed distance of the origin to its boundary. Outside, a nearest vertex can yield a larger Euclidean distance than the best edge projection. Consequently (6a) is a sufficient certificate. The supporting edge may change from one interval to the next. If compatible motions pass on opposite sides, their common convex enclosure can contain the origin even when each motion is safe. For a rectangle centered at the reference point, all four corner radii coincide. Under the above vertex bounds the maximum at a given endpoint then costs no extra margin across corners; taking the larger of the two endpoint allowances can still cost margin.
+for every compatible trajectory throughout the interval. Outside, the
+normal from the origin to the closest point realizes the maximum, even
+when that point is a vertex. Inside, the nearest supporting face gives
+the negative boundary distance. Thus projecting the origin onto each
+closed edge segment and testing containment evaluates the same signed dual.
+
+For a fixed unit normal $n$, let $L_a,L_b$ lower-bound its endpoint
+projections including footprint error. The interpolation remainder gives
+$$
+ L(h;n)=(1-\theta)L_a+\theta L_b
+             -\tfrac12 M_j(h-a)(b-h),\quad \theta=(h-a)/h_j .
+$$
+Then $g(h)\ge L(h;n)$. With the exact hull witness and the original
+endpoint allowances, $L(h;n)\ge s(P_j)-\varepsilon_j$. Other valid
+certificates may supply a smaller constant deficit cap $C_j$. Use
+$\xi_j(h)=\min\{C_j,[d_*-L(h;n)]_+\}$. A straight accelerating
+trajectory still needs its temporal interpolation remainder. For each
+persistent label retain the coefficients and cap in the original hold
+clock. The common density is their pointwise maximum. Split at real
+crossings between quadratics, zero and caps. On each piece the integral
+of the active polynomial $p$ is its width times its midpoint value
+plus $p''$ times the cube of the width divided by 24. Restriction to
+a suffix clips this same clock. Zero-duration endpoints contribute
+zero area. If compatible motions pass on opposite sides, their common convex enclosure can contain the origin even when each motion is safe. For a rectangle centered at the reference point, all four corner radii coincide. Under the above vertex bounds the maximum at a given endpoint then costs no extra margin across corners; taking the larger of the two endpoint allowances can still cost margin.
 
 After handoff the steering and longitudinal commands are both zero. Write $\Phi_h^0$ for the resulting joint flow and let $\mathcal A_f$ contain the states that admit this handoff and a unique admissible zero-input trajectory for all future times. The terminal model is assumed to cover the subsequent physical motion. Fix $d_*>0$. With $g(z)$ denoting (5) at the relative pose of $z$, define
 $$
@@ -790,10 +858,17 @@ This gives recursive feasibility for every feasible input. At a primary minimize
 
 **One budget for a certified control.** Cover the preterminal interval with consecutive $I_j$. For an admissible plan $U$ satisfying terminal inclusion, (6a) yields a single density and budget
 $$
- \xi_j(U)=[d_*+\varepsilon_j(U)-s(P_j(U))]_+,\qquad
- B(U)=\sum_j |I_j|\xi_j(U).
+ \xi(h;U)=\max_k\xi_{j,k}(h;U)\quad(h\in I_j),\qquad
+ B(U)=\sum_j\int_{I_j}\xi(h;U)\,dh.
 $$
-Here $\xi(h)=\xi_j(U)$ on the half-open interval $I_j$ and $\xi(h)=0$ for $h\ge H$. Then $\mathcal V(\Theta_t,T)\le D_t(U)\le B(U)$. For a newly constructed certificate the control criterion is $\operatorname{lex\,min}_U(B(U),J_{\rm CLF}(U))$ under robust admissibility, terminal membership and the available common budget cap. A representable feasible nominal control with $B=J_{\rm CLF}=0$ attains both minima. The polygon approximation can reject a plan feasible for (8).
+Here $k$ ranges over compatible labels and $\xi(h)=0$ for $h\ge H$. Then $\mathcal V(\Theta_t,T)\le D_t(U)\le B(U)$. For a newly constructed certificate the control criterion is $\operatorname{lex\,min}_U(B(U),J_{\rm CLF}(U))$ under robust admissibility, terminal membership and the available common budget cap. A representable feasible nominal control with $B=J_{\rm CLF}=0$ attains both minima. The polygon approximation can reject a plan feasible for (8).
+The sampled solver stores the polynomial coefficients and the constant cap
+for every hold and label. The normalized hold integrals enter the
+common and persistent-label budget tests. Peak deficits remain available
+for contact checks and the zero-deficit search. In a positive-budget
+IPOPT solve the callback evaluates the integrated objective; terminal
+membership is enforced separately. Numerical acceptance uses the
+replayed trajectory and the available suffix budget.
 
 Restriction applies to $\xi$ just as it does to $u$. The original bound remains valid at every surviving physical time, even when a cut falls inside an interval. The plan family must admit the resulting shortened first interval and the certified terminal tail, with the actual actuator state at the cut. If the new intervals or outer enclosures differ, (9) alone says nothing about a freshly computed polygon budget. The inherited density on the original intervals supplies the feasible continuation. New certificates may replace it when their common budget satisfies
 $$

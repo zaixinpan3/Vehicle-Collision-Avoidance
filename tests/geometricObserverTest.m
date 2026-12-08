@@ -3,11 +3,95 @@ classdef geometricObserverTest < matlab.unittest.TestCase
         function useProject(test)
             root=fileparts(fileparts(mfilename('fullpath')));
             test.applyFixture(matlab.unittest.fixtures.PathFixture(fullfile(root,'estimator')));
+            test.applyFixture(matlab.unittest.fixtures.PathFixture(fullfile(root,'controller')));
             test.applyFixture(matlab.unittest.fixtures.PathFixture(fullfile(root,'config')));
         end
     end
 
     methods (Test)
+        function complexYawSupportPreservesPhaseAndOrdersBothShapes(test)
+            [s,d]=localArc(11,1,.03,.6);
+            s.P=eye(4);R=invariantEgoObserver.rotate(.4,eye(2));origin=[-3;4];
+            moved=kklTargetObserver.transport(s,R,[1;2],origin,.04,.1);
+            v=s.z-origin;v=complex(v(1,:),v(2,:)).';
+            test.verifyEqual(moved.transportYaw,.01*(v*v'),AbsTol=1e-12);
+            old=.02*real(v*v');
+            test.verifyEqual(old-moved.transportYaw,.01*(conj(v)*v.'),AbsTol=1e-12);
+            s=kklTargetObserver.advance(moved,moved.fix,.04,.05,d);
+            test.verifyEqual(s.P,s.P',AbsTol=1e-13);
+            test.verifyGreaterThan(norm(imag(s.P)),1e-4);
+            data=jordanMomentConsistency.coefficients(s.z,s.P);
+            z=complex(s.z(1,:),s.z(2,:)).';
+            for b=[-.3,.02,.7]
+                for o=[-.2,.11]
+                    [~,row]=jordanMomentConsistency.affineRows(b,o,0,0);
+                    polynomial=b.^(0:4)*data.quadratic*[o^2;o;1];
+                    test.verifyEqual(polynomial,abs(row*z)^2-real(row*s.P*row'),AbsTol=2e-10);
+                end
+            end
+        end
+
+        function fullHistorySubspaceAddsAnIndependentConstraint(test)
+            [s,d]=localArc(8,-1.4,.03,.45);l=d.bandwidth;
+            b=-1.4/(8*l);o=.03*8/l;
+            [a,da]=jordanMomentConsistency.historyColumn(b,o,[0;0]);
+            truth=[6-3i;8*exp(.45i)/l];H=[ones(4,1),a];
+            z=complex(s.z(1,:),s.z(2,:)).';P=diag([1,2,3,4])*.01;
+            test.verifyLessThanOrEqual(abs(z-H*truth),abs(truth(2))*da+1e-12);
+            [center,shape,used,ok]=jordanMomentConsistency.physicalSection(z,P,H,da,8/l);
+            test.verifyTrue(used && ok);
+            delta=truth-center;test.verifyLessThanOrEqual(real(delta'*(shape\delta)),1);
+            [~,c]=jordanMomentConsistency.affineRows(b,o,0,0);
+            direction=null([H';c]);falseMoments=z+direction(:,1);
+            test.verifyLessThan(abs(c*falseMoments),1e-10);
+            [~,~,used,ok]=jordanMomentConsistency.physicalSection(falseMoments,P,H,da,8/l);
+            test.verifyTrue(used);test.verifyFalse(ok);
+            [~,~,used,ok]=jordanMomentConsistency.physicalSection(z,zeros(4),H,da,8/l);
+            test.verifyFalse(used);test.verifyTrue(ok);
+        end
+
+        function directQueryContainsCurvedBrakingAndAbsorbedTargets(test)
+            [s,d]=localArc(4,-2,.08,.6);s.P=.001*eye(4);
+            limits=repmat([4,-2,.08],2,1);
+            model=jordanMomentConsistency.predictionModel(s,d.bandwidth,limits,1,false);
+            test.assertNotEmpty(model.cells);test.verifyTrue(any([model.cells.resolved]));
+            time=[0,1,2,3];travel=4*min(time,2)-min(time,2).^2;
+            truth=6-3i+exp(.6i)*expm1(1i*.08*travel)/(1i*.08);
+            nominal=truth+.2i;
+            radius=jordanMomentConsistency.forecastRadius(model,time,nominal);
+            test.verifyGreaterThanOrEqual(radius,abs(truth-nominal)-1e-12);
+            test.verifyLessThan(max(radius),1);
+            model.rest=true;
+            radius=jordanMomentConsistency.forecastRadius(model,time,nominal);
+            test.verifyGreaterThanOrEqual(radius,abs(nominal-model.fix));
+            model.unresolved=true;
+            radius=jordanMomentConsistency.forecastRadius(model,time,nominal);
+            test.verifyGreaterThanOrEqual(radius,abs(truth-nominal));
+        end
+
+        function predictiveFootprintRetainsTheTruthAndTightensTheMarginalBox(test)
+            [s,d]=localArc(12,-1,.02,.4);s.fixRadius=.08;
+            v=[1;1i;-1;-1i];s.P=.0001*eye(4)+.0004*(v*v');
+            limits=[11.4,-1.5,.015;12.6,-.5,.025];lr=1.6;beta=asin(.02*lr);
+            root=[s.fix;.4-beta;12;-1;beta;lr;2.4;.95;.1;0];
+            padded=root;padded(8:9)=root(8:9)+s.fixRadius;
+            bounds=[limits(:,2),asin(lr*limits(:,3))];
+            motion=struct('speed',limits(:,1),'headingRadius',.2,'courseOffsets',beta+[-.2;.2]);
+            time=[0,.5,1,2];
+            prior=predictiveSafetyGeometry.targetMotionEnvelope(padded,bounds,time,[],d.domain,motion);
+            motion.moments=jordanMomentConsistency.predictionModel(s,d.bandwidth,limits,d.domain.yawRateMaximum,false);
+            motion.physicalHalfSize=root(8:9);
+            bounded=predictiveSafetyGeometry.targetMotionEnvelope(padded,bounds,time,[],d.domain,motion);
+            test.verifyLessThan(prod(bounded(8:9,2:end),1),prod(prior(8:9,2:end),1));
+            truth=predictiveSafetyGeometry.predictTarget(root,time);
+            corners=root(10:11)+root(8:9).*[-1,1,1,-1;-1,-1,1,1];
+            for j=1:numel(time)
+                world=truth(1:2,j)+invariantEgoObserver.rotate(truth(3,j),corners);
+                local=invariantEgoObserver.rotate(-bounded(3,j),world-bounded(1:2,j));
+                test.verifyLessThanOrEqual(max(abs(local-bounded(10:11,j)),[],2),bounded(8:9,j)+1e-10);
+            end
+        end
+
         function fourChirpMomentsRecoverAnAcceleratingTurn(test)
             [s,d,limits,truth]=localArc(15,1.5,.008,.3);
             [point,fit,cert]=kklTargetObserver.decode(s,d,limits,false);
@@ -296,7 +380,8 @@ classdef geometricObserverTest < matlab.unittest.TestCase
                 exact=base*d.F.'+p*(mass-d.right).'+(p+h*v)*d.right.';
                 p=p+h*v;s=kklTargetObserver.advance(s,p+sensor,.04,h,d);
                 error=s.z-exact;
-                test.verifyLessThanOrEqual(trace((s.P\error.')*error),1+1e-9);
+                error=complex(error(1,:),error(2,:)).';
+                test.verifyLessThanOrEqual(real(error'*(s.P\error)),1+1e-9);
             end
         end
 

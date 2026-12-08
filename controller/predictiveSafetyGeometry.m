@@ -779,6 +779,13 @@ classdef predictiveSafetyGeometry
             axes=[cos(box(3,:));sin(box(3,:))];
             offset=nominal(1:2,:)-root(1:2);
             padding=64*eps(max([1;abs(root(1:2));root(8:9);abs(root(10:11))])+arcHigh).*(1+far);
+            direct=isfield(initialMotion,'moments');
+            if direct
+                centerRadius=jordanMomentConsistency.forecastRadius(initialMotion.moments,time, ...
+                    complex(nominal(1,:),nominal(2,:)));
+                physical=root(10:11)+initialMotion.physicalHalfSize.*[-1,1,1,-1;-1,-1,1,1];
+                physicalAngles=atan2(physical(2,:),physical(1,:)).';physicalRadii=vecnorm(physical).';
+            end
             for k=1:2
                 phase=(k-1)*pi/2;
                 [low,high]=localCosRange(courseLow-phase,courseHigh-phase);
@@ -804,6 +811,12 @@ classdef predictiveSafetyGeometry
                 [vl,vh]=localCosRange(yawLow+vertexAngles-phase,yawHigh+vertexAngles-phase);
                 lower=centers(row,:)+min(radii.*vl,[],1);
                 upper=centers(row+1,:)+max(radii.*vh,[],1);
+                if direct
+                    [vl,vh]=localCosRange(yawLow+physicalAngles-phase,yawHigh+physicalAngles-phase);
+                    lo=max(lower,-centerRadius+min(physicalRadii.*vl,[],1)-padding);
+                    hi=min(upper,centerRadius+max(physicalRadii.*vh,[],1)+padding);
+                    use=lo<=hi;lower(use)=lo(use);upper(use)=hi(use);
+                end
                 box(7+k,:)=(upper-lower)/2;
                 box(9+k,:)=(upper+lower)/2;
                 axes=[-axes(2,:);axes(1,:)];
@@ -1176,6 +1189,64 @@ classdef predictiveSafetyGeometry
             slope=vertexReach(:)*min(yawRadius/2,2);
             correction=slope*yawMap(:).';
             rows=[rows+correction;rows-correction];bounds=[bounds;bounds];
+        end
+
+        function area=densityIntegral(rows,interval)
+            % Rows [constant,linear,quadratic,cap] on the original unit hold.
+            % Integrate the maximum of the clipped label polynomials.
+            if nargin<2,interval=[0,1];end
+            rows=rows(rows(:,4)>0,:);
+            if isempty(rows) || interval(1)==interval(2),area=0;return;end
+            cap=max(rows(:,4));width=diff(interval);
+            if all(rows(:,2:3)==0,'all')
+                area=width*max(min(rows(:,4),max(0,rows(:,1))));return
+            end
+            % A switch is a crossing between two quadratics or between a
+            % quadratic and any constant piece (including the zero piece).
+            polynomials=unique([rows(:,1:3);zeros(1,3);rows(:,4),zeros(size(rows,1),2)],'rows');
+            cuts=interval;
+            for i=1:size(polynomials,1)
+                for j=1:i-1
+                    delta=polynomials(i,:)-polynomials(j,:);
+                    scale=max(abs(delta));delta=delta/scale;
+                    a=delta(3);b=delta(2);c=delta(1);
+                    if a==0
+                        if b==0,continue;end
+                        cross=-c/b;
+                    else
+                        discriminant=b*b-4*a*c;
+                        if discriminant<0,continue;end
+                        signB=1;if b<0,signB=-1;end
+                        q=-(b+signB*sqrt(discriminant))/2;
+                        if q==0,cross=-b/(2*a);else,cross=[q/a,c/q];end
+                    end
+                    cuts=[cuts,cross(cross>interval(1) & cross<interval(2))]; %#ok<AGROW>
+                end
+            end
+            cuts=unique(cuts);area=0;
+            for i=1:numel(cuts)-1
+                dt=cuts(i+1)-cuts(i);mid=cuts(i)+dt/2;
+                values=rows(:,1)+mid*(rows(:,2)+mid*rows(:,3));
+                [value,winner]=max(min(rows(:,4),max(0,values)));
+                if value==0,continue;end
+                if values(winner)<rows(winner,4),value=value+rows(winner,3)*dt^2/12;end
+                area=area+value*dt;
+            end
+            % A clipped positive constant remains an independent upper bound.
+            area=min(cap*width,max(0,area)+256*eps*width*max(abs(rows),[],'all'));
+        end
+
+        function result=commonDensity(density)
+            % density is holds by four coefficients by persistent labels.
+            constant=min(density(:,4,:),max(0,density(:,1,:)));
+            varying=any(density(:,2:3,:)~=0,2);
+            caps=density(:,4,:);constant(varying)=caps(varying);
+            result=max(constant,[],3);
+            changing=find(result>0 & any(any(density(:,2:3,:)~=0,2),3));
+            for j=changing.'
+                rows=reshape(permute(density(j,:,:),[3,2,1]),[],4);
+                result(j)=predictiveSafetyGeometry.densityIntegral(rows);
+            end
         end
 
         function lower=projectedHoldLowerBound(first,last,chordReserve)
