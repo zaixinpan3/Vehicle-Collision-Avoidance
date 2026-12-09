@@ -385,6 +385,43 @@ restrictions give the sufficient relative bandwidth condition $\lambda\ge30\max\
 with larger rates remains open. The stated sideslip limit corresponds to
 a minimum turn radius of $106.7$ m. At $V=10$ m/s on a $20$ m radius,
 the turn term alone requires $\lambda\ge15$ s$^{-1}$ for this theorem.
+A second chart describes the limit at a braking stop. Use the signed
+clock $\nu$, including its negative values after absorption, and set
+$$
+ \ell=|\nu|/\lambda+|A|/\lambda^2,\quad
+ (\alpha,a)=\big(\nu/(\lambda\ell),A/(\lambda^2\ell)\big).
+$$
+For $\ell>0$ put $U=\ell d$ and $\omega=\kappa\ell$. Then
+$|\alpha|+|a|=1$. On the moving overlap $b=a/\alpha$,
+$o=\omega\alpha$, and $W=\alpha U$. For braking, the backward and
+forward dimensionless arc lengths are
+$$
+ s_-(z)=\int_0^z[\alpha-av]_+\,dv,\qquad
+ S_h=\int_0^{\lambda h}[\alpha+av]_+\,dv .
+$$
+For other moving states retain the signed backward extension
+$s_-(z)=\alpha z-az^2/2$. Substituting physical arc length $\ell x$
+in the history and flow integrals gives
+$$
+ \begin{aligned}
+ T_j&=\rho-U\,\mathbb E_j\!\int_0^{s_-(z)}e^{-i\omega x}\,dx,\\
+ p_T(h)&=\rho+U\int_0^{S_h}e^{i\omega x}\,dx .
+ \end{aligned}
+$$
+Thus the same two-column section applies at the stopping instant
+$(\alpha,a)=(0,-1)$. At elapsed stop age $d_s=\nu/A$, put
+$c=\lambda d_s$. The physical backward arc has length
+$|A|[z-c]_+^2/(2\lambda^2)$, giving
+$|T_j-\rho|\le |A|\mathbb E_j[(z-c)_+^2]/(2\lambda^2)$.
+Dominated convergence makes this bound vanish as $c\to\infty$.
+The incoming course remains part of the branch at rest. Assigning a
+zero clock at every stationary observation would repeatedly predict
+the history of a newly stopped vehicle. An always-stationary target has
+$T_j=\rho$ and its own heading prior. Although the normalized clock lies
+on a compact diamond, $\ell$ and $|\omega|$ can grow for an unbounded
+stop age. The executable retains its reciprocal parameter cells and
+stopped branch; this chart establishes equivalence at the transition.
+
 Every positive bandwidth defines the observer and the moving-state
 containment test. As a braking target approaches rest, $b$ can be
 unbounded. Its physical prior must cover these moving states. The construction uses the signed virtual
@@ -702,6 +739,52 @@ forecast in the same axes. On an unbounded tail with $|b|\ge b_0>0$, the travel 
 use $V\le |A|_{\max}/(\lambda b_0)$. An entirely unresolved chart
 retains the full travel prior.
 
+At a fixed moving parameter pair, a directional footprint query can
+also retain the dependence of heading on velocity. Write the joint
+section center as $(\rho_0,W_0)$ and its shape as $\Sigma$. For
+$v=\Sigma_{WW}>0$, $k=\Sigma_{\rho W}/v$, the slice at $W$ is the
+disk with center $m=\rho_0+k(W-W_0)$ and squared radius
+$$
+ e^2=(\Sigma_{\rho\rho}-v|k|^2)(1-|W-W_0|^2/v).
+$$
+This follows by projecting onto the velocity row of the complex unit
+ball and its orthogonal complement. For a unit direction $n$ and body
+vertices $c_j$, the exact lower support of this section with its
+velocity-only priors is
+$$
+ \inf_{W\in\mathcal W}\left\{
+ \Re[\bar n(m+D_hW)]-e+
+ \min_j\Re[\bar n e^{i\psi_h(W)}c_j]\right\}.
+$$
+Here $\mathcal W$ intersects the velocity disk with the moving prior,
+including $W\ne0$ and admissible sideslip, and $\psi_h$ is the body
+heading given above. Extra position constraints can only raise the
+infimum. For $v=0$, positive semidefiniteness fixes $W=W_0$ and
+leaves the position radius $\sqrt{\Sigma_{\rho\rho}}$. A prediction
+from a moving state keeps its terminal heading after a future stop.
+An already absorbed hypothesis uses its retained heading.
+The controller applies a bounded refinement during the existing witness
+recheck. Write $W=W_0+\sqrt v\,u$ with $|u|\le1$. On a square
+of half-width $d$ centered at $u_i$, let $m_i$ be its distance to zero.
+For the central chord $D_0$, the conditional center is affine in $u$
+with slope $s=\Sigma_{\rho W}/\sqrt v+D_0\sqrt v$. Its projection on
+$n$ varies about the square midpoint by at most
+$d(|\Re(\bar n s)|+|\Im(\bar n s)|)$. The remaining position radius
+is at most $\sqrt{(\Sigma_{\rho\rho}-v|k|^2)(1-m_i^2)}$ on a tile
+intersecting the unit disk. Add the whole-parameter-cell chord error
+$d_D W_+$. On the same tile, enclose the argument and modulus of $W$,
+bound sideslip through $l_T o/|W|$, and enclose the accumulated turn
+using both extremes of $b$ and $o$. Infima and suprema of the vertex
+projections on the resulting heading interval bound the footprint there.
+A tile reaching zero uses the entire course circle and the sideslip prior.
+
+Sixteen squares cover the disk. Taking extrema over tiles, parameter
+cells, and compatible absorbed poses gives a pair of supports on each
+axis of the existing footprint box. Intersecting these bounds preserves
+the original enclosure whenever a tail, physical section, or velocity
+variance is unresolved. The finite tiling supplies a real-arithmetic
+outer bound on the support query and uses no local minimizer.
+
 The marginal clearance calculation starts from a relative-position disk
 of radius $r_\rho$ and enclosures for $(V,A,\kappa,\gamma)$ obtained from
 the physical parameter consistency set above. For each scalar interval
@@ -772,8 +855,17 @@ $$
 $$
 Then $g(h)\ge L(h;n)$. With the exact hull witness and the original
 endpoint allowances, $L(h;n)\ge s(P_j)-\varepsilon_j$. Other valid
-certificates may supply a smaller constant deficit cap $C_j$. Use
-$\xi_j(h)=\min\{C_j,[d_*-L(h;n)]_+\}$. A straight accelerating
+certificates may supply a smaller constant deficit cap $C_j$. Let
+$\mathcal N_j$ contain the swept-hull witness and available endpoint
+rectangle separation directions. Normalize each direction and evaluate both endpoint supports separately
+for every direction. All are valid at every time on the hold, so use
+$\xi_j(h)=\min\{C_j,[d_*-\max_{n\in\mathcal N_j}L(h;n)]_+\}$.
+Including the hull witness can only reduce its deficit. The common
+quadratic remainder cancels from each pairwise difference. Split at
+the affine crossings within each label, then take the pointwise maximum
+of the clipped label deficits. Parallel or coincident witnesses need no
+switch. This refinement uses the distance-dual witnesses already
+available from the rectangles and hull. A straight accelerating
 trajectory still needs its temporal interpolation remainder. For each
 persistent label retain the coefficients and cap in the original hold
 clock. The common density is their pointwise maximum. Split at real
@@ -880,3 +972,27 @@ $$
  C(t)+B_{\rm rem}(t)\le B_a. \tag{11}
 $$
 In particular, $B_a=0$ preserves $d_*$. If $g(z(a))\ge d_*$ and the realized clearance is $L_g$-Lipschitz with $L_g>0$, a current shortfall $q$ costs at least $q^2/(2L_g)$ by integrating the backward triangle with slope $L_g$. Hence $g(z(t))\ge d_*-\sqrt{2L_gB_a}$, strictly positive when $2L_gB_a<d_*^2$. One valid $L_g$ is the sum of both center-speed bounds and both products of maximum corner radius and yaw-rate bound. For $L_g=0$ the initial clearance persists. A positive budget by itself permits contact. The guarantee covers the active encounter under the stated physical contract. Confirmed departure ends it and any later detection requires fresh admission.
+
+A label-specific extension uses a cover of physical histories. At
+admission give each label $k$ an allowance $B_{a,k}$ covering its
+certified future integral. Every surviving history must descend from a
+compatible parent under the applied flow and measurement restriction.
+Debit each parent's executed integral before copying its remaining
+allowance to each child. For parent $p$ and child $k$, the rule is
+$$
+ \int_0^\infty\xi_{t+\delta,k}(h)\,dh\le B_{t+\delta,k}
+ \le B_{t,p}-\int_0^\delta\xi_{t,p}(h)\,dh .
+$$
+Empty histories may be removed.
+If labels merge, retain the parent-specific accounts and conditional
+densities for their histories, or certify the merged density against
+every inherited remainder. Keeping just the largest parent remainder
+could spend budget already used on another history. Along the ancestry
+of the true history the debits telescope, giving
+$C(t)+B_{{\rm rem},k_*}(t)\le B_{a,k_*(a)}$, where $k_*(a)$ denotes
+its admission ancestor. The inherited suffix is a candidate whenever
+the represented histories, controls and densities admit restriction.
+An optional merge can lose that candidate and must then be omitted.
+For fixed labels $\max_k\int\xi_k\le\int\max_k\xi_k$.
+The executable retains its common cap and additional tests on surviving
+labels. The ancestry extension would permit a separate budget design.

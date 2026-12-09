@@ -23,6 +23,18 @@
 \maketitle
 
 \begin{abstract}
+A vehicle observing a moving target through noisy onboard measurements must
+bound the clearance between two rotating footprints over an entire control
+hold. We embed target motion in four complex gamma moments, condition a
+Hermitian error ellipsoid on physical motion parameters, and project the
+joint section onto future position. Endpoint footprint projections give
+piecewise quadratic clearance-deficit certificates. A predictive control
+barrier function bounds the cumulative deficit by shifting the certified
+control and its density on the same clock. Recursive feasibility requires
+a nested joint information set, admissible suffixes, and a valid terminal
+continuation. In a fixed-trajectory ablation, endpoint directions reduced
+the certified integral on six of 192 holds. A five-hold raw-sensor braking
+replay retained positive clearance and missed all five 50-ms deadlines.
 \end{abstract}
 
 \begin{IEEEkeywords}
@@ -159,7 +171,7 @@ target relative position. The main contributions are as follows.
 \item In axes fixed at the initial ego pose, the two endpoint footprint
 differences generate a polygon with at most sixteen vertices. A single
 inflation accounts for observer uncertainty and motion between the endpoints.
-Its signed distance and a common separation direction bound the clearance
+Its signed distance and endpoint separation directions bound the clearance
 throughout each hold. Integrating the resulting deficit density accounts for
 changes in the worst compatible motion within the hold.
 A terminal heading sector derived from Fiala dissipation certifies neutral
@@ -691,6 +703,43 @@ restrictions give the sufficient relative bandwidth condition $\lambda\ge30\max\
 with larger rates remains open. The stated sideslip limit corresponds to
 a minimum turn radius of $106.7$ m. At $V=10$ m/s on a $20$ m radius,
 the turn term alone requires $\lambda\ge15$ s$^{-1}$ for this theorem.
+A second chart describes the limit at a braking stop. Use the signed
+clock $\nu$, including its negative values after absorption, and set
+\begin{equation*}
+ \ell=|\nu|/\lambda+|A|/\lambda^2,\quad
+ (\alpha,a)=\big(\nu/(\lambda\ell),A/(\lambda^2\ell)\big).
+\end{equation*}
+For $\ell>0$ put $U=\ell d$ and $\omega=\kappa\ell$. Then
+$|\alpha|+|a|=1$. On the moving overlap $b=a/\alpha$,
+$o=\omega\alpha$, and $W=\alpha U$. For braking, the backward and
+forward dimensionless arc lengths are
+\begin{equation*}
+ s_-(z)=\int_0^z[\alpha-av]_+\,dv,\qquad
+ S_h=\int_0^{\lambda h}[\alpha+av]_+\,dv .
+\end{equation*}
+For other moving states retain the signed backward extension
+$s_-(z)=\alpha z-az^2/2$. Substituting physical arc length $\ell x$
+in the history and flow integrals gives
+\begin{equation*}
+ \begin{aligned}
+ T_j&=\rho-U\,\mathbb E_j\!\int_0^{s_-(z)}e^{-i\omega x}\,dx,\\
+ p_C(h)&=\rho+U\int_0^{S_h}e^{i\omega x}\,dx .
+ \end{aligned}
+\end{equation*}
+Thus the same two-column section applies at the stopping instant
+$(\alpha,a)=(0,-1)$. At elapsed stop age $d_s=\nu/A$, put
+$c=\lambda d_s$. The physical backward arc has length
+$|A|[z-c]_+^2/(2\lambda^2)$, giving
+$|T_j-\rho|\le |A|\mathbb E_j[(z-c)_+^2]/(2\lambda^2)$.
+Dominated convergence makes this bound vanish as $c\to\infty$.
+The incoming course remains part of the branch at rest. Assigning a
+zero clock at every stationary observation would repeatedly predict
+the history of a newly stopped vehicle. An always-stationary target has
+$T_j=\rho$ and its own heading prior. Although the normalized clock lies
+on a compact diamond, $\ell$ and $|\omega|$ can grow for an unbounded
+stop age. The executable retains its reciprocal parameter cells and
+stopped branch; this chart establishes equivalence at the transition.
+
 Every positive bandwidth defines the observer and the moving-state
 containment test. As a braking target approaches rest, $b$ can be
 unbounded. Its physical prior must cover these moving states. The construction uses the signed virtual
@@ -1069,6 +1118,52 @@ forecast in the same axes. On an unbounded tail with $|b|\ge b_0>0$, the travel 
 use $V\le |A|_{\max}/(\lambda b_0)$. An entirely unresolved chart
 retains the full travel prior.
 
+At a fixed moving parameter pair, a directional footprint query can
+also retain the dependence of heading on velocity. Write the joint
+section center as $(\rho_0,W_0)$ and its shape as $\Sigma$. For
+$v=\Sigma_{WW}>0$, $k=\Sigma_{\rho W}/v$, the slice at $W$ is the
+disk with center $m=\rho_0+k(W-W_0)$ and squared radius
+\begin{equation*}
+ e^2=(\Sigma_{\rho\rho}-v|k|^2)(1-|W-W_0|^2/v).
+\end{equation*}
+This follows by projecting onto the velocity row of the complex unit
+ball and its orthogonal complement. For a unit direction $n$ and body
+vertices $c_j$, the exact lower support of this section with its
+velocity-only priors is
+\begin{equation*}
+ \inf_{W\in\mathcal W}\left\{
+ \Re[\bar n(m+D_hW)]-e+
+ \min_j\Re[\bar n e^{i\psi_h(W)}c_j]\right\}.
+\end{equation*}
+Here $\mathcal W$ intersects the velocity disk with the moving prior,
+including $W\ne0$ and admissible sideslip, and $\psi_h$ is the body
+heading given above. Extra position constraints can only raise the
+infimum. For $v=0$, positive semidefiniteness fixes $W=W_0$ and
+leaves the position radius $\sqrt{\Sigma_{\rho\rho}}$. A prediction
+from a moving state keeps its terminal heading after a future stop.
+An already absorbed hypothesis uses its retained heading.
+The controller applies a bounded refinement during the existing witness
+recheck. Write $W=W_0+\sqrt v\,u$ with $|u|\le1$. On a square
+of half-width $d$ centered at $u_i$, let $m_i$ be its distance to zero.
+For the central chord $D_0$, the conditional center is affine in $u$
+with slope $s=\Sigma_{\rho W}/\sqrt v+D_0\sqrt v$. Its projection on
+$n$ varies about the square midpoint by at most
+$d(|\Re(\bar n s)|+|\Im(\bar n s)|)$. The remaining position radius
+is at most $\sqrt{(\Sigma_{\rho\rho}-v|k|^2)(1-m_i^2)}$ on a tile
+intersecting the unit disk. Add the whole-parameter-cell chord error
+$d_D W_+$. On the same tile, enclose the argument and modulus of $W$,
+bound sideslip through $l_C o/|W|$, and enclose the accumulated turn
+using both extremes of $b$ and $o$. Infima and suprema of the vertex
+projections on the resulting heading interval bound the footprint there.
+A tile reaching zero uses the entire course circle and the sideslip prior.
+
+Sixteen squares cover the disk. Taking extrema over tiles, parameter
+cells, and compatible absorbed poses gives a pair of supports on each
+axis of the existing footprint box. Intersecting these bounds preserves
+the original enclosure whenever a tail, physical section, or velocity
+variance is unresolved. The finite tiling supplies a real-arithmetic
+outer bound on the support query and uses no local minimizer.
+
 The marginal clearance calculation starts from a relative-position disk
 of radius $r_\rho$ and enclosures for $(V,A,\kappa,\gamma)$ obtained from
 the physical parameter consistency set above. For each scalar interval
@@ -1196,8 +1291,17 @@ projections including footprint error. With $\theta=(h-a)/h_j$ the interpolation
 \end{equation*}
 Then $g(h)\ge L(h;n)$. With the exact hull witness and the original
 endpoint allowances, $L(h;n)\ge s(P_j)-\varepsilon_j$. Other valid
-certificates may supply a smaller constant deficit cap $C_j$. Use
-$\xi_j(h)=\min\{C_j,[d_*-L(h;n)]_+\}$. A straight accelerating
+certificates may supply a smaller constant deficit cap $C_j$. Let
+$\mathcal N_j$ contain the swept-hull witness and available endpoint
+rectangle separation directions. Normalize each direction and evaluate both endpoint supports separately
+for every direction. All are valid at every time on the hold, so use
+$\xi_j(h)=\min\{C_j,[d_*-\max_{n\in\mathcal N_j}L(h;n)]_+\}$.
+Including the hull witness can only reduce its deficit. The common
+quadratic remainder cancels from each pairwise difference. Split at
+the affine crossings within each label, then take the pointwise maximum
+of the clipped label deficits. Parallel or coincident witnesses need no
+switch. This refinement uses the distance-dual witnesses already
+available from the rectangles and hull. A straight accelerating
 trajectory still needs its temporal interpolation remainder. For each
 persistent label retain the coefficients and cap in the original hold
 clock. The common density is their pointwise maximum. Split at real
@@ -1593,13 +1697,159 @@ is Lipschitz with constant
 since finite minima and maxima over unit normals preserve a common Lipschitz
 bound. If $L_g=0$, clearance equals its initial value throughout the encounter.
 
+A label-specific extension uses a cover of physical histories. At
+admission give each label $k$ an allowance $B_{a,k}$ covering its
+certified future integral. Every surviving history must descend from a
+compatible parent under the applied flow and measurement restriction.
+Debit each parent's executed integral before copying its remaining
+allowance to each child. For parent $p$ and child $k$, the rule is
+\begin{equation*}
+ \int_0^\infty\xi_{t+\delta,k}(h)\,dh\le B_{t+\delta,k}
+ \le B_{t,p}-\int_0^\delta\xi_{t,p}(h)\,dh .
+\end{equation*}
+Empty histories may be removed.
+If labels merge, retain the parent-specific accounts and conditional
+densities for their histories, or certify the merged density against
+every inherited remainder. Keeping just the largest parent remainder
+could spend budget already used on another history. Along the ancestry
+of the true history the debits telescope, giving
+$C(t)+B_{{\rm rem},k_*}(t)\le B_{a,k_*(a)}$, where $k_*(a)$ denotes
+its admission ancestor. The inherited suffix is a candidate whenever
+the represented histories, controls and densities admit restriction.
+An optional merge can lose that candidate and must then be omitted.
+For fixed labels $\max_k\int\xi_k\le\int\max_k\xi_k$.
+The executable retains its common cap and additional tests on surviving
+labels. The ancestry extension would permit a separate budget design.
+
 \section{Results}\label{sec:results}
+
+\textit{Target prediction.} In a fixed ego frame, an 80-Hz synthetic
+sensor supplied positions with bounded errors of at most 0.02 m and
+body heading below 1 m/s. Four three-second encounters shared the
+same seeded noise sequence (20261104). Table~\ref{tab:forecastAreas} gives the mean one-second
+forecast areas at matched updates. All four truth corners lay inside
+every reported four-moment rectangle.
+\begin{table}[t]
+\caption{Mean area of the one-second target footprint (m$^2$)}
+\label{tab:forecastAreas}
+\centering
+\begin{tabular}{lrrr}
+\hline
+Initial motion & Updates & High gain & Four moments\\
+\hline
+Straight, 15 m/s & 238 & 68.296 & 63.208\\
+Braking turn, 15 m/s & 238 & 69.446 & 65.080\\
+Braking to rest, 2 m/s & 237 & 16.186 & 16.182\\
+Stationary & 240 & 11.457 & 11.457\\
+\hline
+\end{tabular}
+\end{table}
+Removing the direct
+position-disk intersection while retaining the same four-moment estimate
+changed none of the 953 areas. Forcing the optional velocity-tile
+query on the same updates evaluated the velocity tiles on 540 updates. The median additional
+time for one queried horizon on these updates was 0.434 ms in a
+single-threaded MATLAB run. None of the final areas decreased by more than
+$10^{-9}$ times the physical rectangle area. For a separate curved-braking fixture we held the moment
+data fixed and scaled the half-widths of the $(V,A,\kappa)$ prior
+around the truth $(12,-1,0.02)$ in SI units. Table~\ref{tab:widthSweep} shows where the vertex query added
+information to the center disk. Each yaw-rate prior covered the entire
+corresponding product $\kappa V$. All true corners were inside the
+refined boxes at 0, 0.5, 1 and 2 s.
+\begin{table}[t]
+\caption{One-second footprint area (m$^2$) as the motion prior narrows.
+Scale 1 has half-widths $(0.6,0.5,0.005)$ in SI units.}
+\label{tab:widthSweep}
+\centering
+\begin{tabular}{rrrr}
+\hline
+Scale & Marginals & Center disk & Joint footprint\\
+\hline
+1     & 69.689 & 52.384 & 52.384\\
+0.5   & 55.772 & 32.818 & 32.818\\
+0.25  & 49.416 & 23.817 & 22.497\\
+0.125 & 46.386 & 19.823 & 16.396\\
+0     & 43.453 & 15.275 & 10.160\\
+\hline
+\end{tabular}
+\end{table}
+On the 953 matched updates, the median warmed times for the target update and
+forecast were 0.333 and 2.427 ms for high gain and four moments,
+respectively.
+
+For the stopping chart, an independent integration used $\lambda=6$
+s$^{-1}$, $A=-2$ m/s$^2$ and $\kappa=0.08$ m$^{-1}$. Although the
+center stays fixed after absorption, $|T_4-\rho|$ was 0.5548 m at the
+stop, 0.01872 m one second later, and $1.33\times10^{-6}$ m three
+seconds later. For these values the backward arc at age $d_s$ is
+$|A|[z/\lambda-d_s]_+^2/2$ under the unit-rate gamma law. This check
+uses the target history and has no controller timing component.
+
+\textit{Separation-direction ablation.} We held the initial ego speed
+at 8 m/s and both control inputs at zero for 32 holds of 50 ms in each
+of six deterministic relative poses. These fixed sequences include
+overlap to exercise the positive-budget calculation. Both certificates
+use identical rectangles, chord reserves and caps. Of 192 holds, 79
+had positive hull-only deficits. Adding the endpoint directions reduced
+the mean deficit by more than $10^{-9}$ m on six holds, with no measured
+increase. In the two mirrored orthogonal crossings, each integral fell
+from 1.090254 to 1.089323 m\,s. The largest absolute reduction was
+from 2.259938 to 2.257073 m\,s against an angled stationary target.
+For these 192 single-label holds, we also read the stored binary64
+coefficients as exact rationals and integrated their clipped envelopes
+with algebraic crossing times. Each computed mean deficit equaled or
+exceeded its exact value, with maximum excess below
+$1.75\times10^{-13}$ m. Combining the six trajectories as labels
+at each of 32 hold indices and integrating their pointwise maximum
+gave the same one-sided agreement and excess bound. These checks start
+after coefficient construction.
+
+\textit{Closed-loop replay.} A separate raw-sensor braking-lead run
+started at 8 m/s with noise seed 20261104. We used CasADi/IPOPT with a
+12-s initialization and a 2-s continuation search budget, cold startup,
+and an independently integrated plant. Over five 50-ms holds, sampled
+minimum clearance was 1.4363 m. Median and maximum full-call times
+were 0.187 and 6.049 s. All five calls exceeded 50 ms. This short replay measures controller execution and sampled
+clearance over 0.25 s.
 
 \section{Discussion}\label{sec:discussion}
 
+Joint projection reduced the footprint when the moment information
+was sufficiently precise. The matched replay shows that the advantage
+over high gain cannot be attributed to the final direct-disk intersection
+on those encounters. Extra separation directions affect the integral
+only when a competing projection improves the active uncapped deficit.
+The small changes on the fixed trajectories quantify this effect under
+the tested geometry. Neither experiment establishes a larger domain of
+four-moment identifiability.
+
+The continuous-time safety conclusion depends on information containment,
+shift consistency and the terminal handoff. The numerical controller uses
+double-precision propagation and padding. Its ego uncertainty propagation
+uses a first variation without a validated nonlinear remainder. End-to-end outward bounds on
+the computed sets, dynamics and accepted budgets remain open. Replaying
+the plant checks the sampled trajectory. A real-time claim would also
+require meeting the full-call deadline over the specified operating domain.
+
 \section{Conclusion}\label{sec:conclusion}
 
+The gamma-moment representation carries position--velocity correlation
+into trajectory forecasts. Directional footprint bounds translate those
+forecasts into a density that can be integrated, restricted, and passed
+to the next control update. Under the stated assumptions, the same
+accounting bounds the realized loss of clearance. The experiments
+identify where the geometric refinements affected that budget and leave
+numerical inclusion and closed-loop timing as separate verification tasks.
+
 \section*{Data and Code Availability}
+
+The drivers \texttt{benchmarkObserverOccupancy} and
+\texttt{benchmarkHoldSeparationDirections} reproduce the target replay
+and fixed-input geometry study. The latter returns the coefficients and
+integrals for the exact-arithmetic check in
+\texttt{quadraticClearanceBudget.py}. The raw-sensor experiment uses
+\texttt{runJointOutputFeedbackScenario} with the braking-lead case and
+the settings specified in Section~\ref{sec:results}.
 
 \section*{Ethics Statement}
 

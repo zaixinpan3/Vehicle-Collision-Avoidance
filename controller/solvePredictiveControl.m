@@ -2318,8 +2318,9 @@ function precise=localJointWitnessMembers(members,prior,indices,shape,cfg)
         cover=precise(j).cover;tail=precise(j).terminalForecast;
         bridgeNode=size(cover.boxes,2);
         joint=[cover.boxes,tail.boxes(:,2:end)];
-        time=(0:size(joint,2)-1)*cover.h;
+        time=tail.age+(0:size(joint,2)-1)*cover.h;
         joint=predictiveSafetyGeometry.restrictToTargetArcs(joint,tail.root,tail.bounds,tail.motion,time,cfg.target.observerDomain);
+        joint=predictiveSafetyGeometry.restrictToMomentFootprint(joint,tail.root,tail.bounds,tail.motion,time);
         precise(j).cover.boxes=joint(:,1:bridgeNode);
         precise(j).terminalForecast.boxes=joint(:,bridgeNode:end);
         if isempty(indices) || ~isfield(prior,'retainedTrajectories'),continue;end
@@ -3244,7 +3245,7 @@ end
 function [stage,label]=localDensityRows(rollouts,model,peak)
     % Keep signed interior slack for the feasibility search. Positive rows
     % use the mean of the pointwise common deficit on the original hold.
-    N=numel(peak);count=numel(model.hypotheses);rows=zeros(N,4,count);
+    N=numel(peak);count=numel(model.hypotheses);rows=zeros(N,8,count);
     label=zeros(count,1);stage=peak;
     if ~any(peak>0),return;end
     cfg=model.cfg;shape=[cfg.vehicle.length/2;cfg.vehicle.width/2;cfg.vehicle.rectangleOffset];
@@ -3263,32 +3264,50 @@ function [stage,label]=localDensityRows(rollouts,model,peak)
 end
 
 function density=localHoldDensity(item,x,boxes,shape,cfg,peak)
-    % Each retained polynomial shares a single physical normal at both
-    % endpoints. Keep the pointwise cap from the independent swept proof.
-    peak=peak(:);density=[peak,zeros(numel(peak),2),peak];
+    % A common translation of both endpoints of the swept hull gives its
+    % normal. The other two witnesses are endpoint rectangle dual normals.
+    peak=peak(:);density=[peak,zeros(numel(peak),2),peak,zeros(numel(peak),4)];
     use=find(peak>0).';
     if isempty(use),return;end
     boxes=localEgoPaddedBoxes(boxes,1:size(x,2),item.egoTube);
     [~,left,right]=predictiveSafetyGeometry.sweptRectangleBatch(x,boxes,shape,use);
-    n=left(1:2,:)+right(1:2,:);lengths=vecnorm(n);
-    valid=isfinite(lengths) & lengths>0;
-    use=use(valid);n=n(:,valid)./lengths(valid);
-    if isempty(use),return;end
-    support=zeros(2,numel(use));
-    for side=1:2
-        k=use+side-1;e=predictiveSafetyGeometry.direction(x(3,k));
-        t=predictiveSafetyGeometry.direction(boxes(3,k));
-        ep=[-e(2,:);e(1,:)];tp=[-t(2,:);t(1,:)];
-        centers=x(1:2,k)+e*shape(3)+ep*shape(4)-boxes(1:2,k)-t.*boxes(10,k)-tp.*boxes(11,k);
-        support(side,:)=sum(n.*centers,1)-abs(sum(n.*e,1))*shape(1)-abs(sum(n.*ep,1))*shape(2) ...
-            -abs(sum(n.*t,1)).*boxes(8,k)-abs(sum(n.*tp,1)).*boxes(9,k);
-    end
-    % Even a straight accelerating path has a nonzero time-chord defect.
+    nodes=unique([use,use+1]);
+    [~,nodeGradient]=predictiveSafetyGeometry.rectangleClearance(x(:,nodes),boxes(:,nodes),shape);
+    endpoint=zeros(2,size(x,2));endpoint(:,nodes)=nodeGradient(1:2,:);
+    normals=cat(3,left(1:2,:)+right(1:2,:),endpoint(:,use),endpoint(:,use+1));
+    % Even straight acceleration needs a temporal interpolation remainder.
     bend=4*localChordPad(x(:,use),(use-1)*cfg.controller.sampleTime,item.sweepBounds);
-    first=cfg.outputFeedback.clearanceMeters-support(1,:);
-    guard=256*eps*(1+vecnorm(x(1:2,use))+vecnorm(boxes(1:2,use))+abs(bend)+sum(abs(support),1));
-    poly=[first+guard;support(1,:)-support(2,:)+bend;-bend].';
-    valid=all(isfinite(poly),2);density(use(valid),1:3)=poly(valid,:);
+    e=predictiveSafetyGeometry.direction(x(3,:));ep=[-e(2,:);e(1,:)];
+    t=predictiveSafetyGeometry.direction(boxes(3,:));tp=[-t(2,:);t(1,:)];
+    centers=x(1:2,:)+e*shape(3)+ep*shape(4)-boxes(1:2,:)-t.*boxes(10,:)-tp.*boxes(11,:);
+    for witness=1:3
+        n=normals(:,:,witness);lengths=vecnorm(n);
+        n=n./max(lengths,realmin);
+        support=zeros(2,numel(use));
+        for side=1:2
+            k=use+side-1;
+            support(side,:)=sum(n.*centers(:,k),1)-abs(sum(n.*e(:,k),1))*shape(1) ...
+                -abs(sum(n.*ep(:,k),1))*shape(2)-abs(sum(n.*t(:,k),1)).*boxes(8,k) ...
+                -abs(sum(n.*tp(:,k),1)).*boxes(9,k);
+        end
+        guard=256*eps*(1+vecnorm(x(1:2,use))+vecnorm(boxes(1:2,use))+abs(bend)+sum(abs(support),1));
+        affine=[cfg.outputFeedback.clearanceMeters-support(1,:)+guard;support(1,:)-support(2,:)+bend].';
+        valid=isfinite(lengths) & lengths>0 & all(isfinite(affine),2).';
+        if witness==1
+            hullValid=valid;
+            density(use(valid),1:3)=[affine(valid,:),-bend(valid).'];
+        else
+            % Zero corrections retain the hull for unavailable witnesses.
+            valid=valid & hullValid;
+            cols=2*witness+(1:2);
+            correction=affine(valid,:)-density(use(valid),1:2);
+            % An affine correction that is nonnegative at both ends never
+            % improves the hull. Discard roundoff-sized gains as well.
+            improves=all(isfinite(correction),2) & min(correction(:,1),sum(correction,2)) < -guard(valid).';
+            indices=use(valid);
+            density(indices(improves),cols)=correction(improves,:);
+        end
+    end
 end
 
 function gradient=localSweepGradient(data,j,states,SE,member,start)
@@ -3778,7 +3797,7 @@ function [valid,traces,violation,nodeStates,slacks] = localCompactValidate(contr
             [item,matrices]=localEgoForecast(item,collisionStates,inputs,kernel,matrices);
         end
         times=(0:size(inputs,2))*h;q=[];remaining=[];stageMeters=zeros(size(slacks));
-        inheritedSlackHolds=0;eligible=[];density=zeros(numel(slacks),4);
+        inheritedSlackHolds=0;eligible=[];density=zeros(numel(slacks),8);
         if ~isempty(item.target)
             if reuse && isfield(flow,'separation')
                 q=flow.targets;separation=flow.separation;stageLoss=flow.stageLoss;
@@ -3833,7 +3852,9 @@ function [valid,traces,violation,nodeStates,slacks] = localCompactValidate(contr
             density=localHoldDensity(item,collisionStates,boxes,shape,cfg,max(0,stageLoss));
             if ~isempty(eligible) && isfield(flow,'priorDensity')
                 old=flow.priorDensity(eligible,:);
-                density(eligible,:)=old;
+                % Four-column certificates predate the endpoint witnesses.
+                density(eligible,:)=0;
+                density(eligible,1:size(old,2))=old;
             end
             stageMeters=predictiveSafetyGeometry.commonDensity(density);
         end

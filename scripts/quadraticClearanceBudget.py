@@ -113,3 +113,51 @@ def hold_budget(labels, duration, design_distance, interval=(0, 1)):
             lo = hi
         common = simplify(h*total)
     return common, tuple(areas[poly] for poly in deficits[1:]), minimum_clearance
+
+
+def certificate_integral(rows, interval=(0, 1)):
+    """Exact integral of the stored MATLAB label densities on a unit hold.
+
+    A row contains the hull constant, slope, curvature coefficient and cap,
+    followed by optional pairs of affine corrections for endpoint witnesses.
+    Passing binary64 values as Python floats preserves their exact binary
+    rational values. The output audits integration of the supplied coefficients.
+    """
+    start, end = map(Rational, interval)
+    if not 0 <= start <= end <= 1:
+        raise ValueError("Expected an interval on the original unit hold.")
+    zero = (Rational(0),)*3
+    labels = []
+    pieces = {zero}
+    for row in rows:
+        if len(row) < 4 or len(row) % 2:
+            raise ValueError("Expected a hull polynomial, cap and affine correction pairs.")
+        c, b, a, limit, *extra = map(Rational, row)
+        if limit < 0:
+            raise ValueError("The deficit cap must be nonnegative.")
+        if limit == 0:
+            continue
+        cap = (zero[0], zero[1], limit)
+        directions = {(a, b, c)}
+        directions.update((a, b+db, c+dc) for dc, db in zip(extra[::2], extra[1::2]))
+        labels.append((directions, cap))
+        pieces.update(directions)
+        pieces.add(cap)
+
+    cuts = {start, end}
+    polynomials = sorted(pieces)
+    for i, poly in enumerate(polynomials):
+        for other in polynomials[:i]:
+            difference = tuple(a-b for a, b in zip(poly, other))
+            cuts.update(x for x in _crossings(difference) if start < x < end)
+    points = sorted(cuts)
+    total = Rational(0)
+    for lo, hi in zip(points, points[1:]):
+        midpoint = (lo+hi)/2
+        values = {poly: _value(poly, midpoint) for poly in polynomials}
+        active = [zero]
+        for directions, cap in labels:
+            best = min(directions, key=values.get)
+            active.append(min((cap, best), key=values.get))
+        total += _area(max(active, key=values.get), lo, hi)
+    return simplify(total)

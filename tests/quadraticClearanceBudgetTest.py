@@ -6,10 +6,18 @@ import unittest
 from sympy import Rational, simplify, sqrt
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'scripts'))
-from quadraticClearanceBudget import hold_budget
+from quadraticClearanceBudget import certificate_integral, hold_budget
 
 
 class QuadraticBudgetTest(unittest.TestCase):
+    def test_stored_witness_switches_then_label_switches_on_original_clock(self):
+        rows = [(1, 0, 0, 1, -1, 2, 1, -2), (.5, 0, 0, .5)]
+        self.assertEqual(certificate_integral(rows), Rational(5, 8))
+        self.assertEqual(certificate_integral(rows, (0, '.37'))
+                         + certificate_integral(rows, ('.37', 1)), Rational(5, 8))
+        self.assertEqual(certificate_integral([(0, 4, -4, .75)]), Rational(7, 12))
+        self.assertEqual(certificate_integral([(0.1, 0, 0, 1)]), Rational(0.1))
+
     def test_label_switch_precedes_integration(self):
         labels = [(0, 2, 0), (2, 0, 0)]
         self.assertEqual(hold_budget(labels, 1, 1), (Rational(1, 2), (Rational(1, 4),)*2, 0))

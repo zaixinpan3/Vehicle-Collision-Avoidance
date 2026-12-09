@@ -4,6 +4,8 @@ function result=benchmarkObserverOccupancy()
 % Each forecast is a fresh one-second box, before any controller horizon shift or intervention.
 % Areas are normalized by the physical rectangle area. The marginal column
 % queries the same estimate before intersecting with the direct moment disk.
+% Joint columns measure the optional Schur footprint recheck separately.
+% A revision without that query leaves these columns unavailable.
 % The synthetic detector supplies body heading below 1 m/s.
     rootDirectory=fileparts(fileparts(mfilename('fullpath')));
     addpath(fullfile(rootDirectory,'estimator'),fullfile(rootDirectory,'controller'),fullfile(rootDirectory,'config'));
@@ -18,10 +20,12 @@ function result=benchmarkObserverOccupancy()
     % Each row supplies the admission speed, acceleration and sideslip.
     cases=[15,0,0;15,-.6,.01;2,-2,-.012;0,0,0];
     records=cell(size(cases,1),1);
+    canRecheck=ismethod('predictiveSafetyGeometry','restrictToMomentFootprint');
     for scenario=1:size(cases,1)
         initial=[20;4;.7;cases(scenario,:).';1.6;2.4;.95;0;0];
         track=[];values=NaN(numel(time),3);boxes=NaN(numel(time),5);
-        marginalAreaRatio=NaN(numel(time),1);
+        marginalAreaRatio=NaN(numel(time),1);refined=NaN(numel(time),3);
+        evaluated=false(numel(time),1);
         for k=1:numel(time)
             now=predictiveSafetyGeometry.predictTarget(initial,time(k));
             position=now(1:2)+[real(noise(k));imag(noise(k))];
@@ -63,14 +67,24 @@ function result=benchmarkObserverOccupancy()
                 corners=truth(1:2)+rotor(truth(3))*(truth(10:11)+truth(8:9).*[-1,1,1,-1;-1,-1,1,1]);
                 local=rotor(-box(3))*(corners-box(1:2))-box(10:11);
                 values(k,2)=max(abs(local)-box(8:9),[],'all');
+                % Force the optional witness query here to isolate its
+                % contribution on every sample (outside ordinary step timing).
+                if canRecheck
+                    timer=tic;
+                    [joint,evaluated(k)]=predictiveSafetyGeometry.restrictToMomentFootprint(box,root,limits,observation,1);
+                    refined(k,3)=toc(timer);
+                    local=rotor(-joint(3))*(corners-joint(1:2))-joint(10:11);
+                    refined(k,1:2)=[prod(joint(8:9))/prod(initial(8:9)),max(abs(local)-joint(8:9),[],'all')];
+                end
             else
                 values(k,3)=toc(timer);
             end
         end
         records{scenario}=table(repmat(scenario,numel(time),1),time,values(:,1),values(:,2),values(:,3), ...
-            boxes(:,1),boxes(:,2),boxes(:,3),boxes(:,4),boxes(:,5),marginalAreaRatio, ...
+            boxes(:,1),boxes(:,2),boxes(:,3),boxes(:,4),boxes(:,5),marginalAreaRatio,refined(:,1),refined(:,2),refined(:,3),evaluated, ...
             'VariableNames',{'scenario','ageSeconds','areaRatio','maximumCornerExcessMeters','stepSeconds', ...
-            'centerX','centerY','heading','halfLength','halfWidth','marginalAreaRatio'});
+            'centerX','centerY','heading','halfLength','halfWidth','marginalAreaRatio','jointAreaRatio', ...
+            'jointCornerExcessMeters','recheckSeconds','evaluatedVelocityTiles'});
     end
     result=vertcat(records{:});
 end

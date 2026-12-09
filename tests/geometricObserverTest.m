@@ -72,24 +72,79 @@ classdef geometricObserverTest < matlab.unittest.TestCase
         function predictiveFootprintRetainsTheTruthAndTightensTheMarginalBox(test)
             [s,d]=localArc(12,-1,.02,.4);s.fixRadius=.08;
             v=[1;1i;-1;-1i];s.P=.0001*eye(4)+.0004*(v*v');
-            limits=[11.4,-1.5,.015;12.6,-.5,.025];lr=1.6;beta=asin(.02*lr);
-            root=[s.fix;.4-beta;12;-1;beta;lr;2.4;.95;.1;0];
-            padded=root;padded(8:9)=root(8:9)+s.fixRadius;
-            bounds=[limits(:,2),asin(lr*limits(:,3))];
-            motion=struct('speed',limits(:,1),'headingRadius',.2,'courseOffsets',beta+[-.2;.2]);
-            time=[0,.5,1,2];
-            prior=predictiveSafetyGeometry.targetMotionEnvelope(padded,bounds,time,[],d.domain,motion);
-            motion.moments=jordanMomentConsistency.predictionModel(s,d.bandwidth,limits,d.domain.yawRateMaximum,false);
-            motion.physicalHalfSize=root(8:9);
-            bounded=predictiveSafetyGeometry.targetMotionEnvelope(padded,bounds,time,[],d.domain,motion);
-            test.verifyLessThan(prod(bounded(8:9,2:end),1),prod(prior(8:9,2:end),1));
-            truth=predictiveSafetyGeometry.predictTarget(root,time);
-            corners=root(10:11)+root(8:9).*[-1,1,1,-1;-1,-1,1,1];
-            for j=1:numel(time)
-                world=truth(1:2,j)+invariantEgoObserver.rotate(truth(3,j),corners);
-                local=invariantEgoObserver.rotate(-bounded(3,j),world-bounded(1:2,j));
-                test.verifyLessThanOrEqual(max(abs(local-bounded(10:11,j)),[],2),bounded(8:9,j)+1e-10);
+            for fraction=[1,.5,.25,.125,0]
+                limits=[12,-1,.02]+fraction*[-.6,-.5,-.005;.6,.5,.005];
+                lr=1.6;beta=asin(.02*lr);
+                root=[s.fix;.4-beta;12;-1;beta;lr;2.4;.95;.1;0];
+                padded=root;padded(8:9)=root(8:9)+s.fixRadius;
+                bounds=[limits(:,2),asin(lr*limits(:,3))];
+                % Cover the complete declared cell, including the true 0.24 rad/s.
+                d.domain.sideslipMaximum=max(abs(bounds(:,2)));
+                d.domain.yawRateMaximum=limits(2,1)*max(abs(limits(:,3)));
+                motion=struct('speed',limits(:,1),'headingRadius',.2,'courseOffsets',beta+[-.2;.2]);
+                time=[0,.5,1,2];
+                prior=predictiveSafetyGeometry.targetMotionEnvelope(padded,bounds,time,[],d.domain,motion);
+                motion.moments=jordanMomentConsistency.predictionModel(s,d.bandwidth,limits,d.domain.yawRateMaximum,false);
+                motion.physicalHalfSize=root(8:9);
+                bounded=predictiveSafetyGeometry.targetMotionEnvelope(padded,bounds,time,[],d.domain,motion);
+                test.verifyLessThan(prod(bounded(8:9,2:end),1),prod(prior(8:9,2:end),1));
+                joint=predictiveSafetyGeometry.restrictToMomentFootprint(bounded,padded,bounds,motion,time);
+                test.verifyLessThanOrEqual(joint(8:9,:),bounded(8:9,:)+1e-12);
+                if fraction<=.25
+                    test.verifyLessThan(prod(joint(8:9,3)),prod(bounded(8:9,3)));
+                end
+                truth=predictiveSafetyGeometry.predictTarget(root,time);
+                corners=root(10:11)+root(8:9).*[-1,1,1,-1;-1,-1,1,1];
+                for j=1:numel(time)
+                    world=truth(1:2,j)+invariantEgoObserver.rotate(truth(3,j),corners);
+                    local=invariantEgoObserver.rotate(-bounded(3,j),world-bounded(1:2,j));
+                    test.verifyLessThanOrEqual(max(abs(local-bounded(10:11,j)),[],2),bounded(8:9,j)+1e-10);
+                    local=invariantEgoObserver.rotate(-joint(3,j),world-joint(1:2,j));
+                    test.verifyLessThanOrEqual(max(abs(local-joint(10:11,j)),[],2),joint(8:9,j)+1e-10);
+                end
             end
+        end
+
+        function jointFootprintRecheckCoversConditionalCornersAcrossAStop(test)
+            % The physical section is an outer image on this whole cell.
+            % Exercise both sides of the turn-rate and acceleration intervals.
+            lambda=2;w0=2+.1i;sigma=.36;s=-.65+.3i;position=5+2i;
+            factor=[s,.12;sigma,0];pair=[-.22;.09];width=[.01;.015];
+            cell=struct('physical',[position;w0],'gram',factor*factor','resolved',true, ...
+                'pair',pair,'width',width);
+            model=struct('origin',-2+.3i,'fix',2+2i,'fixRadius',.15,'speed',5, ...
+                'bandwidth',lambda,'unresolved',false,'tailSpeed',0,'rest',false,'cells',cell);
+            root=[0;0;0;4;-2;.05;1.6;2.4;.95;.3;-.1];
+            motion=struct('physicalHalfSize',root(8:9),'moments',model);
+            limits=[-3,-.15;0,.15];time=[0,.5,1,3,4];
+            boxes=repmat(root,1,numel(time));boxes(3,:)=.38;boxes(8:9,:)=30;
+            tight=predictiveSafetyGeometry.restrictToMomentFootprint(boxes,root,limits,motion,time);
+            test.verifyLessThan(max(tight(8:9,:),[],'all'),12);
+            vertices=root(10:11)+root(8:9).*[-1,1,1,-1;-1,-1,1,1];
+            corners=complex(vertices(1,:),vertices(2,:)).';
+            for u=[0,.8i,-.9i,.68+.68i,-.7-.7i,exp(.53i)]
+                w=w0+sigma*u;
+                for b=pair(1)+[-width(1),width(1)]
+                    duration=min(lambda*time,-1/b);arc=duration.*(1+b*duration/2);
+                    for o=pair(2)+[-width(2),width(2)]
+                        yaw=angle(w)+o*arc-asin(root(7)*o/abs(w));
+                        for phase=[0,pi/2,pi,3*pi/2]
+                            rho=model.origin+position+s*u+.12*sqrt(max(0,1-abs(u)^2))*exp(1i*phase);
+                            points=rho+w*expm1(1i*o*arc)/(1i*o)+corners.*exp(1i*yaw);
+                            local=points.*exp(-1i*tight(3,:));
+                            test.verifyLessThanOrEqual(max(abs(real(local)-tight(10,:)),[],1),tight(8,:)+1e-12);
+                            test.verifyLessThanOrEqual(max(abs(imag(local)-tight(11,:)),[],1),tight(9,:)+1e-12);
+                        end
+                    end
+                end
+            end
+            motion.moments.tailSpeed=.02;
+            test.verifyEqual(predictiveSafetyGeometry.restrictToMomentFootprint(boxes,root,limits,motion,time),boxes);
+            motion.moments.tailSpeed=0;motion.moments.rest=true;motion.moments.fix=-15-3i;
+            combined=predictiveSafetyGeometry.restrictToMomentFootprint(boxes,root,limits,motion,time);
+            extent=motion.moments.fixRadius+max(abs(corners));
+            center=motion.moments.fix*exp(-.38i);
+            test.verifyGreaterThanOrEqual(combined(8,:),abs(real(center)-combined(10,:))+extent-1e-11);
         end
 
         function fourChirpMomentsRecoverAnAcceleratingTurn(test)

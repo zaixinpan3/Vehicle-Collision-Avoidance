@@ -21,6 +21,24 @@ classdef sweptCollisionIntervalTest < matlab.unittest.TestCase
             testCase.verifyEqual(predictiveSafetyGeometry.densityIntegral(rows,[.5,.5]),0);
         end
 
+        function bestDirectionIsChosenWithinEachPersistentLabel(testCase)
+            % Hull deficit is one. Endpoint witnesses give 2*t and 2-2*t.
+            first=[1,0,0,1,-1,2,1,-2];
+            second=[.5,0,0,.5,0,0,0,0];
+            cost=@(r,i)predictiveSafetyGeometry.densityIntegral(r,i);
+            testCase.verifyEqual(cost(first,[0,1]),.5,AbsTol=1e-12);
+            rows=[first;second];
+            testCase.verifyEqual(cost(rows,[0,1]),5/8,AbsTol=1e-12);
+            testCase.verifyEqual(cost(rows,[0,.37])+cost(rows,[.37,1]),5/8,AbsTol=1e-12);
+            density=permute(rows,[3,2,1]);
+            testCase.verifyEqual(predictiveSafetyGeometry.commonDensity(density),5/8,AbsTol=1e-12);
+            testCase.verifyEqual(predictiveSafetyGeometry.commonDensity(density(:,1:4,:)),1);
+            % The two witnesses have equal curvature even when the vehicle
+            % accelerates. This adds t*(1-t) to the triangular deficit.
+            first(2:4)=[1,-1,2];
+            testCase.verifyEqual(cost(first,[0,1]),2/3,AbsTol=1e-12);
+        end
+
         function batchedSweepsPreserveDistanceAndBothPoseDerivatives(testCase)
             shape=[2.4;.9;.2;-.1];
             x=[0,1,3,4;0,.3,.5,.6;.1,-.3,.2,.4];

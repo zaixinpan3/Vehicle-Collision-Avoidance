@@ -558,9 +558,13 @@ classdef compactPredictiveControlTest < matlab.unittest.TestCase
         function startupExercisesAvoidanceWithoutSeedingTheExperiment(testCase)
             folder=testCase.applyFixture(matlab.unittest.fixtures.TemporaryFolderFixture());
             speeds=[8,15,20];prepared=cell(size(speeds));
+            % Compare identical seeded rollouts with enough search time on
+            % both paths. A wall-clock cutoff can change the applied input.
+            budgets=struct('maximumSolveSeconds',2,'initializationSolveSeconds',12);
             for warmup=[true,false]
                 campaign=runJointOutputFeedbackScenario(Frames=8,Speeds=speeds,Scenarios="stoppedLead", ...
-                    Warmup=warmup,RandomSeed=20261107,OutputDirectory=string(folder.Folder));
+                    ControllerConfiguration=struct('outputFeedback',budgets),Warmup=warmup, ...
+                    RandomSeed=20261107,OutputDirectory=string(folder.Folder));
                 for i=1:numel(speeds)
                     result=campaign.results(i);
                     testCase.assertEqual(result.outcome,"completed");
@@ -2241,7 +2245,12 @@ classdef compactPredictiveControlTest < matlab.unittest.TestCase
                     result=solvePredictiveControl("outputFeedback",request);
                     if station<0
                         testCase.verifyTrue(result.accepted);
-                        testCase.verifyEqual(result.pcbfDeficit,max(0,margin-gap),AbsTol=1e-10);
+                        shortfall=max(0,margin-gap);
+                        % The root shortfall decays no faster than the
+                        % straight ego's speed relative to the parked target.
+                        minMean=shortfall^2/(2*cfg.model.speedMaximum*cfg.controller.sampleTime);
+                        testCase.verifyGreaterThanOrEqual(result.pcbfDeficit+1e-10,minMean);
+                        testCase.verifyLessThanOrEqual(result.pcbfDeficit,shortfall+1e-10);
                     else
                         testCase.verifyEqual(result.accepted,gap>=margin);
                     end
@@ -2254,7 +2263,8 @@ classdef compactPredictiveControlTest < matlab.unittest.TestCase
             request.hypotheses.target=[-4.75;2.25;0;0;0;0;1.6;2.4;1;0;0];
             result=solvePredictiveControl("outputFeedback",request);
             testCase.verifyTrue(result.accepted);
-            testCase.verifyEqual(result.stageDeficits,.05,AbsTol=1e-10);
+            testCase.verifyGreaterThan(result.stageDeficits,0);
+            testCase.verifyLessThan(result.stageDeficits,.05);
             request.operation="evaluateControlSequence";request.holds=1;
             value=solvePredictiveControl("outputFeedback",request);
             testCase.verifyEqual(value.stage,.3-.25,AbsTol=1e-10);
@@ -2273,13 +2283,29 @@ classdef compactPredictiveControlTest < matlab.unittest.TestCase
                 'hypotheses',state.hypotheses,'input',block.heldInput,'inputs',state.fineControls,'cfg',cfg));
             testCase.verifyTrue(replay.accepted);
             testCase.verifyEqual(state.stageDeficits,replay.stageDeficits,AbsTol=1e-10);
-            % The entire first hold includes the instantaneous root shortfall.
-            testCase.verifyGreaterThanOrEqual(state.stageDeficits(1),cfg.outputFeedback.clearanceMeters-rootSideGap-1e-10);
+            % The density covers the instantaneous root shortfall, and its
+            % integral is what gets charged for the executed hold.
+            row=state.deficitCertificate.density(1,:,1);
+            rootDeficit=min(row(4),max(0,row(1)+min([0,row(5:2:end)])));
+            testCase.verifyGreaterThanOrEqual(rootDeficit,cfg.outputFeedback.clearanceMeters-rootSideGap-1e-10);
+            testCase.verifyGreaterThan(state.stageDeficits(1),0);
             testCase.verifyEqual(prediction.metadata.pcbfValue,sum(state.stageDeficits));
             testCase.verifyFalse(prediction.metadata.primaryOptimumComputed);
             [~,~,next]=collisionAvoidanceController(localNextBlock(state,cfg),[],[],cfg,state);
             testCase.verifyEqual(next.metadata.inheritedDeficitCap,sum(state.stageDeficits(2:end)));
             testCase.verifyLessThanOrEqual(next.metadata.pcbfValue,next.metadata.inheritedDeficitCap+1e-12);
+            % Replay a pre-endpoint-witness certificate with its original
+            % hull-only budget through the same continuation entry point.
+            legacy=state;
+            hull=legacy.deficitCertificate.density(:,1:4,:);
+            legacy.deficitCertificate.density=hull;
+            legacy.stageDeficits=predictiveSafetyGeometry.commonDensity(hull);
+            legacy.deficitCertificate.stageMeters=legacy.stageDeficits;
+            legacy.pcbfDeficit=sum(legacy.stageDeficits);
+            [~,~,continued]=collisionAvoidanceController(localNextBlock(legacy,cfg),[],[],cfg,legacy);
+            testCase.verifyEqual(continued.metadata.spentDeficitMeterSeconds, ...
+                cfg.controller.sampleTime*legacy.stageDeficits(1),AbsTol=1e-12);
+            testCase.verifyLessThanOrEqual(continued.metadata.pcbfValue,sum(legacy.stageDeficits(2:end))+1e-12);
             legacy=rmfield(state,'deficitCertificate');
             block=localNextBlock(legacy,cfg);
             [~,~,resumed]=collisionAvoidanceController(block,[],[],cfg,legacy);
@@ -2322,7 +2348,8 @@ classdef compactPredictiveControlTest < matlab.unittest.TestCase
             [~,~,first,state]=collisionAvoidanceController(block,[],[],cfg,[]);
             certificate=state.deficitCertificate;
             testCase.assertEqual(certificate.labelIds,[1,2]);
-            testCase.verifyEqual(max(certificate.stageMeters,[],2),state.stageDeficits);
+            testCase.verifyLessThanOrEqual(max(certificate.stageMeters,[],2),state.stageDeficits+1e-11);
+            testCase.verifyEqual(predictiveSafetyGeometry.commonDensity(certificate.density),state.stageDeficits,AbsTol=1e-11);
             h=cfg.controller.sampleTime;
             commonCap=sum(state.stageDeficits(2:end));
             tightCap=sum(certificate.stageMeters(2:end,2));
@@ -2440,7 +2467,8 @@ classdef compactPredictiveControlTest < matlab.unittest.TestCase
                 gap=predictiveSafetyGeometry.rectangleClearance(trace.collisionEgo,exact,shape);
                 for endpoint=0:1
                     row=trace.density;
-                    covered=min(row(:,4),max(0,row(:,1)+endpoint*(row(:,2)+row(:,3))));
+                    correction=min([zeros(size(row,1),1),row(:,5:2:end)+endpoint*row(:,6:2:end)],[],2);
+                    covered=min(row(:,4),max(0,row(:,1)+endpoint*(row(:,2)+row(:,3))+correction));
                     physical=max(0,cfg.outputFeedback.clearanceMeters-gap(1+endpoint:end-1+endpoint));
                     testCase.verifyGreaterThanOrEqual(covered+1e-9,physical(:));
                 end

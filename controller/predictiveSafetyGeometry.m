@@ -823,6 +823,82 @@ classdef predictiveSafetyGeometry
             end
         end
 
+        function [boxes,evaluated]=restrictToMomentFootprint(boxes,root,limits,motion,time)
+            % Directional Schur sections, queried only on a witness recheck.
+            % Each square covers part of the normalized complex velocity disk.
+            evaluated=false;
+            if ~isfield(motion,'moments'),return;end
+            model=motion.moments;
+            if model.unresolved || model.tailSpeed>0 || isempty(model.cells) || ~all([model.cells.resolved])
+                return
+            end
+            vertices=root(10:11)+motion.physicalHalfSize.*[-1,1,1,-1;-1,-1,1,1];
+            corners=complex(vertices(1,:),vertices(2,:));
+            base=complex(boxes(1,:),boxes(2,:));
+            axes=exp(1i*boxes(3,:)).*[1;1i];
+            lower=inf(2,numel(time));upper=-lower;
+            if model.rest
+                position=real(conj(axes).*(model.fix-base));
+                extent=model.fixRadius+max(abs(corners));
+                lower=position-extent;upper=position+extent;
+            end
+            half=.25;centers=(-1+half):2*half:(1-half);
+            [x,y]=ndgrid(centers);u=complex(x(:),y(:));
+            nearest=hypot(max(0,abs(real(u))-half),max(0,abs(imag(u))-half));
+            tau=model.bandwidth*time;
+            for k=1:numel(model.cells)
+                cell=model.cells(k);gram=cell.gram;v=real(gram(2,2));
+                if v<=sqrt(eps)*max(realmin,norm(gram,1)),return;end
+                sigma=sqrt(v);s=gram(1,2)/sigma;
+                residual=sqrt(max(0,real(gram(1,1))-abs(s)^2)+256*eps*norm(gram,1)) ...
+                    *sqrt(max(0,1-nearest.^2));
+                w=cell.physical(2)+sigma*u;
+                spread=sqrt(2)*half*sigma;
+                courseRadius=pi*ones(size(u));away=abs(w)>spread;
+                courseRadius(away)=asin(min(1,spread./abs(w(away))));
+                b=cell.pair(1);o=cell.pair(2);db=cell.width(1);do=cell.width(2);
+                arc=localMomentArc(b,tau);
+                chord=arc;if o~=0,chord=expm1(1i*o*arc)/(1i*o);end
+                center=model.origin+cell.physical(1)+chord*cell.physical(2)-base;
+                slope=s+sigma*chord;
+                chordError=(tau.^2*db+arc.^2*do)*(model.speed/(2*model.bandwidth));
+                arcLo=localMomentArc(b-db,tau);arcHi=localMomentArc(b+db,tau);
+                turns=[(o-do)*arcLo;(o-do)*arcHi;(o+do)*arcLo;(o+do)*arcHi];
+                % Beta is fixed by o/|W|. Near zero retain the sideslip prior.
+                betaLo=repmat(limits(1,2),size(u));betaHi=repmat(limits(2,2),size(u));
+                wLo=abs(w(away))-spread;wHi=abs(w(away))+spread;
+                ratios=root(7)*[(o-do)./wLo,(o+do)./wLo,(o-do)./wHi,(o+do)./wHi];
+                betaLo(away)=max(betaLo(away),asin(max(-1,min(1,min(ratios,[],2)))));
+                betaHi(away)=min(betaHi(away),asin(max(-1,min(1,max(ratios,[],2)))));
+                % Keep a conservative angular range on inconsistent tiles.
+                empty=betaLo>betaHi;betaLo(empty)=limits(1,2);betaHi(empty)=limits(2,2);
+                yawLo=angle(w)-courseRadius-betaHi+min(turns,[],1);
+                yawHi=angle(w)+courseRadius-betaLo+max(turns,[],1);
+                for axis=1:2
+                    dir=axes(axis,:);coefficient=conj(dir).*slope;
+                    position=real(conj(dir).*center)+real(u.*coefficient);
+                    radius=residual+chordError+half*(abs(real(coefficient))+abs(imag(coefficient)));
+                    vertexLo=inf(size(position));vertexHi=-vertexLo;
+                    for corner=corners
+                        phase=angle(corner)-angle(dir);
+                        [lo,hi]=localCosRange(yawLo+phase,yawHi+phase);
+                        vertexLo=min(vertexLo,abs(corner)*lo);
+                        vertexHi=max(vertexHi,abs(corner)*hi);
+                    end
+                    lower(axis,:)=min(lower(axis,:),min(position-radius+vertexLo,[],1));
+                    upper(axis,:)=max(upper(axis,:),max(position+radius+vertexHi,[],1));
+                end
+            end
+            pad=512*eps*(1+abs(base)+abs(model.origin)+abs(lower)+abs(upper));
+            lo=max(boxes(10:11,:)-boxes(8:9,:),lower-pad);
+            hi=min(boxes(10:11,:)+boxes(8:9,:),upper+pad);
+            evaluated=true;
+            widths=boxes(8:9,:);offsets=boxes(10:11,:);
+            valid=lo<=hi & isfinite(lo) & isfinite(hi) & (lo>offsets-widths | hi<offsets+widths);
+            widths(valid)=(hi(valid)-lo(valid))/2;offsets(valid)=(hi(valid)+lo(valid))/2;
+            boxes(8:9,:)=widths;boxes(10:11,:)=offsets;
+        end
+
         function boxes=restrictToTargetArcs(boxes,root,limits,motion,time,domain)
             % A short stopping arc cannot acquire the heading of a longer arc.
             % Tighten existing footprint supports in their own axes. The
@@ -1197,6 +1273,33 @@ classdef predictiveSafetyGeometry
             if nargin<2,interval=[0,1];end
             rows=rows(rows(:,4)>0,:);
             if isempty(rows) || interval(1)==interval(2),area=0;return;end
+            % Additional column pairs are affine corrections to the hull
+            % polynomial for the same label. Its best witness minimizes
+            % deficit. Switches within a label therefore solve linear equations.
+            if size(rows,2)>4 && any(rows(:,5:end)~=0,'all')
+                offset=[zeros(size(rows,1),1),rows(:,5:2:end)];
+                slope=[zeros(size(rows,1),1),rows(:,6:2:end)];
+                cuts=interval;
+                for k=2:size(offset,2)
+                    for j=1:k-1
+                        ds=slope(:,k)-slope(:,j);
+                        dc=offset(:,j)-offset(:,k);
+                        cross=dc(ds~=0)./ds(ds~=0);
+                        cuts=[cuts,cross(cross>interval(1) & cross<interval(2)).']; %#ok<AGROW>
+                    end
+                end
+                cuts=unique(cuts);area=0;
+                for k=1:numel(cuts)-1
+                    piece=cuts(k:k+1);
+                    [~,active]=min(offset+mean(piece)*slope,[],2);
+                    idx=sub2ind(size(offset),(1:size(rows,1)).',active);
+                    selected=rows(:,1:4);
+                    selected(:,1:2)=selected(:,1:2)+[offset(idx),slope(idx)];
+                    area=area+predictiveSafetyGeometry.densityIntegral(selected,piece);
+                end
+                return
+            end
+            rows=rows(:,1:4);
             cap=max(rows(:,4));width=diff(interval);
             if all(rows(:,2:3)==0,'all')
                 area=width*max(min(rows(:,4),max(0,rows(:,1))));return
@@ -1237,14 +1340,14 @@ classdef predictiveSafetyGeometry
         end
 
         function result=commonDensity(density)
-            % density is holds by four coefficients by persistent labels.
+            % Each hold and label stores its hull polynomial, cap and optional witness corrections.
             constant=min(density(:,4,:),max(0,density(:,1,:)));
-            varying=any(density(:,2:3,:)~=0,2);
+            varying=any(density(:,[2:3,5:end],:)~=0,2);
             caps=density(:,4,:);constant(varying)=caps(varying);
             result=max(constant,[],3);
-            changing=find(result>0 & any(any(density(:,2:3,:)~=0,2),3));
+            changing=find(result>0 & any(varying,3));
             for j=changing.'
-                rows=reshape(permute(density(j,:,:),[3,2,1]),[],4);
+                rows=reshape(permute(density(j,:,:),[3,2,1]),[],size(density,2));
                 result(j)=predictiveSafetyGeometry.densityIntegral(rows);
             end
         end
@@ -1462,6 +1565,12 @@ function projection=localArcProjectionLower(angle,ceiling,arc,curvature)
     sincValue=ones(size(halfTurn));moving=halfTurn~=0;
     sincValue(moving)=sin(halfTurn(moving))./halfTurn(moving);
     projection=lengthToLimit.*sincValue.*cos(angle+halfTurn)+(arc-lengthToLimit).*cos(ceiling);
+end
+
+function arc=localMomentArc(b,tau)
+    duration=tau;
+    if b<0,duration=min(duration,-1/b);end
+    arc=duration.*(1+b*duration/2);
 end
 
 function [lo,hi]=localCosRange(a,b)
