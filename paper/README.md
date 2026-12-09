@@ -18,8 +18,10 @@ intermediates with `latexmk -c manuscript.tex`.
 ## Algorithm specification
 
 The current continuous-time derivation for the observer and controller is
-maintained in [ALGORITHM.md](../ALGORITHM.md). The manuscript defines the
-measurements, joint information set, control objective and terminal constraint.
+maintained in [ALGORITHM.md](../ALGORITHM.md). The manuscript derives the
+observer error bounds, joint information update, continuous-time rectangle
+clearance certificate and terminal continuation. It states the predictive
+control problem and proves recursive feasibility and the clearance-budget bound.
 
 ## Numerical evidence and implementation scope
 
