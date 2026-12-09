@@ -967,6 +967,8 @@ $$
  B_{t+\delta}\le\int_\delta^\infty \xi_t(h)\,dh
  =B_t-\int_0^\delta \xi_t(h)\,dh . \tag{10}
 $$
+The pair consisting of a control and its density is the object selected at a control boundary. Under the shift and containment hypotheses the old pair, restricted at the actual duration of the executed prefix, is already admissible. A candidate family $U(\alpha)=U^-+\mathcal B\alpha$ with $U(0)=U^-$ may restrict a search without restricting this stored pair. A replacement requires the actuator and state constraints, terminal membership, the cap in (10), and a lexicographic improvement over the available incumbent. Otherwise executing the incumbent gives the same budget induction. This argument needs neither convergence of the candidate generator nor a global minimizer. If computation overlaps actuation, the root set, applied prefix and density restriction must all refer to the actual handoff time.
+
 At first admission a feasible certificate is required. On an executed prefix its density dominates the physical deficit. For locally finite plan changes covering the encounter, let $C(t)=\int_a^t[d_*-g(z(s))]_+\,ds$ and let $B_{\rm rem}(t)$ be the remaining integral of the active density. Between changes $\frac{d}{dt}(C+B_{\rm rem})\le0$ almost everywhere. At a change (10) gives the same inequality across the jump. Thus
 $$
  C(t)+B_{\rm rem}(t)\le B_a. \tag{11}

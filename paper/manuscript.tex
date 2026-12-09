@@ -33,8 +33,9 @@ barrier function bounds the cumulative deficit by shifting the certified
 control and its density on the same clock. Recursive feasibility requires
 a nested joint information set, admissible suffixes, and a valid terminal
 continuation. In a fixed-trajectory ablation, endpoint directions reduced
-the certified integral on six of 192 holds. A five-hold raw-sensor braking
-replay retained positive clearance and missed all five 50-ms deadlines.
+the certified integral on six of 192 holds. In a prepared 100-hold
+raw-sensor braking replay, 98 of 98 target continuations met 50 ms.
+The first target admission took 65.5 ms.
 \end{abstract}
 
 \begin{IEEEkeywords}
@@ -1558,6 +1559,35 @@ IPOPT solve the callback evaluates the integrated objective; terminal
 membership is enforced separately. Numerical acceptance uses the
 replayed trajectory and the available suffix budget.
 
+At a continuing encounter the controller tests the executable suffix
+and its terminal extension before searching for a replacement. If the
+information enclosure has been recentered, it can also test the preceding
+joint coordinates after conditioning on the applied input and surviving
+labels. For a stationary target, identical ego flow, nested padded
+endpoint rectangles and the same interpolation reserve permit reuse of
+each complete polynomial density on the matching hold. Other holds
+receive a fresh check. A candidate can use a correction
+$U(\alpha)=U^-+\mathcal B\alpha$. The anchor is the checked plan
+when available. Otherwise the shifted controls still require a fresh
+witness. The projected IPOPT proposal on a continuation interpolates
+three steering and three longitudinal
+corrections along the same reference plan. A zero correction reproduces
+that plan on every hold. For a newly acquired lead target moving in a
+similar direction, when both the swept prefix and terminal test fail,
+the controller tries the joint condensed constraints first. The arc and
+projected proposals stay available within the remaining search budget.
+A provisional plan with positive deficit keeps the acquisition allowance
+for this comparison before dispatch. The numerical gate evaluates the Fiala
+flow, actuator limits, continuous-hold clearance budget and terminal
+handoff before changing the selected plan. A soft deadline closes
+optional comparisons once a continuation is available.
+
+Each physical member supplies one grid of nominal target poses through
+the driving horizon and neutral bridge in the current forecast frame.
+The oracle and independent replay share this grid and its target
+enclosures. Ego motion, range-dependent release and relative clearance
+still depend on the trial controls.
+
 For a sufficient terminal test, take bounds on the entire handoff set
 $X_t(H;U)$. If $v_x\in[v^-,v^+]$ and $y\le\bar y$ there, the speed and
 excursion bounds under zero input become
@@ -1804,13 +1834,62 @@ at each of 32 hold indices and integrating their pointwise maximum
 gave the same one-sided agreement and excess bound. These checks start
 after coefficient construction.
 
-\textit{Closed-loop replay.} A separate raw-sensor braking-lead run
-started at 8 m/s with noise seed 20261104. We used CasADi/IPOPT with a
-12-s initialization and a 2-s continuation search budget, cold startup,
-and an independently integrated plant. Over five 50-ms holds, sampled
-minimum clearance was 1.4363 m. Median and maximum full-call times
-were 0.187 and 6.049 s. All five calls exceeded 50 ms. This short replay measures controller execution and sampled
-clearance over 0.25 s.
+\textit{Closed-loop timing.} We replayed 100 consecutive 50-ms holds
+of the braking-lead case with initial speed 8 m/s, design clearance
+0.1 m, noise seed 20261104 and an independent plant. The earlier five-hold cold replay had a median
+of 187 ms, a maximum of 6049 ms and five deadline misses. We retained
+its 12-s initialization and 2-s continuation search allowances. Table~\ref{tab:timing} compares the preceding
+implementation with suffix-first validation. Each row used a separate
+single-thread MATLAB process on an AMD Ryzen 7 7800X3D. Each run
+completed all 100 holds. The first call commanded cruise, the second
+admitted the target, and the remaining 98 continued the encounter.
+Prepared runs exercised private sensor blocks before the measured
+sequence. The controller used the fixed simulation clock even when a
+wall-clock deadline elapsed.
+
+\begin{table}[t]
+\caption{Full-call latency (ms) and misses of the 50-ms deadline.
+Percentiles use nearest ranks.}
+\label{tab:timing}
+\centering
+\begin{tabular}{lrrrrr}
+\hline
+Implementation & Median & P95 & P99 & Max. & Misses \\
+\hline
+Prior, cold & 26.2 & 58.4 & 2235 & 5841 & 8/100 \\
+Revised, cold & 24.8 & 62.4 & 868.4 & 4839 & 9/100 \\
+Prior, prepared & 23.4 & 35.5 & 50.6 & 106.8 & 2/100 \\
+Revised, prepared & 26.7 & 36.0 & 48.6 & 65.5 & 1/100 \\
+\hline
+\end{tabular}
+\end{table}
+
+The cold first-call graph build took 5.659 s before and
+4.651 s after removing redundant compilation of symbolic
+dependencies. Cold first target admission took 0.868 s.
+Private controller preparation took 11.84 s for the prior
+implementation and 14.51 s for the revision, which also
+prepared the six-variable shooting graphs. In the prepared revision, the
+first cruise call took 17.5 ms and target admission took 65.5 ms,
+including 22.9 ms in IPOPT. Trying the joint constraints first
+reduced the number of admission solver calls from 3 to 1 on this
+encounter. Both implementations used 19 actuator knots (38 variables)
+over 120 holds for the full admission problem. The 98 prepared continuations had median, P95 and maximum
+latencies of 26.7, 36.0 and 48.6 ms. Median information
+update, current target preparation and certificate replay times were
+8.0, 3.5 and 11.8 ms, respectively.
+
+The revised cold and prepared runs selected the shifted plan on
+64 and 40 of 98 continuations. The mean numbers of replay attempts
+were 2.37 and 2.61 per continuation. The corresponding
+means of distinct input sequences passing the replay gate were
+1.41 and 1.68. Neither run called IPOPT during
+continuation, so these timings give no estimate of the six-variable
+proposal's benefit. Sampled minimum clearances were
+1.444 and 0.790 m for the revised runs
+and 0.789 and 0.790 m for the prior
+runs. Optional comparisons depend on elapsed time and can change the
+executed trajectory.
 
 \section{Discussion}\label{sec:discussion}
 
@@ -1830,6 +1909,13 @@ uses a first variation without a validated nonlinear remainder. End-to-end outwa
 the computed sets, dynamics and accepted budgets remain open. Replaying
 the plant checks the sampled trajectory. A real-time claim would also
 require meeting the full-call deadline over the specified operating domain.
+In the prepared replay, first target admission took 1.31
+control periods. The cold revision missed 9 deadlines and the prior
+implementation missed 8. Graph preparation and target admission are separate
+operations. Synchronous replay can itself overrun, even when further
+search is disabled. Deadline-isolated actuation would require an already
+admitted plan and a check at the actual handoff epoch. One run per
+configuration characterizes these trajectories only.
 
 \section{Conclusion}\label{sec:conclusion}
 
@@ -1849,7 +1935,9 @@ and fixed-input geometry study. The latter returns the coefficients and
 integrals for the exact-arithmetic check in
 \texttt{quadraticClearanceBudget.py}. The raw-sensor experiment uses
 \texttt{runJointOutputFeedbackScenario} with the braking-lead case and
-the settings specified in Section~\ref{sec:results}.
+the settings specified in Section~\ref{sec:results}. The 400 per-call
+records underlying Table~\ref{tab:timing} are in
+\path{report/PCBF_BRAKING_LEAD_LATENCY.csv}.
 
 \section*{Ethics Statement}
 

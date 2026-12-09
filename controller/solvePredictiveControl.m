@@ -788,7 +788,10 @@ function [result,info] = localCompactStep(request,cfg)
     if active && ~initial && ~prior.collisionTargetActive,inherited=0;end
     window=localOfWindow(planning,inherited,cfg);
     holds=diff(localCompactBoundaries(window.horizonSteps,cfg,window.avoidanceSteps));
+    forecastClock=tic;
     [planning,consistent]=localCompactPlanningMembers(planning,cfg,sum(holds),prior,conditioning.retainedIndices);
+    planning=localCacheTargetGrid(planning,sum(holds),cfg.controller.sampleTime);
+    forecastSeconds=toc(forecastClock);
     assert(any(consistent),'collisionAvoidanceController:emptyJointInformation', ...
         'No current target enclosure meets its inherited motion and footprint bounds.');
     conditioning.maximumNoiseExcess(conditioning.retainedIndices(~consistent))=Inf;
@@ -814,6 +817,7 @@ function [result,info] = localCompactStep(request,cfg)
         result.state.referenceLane=lane;
     end
     result.state.egoObservers=observers(consistent);
+    info.targetForecastSeconds=forecastSeconds;
     info.egoStateEstimate=item.ego;
     info.egoStateErrorBound=item.egoError;
     info.egoPredictionScope="initial-state first variation along the trial controls";
@@ -1209,6 +1213,7 @@ function [result,info] = localCondensedSolve(request,cfg,hypotheses,conditioning
     item=hypotheses(nominal);
     tolerance=cfg.outputFeedback.nlpTolerance;
     best=[];traces={};violation=Inf;validationSeconds=0;replaySeconds=0;retained=false;
+    replayAttempts=0;certifiedInputs={};certificateSeconds=0;projectedVariables=0;
     inheritedReusedHolds=zeros(1,numel(hypotheses));solveClock=tic;
     startupBuildSeconds=0;
     firstEncounter=~initial && ~prior.collisionTargetActive && ~isempty(item.target);
@@ -1224,7 +1229,7 @@ function [result,info] = localCondensedSolve(request,cfg,hypotheses,conditioning
     attempts=0;iterationCount=0;calls=0;reuseCount=0;restoration=false;seedCount=0;gradientCalls=0;
     solverStatus="notCalled";converged=false;ipoptSeconds=0;constraintCount=0;
     cacheU=[];cache=[];rollouts=[];knotOrigin=[];scaledOrigin=[];initialDeficit=NaN;initialTerminal=NaN;initialPeakDeficit=NaN;
-    preferenceSteps=0;preferenceChange=0;cruiseForecast=[];terminalArcFirst=false;
+    preferenceSteps=0;preferenceChange=0;cruiseForecast=[];terminalArcFirst=false;deferredGeometry=[];
     reducedSearch=false;reducedPoint=[];reducedCalls=0;reducedAccepted=false;
     domainKnots=[];midpointReplays=0;meritTransition=0;
     bestPoint=[];bestResidual=Inf;trialInputs=[];
@@ -1273,98 +1278,79 @@ function [result,info] = localCondensedSolve(request,cfg,hypotheses,conditioning
     % A pointwise root deficit alone gives no lower bound on the mean.
     verifiedMembers=hypotheses;jointTried=false;usedPriorJoint=false;precise=[];checkedInheritedWitness=false;
     inheritedContact=false;fieldPending=false;fieldTried=false;
-    deferredGuide=[];
     nominalOptimal=false;
-    if sameEncounter && ~isempty(item.target) && conditionedCap==0 && ~preparing && ...
-            isfield(prior,'fullNominalFeasible') && prior.fullNominalFeasible && toc(timer)<min(h,deadline)
-        % Both lexicographic objectives have lower bound zero. If the current
-        % CLF plan attains both bounds, another comparison cannot improve it.
-        try
-            trial=nominalForecast(count);clock=tic;
-            [ok,checked,mx,~,sl]=localCompactValidate(trial,hypotheses,previous,kernel,cfg,true,[],[],0,coastProof,labelBudget);
-            replaySeconds=toc(clock);validationSeconds=validationSeconds+replaySeconds;
-            if ok && all(sl==0)
-                best=trial;traces=checked;violation=mx;bestSlacks=sl;bestLoss=0;
-                nominalOptimal=true;initializationSource="nominalCruiseWithCertifiedContinuation";
-            end
-        catch exception
-            if ~any(strcmp(exception.identifier,{'collisionAvoidanceController:invalidTireOperatingPoint', ...
-                    'collisionAvoidanceController:nonlinearDomain'})),rethrow(exception);end
-        end
-    end
-    if inherit && ~firstEncounter && ~nominalOptimal
+    if inherit && ~firstEncounter
         suffix=prior.fineControls(:,2:end);
         extra=count-size(suffix,2);
-        % Extend an active encounter with the same common neutral handoff
-        % command that was checked for every physical member.
         cruise=terminalSafeSet.continuationControl(cfg,~isempty(item.target));
-        last=prior.fineControls(:,end);
-        extension=localCompactRateLimit(repmat(cruise,1,extra),last,ones(1,extra),cfg);
+        extension=localCompactRateLimit(repmat(cruise,1,extra),prior.fineControls(:,end),ones(1,extra),cfg);
         inherited=[suffix,extension];
         initializationSource="shiftedMovingTerminalLaw";
-        if toc(timer)<budget
+        if isempty(item.target) && toc(timer)<budget
+            % In free cruise the current field splice can be the first
+            % feasible driving plan. Keep the executable suffix as its backup.
             try
-                guide=localCompactSeed(item,previous,1,lane,cfg);
-                proposal=inherited;proposal(:,1)=guide;
+                proposal=inherited;proposal(:,1)=localCompactSeed(item,previous,1,lane,cfg);
                 proposal=localCompactRateLimit(proposal,previous,ones(1,count),cfg);
-                if ~isequal(proposal,inherited)
-                    if conditionedCap==0 && ~isempty(item.target) && preferenceDelta(proposal,inherited)>=0
-                        % Target zero deficit on the surviving labels. Compare
-                        % cruise intervention first when both can reach zero.
-                        deferredGuide=proposal;
-                    else
-                        validatePlan(proposal,[]);
-                        if ~isempty(best),initializationSource="guideWithDrivingSuffix";end
-                    end
+                if ~isequal(proposal,inherited) && validatePlan(proposal,[])
+                    initializationSource="guideWithDrivingSuffix";
                 end
             catch exception
-                % An optional field splice can leave the Fiala domain.
-                % The shifted controls still require their own replay.
                 if ~strcmp(exception.identifier,'collisionAvoidanceController:invalidTireOperatingPoint'),rethrow(exception);end
             end
         end
-        % An inherited input has the same tracking cost in either gauge.
-        % Try the preceding successful gauge first when it can certify the
-        % global lower bound of zero deficit for that very same sequence.
+        % A preceding-gauge certificate must follow the executed command and
+        % surviving labels. A freshly centered observer box need not be nested.
         if isempty(best) && sameEncounter && priorCap==0 && isfield(prior,'jointPrediction') && ...
                 isfield(prior,'retainedTrajectories') && all(cellfun(@(trace) ...
                 isfield(trace,'integrationRule') && trace.integrationRule=="precedingJointCoordinates",prior.retainedTrajectories))
             tryPreviousCoordinates();
         end
-        % If the guide splice passes, compare the shifted driving plan while
-        % there is time. A validated incumbent survives an interrupted replay.
-        compare=~isempty(best) && ~isempty(item.target) && toc(timer)<deadline;
-        if compare && bestLoss==0
-            % With zero deficit only the secondary cost can improve. Its
-            % command-space difference is available before any physical replay.
-            compare=preferenceDelta(inherited)<0;
+        if isempty(best)
+            try
+                [shifted,reused]=localCompactShiftedCache(prior,hypotheses,conditioning,inherited,kernel,cfg,[]);
+                [selected,peak]=validatePlan(inherited,shifted);
+                inheritedContact=peak>=cfg.outputFeedback.clearanceMeters && peak>0;
+                if selected,retained=true;inheritedReusedHolds=reused;end
+            catch exception
+                if ~any(strcmp(exception.identifier,{'collisionAvoidanceController:invalidTireOperatingPoint', ...
+                        'collisionAvoidanceController:nonlinearDomain'})),rethrow(exception);end
+            end
         end
-        if bestLoss>lossFloor+slackRoundoff || compare
+        if isempty(best) && sameEncounter && ~isempty(item.target) && isfield(prior,'jointPrediction') && ~jointTried
+            tryPreviousCoordinates();
+        end
+        % Only a verified incumbent permits an optional comparison to expire.
+        % With no witness, retain the ordinary feasibility search and refusal.
+        if ~isempty(item.target) && toc(timer)<deadline && (isempty(best) || toc(timer)+replaySeconds<deadline)
             try
                 clockCheck=[];
-                if compare && bestLoss<=lossFloor+slackRoundoff,clockCheck=@checkClock;end
-                [shifted,reused]=localCompactShiftedCache(prior,hypotheses,conditioning,inherited,kernel,cfg,clockCheck);
-                [selected,peak]=validatePlan(inherited,shifted,clockCheck);
-                inheritedContact=peak>=cfg.outputFeedback.clearanceMeters && peak>0;
-                if selected
-                    retained=true;inheritedReusedHolds=reused;
-                    initializationSource="shiftedMovingTerminalLaw";
+                if ~isempty(best),clockCheck=@checkClock;end
+                if sameEncounter && ~isempty(item.target) && conditionedCap==0 && ~preparing && ...
+                        isfield(prior,'fullNominalFeasible') && prior.fullNominalFeasible
+                    trial=nominalForecast(count);
+                    if isequal(trial,best) && bestLoss==0
+                        nominalOptimal=true;
+                    elseif validatePlan(trial,[],clockCheck) && bestLoss==0
+                        nominalOptimal=true;initializationSource="nominalCruiseWithCertifiedContinuation";
+                    end
+                end
+                if ~nominalOptimal && toc(timer)<deadline && (isempty(best) || toc(timer)+replaySeconds<deadline)
+                    guide=localCompactSeed(item,previous,1,lane,cfg);
+                    proposal=inherited;proposal(:,1)=guide;
+                    proposal=localCompactRateLimit(proposal,previous,ones(1,count),cfg);
+                    if ~isequal(proposal,inherited) && (bestLoss>0 || preferenceDelta(proposal)<0) && ...
+                            validatePlan(proposal,[],clockCheck)
+                        retained=false;initializationSource="guideWithDrivingSuffix";
+                    end
                 end
             catch exception
-                if ~compare || ~strcmp(exception.identifier,'collisionAvoidanceController:condensedDeadline'),rethrow(exception);end
+                if ~any(strcmp(exception.identifier,{'collisionAvoidanceController:condensedDeadline', ...
+                        'collisionAvoidanceController:invalidTireOperatingPoint','collisionAvoidanceController:nonlinearDomain'}))
+                    rethrow(exception);
+                end
             end
         end
-        if ~isempty(deferredGuide) && bestLoss>0
-            try
-                [selected,~]=validatePlan(deferredGuide,[]);
-                if selected,retained=false;initializationSource="guideWithDrivingSuffix";end
-            catch exception
-                if ~strcmp(exception.identifier,'collisionAvoidanceController:invalidTireOperatingPoint'),rethrow(exception);end
-            end
-        end
-    end
-    if isempty(best) && sameEncounter && ~isempty(item.target) && isfield(prior,'jointPrediction') && ~jointTried
-        tryPreviousCoordinates();
     end
     % A tighter joint witness can improve the clearance at the same root.
     if bestLoss>lossFloor+slackRoundoff
@@ -1376,6 +1362,7 @@ function [result,info] = localCondensedSolve(request,cfg,hypotheses,conditioning
             if ~coldCruise,checkClock();end
             if inherit && ~firstEncounter && ~isempty(item.target)
                 guideInputs=inherited;
+                if ~isempty(best),guideInputs=best;end
                 controls=guideInputs(:,cumsum(holds));
                 initializationSource="shiftedMovingTerminalLaw";
             else
@@ -1438,37 +1425,18 @@ function [result,info] = localCondensedSolve(request,cfg,hypotheses,conditioning
                     terminalArcFirst=cos(angle)>abs(sin(angle));
                 end
                 if seekZero && (preparing || (bestLoss>lossFloor+slackRoundoff && (any(e.stage>0) || terminalArcFirst))) && count>1
-                    % The reference rollout supplies every separating direction.
-                    % A stationary ego that the target can reach needs steering
-                    % authority throughout the encounter. Use the Fiala shooting
-                    % graph there. Both proposals use the same nonlinear gate.
-                    [trial,stats,seconds,stationaryGap]=localArcProposal(item,guideInputs,previous,shape,cfg,preparing);
-                    if ~isempty(stats)
-                        attempts=attempts+1;iterationCount=iterationCount+stats.iter_count;
-                        ipoptSeconds=ipoptSeconds+seconds;solverStatus=string(stats.return_status);
-                        if ~preparing && all(isfinite(trial),'all'),validatePlan(trial,[]);end
-                    end
-                    if preparing || ((stationaryGap<=cfg.outputFeedback.clearanceMeters || max(e.stage)>max(e.terminal)) && bestLoss>lossFloor+slackRoundoff)
-                        flow=rollouts.trajectories{nominal}.oracle;
-                        if preparing
-                            localProjectedShooting(guideInputs,item,flow,shape,cfg,6);
-                            localProjectedShooting(guideInputs,item,flow,shape,cfg,20);
-                            [trial,stats,seconds]=localProjectedShooting(guideInputs,item,flow,shape,cfg,7);
-                        else
-                            [trial,stats,seconds]=localProjectedShooting(guideInputs,item,flow,shape,cfg);
-                        end
-                        if ~isempty(stats)
-                            attempts=attempts+1;iterationCount=iterationCount+stats.iter_count;
-                            ipoptSeconds=ipoptSeconds+seconds;solverStatus=string(stats.return_status);
-                            if ~preparing && all(isfinite(trial),'all')
-                                trial=localCompactRateLimit(trial,previous,ones(1,count),cfg);
-                                incumbentLoss=bestLoss;
-                                selected=validatePlan(trial,[]);
-                                if selected && sameEncounter && isfinite(incumbentLoss) && bestLoss<incumbentLoss
-                                    refineClearance(trial,guideInputs,e.stage);
-                                end
-                            end
-                        end
+                    projectedFlow=rollouts.trajectories{nominal}.oracle;
+                    heading=[cos(item.ego(3));sin(item.ego(3))];
+                    targetAhead=dot(item.target(1:2)-item.ego(1:2),heading)>0 && ...
+                        cos(item.target(3)+item.target(6)-item.ego(3))>sqrt(.5);
+                    if ~preparing && firstEncounter && targetAhead && initialPeakDeficit>0 && initialTerminal>tolerance
+                        % The arc surrogate has no terminal constraint. For a
+                        % longitudinal acquisition that violates both constraints,
+                        % test the joint model first and keep the geometry proposals
+                        % available while the admission budget permits.
+                        deferredGeometry=projectedFlow;
+                    else
+                        tryGeometryProposals(guideInputs,projectedFlow,e.stage,e.terminal);
                     end
                 end
                 fullModel=model;
@@ -1514,6 +1482,11 @@ function [result,info] = localCondensedSolve(request,cfg,hypotheses,conditioning
                     end
                     solveIpopt(start);
                     proposalDeadline=Inf;
+                end
+                if ~isempty(deferredGeometry) && bestLoss>lossFloor+slackRoundoff && toc(timer)<deadline
+                    tryGeometryProposals(guideInputs,deferredGeometry,e.stage,e.terminal);
+                    % The deferred admission comparison has now had its turn.
+                    if ~isempty(best),deadline=min(deadline,h);end
                 end
                 if fieldPending && bestLoss>lossFloor+slackRoundoff && toc(timer)<deadline
                     % Preserve the numerical family centered on the shifted
@@ -1748,7 +1721,7 @@ function [result,info] = localCondensedSolve(request,cfg,hypotheses,conditioning
     % Keep one sufficient prediction state, with no raw measurement history.
     % The observer remains in its own current gauge, including after a recheck.
     if all(arrayfun(@(m)~isempty(m.cover) || localPointAdmission(m) || localFixedTargetWithEgoTube(m),verifiedMembers))
-        state.jointPrediction=verifiedMembers;
+        state.jointPrediction=rmfield(verifiedMembers,'targetGrid');
     end
     info=struct('solver',"casadiIpoptCompactPcbf",'ipoptStatus',solverStatus,'ipoptSeconds',ipoptSeconds,'nlpStatus',"feasible", ...
         'nlpConverged',converged,'nlpIterations',iterationCount,'nlpSeconds',solveSeconds, ...
@@ -1764,6 +1737,8 @@ function [result,info] = localCondensedSolve(request,cfg,hypotheses,conditioning
         'elapsedSeconds',toc(timer),'deadlineSeconds',h,'predictionWindow',window, ...
         'controlNodes',nodes,'horizonSteps',count,'initializationTrajectoryCount',seedCount,'initializationSource',initializationSource, ...
         'reducedSearchEvaluations',reducedCalls,'reducedSearchAccepted',reducedAccepted, ...
+        'projectedProposalVariables',projectedVariables,'certificateAttempts',replayAttempts, ...
+        'certifiedCandidates',numel(certifiedInputs),'certificateReplaySeconds',certificateSeconds, ...
         'midpointReplays',midpointReplays, ...
         'fallbackUsed',retained && preferenceSteps==0,'retainedFinePlanUsed',retained && ~initial,'rootTerminalPlanUsed',false, ...
         'retainedTailRepaired',false, ...
@@ -1827,6 +1802,45 @@ function [result,info] = localCondensedSolve(request,cfg,hypotheses,conditioning
         end
     end
 
+    function recordProjectedSolve(stats,seconds,knots)
+        if isempty(stats),return;end
+        projectedVariables=2*knots;
+        attempts=attempts+1;iterationCount=iterationCount+stats.iter_count;
+        ipoptSeconds=ipoptSeconds+seconds;solverStatus=string(stats.return_status);
+    end
+
+    function tryGeometryProposals(anchorInputs,projectedFlow,seedStages,seedTerminal)
+        [arc,stats,seconds,stationaryGap]=localArcProposal(item,anchorInputs,previous,shape,cfg,preparing);
+        if ~isempty(stats)
+            attempts=attempts+1;iterationCount=iterationCount+stats.iter_count;
+            ipoptSeconds=ipoptSeconds+seconds;solverStatus=string(stats.return_status);
+            if ~preparing && all(isfinite(arc),'all'),validatePlan(arc,[]);end
+        end
+        if preparing
+            for knots=[3,8]
+                for iterations=[6,20,7]
+                    [~,stats,seconds]=localProjectedShooting(anchorInputs,item,projectedFlow,shape,cfg,knots,iterations);
+                    recordProjectedSolve(stats,seconds,knots);
+                end
+            end
+            return
+        end
+        needsProjection=stationaryGap<=cfg.outputFeedback.clearanceMeters || max(seedStages)>max(seedTerminal);
+        if bestLoss<=lossFloor+slackRoundoff || toc(timer)>=deadline || ~needsProjection
+            return
+        end
+        knots=8;
+        if sameEncounter,knots=3;end
+        [candidate,stats,seconds]=localProjectedShooting(anchorInputs,item,projectedFlow,shape,cfg,knots);
+        recordProjectedSolve(stats,seconds,knots);
+        if isempty(stats) || ~all(isfinite(candidate),'all'),return;end
+        candidate=localCompactRateLimit(candidate,previous,ones(1,count),cfg);
+        incumbentLoss=bestLoss;
+        if validatePlan(candidate,[]) && sameEncounter && isfinite(incumbentLoss) && bestLoss<incumbentLoss
+            refineClearance(candidate,anchorInputs,seedStages);
+        end
+    end
+
     function recheckWitness(inputs,isInherited)
         if isInherited,checkedInheritedWitness=true;end
         if isempty(precise)
@@ -1836,10 +1850,10 @@ function [result,info] = localCondensedSolve(request,cfg,hypotheses,conditioning
             if isempty(precise),return;end
         end
         clock=tic;
-        [ok,checked,v,~,sl]=localCompactValidate(inputs,precise,previous,kernel,cfg,true,[],[],priorCap+slackRoundoff,false,labelBudget);
+        [ok,checked,v,sl]=replayCandidate(inputs,precise,[],[],priorCap+slackRoundoff,false);
         replaySeconds=toc(clock);validationSeconds=validationSeconds+replaySeconds;
         loss=sum(sl);
-        if ok && loss<=priorCap+slackRoundoff && loss<bestLoss
+        if ok && loss<=priorCap+slackRoundoff && loss<bestLoss && ~optionalExpired()
             best=inputs;traces=checked;bestSlacks=sl;bestLoss=loss;violation=v;
             hypotheses=precise;retained=isInherited;initializationSource="recheckedSeparationWitness";
         end
@@ -1853,37 +1867,57 @@ function [result,info] = localCondensedSolve(request,cfg,hypotheses,conditioning
         [joint,compatible]=localAdvanceJointPrediction(prior.jointPrediction, ...
             conditioning.retainedIndices,hypotheses,previous,kernel,cfg,request.block);
         if compatible
+            joint=localCacheTargetGrid(joint,count,h);
             clock=tic;
             [shifted,reused]=localCompactShiftedCache(prior,joint,conditioning,inherited,kernel,cfg,[]);
-            [ok,checked,v,~,sl]=localCompactValidate(inherited,joint,previous,kernel,cfg,true,shifted,[],priorCap+slackRoundoff,coastProof,labelBudget);
+            [ok,checked,v,sl]=replayCandidate(inherited,joint,shifted,[],priorCap+slackRoundoff,coastProof);
             if ok && sum(sl)<=priorCap+slackRoundoff
                 best=inherited;traces=checked;bestSlacks=sl;bestLoss=sum(sl);violation=v;
                 verifiedMembers=joint;retained=true;usedPriorJoint=true;inheritedReusedHolds=reused;
-                if ~preparing && bestLoss>lossFloor+slackRoundoff,deadline=min(deadline,h);end
+                if ~preparing,deadline=min(deadline,h);end
                 initializationSource="shiftedJointPrediction";
             end
             replaySeconds=toc(clock);validationSeconds=validationSeconds+replaySeconds;
         end
     end
 
+    function expired=optionalExpired()
+        expired=sameEncounter && ~preparing && ~isempty(best) && toc(timer)>=min(h,deadline);
+    end
+
+    function [ok,checked,maximum,sl]=replayCandidate(inputs,members,flows,clockCheck,cap,coast)
+        replayAttempts=replayAttempts+1;
+        replayStart=tic;
+        try
+            [ok,checked,maximum,~,sl]=localCompactValidate(inputs,members,previous,kernel,cfg,true,flows,clockCheck,cap,coast,labelBudget);
+        catch exception
+            certificateSeconds=certificateSeconds+toc(replayStart);
+            rethrow(exception);
+        end
+        certificateSeconds=certificateSeconds+toc(replayStart);
+        if ok && sum(sl)<=cap && ~any(cellfun(@(accepted)isequal(accepted,inputs),certifiedInputs))
+            certifiedInputs{end+1}=inputs;
+        end
+    end
+
     function [selected,peak]=validatePlan(inputs,flows,clockCheck)
         if nargin<3,clockCheck=[];end
         clock=tic;
-        [valid,checked,maximum,~,slacks]=localCompactValidate(inputs,hypotheses,previous,kernel,cfg,true,flows,clockCheck,min(bestLoss,priorCap+slackRoundoff),coastProof,labelBudget);
+        [valid,checked,maximum,slacks]=replayCandidate(inputs,hypotheses,flows,clockCheck,min(bestLoss,priorCap+slackRoundoff),coastProof);
         replaySeconds=toc(clock);validationSeconds=validationSeconds+replaySeconds;
         selected=false;peak=Inf;
         if valid,peak=max(cellfun(@(trace)max(trace.density(:,4)),checked));end
         loss=sum(slacks);
-        if ~valid || loss>bestLoss || loss>priorCap+slackRoundoff,return;end
+        if ~valid || loss>bestLoss || loss>priorCap+slackRoundoff || optionalExpired(),return;end
         if ~isempty(best) && loss==bestLoss
             delta=preferenceDelta(inputs);
-            if delta>=0,return;end
+            if delta>=0 || optionalExpired(),return;end
             preferenceSteps=preferenceSteps+1;preferenceChange=preferenceChange+delta;
         end
         selected=true;usedPriorJoint=false;
         if loss<=conditionedCap+slackRoundoff,priorCap=min(priorCap,conditionedCap);end
         best=inputs;traces=checked;violation=maximum;bestLoss=loss;bestSlacks=slacks;
-        if ~initial && ~preparing && loss>lossFloor+slackRoundoff
+        if ~initial && ~preparing && (sameEncounter || (loss>lossFloor+slackRoundoff && isempty(deferredGeometry)))
             % During online operation a feasible incumbent can be dispatched
             % this period. Cold initialization may use its preparation budget.
             deadline=min(deadline,h);
@@ -1916,10 +1950,10 @@ function [result,info] = localCondensedSolve(request,cfg,hypotheses,conditioning
             if toc(timer)+replaySeconds>=min(h,deadline),return;end
             trial=best+step.*difference;
             replayStart=tic;
-            [ok,checked,mx,~,sl]=localCompactValidate(trial,verifiedMembers,previous,kernel,cfg,true,[],@checkClock,bestLoss,coastProof,labelBudget);
+            [ok,checked,mx,sl]=replayCandidate(trial,verifiedMembers,[],@checkClock,bestLoss,coastProof);
             validationSeconds=validationSeconds+toc(replayStart);
             loss=sum(sl);
-            if ok && loss<=bestLoss
+            if ok && loss<=bestLoss && ~optionalExpired()
                 nominalOptimal=loss==0 && all(step==1);
                 best=trial;traces=checked;violation=mx;bestSlacks=sl;bestLoss=loss;retained=false;
                 preferenceSteps=preferenceSteps+1;
@@ -1956,16 +1990,12 @@ function [result,info] = localCondensedSolve(request,cfg,hypotheses,conditioning
 
     function solveIpopt(start)
         import casadi.*
-        persistent newCallback
         % IPOPT owns all search directions, restoration and step lengths.
         % Scale knots before exposing the exact nonlinear values to CasADi.
         checkClock();
         domainKnots=[];
-        if isempty(newCallback)
-            if exist('casadiFunctionCallback','class')~=8
-                addpath(fullfile(fileparts(fileparts(mfilename('fullpath'))),'scripts'));
-            end
-            newCallback=@casadiFunctionCallback;
+        if exist('casadiFunctionCallback','file')~=2
+            addpath(fullfile(fileparts(fileparts(mfilename('fullpath'))),'scripts'));
         end
         residualCount=2*count+numel(model.hypotheses);
         commonCap=priorCap;
@@ -2073,7 +2103,7 @@ function [result,info] = localCondensedSolve(request,cfg,hypotheses,conditioning
         % including when division followed by multiplication rounds a knot.
         knotOrigin=start;
         scaledOrigin=start./controlScale;
-        oracle=newCallback('pcbf_rollout',[nu,1],[outputCount,1], ...
+        oracle=casadiFunctionCallback('pcbf_rollout',[nu,1],[outputCount,1], ...
             @ipoptValues,@ipoptJacobian);
         oracleLifetime=onCleanup(@()oracle.release());
         v=MX.sym('knots',nu);value=oracle.call({v});value=value{1};
@@ -2101,7 +2131,7 @@ function [result,info] = localCondensedSolve(request,cfg,hypotheses,conditioning
         end
         ng=size(constraints,1);constraintCount=ng;
         % nlpsol outputs x, f, g, lam_x, lam_g, lam_p.
-        stop=newCallback('pcbf_stop',[[nu;1;ng;nu;ng;0],ones(6,1)],[1,1], ...
+        stop=casadiFunctionCallback('pcbf_stop',[[nu;1;ng;nu;ng;0],ones(6,1)],[1,1], ...
             @stopIpopt);
         stopLifetime=onCleanup(@()stop.release());
         options=struct('print_time',false,'error_on_fail',false,'calc_lam_p',false, ...
@@ -2339,13 +2369,13 @@ function precise=localJointWitnessMembers(members,prior,indices,shape,cfg)
     end
 end
 
-function [inputs,stats,seconds]=localProjectedShooting(guide,item,flow,shape,cfg,prepareIterations)
+function [inputs,stats,seconds]=localProjectedShooting(guide,item,flow,shape,cfg,knotCount,prepareIterations)
     % Solve for interpolated actuator corrections along the single guide.
     % When the conflict is early, only knots in its causal prefix vary. The
     % full Fiala rollout, dual clearance and terminal test decide admission.
     import casadi.*
     persistent preparedSolvers
-    knotCount=8;
+
     inputs=[];stats=[];seconds=0;
     if size(guide,2)<2,return;end
     count=size(guide,2);
@@ -2356,7 +2386,7 @@ function [inputs,stats,seconds]=localProjectedShooting(guide,item,flow,shape,cfg
         iterations=20;
         if any(flow.terminalGradient),iterations=6;end
     end
-    if nargin>=6,iterations=prepareIterations;localCorrection=iterations~=7;end
+    if nargin>=7,iterations=prepareIterations;localCorrection=iterations~=7;end
     total=flow.total;last=count;
     if localCorrection && ~isempty(lastNearStage)
         last=min(count,lastNearStage+max(2,ceil((lastNearStage-1)/2)));
@@ -2364,7 +2394,7 @@ function [inputs,stats,seconds]=localProjectedShooting(guide,item,flow,shape,cfg
     if localCorrection
         capacity=64;
         % Only the optional padding may extend beyond the prepared graph.
-        if nargin>=6 || lastNearStage<=capacity,last=min(last,capacity);end
+        if nargin>=7 || lastNearStage<=capacity,last=min(last,capacity);end
     else
         capacity=224;
     end
@@ -2373,7 +2403,7 @@ function [inputs,stats,seconds]=localProjectedShooting(guide,item,flow,shape,cfg
     damping=.004;
     if localCorrection,damping=.0002;end
     if isempty(preparedSolvers),preparedSolvers={};end
-    key={iterations,capacity,cfg.model,cfg.vehicle,cfg.tire,cfg.roadLoad,cfg.controller.sampleTime,cfg.outputFeedback.steeringMaximum, ...
+    key={knotCount,iterations,capacity,cfg.model,cfg.vehicle,cfg.tire,cfg.roadLoad,cfg.controller.sampleTime,cfg.outputFeedback.steeringMaximum, ...
         cfg.outputFeedback.nlpJit,cfg.outputFeedback.nlpCompiler,cfg.outputFeedback.nlpCompilerOptimization};
     cacheIndex=0;
     for i=1:size(preparedSolvers,1)
@@ -2480,7 +2510,7 @@ function [inputs,stats,seconds,stationaryGap]=localArcProposal(item,guide,previo
         solver=nlpsol('pcbf_arc_proposal','ipopt',problem,options);
     end
     count=size(guide,2);nodes=1+round(linspace(0,count,N));time=(nodes-1)*cfg.controller.sampleTime;
-    if isempty(item.cover),boxes=localCompactTargetNodes(item.target,time);
+    if isempty(item.cover),boxes=localTargetGridNodes(item,nodes,cfg.controller.sampleTime);
     else,boxes=item.cover.boxes(:,nodes);end
     chart=item;chart.egoTube=[];x=item.ego;
     course=predictiveSafetyGeometry.direction(x(3));
@@ -2631,12 +2661,14 @@ function [kernel,hit] = localCompactKernel(cfg,holds,hasTarget,tangentSteps)
     % Geometry and the terminal law use the post-reset boundary Jacobians.
     index=MX.sym('index');initialSensitivity=DM([eye(6),zeros(6,2)]);
     augmented=[x;sensitivity(:)];
+    % The returned kernels compile their dependencies. These symbolic
+    % intermediates have no independent runtime caller.
     if M==K && dt>of.sensorPeriod/2
         exact=step(root,command,parameters);seed=MX.sym('seed',6,8);
         change=jacobian(exact,root)*seed+[MX.zeros(6,6),jacobian(exact,command)];
-        variation=Function('pcbf_variation',{[root;seed(:)],command,parameters},{[exact;change(:)]},options);
+        variation=Function('pcbf_variation',{[root;seed(:)],command,parameters},{[exact;change(:)]});
     else
-        variation=Function('pcbf_variation',{augmented,u,p},{[next;updated(:)]},options);
+        variation=Function('pcbf_variation',{augmented,u,p},{[next;updated(:)]});
     end
     initialVariation=[root;initialSensitivity(:)];
     variationMap=variation.mapaccum(M);
@@ -2651,7 +2683,7 @@ function [kernel,hit] = localCompactKernel(cfg,holds,hasTarget,tangentSteps)
         t=SX.sym('fraction');
         point=x+dt*((t-1.5*t^2+2/3*t^3)*k1+(t^2-2/3*t^3)*(k2+k3)+(-.5*t^2+2/3*t^3)*k4);
         tangent=jacobian(point,x)*sensitivity+[SX.zeros(6,6),jacobian(point,u)];
-        interpolate=Function('pcbf_dense_tangent',{augmented,u,p,t},{tangent},options);
+        interpolate=Function('pcbf_dense_tangent',{augmented,u,p,t},{tangent});
         fraction=position-left;
         sample=if_else(fraction>0,interpolate(base,command,parameters,fraction),sample,true);
     end
@@ -2676,7 +2708,7 @@ function [kernel,hit] = localCompactKernel(cfg,holds,hasTarget,tangentSteps)
         {densify(jacobian(finish,root))},options);
     % Each substep supplies its primal state and its derivative together.
     % The post-hold stop reset acts on the same rows in both outputs.
-    tangentStep=localIntegrationStep(x,u,p,h/K,cfg,options,true);
+    tangentStep=localIntegrationStep(x,u,p,h/K,cfg,struct(),true);
     tangentMap=tangentStep.mapaccum(K);
     [samples,jacs]=tangentMap(root,repmat(command,1,K),repmat(parameters,1,K));
     J=jacs(:,1:6);
@@ -2692,7 +2724,7 @@ function [kernel,hit] = localCompactKernel(cfg,holds,hasTarget,tangentSteps)
     mapped=piece.mapaccum(capacity);
     [ends,points,jacs]=mapped(root,inputs,repmat(parameters,1,capacity),enabled);
     tangentRollout=Function('pcbf_tangent_rollout',{root,inputs,parameters,enabled},{points,ends,jacs},options);
-    neutralStep=localIntegrationStep(x,u,p,h/K,cfg,options,true,true);
+    neutralStep=localIntegrationStep(x,u,p,h/K,cfg,struct(),true,true);
     neutralMap=neutralStep.mapaccum(K);
     [samples,jacs]=neutralMap(root,DM.zeros(2,K),repmat(parameters,1,K));
     J=jacs(:,1:6);
@@ -2792,7 +2824,7 @@ function [e,rollouts]=localCondensedOracle(u,model,derivatives,rollouts,checkBud
             nodes=[item.ego,ends];q=[];boxes=[];gap=[];localStage=-ones(1,total);nodeIndices=1:total;
             activeStages=false(1,total);swept=zeros(8,0);
             if ~isempty(item.target)
-                if item.target(4)>0,q=predictiveSafetyGeometry.predictTarget(item.target,times);else,q=repmat(item.target,1,total+1);end
+                q=localTargetGridNodes(item,1:total+1,h);
                 boxes=q;
                 if isempty(item.cover)
                     boxes(8:9,1)=item.rootHalfSize;
@@ -3744,15 +3776,11 @@ function [cache,reusedHolds]=localCompactShiftedCache(prior,hypotheses,condition
         if prefix>0 && isfield(old,'stationaryWidths') && ~isempty(old.stationaryWidths) && ...
                 isequal(item.target,old.target) && isempty(item.cover) && isempty(item.observedFootprint) && ...
                 cfg.outputFeedback.clearanceMeters==prior.configuration.outputFeedback.clearanceMeters && ...
-                isfield(prior,'deficitCertificate') && ~isempty(prior.deficitCertificate)
+                isfield(prior,'deficitCertificate') && isstruct(prior.deficitCertificate) && ...
+                isfield(prior.deficitCertificate,'density')
             cache.trajectories{s}.priorWidths=old.stationaryWidths(:,2:prefix+2);
             cert=prior.deficitCertificate;
-            if isfield(cert,'density')
-                cache.trajectories{s}.priorDensity=cert.density(2:prefix+1,:,original);
-                cache.trajectories{s}.priorSlack=cache.trajectories{s}.priorDensity(:,4).';
-            else
-                cache.trajectories{s}.priorSlack=cert.stageMeters(2:prefix+1,original).';
-            end
+            cache.trajectories{s}.priorDensity=cert.density(2:prefix+1,:,original);
         end
     end
 end
@@ -3809,8 +3837,7 @@ function [valid,traces,violation,nodeStates,slacks] = localCompactValidate(contr
                 end
                 if ~isempty(item.cover),remaining=flow.remaining;end
             else
-                if item.target(4)>0,q=predictiveSafetyGeometry.predictTarget(item.target,times);
-                else,q=repmat(item.target,1,numel(times));end
+                q=localTargetGridNodes(item,1:numel(times),h);
                 shape=[cfg.vehicle.length/2;cfg.vehicle.width/2;cfg.vehicle.rectangleOffset];
                 slackBound=[];
                 if isempty(item.cover)
@@ -3823,7 +3850,9 @@ function [valid,traces,violation,nodeStates,slacks] = localCompactValidate(contr
                         nested=all(padded(8:9,:)<=flow.priorWidths,1);
                         eligible=find(nested(1:end-1) & nested(2:end));
                         slackBound=inf(1,numel(times)-1);
-                        slackBound(eligible)=flow.priorSlack(eligible);
+                        % Copy the complete old density after fresh holds are checked.
+                        % Zero here only masks that work, including for positive old caps.
+                        slackBound(eligible)=0;
                         inheritedSlackHolds=numel(eligible);
                         fresh=slackBound>0;
                         checkNodes=find([fresh,false] | [false,fresh]);
@@ -3949,7 +3978,7 @@ function [terminalValue,terminal]=localCompactTerminalCheck(x,item,start,previou
         if ~isempty(item.egoTube) && numel(item.egoTube.position)==round(start/h)+1
             item=localEgoForecast(item,[x,tailEnds],tailInputs,kernel);
         end
-        q=localCompactTargetNodes(item.target,times);
+        q=localTargetGridNodes(item,round(start/h)+(1:nBridge+1),h);
         shape=[cfg.vehicle.length/2;cfg.vehicle.width/2;cfg.vehicle.rectangleOffset];
         if isempty(item.cover)
             boxes=q;gaps=localCompactNodeGap(item,[x,tailEnds],boxes,round(times/h)+1,shape);
@@ -3985,7 +4014,7 @@ function [dense,ends,inputs]=localCompactCruiseRollout(kernel,x,item,start,cfg,c
     if ~isempty(checkBudget),checkBudget();end
     if isempty(item.cover)
         target=item.target;
-        if ~isempty(target),target=localCompactTargetNodes(target,start);end
+        if ~isempty(target),target=localTargetGridNodes(item,round(start/cfg.controller.sampleTime)+1,cfg.controller.sampleTime);end
         limit=cfg.collision.encounterRangeMeters+item.positionRadius;
         if ~isempty(target) && ~isempty(item.egoTube),limit=limit+item.egoTube.position(round(start/cfg.controller.sampleTime)+1);end
         released=isempty(target) || norm(x(1:2)-target(1:2))>limit;
@@ -4336,6 +4365,24 @@ function [value,normal,gradient]=localTerminalInvariant(x,j,node,item,shape,cfg,
     end
 end
 
+function members=localCacheTargetGrid(members,count,h)
+    % Driving nodes and one neutral bridge share one inertial target clock.
+    for k=1:numel(members)
+        members(k).targetGrid=[];
+        if ~isempty(members(k).target)
+            members(k).targetGrid=localCompactTargetNodes(members(k).target,(0:count+1)*h);
+        end
+    end
+end
+
+function q=localTargetGridNodes(item,nodes,h)
+    if isfield(item,'targetGrid') && size(item.targetGrid,2)>=max(nodes)
+        q=item.targetGrid(:,nodes);
+    else
+        q=localCompactTargetNodes(item.target,(nodes-1)*h);
+    end
+end
+
 function q=localCompactTargetNodes(target,times)
     if target(4)==0,q=repmat(target,1,numel(times));
     else,q=predictiveSafetyGeometry.predictTarget(target,times);end
@@ -4393,6 +4440,7 @@ function ready=localWarmIpopt(cfg,reference)
     window=localOfWindow(item,0,cfg);
     holds=diff(localCompactBoundaries(window.horizonSteps,cfg,window.avoidanceSteps));
     item=localCompactPlanningMembers(item,cfg,sum(holds));
+    item=localCacheTargetGrid(item,sum(holds),cfg.controller.sampleTime);
     request=struct('operation',"prepareStep",'block',struct('time',0,'heldInput',input), ...
         'reference',reference,'previousState',[]);
     [~,info]=localCondensedSolve(request,cfg,item,struct(),window,holds,lane,1,tic,0);

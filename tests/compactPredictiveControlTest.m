@@ -558,8 +558,8 @@ classdef compactPredictiveControlTest < matlab.unittest.TestCase
         function startupExercisesAvoidanceWithoutSeedingTheExperiment(testCase)
             folder=testCase.applyFixture(matlab.unittest.fixtures.TemporaryFolderFixture());
             speeds=[8,15,20];prepared=cell(size(speeds));
-            % Compare identical seeded rollouts with enough search time on
-            % both paths. A wall-clock cutoff can change the applied input.
+            % A private preparation must preserve the physical experiment and
+            % its random stream. Deadline-gated choices can diverge later.
             budgets=struct('maximumSolveSeconds',2,'initializationSolveSeconds',12);
             for warmup=[true,false]
                 campaign=runJointOutputFeedbackScenario(Frames=8,Speeds=speeds,Scenarios="stoppedLead", ...
@@ -588,9 +588,19 @@ classdef compactPredictiveControlTest < matlab.unittest.TestCase
                         testCase.verifyEqual(result.warmupIpoptCalls,0);
                         testCase.verifyEqual(result.warmupIpoptIterations,0);
                         testCase.verifyEqual(prepared{i}.initialSensorSample,data.initialSensorSample);
-                        testCase.verifyEqual([prepared{i}.trace.rawSensorBlock],[data.trace.rawSensorBlock]);
-                        testCase.verifyEqual([prepared{i}.trace.input],[data.trace.input]);
-                        testCase.verifyEqual([prepared{i}.trace.stateAfterHold],[data.trace.stateAfterHold]);
+                        testCase.verifyEqual(prepared{i}.initialPlantState,data.initialPlantState);
+                        testCase.verifyEqual(prepared{i}.initialInformationContract,data.initialInformationContract);
+                        testCase.verifyEqual([prepared{i}.trace.time],[data.trace.time]);
+                        sameInput=all([prepared{i}.trace.input]==[data.trace.input],1);
+                        prefix=find(~sameInput,1);
+                        if isempty(prefix),prefix=numel(sameInput)+1;end
+                        matched=1:prefix-1;
+                        testCase.verifyEqual([prepared{i}.trace(matched).rawSensorBlock],[data.trace(matched).rawSensorBlock]);
+                        testCase.verifyEqual([prepared{i}.trace(matched).stateAfterHold],[data.trace(matched).stateAfterHold]);
+                        for experiment={prepared{i},data}
+                            decisions=[experiment{1}.trace.metadata];
+                            testCase.verifyTrue(all([decisions.deficitDescentMet] & [decisions.terminalSetEnforced]));
+                        end
                     end
                 end
             end
@@ -733,6 +743,12 @@ classdef compactPredictiveControlTest < matlab.unittest.TestCase
             frames=[data.trace.metadata];
             active=frames([frames.collisionTargetActive] & string({frames.budgetPhase})=="continuation");
             testCase.assertNotEmpty(active);
+            timing=data.certificateTiming;
+            testCase.verifyEqual(timing.activeContinuations,numel(active));
+            testCase.verifyEqual(timing.inheritedContinuations,sum([active.retainedFinePlanUsed]));
+            testCase.verifyEqual(timing.certifiedCandidatesPerContinuation,mean([active.certifiedCandidates]));
+            testCase.verifyGreaterThanOrEqual([active.certificateAttempts],[active.certifiedCandidates]);
+            testCase.verifyGreaterThanOrEqual([active.certifiedCandidates],ones(size(active)));
             testCase.verifyEqual([active.inheritedDeficitCap],zeros(size(active)));
             testCase.verifyEqual([active.pcbfValue],zeros(size(active)));
             testCase.verifyTrue(all([active.deficitDescentMet] & [active.terminalSetEnforced]));
@@ -974,6 +990,23 @@ classdef compactPredictiveControlTest < matlab.unittest.TestCase
                 testCase.verifyEqual(info.retainedIndices,[1,3]);
                 testCase.verifyEqual(posterior,expected);
                 testCase.verifyNotEqual(posterior(1).ego,posterior(2).ego);
+            end
+        end
+        function targetForecastAtEachBoundaryUsesItsCurrentMotionClock(testCase)
+            cfg=testCase.cfg;block=localBlock(cfg,0);
+            truth=block.initialHypotheses;
+            truth.target=[15;8;.25;2;-1;.02;1.6;2.4;1;0;0];
+            block.initialEgoState=truth.ego;block.initialHypotheses=truth;
+            block.samples=solvePredictiveControl("outputFeedback",struct('operation',"sensor", ...
+                'cfg',cfg,'hypothesis',truth,'input',block.heldInput,'time',0));
+            state=[];
+            for k=1:3
+                [~,~,prediction,state]=collisionAvoidanceController(block,[],[],cfg,state);
+                testCase.assertTrue(prediction.metadata.collisionTargetActive);
+                q=state.hypotheses(1).target;trace=prediction.scenarios{1};
+                exact=predictiveSafetyGeometry.predictTarget(q,trace.collisionTimes);
+                testCase.verifyEqual(trace.targets,exact,AbsTol=1e-11);
+                block=localNextBlock(state,cfg);
             end
         end
         function aShiftedCachedPlanEqualsFreshPropagation(testCase,cacheSpeed,cacheMesh)
@@ -2409,6 +2442,15 @@ classdef compactPredictiveControlTest < matlab.unittest.TestCase
             [~,replayed,fresh]=collisionAvoidanceController(block,[],[],cfg,rmfield(state,'retainedTrajectories'));
             testCase.verifyGreaterThan(withCache.metadata.inheritedSlackHolds,0);
             testCase.verifyEqual(withCache.metadata.nlpAttempts,0);
+            testCase.verifyTrue(withCache.metadata.retainedFinePlanUsed);
+            testCase.verifyEqual(withCache.metadata.certificateAttempts,1);
+            testCase.verifyEqual(withCache.metadata.certifiedCandidates,1);
+            testCase.verifyEqual(withCache.scenarios{1}.density(1,:),state.deficitCertificate.density(2,:,1));
+            legacy=state;
+            legacy.deficitCertificate=rmfield(legacy.deficitCertificate,'density');
+            [~,legacyInputs,legacyReplay]=collisionAvoidanceController(block,[],[],cfg,legacy);
+            testCase.verifyEqual(legacyInputs,replayed);
+            testCase.verifyEqual(legacyReplay.metadata.inheritedSlackHolds,0);
             testCase.verifyEqual(inputs(:,1),state.fineControls(:,2));
             testCase.verifyLessThanOrEqual(withCache.metadata.labelTotalDeficitMeterSeconds, ...
                 withCache.metadata.inheritedLabelTotalMeterSeconds+1e-12);

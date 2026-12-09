@@ -198,6 +198,7 @@ function campaign = runJointOutputFeedbackScenario(options)
                 'robustSafetyCertified',false,'timing',localTiming(callSeconds(1:callCount),cfg.controller.sampleTime), ...
                 'trace',trace);
             result.solverTiming=localSolverTiming(trace);
+            result.certificateTiming=localCertificateTiming(trace,callSeconds(1:callCount),cfg.controller.sampleTime);
             localWriteJson(file,result);
             entry=rmfield(result,{'configuration','trace','initialInformationContract','initialPlantState', ...
                 'initialSensorSample','physicalWitness','physicalWitnessAtRefusal'});entry.source=file;
@@ -322,9 +323,43 @@ function timing=localTiming(seconds,deadline)
     timing=struct('scope',"wholeControllerCallIncludingRejectedCallsExcludingStartupWarmupAndOfflinePlantReplay", ...
         'calls',count,'deadlineSeconds',deadline,'meanSeconds',mean(seconds), ...
         'medianSeconds',median(seconds),'p95Seconds',ordered(max(1,ceil(.95*count))), ...
-        'maximumSeconds',max(seconds),'deadlineMisses',sum(seconds>deadline), ...
+        'p99Seconds',ordered(max(1,ceil(.99*count))),'maximumSeconds',max(seconds), ...
+        'deadlineMisses',sum(seconds>deadline),'deadlineMissRate',sum(seconds>deadline)/count, ...
         'callsOver100Milliseconds',sum(seconds>.1), ...
         'maximumAtOrBelow100Milliseconds',count>0 && all(seconds<=.1));
+end
+
+function result=localCertificateTiming(trace,seconds,deadline)
+    % Only successfully replayed holds carry per-plan certificate metadata.
+    % Failed controller calls still contribute to the full-call distribution.
+    firstCall=NaN;
+    if ~isempty(seconds),firstCall=seconds(1);end
+    result=struct('firstCallSeconds',firstCall,'firstTargetAdmissionSeconds',NaN, ...
+        'activeContinuations',0,'continuationLatency',localTiming([],deadline), ...
+        'inheritedContinuations',0,'inheritedFraction',NaN, ...
+        'certificateAttemptsPerContinuation',NaN,'certifiedCandidatesPerContinuation',NaN);
+    result.continuationLatency.scope="appliedActiveTargetContinuations";
+    if isempty(trace),return;end
+    meta={trace.metadata};
+    available=cellfun(@(m)all(isfield(m,{'collisionTargetActive','budgetPhase','retainedFinePlanUsed'})),meta);
+    if ~all(available)
+        result.activeContinuations=NaN;result.inheritedContinuations=NaN;return
+    end
+    active=cellfun(@(m)m.collisionTargetActive,meta);
+    continuation=active & cellfun(@(m)strcmp(m.budgetPhase,'continuation'),meta);
+    first=find(active & cellfun(@(m)strcmp(m.budgetPhase,'initialization'),meta),1);
+    if ~isempty(first),result.firstTargetAdmissionSeconds=trace(first).controllerCallSeconds;end
+    if ~any(continuation),return;end
+    counts=meta(continuation);
+    result.activeContinuations=numel(counts);
+    result.continuationLatency=localTiming([trace(continuation).controllerCallSeconds],deadline);
+    result.continuationLatency.scope="appliedActiveTargetContinuations";
+    result.inheritedContinuations=sum(cellfun(@(m)m.retainedFinePlanUsed,counts));
+    result.inheritedFraction=result.inheritedContinuations/numel(counts);
+    if all(cellfun(@(m)all(isfield(m,{'certificateAttempts','certifiedCandidates'})),counts))
+        result.certificateAttemptsPerContinuation=mean(cellfun(@(m)m.certificateAttempts,counts));
+        result.certifiedCandidatesPerContinuation=mean(cellfun(@(m)m.certifiedCandidates,counts));
+    end
 end
 
 function timing=localSolverTiming(trace)
