@@ -1,11 +1,10 @@
 # Draft manuscript
 
 `manuscript.tex` is the IEEE Transactions-style draft titled
-"Safety-Guaranteed Output-Feedback Collision Avoidance Using NRMM-Based Vehicle
-State Estimation". The current revision integrates the exact nonlinear
-joint observer--feedback construction and its conditional shift proof. The title's
-safety guarantee refers to the conditional mathematical design; the production
-Fiala controller does not yet implement the complete certificate construction.
+"A Predictive Control Barrier Function for Vehicle Collision Avoidance With
+Nonlinear Relative Motion Estimation". It states the output-feedback control
+problem and the conditions under which its clearance budget guarantees
+physical separation.
 
 Compile from this folder:
 
@@ -19,8 +18,8 @@ intermediates with `latexmk -c manuscript.tex`.
 ## Algorithm specification
 
 The current continuous-time derivation for the observer and controller is
-maintained in [ALGORITHM.md](../ALGORITHM.md). The manuscript records the
-formulation and experiments from its own revision.
+maintained in [ALGORITHM.md](../ALGORITHM.md). The manuscript defines the
+measurements, joint information set, control objective and terminal constraint.
 
 ## Numerical evidence and implementation scope
 
@@ -37,19 +36,13 @@ terminal continuation. Numerical replay and desktop timings are empirical.
 ## Figures and submission fields
 
 The generated figure outputs are not tracked. Compilation uses
-`driving_environment_junction_v20.pdf`, `ego_obstacle_dynamics_v04.pdf`,
-`system_architecture_v12.pdf`, and `closed_loop_results_v03.pdf`.
+`driving_environment_junction_v20.pdf`, `ego_bicycle.pdf`, and
+`ego_obstacle_dynamics_v04.pdf`.
 The generated manuscript PDF and these figure dependencies are excluded
 from the source commit.
 
-The current system architecture source is
-`figures/system_architecture_v12.tex`. Compile it with `pdflatex` in the
-`figures/` directory before building the manuscript when its PDF is absent.
-The driving-environment figure is generated in the same way from
-`figures/driving_environment_junction_v20.tex`. Both vehicle figures share
-`figures/vehicle_top_view_v01.tex`, which draws the contoured sedan body,
-glazing, mirrors and four tires with independently steered front wheels.
-The kinematics figure source is `figures/ego_obstacle_dynamics_v04.tex`.
+If a figure PDF is absent, compile its matching LaTeX source with
+`pdflatex` in the `figures/` directory before building the manuscript.
 
 Before submission, complete the author, affiliation, funding,
 competing-interest, contribution and repository-release declarations.
