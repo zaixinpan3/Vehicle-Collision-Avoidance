@@ -166,8 +166,6 @@ always-stationary hypothesis holds its pose, has $h_-=\rho$ for all
 $\tau$, and retains every compatible body heading. The augmented flow has the semigroup property. The clock advances
 additively and integrating speed and course over successive intervals
 gives the same pose as integrating over their union. This fixes the moment history at the handoff.
-The sampled tracker encloses compatible clocks and retains a stationary
-hypothesis whenever its observations permit rest.
 
 For $j=1,\ldots,m$, put $k_j(\tau)=\lambda^j\tau^{j-1}e^{-\lambda\tau}/(j-1)!$ and $T_j=\int_0^\infty k_jh_-d\tau$, $T_0=\rho$. The polynomial travel bound ensures convergence. Each kernel has unit mass. Integration by parts, using $k_j'=\lambda(k_{j-1}-k_j)$ for $j>1$ and the boundary term for $j=1$, gives $DT_jF_0=\lambda(T_{j-1}-T_j)$. Along the extended flow this also holds through the stop. A common translation shifts every moment by the same amount and a common rotation rotates every moment. Thus
 $$
@@ -419,8 +417,7 @@ zero clock at every stationary observation would repeatedly predict
 the history of a newly stopped vehicle. An always-stationary target has
 $T_j=\rho$ and its own heading prior. Although the normalized clock lies
 on a compact diamond, $\ell$ and $|\omega|$ can grow for an unbounded
-stop age. The executable retains its reciprocal parameter cells and
-stopped branch; this chart establishes equivalence at the transition.
+stop age.
 
 Every positive bandwidth defines the observer and the moving-state
 containment test. As a braking target approaches rest, $b$ can be
@@ -467,25 +464,11 @@ $$
  =\epsilon_\rho+h_s(V_C^++V_E^++r_E^+\rho^+),
 $$
 where all four maxima cover the entire hold. Use this bound in the
-radar forcing of the comparison for such an input. The sampled tracker
-instead interpolates endpoint fixes transported to common frozen axes.
-Given valid endpoint enclosures, the chord defect in those axes is at
-most $a_C^+h_s^2/8$ under an inertial acceleration bound. A missed
+radar forcing of the comparison for such an input. In common frozen axes,
+an inertial acceleration bound $a_C^+$ limits the deviation from the chord
+between the true target positions to $a_C^+h_s^2/8$. Endpoint uncertainty
+must also be included. A missed
 return requires a propagated endpoint enclosure.
-
-To transfer an enclosure to floating point, suppose validated step
-bounds, accumulated from admission, give
-$\|\hat Z-\widetilde Z\|_2\le d_Z$ and
-$P\preceq\widetilde P+d_P I$ for a Hermitian computed shape.
-For any $\xi>0$ a sufficient shape about $\widetilde Z$ is
-$$
- (1+\xi)(\widetilde P+d_P I)+(1+\xi^{-1})d_Z^2 I .
-$$
-This follows by adding the two support bounds in each unit direction
-and squaring. Such validation must cover the actual sampled inputs,
-frame transport, integration and roundoff, with outward enclosures
-through decoding and prediction. The current tolerance padding alone establishes no
-floating-point inclusion guarantee.
 
 Write $T=(T_1,\ldots,T_4)^\top$ in complex coordinates. The real rows
 $$
@@ -579,8 +562,7 @@ $$
 $$
 Every compatible point satisfies $|c_0^\top T|\le d_c$ and consumes at
 least $[|r_0|-d_c]_+^2/s_0$ of the squared unit radius. This proves the
-cell bound when $\eta_0\ge0$. With unresolved numerical support use the
-unconditioned disk and $d_q$. Unbounded cells retain their physical and
+cell bound when $\eta_0\ge0$. Unbounded cells retain their physical and
 radar bounds. A second conditioning step uses the complete signed moving history.
 For $z\sim\mathrm{Gamma}(j,1)$ set $s_z=z-bz^2/2$ and
 $$
@@ -607,12 +589,6 @@ $1+W_+\|\,|C^{-1}|d_a\|_2$ for $|W|\le W_+$. Whitened QR then
 gives an outer section using $H_0=[\mathbf1,a_0]$. The cell variation
 of the chord is at most
 $z^2\delta_b/2+s_{z,0}^2\delta_o/2$ before Gamma averaging.
-For numerical integration, linear interpolation on each bin of width
-$k$ costs at most $k^2\sup(|b|+|o|(1-bz)^2)/8$ times its Gamma mass;
-the remaining tail is bounded by the integral of $z+|b|z^2/2$.
-For a singular or unresolved solve keep the algebraic enclosure.
-The implementation uses the unconditioned bound when a numerical support is poorly resolved. A more precise current radar fix may
-also supply a nominal representative through the first two moment rows.
 Propagate each velocity disk with its associated parameter cell through
 $V=\lambda|W|$, $A=\lambda bV$ and, for strictly positive lower speed,
 $\kappa=\lambda o/V$. Use the curvature prior when the speed interval
@@ -727,15 +703,10 @@ a bound about one nominal target center $\hat p_T(h)$ is
 $R_C(h)=\sup_B(|m_B(h)-\hat p_T(h)|+r_B(h))$.
 This includes initial position uncertainty. Additional physical or
 radar-derived bounds may be intersected at the same horizon. The
-sampled controller queries the two conditional images with the row
-$(1,D_h)$ before each control solve. For the full model the fixed-pair
-disk has center $(1,D_h)\theta_0$ and squared radius
+projection onto the row $(1,D_h)$ gives the full-model fixed-pair disk,
+whose center is $(1,D_h)\theta_0$ and whose squared radius is
 $(1-r^2)(1,D_h)M^{-1}(1,D_h)^*$. Over a cell, using $D_0$ adds
-$d_D W_+$ to its radius. The controller bounds each disk about the
-common nominal center, takes the tighter valid radius on each cell,
-then the supremum over cells and compatible stopped states. It
-intersects the resulting footprint bounds with the separate physical
-forecast in the same axes. On an unbounded tail with $|b|\ge b_0>0$, the travel prior can
+$d_D W_+$ to its radius. On an unbounded tail with $|b|\ge b_0>0$, the travel prior can
 use $V\le |A|_{\max}/(\lambda b_0)$. An entirely unresolved chart
 retains the full travel prior.
 
@@ -945,7 +916,7 @@ $$
 $$
 The physical axle loads are fixed on a paired history. Their capacities can be differenced as bounded square roots of $1-\beta^2$ at the two actual commands, including full braking. Equivalently $\beta=\sin\chi$ gives $D=F_{\max}\cos\chi$. Endpoint force values do not require differentiating the square root with respect to $\beta$.
 
-For a steered hold on the pure dynamic branch, choose an outer velocity box $v\le v_x\le V,\ |v_y|\le y,\ |r|\le r_+$, with $v>4$ m/s for the default blend. Both entrance sets must fit in its interior after inflating by uniform componentwise absolute derivative bounds times the duration. This first-exit test proves residence for both trajectories. For $|\delta|\le d<1$, put $w_+=y+l_f r_+$ and $l=v(1-d^2/2)-w_+d>0$. The front tangent has magnitude at most $t=(w_++Vd)/l$ throughout the box. Differentiating $\tan(\arctan((v_y+l_f r)/v_x)-\delta)$ along a segment in the box gives
+For a steered hold in the forward-rolling domain, choose an outer velocity box $0<v\le v_x\le V,\ |v_y|\le y,\ |r|\le r_+$. Both entrance sets must fit in its interior after inflating by uniform componentwise absolute derivative bounds times the duration. This first-exit test proves residence for both trajectories. For $|\delta|\le d<1$, put $w_+=y+l_f r_+$ and $l=v(1-d^2/2)-w_+d>0$. The front tangent has magnitude at most $t=(w_++Vd)/l$ throughout the box. Differentiating $\tan(\arctan((v_y+l_f r)/v_x)-\delta)$ along a segment in the box gives
 $$
  |\Delta x_f|\le(1+t^2)\left[
  w_+|\Delta v_x|/v^2+
@@ -957,15 +928,7 @@ $$
 $$
 Integrate the resulting speed and yaw-rate suprema to bound position and heading on the whole substep. An unproved residence test gives no transfer certificate. This construction certifies a local difference given its physical entrance set. It does not construct the initial full-state information tube.
 
-**Straight motion through the low-speed blend and reset.** For zero steering, $v_y=r=0$ is invariant. With symmetric axle friction $\mu\le\mu_+$, nonpositive input $\beta$, and $K=\mu g$, the scalar field is $\dot v=K\beta s(v)-R(v)/m$. Here $s=w+(1-w)\tanh(v/v_b)$, where $w$ is the nondecreasing dynamic blend weight. Both $s$ and the default passive road load are nondecreasing for $v\ge0$. Rest is invariant. For two trajectories under the same friction, $D^+|\Delta v|\le g\mu_+|\Delta\beta|$. With $k=g\mu_+|\Delta\beta|$, a hold of duration at most $S$ gives
-$$
- e_p^+\le e_p+Se_v+\tfrac12 kS^2,\qquad e_v^{\rm pre}\le e_v+Sk .
-$$
-At a nonpositive-drive hold end the executable resets speeds below $v_b/5$ to zero. Identical states under identical commands reset together. If either branch might reset differently, add $v_b/5$ to the speed bound before the next hold. Both corrections lie in $[0,v_b/5]$. Forward speed is also bounded by the entry upper speed everywhere. Position has no reset. The transfer pairs identical realized switching times. It does not compare a jittered vehicle with a nominal fixed-clock reference.
-
-Let the $j$-th dispatch be in $[t_a+jh,t_a+jh+\tau]$, $0\le\tau<h$, with the first command applied at $t_a$. Every hold lasts in $[h-\tau,h+\tau]$. A constant nonnegative hold density $\bar\xi_j$ may be charged at $(h+\tau)\bar\xi_j$. Its backward sums bound all executable suffixes. A replacement at $j$ must cover its actual root and fit the ancestor's suffix allowance. An executable certificate retains the epoch, object identity, commands, tubes, signed margins, suffix allowances and terminal law. Given persistent actuator and model contracts, the next command and allowance are indexed with a constant number of scalar operations and indexed reads, independent of the number of stored holds. A new enclosing box with a different center does not invalidate the old physical flow. A contradictory observation or unaccounted applied prefix invalidates the execution premise.
-
-For the straight example a neutral command is a realizable terminal law. A nondecelerating lead already at least as fast as the ego upper speed maintains the terminal gap. For any forward lead with an absorbing stop, let $V$ bound ego handoff speed. The default rolling term gives $\dot v\le-gc_{\rm rr}\,v/(v_{\rm tr}+V)$ by $\tanh x\ge x/(1+x)$ for $x\ge0$. Thus reserving $V(v_{\rm tr}+V)/(gc_{\rm rr})$ beyond the design clearance at handoff covers all remaining ego travel. Downward speed resets preserve both terminal constructions. These are sufficient tests on this longitudinal submodel. General road encounters retain the terminal construction above.
+If hold $j$ has a certified constant deficit bound $b_j$ and duration at most $S_j$, its contribution to the remaining budget is at most $S_j b_j$. Summing over the remaining holds covers every admissible timing realization for which the bounds hold.
 
 ## 5. The predictive barrier and its time shift
 
@@ -974,7 +937,7 @@ $$
  c_t(h;u)=[d_*-G_t(h;u)]_+,\qquad D_t(u)=\int_0^\infty c_t(h;u)\,dh,\qquad
  \mathcal V(\Theta_t,T)=\inf_{u\in\mathcal U_t(T)}D_t(u). \tag{8}
 $$
-The integrand vanishes for $h\ge H$ and is the least nonnegative slack satisfying $G_t+\xi\ge d_*$. An empty feasible family has value $+\infty$. Among primary minimizers choose the least $J_{\rm CLF}(u)=\int_0^T(u-\bar u_t)^\top W(u-\bar u_t)\,dh$, where $W\succ0$ and $\bar u_t$ is the nominal path-following CLF forecast. This uses the accumulated deficit of the predictive barrier construction of Huang, Wang, Margellos and Goulart. [Predictive Control Barrier Functions](https://arxiv.org/abs/2502.08400)
+The integrand vanishes for $h\ge H$ and is the least nonnegative slack satisfying $G_t+\xi\ge d_*$. An empty feasible family has value $+\infty$. Among plans attaining the minimum deficit, select one closest to the command forecast $\bar u_t$ supplied by a given nominal controller, using $J_{\rm nom}(u)=\int_0^T(u-\bar u_t)^\top W(u-\bar u_t)\,dh$ with $W\succ0$. The primary value (8) uses the accumulated deficit of the predictive barrier construction of Huang, Wang, Margellos and Goulart. [Predictive Control Barrier Functions](https://arxiv.org/abs/2502.08400)
 
 **Main theorem.** On the feasible joint information states, assume true-state containment and (4), continuous footprint trajectories, admissibility under restriction and the terminal continuation (7), and attainment of (8). Then $\mathcal V(\cdot,T)$ is a trajectory-wise output-feedback control barrier function, with controlled invariant zero level.
 
@@ -989,21 +952,13 @@ $$
  \xi(h;U)=\max_k\xi_{j,k}(h;U)\quad(h\in I_j),\qquad
  B(U)=\sum_j\int_{I_j}\xi(h;U)\,dh.
 $$
-Here $k$ ranges over compatible labels and $\xi(h)=0$ for $h\ge H$. Then $\mathcal V(\Theta_t,T)\le D_t(U)\le B(U)$. For a newly constructed certificate the control criterion is $\operatorname{lex\,min}_U(B(U),J_{\rm CLF}(U))$ under robust admissibility, terminal membership and the available common budget cap. A representable feasible nominal control with $B=J_{\rm CLF}=0$ attains both minima. The polygon approximation can reject a plan feasible for (8).
-The sampled solver stores the polynomial coefficients and the constant cap
-for every hold and label. The normalized hold integrals enter the
-common and persistent-label budget tests. Peak deficits remain available
-for contact checks and the zero-deficit search. In a positive-budget
-IPOPT solve the callback evaluates the integrated objective; terminal
-membership is enforced separately. Numerical acceptance uses the
-replayed trajectory and the available suffix budget.
-
+Here $k$ ranges over compatible labels and $\xi(h)=0$ for $h\ge H$. Then $\mathcal V(\Theta_t,T)\le D_t(U)\le B(U)$. For a newly constructed certificate the control criterion is $\operatorname{lex\,min}_U(B(U),J_{\rm nom}(U))$ under robust admissibility, terminal membership and the available common budget cap. The polygon approximation can reject a plan feasible for (8).
 Restriction applies to $\xi$ just as it does to $u$. The original bound remains valid at every surviving physical time, even when a cut falls inside an interval. The plan family must admit the resulting shortened first interval and the certified terminal tail, with the actual actuator state at the cut. If the new intervals or outer enclosures differ, (9) alone says nothing about a freshly computed polygon budget. The inherited density on the original intervals supplies the feasible continuation. New certificates may replace it when their common budget satisfies
 $$
  B_{t+\delta}\le\int_\delta^\infty \xi_t(h)\,dh
  =B_t-\int_0^\delta \xi_t(h)\,dh . \tag{10}
 $$
-The pair consisting of a control and its density is the object selected at a control boundary. Under the shift and containment hypotheses the old pair, restricted at the actual duration of the executed prefix, is already admissible. A candidate family $U(\alpha)=U^-+\mathcal B\alpha$ with $U(0)=U^-$ may restrict a search without restricting this stored pair. A replacement requires the actuator and state constraints, terminal membership, the cap in (10), and a lexicographic improvement over the available incumbent. Otherwise executing the incumbent gives the same budget induction. This argument needs neither convergence of the candidate generator nor a global minimizer. If computation overlaps actuation, the root set, applied prefix and density restriction must all refer to the actual handoff time.
+The pair consisting of a control and its density is the object selected at a control boundary. Under the shift and containment hypotheses the old pair, restricted at the actual duration of the executed prefix, is already admissible. A replacement requires the actuator and state constraints, terminal membership, the cap in (10), and a lexicographic improvement over the available incumbent. Otherwise executing the incumbent gives the same budget induction. This argument needs neither convergence of the candidate generator nor a global minimizer. If computation overlaps actuation, the root set, applied prefix and density restriction must all refer to the actual handoff time.
 
 At first admission a feasible certificate is required. On an executed prefix its density dominates the physical deficit. For locally finite plan changes covering the encounter, let $C(t)=\int_a^t[d_*-g(z(s))]_+\,ds$ and let $B_{\rm rem}(t)$ be the remaining integral of the active density. Between changes $\frac{d}{dt}(C+B_{\rm rem})\le0$ almost everywhere. At a change (10) gives the same inequality across the jump. Thus
 $$
@@ -1032,5 +987,3 @@ its admission ancestor. The inherited suffix is a candidate whenever
 the represented histories, controls and densities admit restriction.
 An optional merge can lose that candidate and must then be omitted.
 For fixed labels $\max_k\int\xi_k\le\int\max_k\xi_k$.
-The executable retains its common cap and additional tests on surviving
-labels. The ancestry extension would permit a separate budget design.
