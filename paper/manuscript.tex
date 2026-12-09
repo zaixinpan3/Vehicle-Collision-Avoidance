@@ -35,7 +35,10 @@ a nested joint information set, admissible suffixes, and a valid terminal
 continuation. In a fixed-trajectory ablation, endpoint directions reduced
 the certified integral on six of 192 holds. In a prepared 100-hold
 raw-sensor braking replay, 98 of 98 target continuations met 50 ms.
-The first target admission took 65.5 ms.
+The first target admission took 65.5 ms. In a separate
+straight-motion experiment, a timestamped certificate continued execution
+across six deliberately delayed proposals. The full-state controller
+retains its numerical replay and its inclusion assumptions.
 \end{abstract}
 
 \begin{IEEEkeywords}
@@ -1751,6 +1754,54 @@ For fixed labels $\max_k\int\xi_k\le\int\max_k\xi_k$.
 The executable retains its common cap and additional tests on surviving
 labels. The ancestry extension would permit a separate budget design.
 
+\paragraph{Transfer between two controls}
+Fix a compatible physical root, its persistent target parameters and an
+absolute switching clock. Changing the ego input leaves the target pose
+unchanged in inertial axes. Let $e_p,e_\psi$ bound the resulting ego
+position and heading differences throughout a hold. Each ego vertex
+moves by at most $e_B=e_p+a_E w(e_\psi)$, where $a_E$ includes its
+offset from the ego reference point. Every unit support changes by at
+most this amount. Taking the directional maximum in the signed distance
+therefore gives $g^{\rm new}\ge g^{\rm old}-e_B$, including at overlap.
+If $m=\underline g^{\rm old}-d_*$ is the signed reserve, the replacement
+has the sufficient density $[e_B-m]_+$. The bound must hold uniformly
+over the same histories. An unchanged prefix retains its original
+density. Candidate acceptance also requires the state and input bounds,
+the terminal handoff and the remaining budget in
+Corollary~\ref{cor:accepted}.
+
+For Fiala tangent slip $x$, lateral capacity $D$ and stiffness $C$,
+the magnitudes of the adhesion-branch derivatives with respect to
+$x,D$ are $C(1-q)^2$ and $3q^2-2q^3$, with
+$q=\min\{C|x|/(3D),1\}$. Saturation and the continuous extension at
+$D=0$ preserve $|\Delta F_y|\le C|\Delta x|+|\Delta D|$. On a box
+strictly inside the pure dynamic branch with positive wheel-forward
+velocity, interval bounds on the slip tangent, body forces and road load
+give $D^+e\le Ae+B$ for paired body velocities. The two force capacities
+can be differenced directly at the physical brake commands, including full
+braking. A first-exit bound verifies that both flows stay inside the box
+through the hold. Integrating the velocity comparison and yaw bound gives
+$e_B$. Region checks at the two endpoints alone would not suffice.
+
+For straight braking the default blended field has an invariant scalar
+subsystem. Brake effectiveness and passive road load are nondecreasing
+with speed, so $D^+|\Delta v|\le k=g\mu_+|\Delta\beta|$ for one common
+friction bounded by $\mu_+$. For hold duration at most $S$ this gives
+\[
+ e_p^+\le e_p+S e_v+kS^2/2,\qquad e_v^{\rm pre}\le e_v+Sk.
+\]
+A possible mismatch at the hold-end stop reset adds at most its speed
+threshold to the next velocity bound. A scheduling window of width
+$\tau$ gives $S=h+\tau$. Backward sums of $S[e_B-m]_+$ bound the
+remaining budget for any admitted clock realization. Neutral steering
+and force admit continued separation when a nondecelerating lead is
+already at least as fast as the upper ego speed $V$. Alternatively,
+the default rolling term bounds remaining neutral travel by
+$V(v_{\rm tr}+V)/(g c_{\rm rr})$ since $\tanh x\ge x/(1+x)$ for
+$x\ge0$. This permits a braking or stopped lead given sufficient
+terminal reserve. The general six-state terminal test still applies
+outside this submodel.
+
 \section{Results}\label{sec:results}
 
 \textit{Target prediction.} In a fixed ego frame, an 80-Hz synthetic
@@ -1891,6 +1942,95 @@ and 0.789 and 0.790 m for the prior
 runs. Optional comparisons depend on elapsed time and can change the
 executed trajectory.
 
+\textit{Transferring a numerical witness.}
+We repeated the prepared braking-lead experiment through the raw-sensor
+controller, with the same 120 holds, seed and solver settings as
+Table~\ref{tab:timing}. At the same information root, a candidate
+can copy the accepted trajectory and complete density through its first
+changed input (excluding that hold). An optional screen saves an
+unclipped signed projection of the old endpoint hull. It subtracts the
+maximum endpoint ego displacement, the current ego enclosure and the
+candidate's chord remainder. A nonnegative reserve certifies zero
+deficit on that hold. Unresolved holds retain the full rectangle
+distance calculation and every candidate retains its terminal check.
+The changed-input screen still propagates the numerical ego trajectory.
+
+\begin{table}[t]
+\centering
+\caption{Prepared raw-sensor continuations (ms). Each row has one target
+admission and 98 continuations. The miss count excludes admission.
+P99 equals the maximum under the nearest-rank convention.}
+\label{tab:transfer}
+\begin{tabular}{lrrrrr}
+\hline
+Mode & Admit & Median & P95 & P99 & Misses \\
+\hline
+Parent, host & 62.4 & 25.7 & 34.5 & 49.2 & 0 \\
+Transfer, host & 62.6 & 26.1 & 37.5 & 49.5 & 0 \\
+Parent, one CPU & 66.3 & 54.3 & 89.3 & 165.2 & 60 \\
+Transfer, one CPU & 62.2 & 50.6 & 88.7 & 145.6 & 50 \\
+Prefix only, host & 65.4 & 28.5 & 42.7 & 52.3 & 2 \\
+Prefix and margin, host & 62.8 & 26.7 & 38.6 & 50.3 & 1 \\
+\hline
+\end{tabular}
+\end{table}
+
+Table~\ref{tab:transfer} compares the preceding implementation with
+the transfer prototype under normal host affinity and with the MATLAB
+process restricted to logical CPU 6. The last two rows exercise the
+final configuration switch under normal affinity. Regression work ran
+concurrently on the host. On all four normal-affinity runs, 40/98
+continuations selected the inherited plan and the mean replay count
+was 2.61. Both enabled host runs transferred 15,972 changed-input
+member-holds across candidate attempts. No candidate in these four
+runs reused a nonempty identical prefix through the new comparison
+path. The sampled minimum clearance was 0.790 m in each host run.
+In the last pair, median replay time was 12.11 and 12.07 ms.
+The timing comparisons give no consistent whole-call advantage for
+the margin screen. It remains optional. The single-CPU observations
+also show how sensitive the deadline result is to runtime conditions.
+
+\textit{Wall-clock execution on the straight submodel.}
+A separate process proposed changes to a previously admitted 24-hold
+braking primitive. The software actuator read the applied prefix,
+checked the current observation, parent identity, ready time and
+handoff index, and timestamped the command on a monotonic clock.
+The plant advanced over each measured command duration. Admission
+had a separate 50-ms allowance. Proposals had to be ready by their
+nominal boundary, with up to 5 ms of actuation lateness covered in
+the proof. Actuation continued through the neutral terminal handoff.
+The ego tube, signed reserves, comparison bounds and backward budget
+sums used rational arithmetic. An independent floating-point RK4
+simulation provided measurements and sampled diagnostics. The target
+law and clock were known and the simulation acknowledged the input.
+
+Initial ego speeds were $5\pm0.1$, $3\pm0.2$ and $0.12\pm0.02$ m/s.
+The respective simulated friction coefficients were 0.78, 0.58 and
+0.91, with certificate upper bounds of 0.85, 0.65 and 0.95.
+The first lead held speed, the second accelerated and the third braked
+to its absorbing stop. Across 78 boundaries, six on-time modifications
+were accepted and all six proposals delayed by 125 ms were discarded.
+The other commands comprised three first commands, 63 inherited commands
+and six neutral terminal commands. Maximum observed commit lateness was
+0.280 ms, with a longest actual hold of 50.208 ms. Minimum sampled gaps were 13.20, 7.20 and 2.99 m. Online
+admission of a prepared ego tube took 0.18--0.39 ms. In a separate
+synthetic-clock benchmark, median checked dispatch and budget lookup
+took 2.16, 2.31 and 2.27 $\mu$s for 16, 120 and 480 holds, respectively.
+The worker still traverses the changed suffix and checks its terminal
+condition. These dispatch timings exclude sensing, worker computation and
+initial certification. They establish neither a hardware deadline nor a timing
+bound for the raw-sensor controller.
+
+For one steered 50-ms hold starting in $v_x\in[7.9,8.1]$ m/s,
+$|v_y|\le0.02$ m/s and $|r|\le0.01$ rad/s, changing
+$(\delta,\beta)$ from $(0,-0.05)$ to $(0.001,-0.06)$ gave an
+analytic vertex displacement bound below 0.107 m. The comparison used
+$v_x\in[7,9]$, $|v_y|\le2$, $|r|\le1.5$, axle stiffness at most
+96 kN/rad and friction at most 0.85. Independent MATLAB propagation
+at initial speeds 7.9, 8.0 and 8.1 m/s, both signs of the stated lateral and yaw-rate bounds, and friction 0.60 and 0.85 (24 pairs, 2-ms intervals) gave a largest sampled
+position-plus-rotation bound of 0.281 mm. This large gap limits the
+use of the local comparison when the available clearance reserve is small.
+
 \section{Discussion}\label{sec:discussion}
 
 Joint projection reduced the footprint when the moment information
@@ -1913,9 +2053,13 @@ In the prepared replay, first target admission took 1.31
 control periods. The cold revision missed 9 deadlines and the prior
 implementation missed 8. Graph preparation and target admission are separate
 operations. Synchronous replay can itself overrun, even when further
-search is disabled. Deadline-isolated actuation would require an already
+search is disabled. Deadline-isolated full-state actuation would require an already
 admitted plan and a check at the actual handoff epoch. One run per
-configuration characterizes these trajectories only.
+configuration characterizes these trajectories only. The longitudinal
+experiment supplies its own admissible initial tube, exact target law and
+neutral tail. Transferring that execution rule to the steering controller
+requires an enclosed physical root, an intersample state tube including
+low-speed transitions, and an acknowledged actuator clock.
 
 \section{Conclusion}\label{sec:conclusion}
 
@@ -1937,7 +2081,13 @@ integrals for the exact-arithmetic check in
 \texttt{runJointOutputFeedbackScenario} with the braking-lead case and
 the settings specified in Section~\ref{sec:results}. The 400 per-call
 records underlying Table~\ref{tab:timing} are in
-\path{report/PCBF_BRAKING_LEAD_LATENCY.csv}.
+\path{report/PCBF_BRAKING_LEAD_LATENCY.csv}. The 600 call records for
+Table~\ref{tab:transfer} are in \path{report/PCBF_TRANSFER_REPLAY.csv}.
+The final switch is \texttt{outputFeedback.transferClearanceMargins}.
+The driver \texttt{runIncrementalCertificateStudy.py} reproduces the
+longitudinal study in \path{report/PCBF_LONGITUDINAL_DISPATCH.csv}.
+The separate rational steered-hold comparison is in
+\texttt{fialaHoldDeviation.py}.
 
 \section*{Ethics Statement}
 

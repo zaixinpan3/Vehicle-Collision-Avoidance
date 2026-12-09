@@ -156,6 +156,69 @@ classdef compactPredictiveControlTest < matlab.unittest.TestCase
             end
         end
 
+        function changedControlsCanInheritClearanceWithoutInheritingTerminalMembership(testCase)
+            cfg=testCase.cfg;cfg.outputFeedback.transferClearanceMargins=true;item=testCase.block.initialHypotheses;
+            item.target=[20;0;0;9;0;0;1.6;2.4;.95;0;0];
+            inputs=zeros(2,8);inputs(2,5:6)=-.015;
+            request=struct('operation',"validateInputSequence",'cfg',cfg,'hypotheses',item, ...
+                'input',[0;0],'inputs',inputs,'referenceInputs',zeros(size(inputs)));
+            reused=solvePredictiveControl("outputFeedback",request);
+            fresh=solvePredictiveControl("outputFeedback",rmfield(request,'referenceInputs'));
+            testCase.verifyTrue(reused.accepted && fresh.accepted);
+            testCase.verifyEqual(reused.commonPrefixHolds,4);
+            testCase.verifyEqual(reused.transferredClearanceHolds,4);
+            testCase.verifyEqual(reused.trajectories{1}.denseEgo,fresh.trajectories{1}.denseEgo,AbsTol=1e-13);
+            testCase.verifyEqual(reused.stageDeficits,fresh.stageDeficits);
+            testCase.verifyEqual(reused.trajectories{1}.terminal,fresh.trajectories{1}.terminal);
+            prefixOnly=request;prefixOnly.cfg.outputFeedback.transferClearanceMargins=false;
+            prefix=solvePredictiveControl("outputFeedback",prefixOnly);
+            testCase.verifyEqual(prefix.commonPrefixHolds,4);
+            testCase.verifyEqual(prefix.transferredClearanceHolds,0);
+            testCase.verifyEqual(prefix.stageDeficits,fresh.stageDeficits);
+            request.referenceInputs(2,1)=-2;
+            invalidAnchor=solvePredictiveControl("outputFeedback",request);
+            testCase.verifyEqual(invalidAnchor.transferredClearanceHolds,0);
+            testCase.verifyEqual(invalidAnchor.accepted,fresh.accepted);
+            request.referenceInputs=zeros(size(inputs));request.inputs(2,1)=-2;
+            invalid=solvePredictiveControl("outputFeedback",request);
+            testCase.verifyFalse(invalid.accepted);
+            request.inputs=[zeros(1,12);zeros(1,4),.6*ones(1,8)];
+            request.referenceInputs=zeros(2,12);request.hypotheses.target(1)=5.4;
+            missedTerminal=solvePredictiveControl("outputFeedback",request);
+            testCase.verifyEqual(missedTerminal.stageDeficits,zeros(12,1));
+            testCase.verifyFalse(missedTerminal.trajectories{1}.terminal.member);
+            testCase.verifyFalse(missedTerminal.accepted);
+            request.hypotheses.target(1)=4.6;
+            near=solvePredictiveControl("outputFeedback",request);
+            nearFresh=solvePredictiveControl("outputFeedback",rmfield(request,'referenceInputs'));
+            testCase.verifyEqual(near.commonPrefixHolds,4);
+            testCase.verifyGreaterThan(near.stageDeficits(1),0);
+            testCase.verifyEqual(near.stageDeficits,nearFresh.stageDeficits,AbsTol=1e-13);
+        end
+
+        function steeredHoldPropagationFitsTheLocalTireComparison(testCase)
+            cfg=testCase.cfg;largest=0;
+            for vx=[7.9,8,8.1]
+                for vy=[-.02,.02]
+                    for yawRate=[-.01,.01]
+                        for mu=[.6,.85]
+                            cfg.tire.frictionCoefficient=[mu;mu];
+                            x=[0;0;.1;vx;vy;yawRate];y=x;
+                            for k=1:25
+                                x=nonlinearBicycleModel.sensorFlow(x,[0;-.05],cfg,.002,k==25);
+                                y=nonlinearBicycleModel.sensorFlow(y,[.001;-.06],cfg,.002,k==25);
+                                arm=hypot(cfg.vehicle.length,cfg.vehicle.width)/2;
+                                delta=norm(x(1:2)-y(1:2))+2*arm*sin(abs(x(3)-y(3))/2);
+                                largest=max(largest,delta);
+                            end
+                        end
+                    end
+                end
+            end
+            % The independently evaluated rational comparison covers this entire box.
+            testCase.verifyLessThanOrEqual(largest,.106278819674);
+        end
+
         function terminalContinuationAccountsForUncertainEgoClosingSpeed(testCase)
             cfg=testCase.cfg;item=testCase.block.initialHypotheses;
             % The two-hold prefix stays separated. An ego at the upper

@@ -70,9 +70,18 @@ function [result,diagnostics,problem] = solvePredictiveControl(interface,request
             hypotheses=localCompactPlanningMembers(hypotheses,cfg,size(request.inputs,2));
             coastProof=true;
             if isfield(request,'coastProof'),coastProof=request.coastProof;end
-            [valid,traces,violation,~,slacks]=localCompactValidate(request.inputs,hypotheses,request.input,kernel,cfg,true,[],[],[],coastProof);
+            anchor={};
+            limits=struct('spent',zeros(1,numel(hypotheses)),'limit',Inf);
+            if isfield(request,'referenceInputs')
+                validateattributes(request.referenceInputs,{'double'},{'size',size(request.inputs),'finite','real'});
+                [referenceAccepted,reference]=localCompactValidate(request.referenceInputs,hypotheses, ...
+                    request.input,kernel,cfg,true,[],[],[],coastProof,limits,{});
+                if referenceAccepted,anchor=reference;end
+            end
+            [valid,traces,violation,~,slacks,transferred,prefixHolds]=localCompactValidate(request.inputs,hypotheses, ...
+                request.input,kernel,cfg,true,[],[],[],coastProof,limits,anchor);
             traces=localPublishObserverMotion(traces,hypotheses);
-            result=struct('accepted',false,'maximumViolation',violation,'trajectories',{traces}, ...
+            result=struct('accepted',false,'maximumViolation',violation,'transferredClearanceHolds',transferred,'commonPrefixHolds',prefixHolds,'trajectories',{traces}, ...
                 'stageDeficits',slacks,'pcbfDeficit',sum(slacks), ...
                 'commonMeterSeconds',Inf,'pairedMeterSeconds',Inf,'certificate',[]);
             % Each stage is the mean of the common density on its hold.
@@ -1213,6 +1222,7 @@ function [result,info] = localCondensedSolve(request,cfg,hypotheses,conditioning
     item=hypotheses(nominal);
     tolerance=cfg.outputFeedback.nlpTolerance;
     best=[];traces={};violation=Inf;validationSeconds=0;replaySeconds=0;retained=false;
+    transferredHolds=0;commonPrefixHolds=0;duplicateComparisons=0;
     replayAttempts=0;certifiedInputs={};certificateSeconds=0;projectedVariables=0;
     inheritedReusedHolds=zeros(1,numel(hypotheses));solveClock=tic;
     startupBuildSeconds=0;
@@ -1738,6 +1748,7 @@ function [result,info] = localCondensedSolve(request,cfg,hypotheses,conditioning
         'controlNodes',nodes,'horizonSteps',count,'initializationTrajectoryCount',seedCount,'initializationSource',initializationSource, ...
         'reducedSearchEvaluations',reducedCalls,'reducedSearchAccepted',reducedAccepted, ...
         'projectedProposalVariables',projectedVariables,'certificateAttempts',replayAttempts, ...
+        'transferredClearanceHolds',transferredHolds,'commonPrefixHolds',commonPrefixHolds,'duplicateComparisonsSkipped',duplicateComparisons, ...
         'certifiedCandidates',numel(certifiedInputs),'certificateReplaySeconds',certificateSeconds, ...
         'midpointReplays',midpointReplays, ...
         'fallbackUsed',retained && preferenceSteps==0,'retainedFinePlanUsed',retained && ~initial,'rootTerminalPlanUsed',false, ...
@@ -1855,7 +1866,7 @@ function [result,info] = localCondensedSolve(request,cfg,hypotheses,conditioning
         loss=sum(sl);
         if ok && loss<=priorCap+slackRoundoff && loss<bestLoss && ~optionalExpired()
             best=inputs;traces=checked;bestSlacks=sl;bestLoss=loss;violation=v;
-            hypotheses=precise;retained=isInherited;initializationSource="recheckedSeparationWitness";
+            hypotheses=precise;usedPriorJoint=false;retained=isInherited;initializationSource="recheckedSeparationWitness";
         end
     end
 
@@ -1885,11 +1896,17 @@ function [result,info] = localCondensedSolve(request,cfg,hypotheses,conditioning
         expired=sameEncounter && ~preparing && ~isempty(best) && toc(timer)>=min(h,deadline);
     end
 
-    function [ok,checked,maximum,sl]=replayCandidate(inputs,members,flows,clockCheck,cap,coast)
+    function [ok,checked,maximum,sl]=replayCandidate(inputs,members,flows,clockCheck,cap,coast,anchor)
+        if nargin<7,anchor={};end
+        if ~isempty(anchor) && ~cfg.outputFeedback.transferClearanceMargins && ...
+                ~isequal(inputs(:,1),anchor{1}.inputs(:,1))
+            anchor={};
+        end
         replayAttempts=replayAttempts+1;
         replayStart=tic;
         try
-            [ok,checked,maximum,~,sl]=localCompactValidate(inputs,members,previous,kernel,cfg,true,flows,clockCheck,cap,coast,labelBudget);
+            [ok,checked,maximum,~,sl,skipped,prefixHolds]=localCompactValidate(inputs,members,previous,kernel,cfg,true,flows,clockCheck,cap,coast,labelBudget,anchor);
+            transferredHolds=transferredHolds+skipped;commonPrefixHolds=commonPrefixHolds+prefixHolds;
         catch exception
             certificateSeconds=certificateSeconds+toc(replayStart);
             rethrow(exception);
@@ -1903,7 +1920,15 @@ function [result,info] = localCondensedSolve(request,cfg,hypotheses,conditioning
     function [selected,peak]=validatePlan(inputs,flows,clockCheck)
         if nargin<3,clockCheck=[];end
         clock=tic;
-        [valid,checked,maximum,slacks]=replayCandidate(inputs,hypotheses,flows,clockCheck,min(bestLoss,priorCap+slackRoundoff),coastProof);
+        anchor={};
+        if ~isempty(best) && ~usedPriorJoint && isempty(flows)
+            if bestLoss==0 && isequal(inputs,best)
+                selected=false;peak=max(cellfun(@(t)max(t.density(:,4)),traces));
+                duplicateComparisons=duplicateComparisons+1;return
+            end
+            anchor=traces;
+        end
+        [valid,checked,maximum,slacks]=replayCandidate(inputs,hypotheses,flows,clockCheck,min(bestLoss,priorCap+slackRoundoff),coastProof,anchor);
         replaySeconds=toc(clock);validationSeconds=validationSeconds+replaySeconds;
         selected=false;peak=Inf;
         if valid,peak=max(cellfun(@(trace)max(trace.density(:,4)),checked));end
@@ -1950,7 +1975,7 @@ function [result,info] = localCondensedSolve(request,cfg,hypotheses,conditioning
             if toc(timer)+replaySeconds>=min(h,deadline),return;end
             trial=best+step.*difference;
             replayStart=tic;
-            [ok,checked,mx,sl]=replayCandidate(trial,verifiedMembers,[],@checkClock,bestLoss,coastProof);
+            [ok,checked,mx,sl]=replayCandidate(trial,verifiedMembers,[],@checkClock,bestLoss,coastProof,traces);
             validationSeconds=validationSeconds+toc(replayStart);
             loss=sum(sl);
             if ok && loss<=bestLoss && ~optionalExpired()
@@ -3785,7 +3810,11 @@ function [cache,reusedHolds]=localCompactShiftedCache(prior,hypotheses,condition
     end
 end
 
-function [valid,traces,violation,nodeStates,slacks] = localCompactValidate(controls,hypotheses,previous,kernel,cfg,fine,rollouts,checkBudget,admissibleLoss,coastProof,labelBudget)
+function [valid,traces,violation,nodeStates,slacks,transferred,prefixHolds] = localCompactValidate(controls,hypotheses,previous,kernel,cfg,fine,rollouts,checkBudget,admissibleLoss,coastProof,labelBudget,anchor)
+    transferred=0;
+    prefixHolds=0;
+    shape=[cfg.vehicle.length/2;cfg.vehicle.width/2;cfg.vehicle.rectangleOffset];
+    if nargin<12,anchor={};end
     if nargin<10,coastProof=false;end
     if nargin<6,fine=false;end
     if nargin<7,rollouts=[];end
@@ -3799,8 +3828,24 @@ function [valid,traces,violation,nodeStates,slacks] = localCompactValidate(contr
     stateViolation=violation;
     for s=1:numel(hypotheses)
         if ~isempty(checkBudget),checkBudget();end
-        item=hypotheses(s);matrices=[];
-        if reuse
+        item=hypotheses(s);matrices=[];common=0;
+        % The caller supplies an accepted plan at this identical root and target clock.
+        if fine && ~reuse && ~isempty(anchor)
+            changed=find(any(controls~=anchor{s}.inputs,1),1);
+            common=size(controls,2);
+            if ~isempty(changed),common=changed-1;end
+        end
+        if common>0
+            original=anchor{s};inputs=controls;
+            root=original.collisionEgo(:,common+1);suffix=inputs(:,common+1:end);
+            [points,ends]=localCompactHeldFlow(kernel,root,suffix,item.parameters,checkBudget);
+            dense=[original.denseEgo(:,1:1+common*kernel.validationSubsteps),points];
+            collisionStates=[original.collisionEgo(:,1:common+1),ends];
+            states=collisionStates(:,1+cumsum(kernel.holds));
+            jacobianColumns=min(6*common,size(original.stateJacobians,2));
+            matrices=original.stateJacobians(:,1:jacobianColumns);
+            prefixHolds=prefixHolds+common;
+        elseif reuse
             flow=rollouts.trajectories{s};dense=flow.dense;states=flow.states;inputs=controls;collisionStates=flow.collisionStates;
         elseif fine && ~isempty(item.target) && ~isempty(item.egoTube) && any(item.egoTube.generator(4:6,:),'all') && ...
                 ~(all(item.ego(4:6)==0) && all(controls(2,:)<=0))
@@ -3831,16 +3876,32 @@ function [valid,traces,violation,nodeStates,slacks] = localCompactValidate(contr
                 q=flow.targets;separation=flow.separation;stageLoss=flow.stageLoss;
                 boxes=flow.oracle.boxes(:,1:numel(times));
                 if any(stageLoss>0)
-                    shape=[cfg.vehicle.length/2;cfg.vehicle.width/2;cfg.vehicle.rectangleOffset];
                     stageLoss=localSweptStages(item,collisionStates,boxes,1:numel(times),separation, ...
                         shape,cfg,inputs,stageLoss<=0);
                 end
                 if ~isempty(item.cover),remaining=flow.remaining;end
             else
                 q=localTargetGridNodes(item,1:numel(times),h);
-                shape=[cfg.vehicle.length/2;cfg.vehicle.width/2;cfg.vehicle.rectangleOffset];
                 slackBound=[];
-                if isempty(item.cover)
+                skip=false(1,numel(times)-1);
+                if ~isempty(anchor) && ~reuse
+                    skip=localTransferClearance(anchor{s},item,collisionStates,times,shape,cfg);
+                    skip(1:common)=true;
+                end
+                if any(skip)
+                    needed=[~skip,false] | [false,~skip];
+                    if isempty(item.cover)
+                        boxes=q;boxes(8:9,1)=item.rootHalfSize;
+                        separation=inf(size(times));nodes=find(needed);
+                        if ~isempty(nodes)
+                            separation(nodes)=localCompactNodeGap(item,collisionStates(:,nodes),boxes(:,nodes),nodes,shape);
+                        end
+                    else
+                        [separation,boxes,remaining]=localCompactOccupied(item,collisionStates,times,shape,cfg,[],cfg.outputFeedback.clearanceMeters,needed);
+                    end
+                    slackBound=inf(size(skip));slackBound(skip)=0;
+                    transferred=transferred+nnz(skip(common+1:end));
+                elseif isempty(item.cover)
                     boxes=q;boxes(8:9,1)=item.rootHalfSize;
                     if reuse && isfield(flow,'priorWidths')
                         % Same stationary target, ego path, inputs and chord reserve.
@@ -3877,8 +3938,11 @@ function [valid,traces,violation,nodeStates,slacks] = localCompactValidate(contr
             if any(isnan(separation) | separation==-Inf) || any(isnan(stageLoss) | stageLoss==Inf)
                 valid=false;violation=Inf;return
             end
-            shape=[cfg.vehicle.length/2;cfg.vehicle.width/2;cfg.vehicle.rectangleOffset];
             density=localHoldDensity(item,collisionStates,boxes,shape,cfg,max(0,stageLoss));
+            % A shared control prefix retains its complete original density, including positive loss.
+            if common>0
+                density(1:common,:)=anchor{s}.density(1:common,:);
+            end
             if ~isempty(eligible) && isfield(flow,'priorDensity')
                 old=flow.priorDensity(eligible,:);
                 % Four-column certificates predate the endpoint witnesses.
@@ -3913,6 +3977,50 @@ function [valid,traces,violation,nodeStates,slacks] = localCompactValidate(contr
             valid=valid && terminal.member;
         end
     end
+    if valid && cfg.outputFeedback.transferClearanceMargins
+        for s=1:numel(hypotheses)
+            item=hypotheses(s);trace=traces{s};
+            if isempty(item.target),continue;end
+            boxes=trace.targets;boxes(8:9,1)=item.rootHalfSize;
+            if ~isempty(item.cover),boxes=item.cover.boxes(:,1:size(boxes,2));end
+            traces{s}.endpointHullSupport=localEndpointHullSupport(trace.collisionEgo,boxes,shape);
+        end
+    end
+end
+
+function lower=localEndpointHullSupport(x,boxes,shape)
+    % An unclipped support lower bound for the nominal two-endpoint hull.
+    % No range release, measured-position refinement or ego padding enters it.
+    e=[cos(x(3,:));sin(x(3,:))];ep=[-e(2,:);e(1,:)];
+    t=[cos(boxes(3,:));sin(boxes(3,:))];tp=[-t(2,:);t(1,:)];
+    rel=x(1:2,:)+shape(3)*e+shape(4)*ep-boxes(1:2,:)-t.*boxes(10,:)-tp.*boxes(11,:);
+    a=1:size(x,2)-1;b=a+1;
+    center=rel(:,a)+rel(:,b);n=center./max(realmin,vecnorm(center));
+    lower=min(support(a),support(b));
+    lower(vecnorm(center)<realmin)=-Inf;
+    function v=support(k)
+        v=sum(n.*rel(:,k),1)-shape(1)*abs(sum(n.*e(:,k),1))-shape(2)*abs(sum(n.*ep(:,k),1)) ...
+            -boxes(8,k).*abs(sum(n.*t(:,k),1))-boxes(9,k).*abs(sum(n.*tp(:,k),1));
+    end
+end
+
+function skip=localTransferClearance(anchor,item,x,times,shape,cfg)
+    % Preserve the current numerical padded-box enclosure for every support direction.
+    skip=false(1,size(x,2)-1);
+    if ~isfield(anchor,'endpointHullSupport'),return;end
+    arm=hypot(shape(1)+abs(shape(3)),shape(2)+abs(shape(4)));
+    old=anchor.collisionEgo;
+    deviation=vecnorm(x(1:2,:)-old(1:2,:))+arm*min(2,abs(x(3,:)-old(3,:)));
+    tube=item.egoTube;
+    if ~isempty(tube)
+        translations=localTranslationPages(tube,1:size(x,2));
+        boxRadius=reshape(sum(vecnorm(translations,2,1),2),1,[]);
+        deviation=deviation+sqrt(2)*(boxRadius+tube.poseDisk(1:size(x,2)));
+    end
+    idx=1:numel(skip);
+    pad=localChordPad(x(:,idx),times(idx),item.sweepBounds);
+    lower=anchor.endpointHullSupport-max(deviation(idx),deviation(idx+1))-pad;
+    skip=isfinite(lower) & lower>=cfg.outputFeedback.clearanceMeters+128*eps(max(1,abs(lower)));
 end
 
 function [dense,states,inputs,collisionStates] = localCompactRollout(kernel,x,previous,controls,parameters,fine)
@@ -4029,7 +4137,7 @@ function [dense,ends,inputs]=localCompactCruiseRollout(kernel,x,item,start,cfg,c
     dense=[x,points];
 end
 
-function [gap,boxes,remaining]=localCompactOccupied(item,states,times,shape,cfg,remaining,threshold)
+function [gap,boxes,remaining]=localCompactOccupied(item,states,times,shape,cfg,remaining,threshold,needed)
     if nargin<7,threshold=Inf;end
     cover=item.cover;nodes=round(times/cover.h)+1;
     boxes=cover.boxes(:,nodes);gap=inf(1,numel(nodes));
@@ -4041,7 +4149,11 @@ function [gap,boxes,remaining]=localCompactOccupied(item,states,times,shape,cfg,
     last=find(ranges>limit,1);
     remaining=isempty(last);
     if remaining,last=numel(nodes);end
-    gap(1:last)=localCompactNodeGap(item,states(:,1:last),boxes(:,1:last),nodes(1:last),shape,threshold);
+    selected=1:last;
+    if nargin>=8,selected=selected(needed(selected));end
+    if ~isempty(selected)
+        gap(selected)=localCompactNodeGap(item,states(:,selected),boxes(:,selected),nodes(selected),shape,threshold);
+    end
 end
 
 function [forecast,cover,clock]=localTerminalForecast(root,bounds,motion,count,cfg,age)

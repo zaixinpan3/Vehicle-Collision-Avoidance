@@ -360,6 +360,11 @@ function result=localCertificateTiming(trace,seconds,deadline)
         result.certificateAttemptsPerContinuation=mean(cellfun(@(m)m.certificateAttempts,counts));
         result.certifiedCandidatesPerContinuation=mean(cellfun(@(m)m.certifiedCandidates,counts));
     end
+    if all(cellfun(@(m)isfield(m,'transferredClearanceHolds'),counts))
+        result.transferredClearanceHolds=sum(cellfun(@(m)m.transferredClearanceHolds,counts));
+        result.commonPrefixHolds=sum(cellfun(@(m)m.commonPrefixHolds,counts));
+        result.duplicateComparisonsSkipped=sum(cellfun(@(m)m.duplicateComparisonsSkipped,counts));
+    end
 end
 
 function timing=localSolverTiming(trace)

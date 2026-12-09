@@ -931,6 +931,42 @@ To prove invariance, keep a sign witnessing $F(z(0))\ge0$. Each endpoint of $I(h
 
 A fresh handoff may use a uniform entry margin $Q\ge q_0>0$. Only $Q(h)>0$ is needed along the continuation. For a uniform handoff test, the speed bounds must hold throughout $\mathcal X_t(H;u)$. Enclose all its heading sectors in one sector of width less than $\pi$. A single sign in the two endpoint tests suffices if the lower projections cover every compatible target sweep and ego footprint, and $W$ is bounded from above over the same set. For an unbounded arc initially directed along the longitudinal axis, the minimum longitudinal displacement is $-1/\kappa$ for $\kappa>0$. A uniform finite lower projection can therefore fail as $\kappa\downarrow0$, even though a target with zero curvature advances on a ray.
 
+### Transferring clearance from an admitted trajectory
+
+Fix an actual handoff time, one compatible physical state and parameter, and one realization of the subsequent hold clock. Compare the retained input and a proposed input from that same state. The target pose agrees on both flows. If the ego reference points differ by at most $e_p(s)$ and the headings differ by at most $e_\psi(s)$, corresponding ego vertices differ by at most
+$$
+ e_B(s)=e_p(s)+a_E\,2\sin\!\big(\min\{\pi,e_\psi(s)\}/2\big).
+$$
+Here $a_E$ includes the offset of the rectangle from the reference point. The extrema of a unit projection over the ego rectangle change by at most $e_B$. Taking the minimum over relative vertices and the maximum over the unit circle in (5) gives $g^{\rm new}\ge g^{\rm old}-e_B$, also in overlap. Uniform bounds over common physical states transfer to the information set. With the signed reserve $m=\underline g^{\rm old}-d_*$, the new deficit density is bounded by $[e_B-m]_+$. Storing only the clipped deficit loses positive reserve. On a common control prefix, the entire previous density may be copied. Bounds on several methods can be intersected pointwise for the same physical histories and clock. A large upper bound leaves the acceptance test unresolved. Input limits, state-domain residence, terminal membership and every applicable budget still require witnesses. The target cancels only in common inertial coordinates for the same target history.
+
+**A local paired Fiala bound.** Write the signed lateral force as $-\operatorname{sgn}(x)D[1-(1-q)^3]$, with tangent slip $x$, stiffness $C>0$, $D\ge0$ and $q=\min(C|x|/(3D),1)$ for $D>0$. Inside adhesion, the magnitudes of the slip and capacity derivatives are $C(1-q)^2$ and $3q^2-2q^3$. In saturation they are bounded by zero and one, respectively. Continuity across the seams and $|F_y|\le D$ at $D\downarrow0$ give
+$$
+ |\Delta F_y|\le C|\Delta x|+|\Delta D|.
+$$
+The physical axle loads are fixed on a paired history. Their capacities can be differenced as bounded square roots of $1-\beta^2$ at the two actual commands, including full braking. Equivalently $\beta=\sin\chi$ gives $D=F_{\max}\cos\chi$. Endpoint force values do not require differentiating the square root with respect to $\beta$.
+
+For a steered hold on the pure dynamic branch, choose an outer velocity box $v\le v_x\le V,\ |v_y|\le y,\ |r|\le r_+$, with $v>4$ m/s for the default blend. Both entrance sets must fit in its interior after inflating by uniform componentwise absolute derivative bounds times the duration. This first-exit test proves residence for both trajectories. For $|\delta|\le d<1$, put $w_+=y+l_f r_+$ and $l=v(1-d^2/2)-w_+d>0$. The front tangent has magnitude at most $t=(w_++Vd)/l$ throughout the box. Differentiating $\tan(\arctan((v_y+l_f r)/v_x)-\delta)$ along a segment in the box gives
+$$
+ |\Delta x_f|\le(1+t^2)\left[
+ w_+|\Delta v_x|/v^2+
+ (|\Delta v_y|+l_f|\Delta r|)/v+|\Delta\delta|\right].
+$$
+The rear tangent is $(v_y-l_r r)/v_x$. Substitution in the two resolved axle forces, the Coriolis terms and the road load yields a scalar comparison $D^+e\le Ae+B$ for the weighted maximum velocity error. Here $B$ bounds the forcing for this particular command pair. For a substep of length $s$, $e^+\le e+s\varphi_1(As)(Ae+B)$. If $0\le z=As\le 1/2$, the positive exponential series gives
+$$
+ \varphi_1(z)\le 1+z/2+z^2/6+z^3/24+z^4/[120(1-z/6)] .
+$$
+Integrate the resulting speed and yaw-rate suprema to bound position and heading on the whole substep. An unproved residence test gives no transfer certificate. This construction certifies a local difference given its physical entrance set. It does not construct the initial full-state information tube.
+
+**Straight motion through the low-speed blend and reset.** For zero steering, $v_y=r=0$ is invariant. With symmetric axle friction $\mu\le\mu_+$, nonpositive input $\beta$, and $K=\mu g$, the scalar field is $\dot v=K\beta s(v)-R(v)/m$. Here $s=w+(1-w)\tanh(v/v_b)$, where $w$ is the nondecreasing dynamic blend weight. Both $s$ and the default passive road load are nondecreasing for $v\ge0$. Rest is invariant. For two trajectories under the same friction, $D^+|\Delta v|\le g\mu_+|\Delta\beta|$. With $k=g\mu_+|\Delta\beta|$, a hold of duration at most $S$ gives
+$$
+ e_p^+\le e_p+Se_v+\tfrac12 kS^2,\qquad e_v^{\rm pre}\le e_v+Sk .
+$$
+At a nonpositive-drive hold end the executable resets speeds below $v_b/5$ to zero. Identical states under identical commands reset together. If either branch might reset differently, add $v_b/5$ to the speed bound before the next hold. Both corrections lie in $[0,v_b/5]$. Forward speed is also bounded by the entry upper speed everywhere. Position has no reset. The transfer pairs identical realized switching times. It does not compare a jittered vehicle with a nominal fixed-clock reference.
+
+Let the $j$-th dispatch be in $[t_a+jh,t_a+jh+\tau]$, $0\le\tau<h$, with the first command applied at $t_a$. Every hold lasts in $[h-\tau,h+\tau]$. A constant nonnegative hold density $\bar\xi_j$ may be charged at $(h+\tau)\bar\xi_j$. Its backward sums bound all executable suffixes. A replacement at $j$ must cover its actual root and fit the ancestor's suffix allowance. An executable certificate retains the epoch, object identity, commands, tubes, signed margins, suffix allowances and terminal law. Given persistent actuator and model contracts, the next command and allowance are indexed with a constant number of scalar operations and indexed reads, independent of the number of stored holds. A new enclosing box with a different center does not invalidate the old physical flow. A contradictory observation or unaccounted applied prefix invalidates the execution premise.
+
+For the straight example a neutral command is a realizable terminal law. A nondecelerating lead already at least as fast as the ego upper speed maintains the terminal gap. For any forward lead with an absorbing stop, let $V$ bound ego handoff speed. The default rolling term gives $\dot v\le-gc_{\rm rr}\,v/(v_{\rm tr}+V)$ by $\tanh x\ge x/(1+x)$ for $x\ge0$. Thus reserving $V(v_{\rm tr}+V)/(gc_{\rm rr})$ beyond the design clearance at handoff covers all remaining ego travel. Downward speed resets preserve both terminal constructions. These are sufficient tests on this longitudinal submodel. General road encounters retain the terminal construction above.
+
 ## 5. The predictive barrier and its time shift
 
 Fix $d_*>0$ throughout the encounter. For $T>0$, let $\mathcal U_t(T)$ contain the common admissible controls, extended to $[0,\infty)$ by the terminal command. For some $H\le T$, $\mathcal X_t(H;u)\subseteq K_f$ and $u(h)=0$ for $h\ge H$. Actuator bounds and handoff apply to every compatible state. Choosing $H=T$ extends every feasible finite plan. Conversely, (7) ensures terminal membership at $T$ for every such extension. Its exact deficit and primary value are
