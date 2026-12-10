@@ -102,3 +102,27 @@ The longest call occurred at 0.05 s, on admission of the stopped lead at 8 m/s. 
 An independent restart loaded each earlier 8 m/s refusal directly from its saved controller state after the three-speed startup warmup. The hard-braking and traffic-braking continuations returned commands on their first replay in 66.24 and 47.77 ms. The braking-lead admission still refused after 187.44 ms on the first replay and returned a command in 40.45 ms on the second. A separate warmup trial with a private braking target also produced a first-replay refusal. The 66.238 ms campaign maximum applies to the sequential closed-loop experiment. Restarting from a saved admission state follows a different timing path.
 
 By the separate driving-quality criteria, 34 encounters kept the ego footprint on the road at all hold ends, 31 recovered cruise throughout the final second and 30 met both. The immediately preceding campaign met both in 29 runs and the December 3 reference in 37. The 8 m/s stopped-lead encounter regressed on this measure. It retained the shifted joint plan on 219 frames, left the road at 322 hold ends and ended at 0.56 m/s. The preceding run of the same case ended at 8.00 m/s. The mean time for this encounter rose to 30.956 ms. These results measure sampled closed-loop behavior and desktop latency. The ego-tube nonlinear remainder and a hardware execution-time bound remain unverified.
+
+## Which decision changed the stopped-lead encounter?
+
+The immediately preceding controller (555136b) and the repaired controller (1ccf287) were replayed at 8 m/s with seed 20261107. Their first 26 commands each reproduced their respective archived trace. Across versions the largest absolute command-component difference through frame 17 was 7.05e-9 or less. At frame 18 (0.85 s) both controllers had zero remaining deficit budget. The selected longitudinal commands were 0.90725 and 0.21211, respectively. These are dimensionless actuator inputs.
+
+The following comparisons use the **same frame-18 measurements, previously applied command, control history and nominal CLF forecast** from the repaired controller. Both plans contain 100 holds of 0.05 s. The fresh observer enclosure and the preceding joint prediction restricted by those measurements provide two numerical representations at this same decision time. The table reports independent full-plan replay, including terminal membership. The secondary cost uses the implementation's normalized input weights and factor of one half.
+
+| Candidate | Clearance deficit (m·s) | Terminal, fresh enclosure | Terminal, restricted preceding prediction | Nominal input cost |
+|---|---:|---|---|---:|
+| Retained suffix selected by 1ccf287 | 0 | Failed, residual 1.52666 | Passed | 0.224553 |
+| Repair selected by 555136b | 0 | Passed | Passed | 0.296239 |
+| Convex combination of controls, 75% repair and 25% retained | 0 | Passed | Passed | 0.197931 |
+
+The preceding version invoked IPOPT once and took one iteration to repair the suffix. The repaired controller accepted the restriction of the preceding prediction and made zero IPOPT calls on this frame. Replaying the same decision with the new code and temporarily withholding the inherited witness from the feasibility search reproduced the old repair to a maximum input-component difference of 3.49e-8 in four trials. The lower-cost convex combination was also replayed against the nonlinear dynamics and both budget caps. Its feasibility follows from those checks, independently of how the candidate was generated.
+
+In a second experiment, each run restored the identical controller state and sensor block at 0.85 s. Only the **entire plan committed at that update** was varied. From the following update onward the repaired controller ran normally on the resulting sensor measurements. Each treatment was run twice for the original 20-second encounter. All six runs completed without sampled collision or a recorded common-budget violation. Hold-end road containment uses the complete vehicle footprint. Cruise recovery uses the original final-second path, heading, speed, lateral velocity and yaw-rate criteria.
+
+| Plan committed at frame 18 | Minimum replayed gap (m), two runs | Hold ends outside the road (out of 400) | Final speed (m/s) | Cruise recovered |
+|---|---|---|---|---|
+| Retained suffix | 9.428, 9.431 | 322, 323 | 0.526, 0.544 | 0/2 |
+| Repair | 1.200, 1.200 | 0, 0 | 7.994, 7.993 | 2/2 |
+| 75% repair | 5.210, 4.779 | 155, 118 | 8.011, 7.998 | 2/2 |
+
+The repaired controller could certify and generate the previously successful maneuver. Certificate inheritance changed when the feasibility search ran. The cost in the secondary objective also favored the retained suffix over the repair. Expanding the search produced an even lower input cost while allowing road departures. Open-loop extrapolation adds a further qualification. From the fresh root the repair predicted 52.02 m of peak lateral displacement if held for the full five seconds, compared with 7.90 m for the retained plan. Later feedback was essential to the repair's observed road containment. These single-encounter interventions isolate the decision at 0.85 s. They establish neither global optimality nor a road-recovery guarantee. Snapshot I/O and injected plans make these diagnostic runs unsuitable as latency benchmarks.
