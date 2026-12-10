@@ -1297,6 +1297,7 @@ function [result,info] = localCondensedSolve(request,cfg,hypotheses,conditioning
     % A pointwise root deficit alone gives no lower bound on the mean.
     verifiedMembers=hypotheses;jointTried=false;usedPriorJoint=false;precise=[];checkedInheritedWitness=false;
     inheritedContact=false;fieldPending=false;fieldTried=false;
+    repairTerminal=false;
     nominalOptimal=false;
     if inherit && ~firstEncounter
         suffix=prior.fineControls(:,2:end);
@@ -1328,7 +1329,7 @@ function [result,info] = localCondensedSolve(request,cfg,hypotheses,conditioning
         if isempty(best)
             try
                 [shifted,reused]=localCompactShiftedCache(prior,hypotheses,conditioning,inherited,kernel,cfg,false);
-                [selected,peak]=validatePlan(inherited,shifted);
+                [selected,peak,repairTerminal]=validatePlan(inherited,shifted);
                 inheritedContact=peak>=cfg.outputFeedback.clearanceMeters && peak>0;
                 if selected,retained=true;inheritedReusedHolds=reused;end
             catch exception
@@ -1336,7 +1337,7 @@ function [result,info] = localCondensedSolve(request,cfg,hypotheses,conditioning
                         'collisionAvoidanceController:nonlinearDomain'})),rethrow(exception);end
             end
         end
-        if isempty(best) && sameEncounter && ~isempty(item.target) && isfield(prior,'jointPrediction') && ~jointTried
+        if isempty(best) && sameEncounter && ~isempty(item.target) && isfield(prior,'jointPrediction') && ~jointTried && ~repairTerminal
             tryPreviousCoordinates();
         end
         % Only a verified incumbent permits an optional comparison to expire.
@@ -1541,6 +1542,36 @@ function [result,info] = localCondensedSolve(request,cfg,hypotheses,conditioning
             if ~strcmp(exception.identifier,'collisionAvoidanceController:condensedDeadline'),rethrow(exception);end
         end
     end
+    if repairTerminal && sameEncounter && isfield(prior,'jointPrediction') && ~jointTried
+        better=~isempty(best) && bestLoss==0 && preferenceDelta(best,inherited)<0;
+        if ~better && ~isempty(best) && bestLoss==0 && toc(timer)+replaySeconds<budget
+            try
+                trial=routeCorrection(true);
+                if ~isempty(trial) && preferenceDelta(trial,inherited)<0
+                    [ok,checked,v,sl]=replayCandidate(trial,hypotheses,[],@checkRepairClock,0,coastProof,traces);
+                    if ok && all(sl==0) && toc(timer)<budget
+                        preferenceSteps=preferenceSteps+1;
+                        preferenceChange=preferenceChange+preferenceDelta(trial);
+                        best=trial;traces=checked;violation=v;bestSlacks=sl;
+                        retained=false;better=true;initializationSource="routeCorrectionWithCertifiedContinuation";
+                    end
+                end
+            catch exception
+                if ~any(strcmp(exception.identifier,{'collisionAvoidanceController:condensedDeadline', ...
+                        'collisionAvoidanceController:invalidTireOperatingPoint','collisionAvoidanceController:nonlinearDomain'}))
+                    rethrow(exception);
+                end
+            end
+        end
+        if ~better
+            try
+                tryPreviousCoordinates();
+            catch exception
+                if ~any(strcmp(exception.identifier,{'collisionAvoidanceController:invalidTireOperatingPoint', ...
+                        'collisionAvoidanceController:nonlinearDomain'})),rethrow(exception);end
+            end
+        end
+    end
     if isempty(best) && ~isempty(item.target)
         if sameEncounter && ~checkedInheritedWitness
             recheckWitness(inherited,true);
@@ -1588,42 +1619,21 @@ function [result,info] = localCondensedSolve(request,cfg,hypotheses,conditioning
     trackingLimit=min(h,deadline);
     comparisonSeconds=max(validationSeconds,ipoptSeconds/max(1,attempts));
     if firstEncounter && bestLoss==0 && initialPeakDeficit==0 && toc(timer)+comparisonSeconds<trackingLimit
-        % A feasible maneuver can still carry lateral velocity past the
-        % obstacle. Use its closest approach and minimum forward progress
-        % as coordinates for a route-following correction of the same plan.
-        trace=traces{nominal};path=trace.collisionEgo;road=predictiveSafetyGeometry.project(path(1:2,:),lane);
-        width=cfg.planner.guideHalfWidthMeters-shape(2)-abs(shape(4));
-        if width>0 && max(abs(road.lateralPosition))>width && (isfield(lane,'referenceCurve') || all(abs(lane.tangent-lane.tangent(1,:))<1e-12,'all'))
-            [~,k]=min(vecnorm(path(1:2,:)-trace.targets(1:2,:)));
-            offset=max(-width,min(width,road.lateralPosition(k)));
-            frame=predictiveSafetyGeometry.roadFrame(lane,[]);stretch=1-frame(4)*offset;
-            if stretch>0
-                if isfield(lane,'referenceCurve'),len=lane.referenceCurve.length;else,len=sum(lane.segmentLength);end
-                curve=struct('origin',frame(1:2)+offset*[-sin(frame(3));cos(frame(3))], ...
-                    'heading',frame(3),'curvature',frame(4)/stretch,'length',len*stretch);
-                free=item;free.target=[];free.cover=[];cc=cfg;
-                angle=path(3,:)-road.heading;
-                cc.referenceSpeed=max(0,min(path(4,:).*cos(angle)-path(5,:).*sin(angle)));
-                originalProof=coastProof;
-                try
-                    % The temporary offset curve proposes a transient correction.
-                    % Its curvature supplies feedforward. Only the prescribed
-                    % cruise reference needs its physical steady-turn trim.
-                    trial=localCompactSeed(free,previous,ones(1,count),struct('referenceCurve',curve),cc,count,zeros(2,1));
-                    if preferenceDelta(trial)<0 && toc(timer)+replaySeconds<trackingLimit
-                        coastProof=true;
-                        if validatePlan(trial,[],@checkClock)
-                            initializationSource="routeCorrectionWithCertifiedContinuation";
-                        else
-                            coastProof=originalProof;
-                        end
-                    end
-                catch exception
+        originalProof=coastProof;
+        try
+            trial=routeCorrection(false);
+            if ~isempty(trial) && preferenceDelta(trial)<0 && toc(timer)+replaySeconds<trackingLimit
+                coastProof=true;
+                if validatePlan(trial,[],@checkClock)
+                    initializationSource="routeCorrectionWithCertifiedContinuation";
+                else
                     coastProof=originalProof;
-                    if ~any(strcmp(exception.identifier,{'collisionAvoidanceController:condensedDeadline', ...
-                            'collisionAvoidanceController:invalidTireOperatingPoint'})),rethrow(exception);end
                 end
             end
+        catch exception
+            coastProof=originalProof;
+            if ~any(strcmp(exception.identifier,{'collisionAvoidanceController:condensedDeadline', ...
+                    'collisionAvoidanceController:invalidTireOperatingPoint'})),rethrow(exception);end
         end
     end
     if sameEncounter && ~isempty(item.target) && bestLoss==0 && ~nominalOptimal && ~preparing && toc(timer)<min(h,deadline)
@@ -1893,7 +1903,9 @@ function [result,info] = localCondensedSolve(request,cfg,hypotheses,conditioning
             sameAppliedInput=isequal(previous,prior.appliedInput);
             [shifted,reused]=localCompactShiftedCache(prior,joint,conditioning,inherited,kernel,cfg,sameAppliedInput);
             [ok,checked,v,sl]=replayCandidate(inherited,joint,shifted,[],priorCap+slackRoundoff,coastProof);
-            if ok && sum(sl)<=priorCap+slackRoundoff
+            loss=sum(sl);
+            if ok && loss<=priorCap+slackRoundoff && (isempty(best) || loss<bestLoss || ...
+                    (loss==bestLoss && preferenceDelta(inherited)<=0))
                 best=inherited;traces=checked;bestSlacks=sl;bestLoss=sum(sl);violation=v;
                 verifiedMembers=joint;retained=true;usedPriorJoint=true;inheritedReusedHolds=reused;
                 if ~preparing,deadline=min(deadline,h);end
@@ -1928,7 +1940,8 @@ function [result,info] = localCondensedSolve(request,cfg,hypotheses,conditioning
         end
     end
 
-    function [selected,peak]=validatePlan(inputs,flows,clockCheck)
+    function [selected,peak,terminalOnly]=validatePlan(inputs,flows,clockCheck)
+        terminalOnly=false;
         if nargin<3,clockCheck=[];end
         clock=tic;
         anchor={};
@@ -1942,6 +1955,15 @@ function [result,info] = localCondensedSolve(request,cfg,hypotheses,conditioning
         [valid,checked,maximum,slacks]=replayCandidate(inputs,hypotheses,flows,clockCheck,min(bestLoss,priorCap+slackRoundoff),coastProof,anchor);
         replaySeconds=toc(clock);validationSeconds=validationSeconds+replaySeconds;
         selected=false;peak=Inf;
+        if nargout>=3 && ~valid && sameEncounter && priorCap==0 && ~isempty(item.target) && ...
+                item.ego(4)>cfg.model.kinematicSpeedRange(1) && all(slacks==0) && ...
+                all(cellfun(@(t)isstruct(t) && isfield(t,'terminal'),checked))
+            % A slow terminal handoff can fail after the whole driving prefix
+            % passes. Give the current observer coordinates one repair before
+            % falling back to the shifted certificate in its previous coordinates.
+            terminalOnly=checked{nominal}.ego(4,end)<cfg.model.kinematicSpeedRange(1) && ...
+                any(cellfun(@(t)~t.terminal.member,checked));
+        end
         if valid,peak=max(cellfun(@(trace)max(trace.density(:,4)),checked));end
         loss=sum(slacks);
         if ~valid || loss>bestLoss || loss>priorCap+slackRoundoff || optionalExpired(),return;end
@@ -2003,6 +2025,31 @@ function [result,info] = localCondensedSolve(request,cfg,hypotheses,conditioning
                 end
             end
         end
+    end
+
+    function trial=routeCorrection(keepLongitudinal)
+        trial=[];
+        trace=traces{nominal};path=trace.collisionEgo;
+        road=predictiveSafetyGeometry.project(path(1:2,:),lane);
+        width=cfg.planner.guideHalfWidthMeters-shape(2)-abs(shape(4));
+        followsCurve=isfield(lane,'referenceCurve') || all(abs(lane.tangent-lane.tangent(1,:))<1e-12,'all');
+        if width<=0 || ~followsCurve || max(abs(road.lateralPosition))<=width,return;end
+        [~,closest]=min(vecnorm(path(1:2,:)-trace.targets(1:2,:)));
+        offset=max(-width,min(width,road.lateralPosition(closest)));
+        frame=predictiveSafetyGeometry.roadFrame(lane,[]);stretch=1-frame(4)*offset;
+        if stretch<=0,return;end
+        if isfield(lane,'referenceCurve'),len=lane.referenceCurve.length;else,len=sum(lane.segmentLength);end
+        curve=struct('origin',frame(1:2)+offset*[-sin(frame(3));cos(frame(3))], ...
+            'heading',frame(3),'curvature',frame(4)/stretch,'length',len*stretch);
+        free=item;free.target=[];free.cover=[];cc=cfg;
+        % In a terminal repair the longitudinal command establishes the
+        % handoff. Compare a lateral correction with that command held fixed.
+        if ~keepLongitudinal
+            angle=path(3,:)-road.heading;
+            cc.referenceSpeed=max(0,min(path(4,:).*cos(angle)-path(5,:).*sin(angle)));
+        end
+        trial=localCompactSeed(free,previous,ones(1,count),struct('referenceCurve',curve),cc,count,zeros(2,1));
+        if keepLongitudinal,trial(2,:)=best(2,:);end
     end
 
     function inputs=nominalForecast(last)
@@ -2325,6 +2372,11 @@ function [result,info] = localCondensedSolve(request,cfg,hypotheses,conditioning
         output=(gradients.*controlScale).';
     end
 
+    function checkRepairClock()
+        if toc(timer)>=budget
+            error('collisionAvoidanceController:condensedDeadline','The continuation comparison budget elapsed.');
+        end
+    end
     function checkClock()
         if toc(timer)>=deadline
             budgetStopped=true;budgetStopPhase=budgetPhase;

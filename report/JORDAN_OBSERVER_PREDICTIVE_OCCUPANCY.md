@@ -126,3 +126,27 @@ In a second experiment, each run restored the identical controller state and sen
 | 75% repair | 5.210, 4.779 | 155, 118 | 8.011, 7.998 | 2/2 |
 
 The repaired controller could certify and generate the previously successful maneuver. Certificate inheritance changed when the feasibility search ran. The cost in the secondary objective also favored the retained suffix over the repair. Expanding the search produced an even lower input cost while allowing road departures. Open-loop extrapolation adds a further qualification. From the fresh root the repair predicted 52.02 m of peak lateral displacement if held for the full five seconds, compared with 7.90 m for the retained plan. Later feedback was essential to the repair's observed road containment. These single-encounter interventions isolate the decision at 0.85 s. They establish neither global optimality nor a road-recovery guarantee. Snapshot I/O and injected plans make these diagnostic runs unsuitable as latency benchmarks.
+
+## Route recovery after a slow terminal handoff
+
+When a shifted plan has zero horizon deficit in the current observer coordinates but fails its terminal check, the controller can try to repair the handoff before committing the previous-coordinate plan. This comparison applies when the vehicle starts above the low-speed regime and the prediction ends below it. If the repaired path departs from the guidance corridor, the existing lateral CLF correction can retain the longitudinal commands from the repair. The original cruise command forecast determines the intervention cost throughout. Accepting the correction requires a full nonlinear replay of its controls, including terminal membership and the inherited budgets. At equal zero deficit it must also cost less than the shifted controls. The previous-coordinate witness remains available if the comparison fails.
+
+In the recorded 8 m/s stopped-lead encounter the first material command difference occurred at 0.85 s. One IPOPT iteration supplied a longitudinal input of 0.90725. The lateral correction selected a steering input of −0.16428 rad. The completed controller call took 63.053 ms and returned zero deficit and zero terminal residual. In the subsequent closed loop the minimum replayed clearance was 0.479 m. The smallest road margin at the 400 hold ends was 5.133 m, and cruise was recovered throughout the final second. The final speed was 7.9975 m/s. Two alternatives explain the independent road audit. Spreading the original longitudinal commands uniformly lowered the frozen-frame input cost, but one campaign run subsequently refused a continuation. Replacing the end of the repaired sequence with nominal inputs recovered final cruise in a separate run but left the road at 129 hold ends.
+
+The full campaign used the same 13 encounters, three speeds, seed 20261107 and 400 holds per run as the preceding benchmark. The measured interval was the full raw-sensor controller call. Startup warmup took 30.117 s. All 39 runs passed initial physical qualification and completed with positive sampled clearance. The smallest gap was 0.135 m in the 8 m/s traffic-braking case. Recorded common and per-label budget caps had zero violations at a tolerance of 1e-10.
+
+| Measure | Previous campaign | Revised controller |
+|---|---:|---:|
+| Complete, collision-free runs | 39/39 | 39/39 |
+| Footprint on the road at every hold end | 34/39 | 35/39 |
+| Cruise recovered throughout the final second | 31/39 | 32/39 |
+| Both road containment and cruise recovery | 30/39 | 31/39 |
+| Mean full call, 8 m/s stopped lead | 30.956 ms | 12.463 ms |
+| Mean full call, all 15,600 calls | 7.931 ms | 8.833 ms |
+| 99th percentile, all calls | 31.355 ms | 30.383 ms |
+| Maximum full call | 66.238 ms | 78.328 ms |
+| Calls exceeding 50 ms / 100 ms | 5 / 0 | 10 / 0 |
+
+Only the 8 m/s stopped-lead case changed its combined pass/fail classification. In both campaigns the largest latency occurred when this target first entered planning at 0.05 s. The revised run recorded 35.745 ms inside IPOPT, 9.347 ms in certificate replay, 6.517 ms in target forecasting and 5.437 ms in information update on that call. Among the 28 encounters whose applied command components agreed within 1e-5 throughout, mean latency was 6.887 ms in the preceding campaign and 8.219 ms in this run. These timings include host variability. They quantify the observed peak and do not establish a worst-case execution-time bound.
+
+A same-day rerun from the clean pre-change revision a8f8442 used the three-speed observer domain and a separate 8 m/s warmup. The stopped-lead case averaged 39.067 ms, peaked at 104.922 ms, ended at 0.524 m/s and left the road at 323 hold ends. The head-on control case averaged 6.427 ms and completed without contact. The new stopped-lead regression and four existing controller tests passed, including shifted zero deficit, terminal revalidation and transverse road recovery.

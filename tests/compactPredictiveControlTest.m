@@ -695,6 +695,32 @@ classdef compactPredictiveControlTest < matlab.unittest.TestCase
             testCase.verifyTrue(all([meta.deficitDescentMet]));
         end
 
+        function aSlowTerminalHandoffCanPassTheLeadAndRecoverCruise(testCase)
+            folder=testCase.applyFixture(matlab.unittest.fixtures.TemporaryFolderFixture());
+            cfg=collisionAvoidanceControllerConfig();
+            cfg.target.observerDomain=collisionThreatContract(strings(1,0),[8,15,20], ...
+                WindowSeconds=20,ControllerConfiguration=cfg);
+            campaign=runJointOutputFeedbackScenario(Scenarios="stoppedLead",Speeds=8,Frames=400, ...
+                RandomSeed=20261107,ControllerConfiguration=cfg,OutputDirectory=string(folder.Folder));
+            testCase.assertEqual(campaign.results.outcome,"completed");
+            data=jsondecode(fileread(campaign.results.source));
+            testCase.verifyGreaterThan(data.minimumReplayClearanceMeters,0);
+            decisions=[data.trace.metadata];
+            testCase.verifyTrue(all([decisions.deficitDescentMet] & [decisions.terminalSetEnforced]));
+            shape=[cfg.vehicle.length/2;cfg.vehicle.width/2;cfg.vehicle.rectangleOffset];
+            curve=struct('origin',[0;0],'heading',0,'curvature',0);
+            margins=arrayfun(@(f)scenarioRoadFootprintMargin(f.stateAfterHold(1:3),shape, ...
+                curve,data.physicalWitness.halfWidthMeters),data.trace);
+            testCase.verifyGreaterThanOrEqual(min(margins),0);
+            framesPerSecond=round(1/cfg.controller.sampleTime);
+            final=[data.trace(end-framesPerSecond+1:end).stateAfterHold];
+            testCase.verifyLessThanOrEqual(max(abs(final(2,:))),.1);
+            testCase.verifyLessThanOrEqual(max(abs(atan2(sin(final(3,:)),cos(final(3,:))))),pi/180);
+            testCase.verifyLessThanOrEqual(max(abs(hypot(final(4,:),final(5,:))-8)),.1);
+            testCase.verifyLessThanOrEqual(max(abs(final(5,:))),.05);
+            testCase.verifyLessThanOrEqual(max(abs(final(6,:))),.01);
+        end
+
         function firstStoppedLeadEncounterReachesZeroDeficitWithIpopt(testCase)
             folder=testCase.applyFixture(matlab.unittest.fixtures.TemporaryFolderFixture());
             campaign=runJointOutputFeedbackScenario(Frames=8,Speeds=15,Scenarios="stoppedLead", ...
