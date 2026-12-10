@@ -4,36 +4,43 @@
 
 A vehicle follows a prescribed path at reference speed $V_{\rm ref}>0$. During an encounter it observes the other vehicle's relative position continuously within sensing radius $R_d$. The objective is one causal steering and longitudinal command that preserves physical separation and allows nominal cruise whenever compatible with safety. The two footprints are congruent closed rectangles. The ego prediction uses the forward-rolling domain $v_x>0$. The observer identifies target motion on positive-speed arcs.
 
-Write $e(\theta)=(\cos\theta,\sin\theta)^\top$, $J(x,y)=(-y,x)$, $R(\theta)=[e(\theta),Je(\theta)]$ and $[x]_+=\max(x,0)$. Norms are Euclidean. Time is continuous.
+Identify a planar vector $(x,y)$ with $x+iy$, where $i^2=-1$.
+The unit complex heading $s_E=e^{i\psi_E}$ maps body coordinates to
+inertial coordinates by multiplication. Its conjugate $\bar s_E$ maps
+inertial coordinates back to body coordinates. For planar quantities
+write $\langle n,z\rangle=\Re(\bar n z)$ for the Euclidean inner product
+and $|z|=\|z\|$ for length. For $|s|=1$ this gives
+$\langle n,sz\rangle=\langle\bar s n,z\rangle$.
+Angles and yaw rates are real. Write $[x]_+=\max(x,0)$. Time is continuous.
 
-The ego pose in the world frame is $g_E=(p,R(\psi))\in SE(2)$. Its body motion is $\nu_E=(v,r)$, where $v=(v_x,v_y)^\top$ is the velocity in body axes and $r$ is the yaw rate. Under steering and longitudinal input $u=(\delta,b)$ the single-track dynamics determine $\nu_E$, and the kinematics recover the pose through
+Write $p=p_E$ and $\psi=\psi_E$. The ego pose in the world frame is $g_E=(p,s_E)$ in the complex representation of $SE(2)$. Its body motion is $\nu_E=(v,r)$, where $v=v_x+iv_y$ is the velocity in body axes and $r$ is the yaw rate. Under steering and longitudinal input $u=(\delta,b)$ the single-track dynamics determine $\nu_E$, and the kinematics recover the pose through
 $$
- \dot\nu_E=f^\vartheta(\nu_E,u),\qquad \dot p=R(\psi)v,\qquad \dot\psi=r.
+ \dot\nu_E=f^\vartheta(\nu_E,u),\qquad \dot p=s_E v,\qquad \dot s_E=ir s_E,\qquad \dot\psi_E=r.
 $$
-Here $f^\vartheta$ is the nonlinear tire-force field with fixed physical parameters $\vartheta$. Admissible inputs respect the actuator constraints and yield unique trajectories in the physical domain. Any actuator state enters the joint state. At zero residual lateral tire capacity the lateral tire force is zero.
+Here $f^\vartheta$ is the nonlinear tire-force field with fixed physical parameters $\vartheta$. For wheel-frame forces $F_f=F_{x,f}+iF_{y,f}$ and $F_r=F_{x,r}+iF_{y,r}$, it gives $m(\dot v+irv)=e^{i\delta}F_f+F_r-F_d(v_x)$ and $I_z\dot r=l_f\Im(e^{i\delta}F_f)-l_r\Im(F_r)$. Admissible inputs respect the actuator constraints and yield unique trajectories in the physical domain. Any actuator state enters the joint state. At zero residual lateral tire capacity the lateral tire force is zero.
 
-Let $p_T,V,\gamma,A,\kappa$ denote target position, speed, course, tangential acceleration and curvature. For known rear reference distance $l_T$ and constant sideslip $|\beta|<\pi/2$, $\kappa=\sin\beta/l_T$ and body heading is $\psi_T=\gamma-\beta$. The moving target obeys
+Let $p_T,V,\gamma,A,\kappa$ denote target position, speed, course, tangential acceleration and curvature. For known rear reference distance $l_T$ and constant sideslip $|\beta|<\pi/2$, $\kappa=\sin\beta/l_T$ and body heading is $s_T=e^{i\psi_T}$ with $\psi_T=\gamma-\beta$. The moving target obeys
 $$
- \dot p_T=V e(\gamma),\qquad \dot V=A,\qquad \dot\gamma=\kappa V,\qquad
+ \dot p_T=V e^{i\gamma},\qquad \dot V=A,\qquad \dot\gamma=\kappa V,\qquad
  \dot A=\dot\kappa=0. \tag{1}
 $$
-At its absorbing stop the target holds the pose reached at $V=0$. The same motion law defines the observer dynamics and the target flow over the prediction horizon. Terminal membership also assumes this model and its absorbing stop over the entire infinite tail. A physical encounter guarantee lasts while that contract covers the true target, up to confirmed departure. From a moving state let $s(h)=\int_0^h[V+A\tau]_+\,d\tau$. Integrating $dp_T/ds=e(\gamma+\kappa s)$ up to this arc length gives the exact world-frame flow
+At its absorbing stop the target holds the pose reached at $V=0$. The same motion law defines the observer dynamics and the target flow over the prediction horizon. Terminal membership also assumes this model and its absorbing stop over the entire infinite tail. A physical encounter guarantee lasts while that contract covers the true target, up to confirmed departure. From a moving state let $s(h)=\int_0^h[V+A\tau]_+\,d\tau$. Integrating $dp_T/ds=e^{i(\gamma+\kappa s)}$ up to this arc length gives the exact world-frame flow
 $$
- p_T(h)=p_T(0)+s(h)\operatorname{sinc}(\kappa s(h)/2)\,e(\gamma+\kappa s(h)/2),\qquad
+ p_T(h)=p_T(0)+s(h)\operatorname{sinc}(\kappa s(h)/2)\,e^{i(\gamma+\kappa s(h)/2)},\qquad
  \psi_T(h)=\gamma+\kappa s(h)-\beta ,
 $$
 where $\operatorname{sinc}(x)=\sin(x)/x$ by continuous extension at zero. For an initially absorbed target take $s=0$ and keep its pose. Conditional on the joint state, this flow is independent of the ego input.
 
 ### Relative motion in the measured coordinates
 
-Put $\rho=R(\psi)^\top(p_T-p)$ and $Q=R(\psi)^\top R(\psi_T)$. The measured target quantity is $\rho$.
+Put $\rho=\bar s_E (p_T-p)$ and $s_{ET}=\bar s_E s_T$. The measured target quantity is $\rho$.
 
-Let $q=R(\psi)^\top\dot p_T$, $s_B=R(\psi)^\top\ddot p_T$, $d_B=q/V$, $\Omega=\kappa V$, and write $\nabla_r z=\dot z+rJz$ for differentiation of a world vector expressed in rotating ego axes. Then $s_B=A d_B+V\Omega Jd_B$ and $\nabla_r d_B=\Omega Jd_B$. Since $\dot\Omega=\kappa A$, differentiation gives the following Cartesian nonlinear relative motion model (NRMM).
+Let $q=\bar s_E \dot p_T$, $s_B=\bar s_E \ddot p_T$, $d_B=q/V$, $\Omega=\kappa V$, and write $\nabla_r z=\dot z+irz$ for differentiation of a world vector expressed in rotating ego axes. Then $s_B=A d_B+iV\Omega d_B$ and $\nabla_r d_B=i\Omega d_B$. Since $\dot\Omega=\kappa A$, differentiation gives the following complex form of the nonlinear relative motion model (NRMM).
 $$
  \nabla_r\rho=q-v,\qquad \nabla_r q=s_B,\qquad
- \nabla_r s_B=-\Omega^2q+3A\Omega Jd_B. \tag{2}
+ \nabla_r s_B=-\Omega^2q+3iA\Omega d_B. \tag{2}
 $$
-Conversely, for $V=\|q\|>0$ recover $A=d_B^\top s_B$, $N=(Jd_B)^\top s_B$, $\Omega=N/V$ and $\kappa=N/V^2$. Along (2), $\dot V=A$, $\dot A=\Omega N-\Omega^2 V=0$ and $\dot N=-A\Omega+3A\Omega=2A\Omega$, hence $\dot\kappa=0$. The physical body yaw is $\psi_T=\psi+\arg q-\arcsin(l_T\kappa)$ modulo $2\pi$. Substitution recovers (1), the same relative-position output and the same four body corners for every admissible ego input. These maps give a bijection of moving trajectories on $|l_T\kappa|<1$. At an absorbing stop the pose is supplied by the forward motion law.
+Conversely, for $V=\|q\|>0$ recover $A=\Re(\bar d_B s_B)$, $N=\Im(\bar d_B s_B)$, $\Omega=N/V$ and $\kappa=N/V^2$. Along (2), $\dot V=A$, $\dot A=\Omega N-\Omega^2 V=0$ and $\dot N=-A\Omega+3A\Omega=2A\Omega$, hence $\dot\kappa=0$. The physical body yaw is $\psi_T=\psi+\arg q-\arcsin(l_T\kappa)$ modulo $2\pi$. Substitution recovers (1), the same relative-position output and the same four body corners for every admissible ego input. These maps give a bijection of moving trajectories on $|l_T\kappa|<1$. At an absorbing stop the pose is supplied by the forward motion law.
 
 ## 2. Invariant–covariant observation and joint uncertainty
 
@@ -42,35 +49,39 @@ The observer restricts the joint physical states on which the controller evaluat
 At the current time $t$ let $z$ contain the ego and target states, persistent parameters, actuator state and any sensor bias $\eta$. The current joint physical domain imposes $V\ge0$, $|l_T\kappa|<1$ and $\beta=\arcsin(l_T\kappa)$. Relative position, ego position, yaw rate and body-frame inertial acceleration obey
 $$
  \begin{aligned}
- y_\rho&=R(\psi_z)^\top(p_{T,z}-p_z)+\eta_\rho+n_\rho,&
+ y_\rho&=\bar s_{E,z}(p_{T,z}-p_z)+\eta_\rho+n_\rho,&
  y_p&=p_z+\eta_p+n_p,\\
  y_r&=r_z+\eta_r+n_r,&
- y_a&=\dot v_z+r_zJv_z+\eta_a+n_a .
+ y_a&=\dot v_z+ir_zv_z+\eta_a+n_a .
  \end{aligned}
 $$
 The current errors $n$ belong to the declared joint sensor error set $\mathcal N$. Use the physical input that generated each observation. The continuous observation model assumes relative position is available throughout the in-range encounter. At each actual return the compensated input is $\rho_m=y_\rho-\hat\eta_\rho$. Its residual $e_\rho=\rho_m-\rho=(\eta_\rho-\hat\eta_\rho)+n_\rho$ has bound $\|e_\rho\|\le\epsilon_\rho$, for example the sum of the bias-compensation and noise bounds. The joint state retains the same sensor-frame bias across returns.
 
 ### Invariant displacement and body velocity
 
-Write $R=R(\psi)$ and let $J$ rotate a planar vector by $\pi/2$. Body acceleration satisfies $a=\dot v+rJv$. For a body-velocity proxy disk $\|v-v_m\|\le d_m$, use
+With $p=p_E$ and $\psi=\psi_E$, body acceleration is $a=\dot v+irv$. For a body-velocity proxy disk $\|v-v_m\|\le d_m$, use
 $$
 \begin{aligned}
  \dot p_f&=\alpha(p_m-p_f),& g&=p_m-p_f,&
  \nabla_{r_m}b&=-\alpha b+\hat v,\\
- \iota&=\det[b,\hat R^\top g]/(\|b\|^2+\sigma^2),&
- \dot{\hat R}&=\hat R(r_m+k_\psi\iota)J,\\
+ \iota&=\Im(\bar b\,\overline{\hat s_E}\,g)/(\|b\|^2+\sigma^2),&
+ \dot{\hat s}_E&=i(r_m+k_\psi\iota)\hat s_E,\\
  \nabla_{r_m}\hat v&=a_m+k_v(v_m-\hat v),&
- \dot{\hat p}&=\hat R\hat v+k_p(p_m-\hat p).
+ \dot{\hat p}&=\hat s_E\hat v+k_p(p_m-\hat p).
 \end{aligned}
 $$
-Here $\nabla_r x=\dot x+rJx$, $b(0)=0$ and the ideal position filter starts at $p(0)$. All gains are positive. The physical gyro rate $r_m$ drives the target observer. Under a change of world frame $(S,c)$, $g$ and $\hat R$ rotate together while $b,\hat v$ and the innovations are invariant. In particular $\hat w=\hat R\hat v$ rotates with a heading correction. It is a derived quantity.
+Here $\nabla_r x=\dot x+irx$, $b(0)=0$ and the ideal position filter starts at $p(0)$. All gains are positive. Take $|\hat s_E(0)|=1$. The heading equation preserves this modulus.
+The measured rate $r_m$ drives the target observer. Under a fixed change
+of world frame $p\mapsto S p+c_0$, $|S|=1$, both $g$ and $\hat s_E$
+are multiplied by $S$. The body variables $b,\hat v$ and the heading
+innovation are invariant.
 
 Let $g_0=p-p_f^0$, where the ideal filter starts at the true position.
 Then $\dot g_0=-\alpha g_0+w_E$. With $c(0)=D(0)=0$, propagate
 $$
 \begin{aligned}
  \dot c&=1-\alpha c, &\dot D&=-\alpha D+c a_E^+,\\
- \zeta&=g_0-cw_E, &\dot\zeta&=-\alpha\zeta-cR_E a .
+ \zeta&=g_0-cw_E, &\dot\zeta&=-\alpha\zeta-c s_E a .
 \end{aligned}
 $$
 Since $c\ge0$ and $\|a\|\le a_E^+$ throughout the hold, comparison gives
@@ -85,8 +96,13 @@ gives $e_{f,0}\le\epsilon_p$. For $c>0$ intersect $[0,V_E^+]$ with
 $$
  \left[(\|g\|-D-E_g)/c,\ (\|g\|+D+E_g)/c\right].
 $$
-At $c=0$ use the speed prior. At exact straight cruise a certified $a_E^+=0$
-gives $D=0$. A larger acceleration allowance widens the interval.
+At $c=0$ use the speed prior. At exact straight cruise a certified
+$a_E^+=0$ gives $D=0$. When inertial acceleration $a_I=s_Ea$ is
+constant, integration yields $g_0=cw_E-d_c a_I$, where
+$d_c=(c-t e^{-\alpha t})/\alpha$. Along a straight forward arc of
+fixed inertial direction $d_I$ this gives
+$c V_E=|g_0|+d_c\langle d_I,a_I\rangle$. For general motion the
+interval above follows directly from the bound on $\zeta$.
 
 At a sample let $I_V$ be this speed interval and $\mathcal V^-$ the
 predicted body-velocity prior. Let $\mathcal P_t$ contain the feasible
@@ -98,38 +114,45 @@ $$
  &\|a_E^\vartheta(v,r,u^-)-a_m\|\le\epsilon_a\}.
 \end{aligned}
 $$
-Here $a_E^\vartheta=\dot v+rJv$ is the resultant body force divided by
-mass in the single-track dynamics. A computable outer box $[L,U]$ is obtained by
-covering the prior by boxes in $(v,r,\vartheta)$ and enclosing the
-speed norm and both acceleration components on each box. Discard a box only
-if its speed interval misses $I_V$ or its acceleration enclosure
-misses the IMU error disk. Take coordinate minima and maxima of all
-remaining velocity boxes, including unresolved and saturated branches.
-The sampled observer uses the available force-consistent lateral interval
-and propagated body box for this enclosure. In $[L,U]$ choose
-the lateral midpoint. To select a speed inside the certified interval,
-put $d_c=\int_0^t e^{-\alpha(t-s)}c(s)\,ds=(c-t e^{-\alpha t})/\alpha$.
-For constant inertial acceleration $g_0=cw_E-d_cR_Ea$ exactly.
-On a straight arc of fixed direction $d_v$ and constant tangential
-acceleration, this gives $V=(\|g_0\|+d_c d_v^\top a)/c$. The sampled
-representative clips $(\|g\|+d_c\hat d_v^\top a_m)/c$ to the speed
-interval, with $\hat d_v=\hat v/\|\hat v\|$ when the body estimate is
-nonzero and zero otherwise. The uncorrected magnitude remains the center of the
-analytical speed observation. At startup use the prior representative.
-Project the forward component implied by this speed and the lateral
-midpoint onto $[L_1,U_1]$. For time-varying acceleration and noisy
-directions the disk about the selected proxy still has radius
-$e_B=\|\max(|L-v_m|,|U-v_m|)\|$, with a componentwise maximum.
-The box midpoint gives the minimum enclosing disk of the box, with radius $\|U-L\|/2$, by its opposite corners. A proxy from the preceding sample covers the next endpoint with
-$d_m=\min\{V_E^++\|v_m\|,e_B+h(a_E^++r_E^+V_E^+)\}$ by
-$\dot v=a-rJv$. For sampled fixes use the current fix radius plus the
-propagated filter radius in place of $E_g$, including the position
-interpolation error. Both the speed and heading comparisons then use the
-same displacement data.
+Here $a_E^\vartheta=\dot v+irv$ is the resultant body force divided by
+mass in the single-track dynamics. Choose $v_m$ and $d_m$ so that the disk $|v-v_m|\le d_m$ contains
+$\mathcal V_m$. For example, an enclosing rectangle in $(\Re v,\Im v)$
+gives such a disk about its center with radius equal to half its diagonal.
+About any other proxy, the largest distance to the four corners is
+also a valid radius. If a proxy is held for $h$ seconds, $|\dot v|\le
+a_E^++r_E^+V_E^+$ enlarges its initial radius by at most
+$h(a_E^++r_E^+V_E^+)$. The speed prior gives the additional bound $|v-v_m|\le V_E^++|v_m|$. With sampled positions,
+$E_g$ must bound the current fix error and the propagated filter error,
+including any interpolation error.
 
-With exact signals and $\hat v=v$, both $g$ and $Rb$ satisfy $\dot x=-\alpha x+Rv$ with zero initial data. Thus $g=Rb$ and $\dot\theta=-k_\psi q\sin\theta$, $q=\|b\|^2/(\|b\|^2+\sigma^2)$, $\theta=\psi-\hat\psi$. At straight cruise $b=(1-e^{-\alpha t})v/\alpha$ supplies excitation for every nonzero speed. Integrating the half-angle equation gives $\tan(\theta(t)/2)=\tan(\theta(0)/2)\exp(-k_\psi\int_0^t q)$. Rest with position and gyro alone retains the heading ambiguity.
+With exact signals, $p_f(0)=p(0)$, and $\hat v=v$, both $g$ and
+$s_E b$ satisfy $\dot x=-\alpha x+s_E v$ with zero initial data.
+Thus $g=s_E b$. For $\theta=\arg(s_E\overline{\hat s_E})$ and
+$q=|b|^2/(|b|^2+\sigma^2)$ the innovation becomes $q\sin\theta$.
+At straight cruise $b=(1-e^{-\alpha t})v/\alpha$ supplies excitation
+for nonzero velocity. From $\dot\theta=-k_\psi q\sin\theta$, any
+initial $|\theta(0)|<\pi$ satisfies
+$\tan(\theta(t)/2)=\tan(\theta(0)/2)\exp(-k_\psi\int_0^t q(s)\,ds)$.
+Convergence to zero requires $\int_0^\infty q(s)\,ds=\infty$ for a nonzero
+initial error. The antipodal error is also an equilibrium. At rest,
+position and yaw rate alone leave heading undetermined.
 
-The skew part of the body error contributes zero to its norm derivative. With the stated sensor bounds a cascade of scalar comparisons is
+For bounded errors let $e_v=\hat v-v$, $\delta r=r_m-r$ and
+$e_b=s_E b-g_0$. Subtraction of the physical and observer equations gives
+$$
+\begin{aligned}
+ \dot e_v &=-(k_v+ir)e_v+(a_m-a)-i\delta r\,\hat v
+              +k_v(v_m-v),\\
+ \dot e_b &=-\alpha e_b+s_E(e_v-i\delta r\,b).
+\end{aligned}
+$$
+The term $-ir e_v$ has zero real inner product with $e_v$.
+If $|e_b|\le B$, then $|g-s_E b|\le E_g+B=:D_g$. In particular,
+$|\iota-q\sin\theta|\le |b|D_g/(|b|^2+\sigma^2)$.
+The position error $e_p=\hat p-p$ satisfies
+$\dot e_p=-k_p e_p+s_E e_v+(\hat s_E-s_E)\hat v+k_p(p_m-p)$.
+Using $|\hat s_E-s_E|=2\sin(|\theta|/2)$ and
+$\dot\theta=-\delta r-k_\psi\iota$ gives the scalar upper comparisons
 $$
 \begin{aligned}
 \dot u_v&=-k_vu_v+\epsilon_a+\epsilon_r\|\hat v\|+k_vd_m,\\
@@ -139,11 +162,26 @@ $$
 \dot u_p&=-k_pu_p+k_p\epsilon_p+u_v+2\|\hat v\|\sin(u_\psi/2).
 \end{aligned}
 $$
-Initialize each radius to cover its prior and hold the angular comparison at $\pi$ if reached. The displacement bound follows by rotating the body filter, subtracting its ideal counterpart and bounding the GNSS feedthrough and filter error. When $D_g<\|b\|$, the disk geometry gives a heading arc about $\arg g-\arg b$ of half-width $\arcsin(D_g/\|b\|)$. Intersect it with the gyro prior. The body radius has no coordinate-conversion term involving heading.
+Initialize the radii to cover the prior, with $B(0)=0$. Scalar comparison
+(applied to upper right derivatives of the norms at zero) gives
+$|e_v|\le u_v$, $|e_b|\le B$, $|\arg(s_E\overline{\hat s_E})|\le
+u_\psi$, and $|\hat p-p|\le u_p$. Cap the angular comparison at $\pi$
+when reached. When $D_g<|b|$, the disk $|g-s_E b|\le D_g$ also
+bounds $\psi_E$ about $\arg g-\arg b$ within $\arcsin(D_g/|b|)$.
+Define the ego enclosure $E_t$ by intersecting the physical prior with
+any certified heading arc and the bounds on $(p,s,v',r')$ below.
+All intersections refer to the same time.
+$$
+\begin{aligned}
+ |p-\hat p|&\le u_p, & |v'-\hat v|&\le u_v,\\
+ |s|&=1,\quad |\arg(s\overline{\hat s_E})|\le u_\psi,
+ & |r'-r_m|&\le\epsilon_r .
+\end{aligned}
+$$
 
 ### Quadratic-phase target motion and its covariant moments
 
-Identify planar vectors with complex numbers. At a moving state write $V>0$, $|d|=1$, $w=Vd$, $a_\parallel=Ad$, $\Omega=\kappa V$ and $\chi=\kappa A$. Since $A,\kappa$ are constant, $\dot\Omega=\chi$. In frozen ego axes the signed backward extension has $s=V\tau-A\tau^2/2$,
+At a moving state write $V>0$, $|d|=1$, $w=Vd$, $a_\parallel=Ad$, $\Omega=\kappa V$ and $\chi=\kappa A$. Since $A,\kappa$ are constant, $\dot\Omega=\chi$. In frozen ego axes the signed backward extension has $s=V\tau-A\tau^2/2$,
 $$
  d_-=d\exp(-i\kappa s),\qquad
  h_-=\rho-d\int_0^s e^{-i\kappa x}\,dx.
@@ -158,7 +196,7 @@ $$
 $$
 After braking to rest ($A<0$, $\nu\le0$), $d_I$ keeps the incoming course
 and $d_s=\nu/A$ is the elapsed time since stopping. In the current
-frozen axes put $d=e^{-i\psi_E}d_I$. The backward position $h_-$ above uses
+frozen axes put $d=\bar s_E d_I$. The backward position $h_-$ above uses
 $s_-(\tau)=-A[\tau-d_s]_+^2/2$. This follows by integrating
 $[\nu-Au]_+$ from $0$ to $\tau$. The history is constant up to $d_s$
 and joins the moving braking history at the stop. A distinct
@@ -167,12 +205,22 @@ $\tau$, and retains every compatible body heading. The augmented flow has the se
 additively and integrating speed and course over successive intervals
 gives the same pose as integrating over their union. This fixes the moment history at the handoff.
 
-For $j=1,\ldots,m$, put $k_j(\tau)=\lambda^j\tau^{j-1}e^{-\lambda\tau}/(j-1)!$ and $T_j=\int_0^\infty k_jh_-d\tau$, $T_0=\rho$. The polynomial travel bound ensures convergence. Each kernel has unit mass. Integration by parts, using $k_j'=\lambda(k_{j-1}-k_j)$ for $j>1$ and the boundary term for $j=1$, gives $DT_jF_0=\lambda(T_{j-1}-T_j)$. Along the extended flow this also holds through the stop. A common translation shifts every moment by the same amount and a common rotation rotates every moment. Thus
+For $j=1,\ldots,m$, put $k_j(\tau)=\lambda^j\tau^{j-1}e^{-\lambda\tau}/(j-1)!$ and $T_j=\int_0^\infty k_jh_-d\tau$, $T_0=\rho$. The polynomial travel bound ensures convergence.
+If $p_T^{\rm ext}$ denotes the target history on the stated branch, then
+$h_-(t,\tau)=\bar s_E(t)(p_T^{\rm ext}(t-\tau)-p_E(t))$.
+Along that branch $(\partial_t+ir)h_-=-\partial_\tau h_--v$.
+Each kernel has unit mass and $k_j h_-$ vanishes at infinity.
+Integration by parts gives a boundary contribution $k_j(0)\rho$,
+which is $\lambda\rho$ for $j=1$ and zero otherwise. Using
+$k_1'=-\lambda k_1$ and $k_j'=\lambda(k_{j-1}-k_j)$ for $j>1$
+yields the moment dynamics and the measured observer below. The same
+identity holds across the braking stop by continuity of the joined
+position histories.
 $$
  \nabla_r T_j=\lambda(T_{j-1}-T_j)-v,\qquad
  \nabla_{r_m}\hat Z_j=\lambda(\hat Z_{j-1}-\hat Z_j)-\hat v,\quad \hat Z_0=\rho_m .
 $$
-Only the fixed-dimensional states are propagated. The infinite integral defines the coordinates offline.
+Only the fixed-dimensional states are propagated. The integral defines the ideal coordinates against which the observer error is measured.
 
 ### Algebraic reconstruction and rank
 
@@ -434,6 +482,20 @@ $$
 Nominal propagation is the product of a common unit complex phase and $e^{-\lambda h}\sum_{j=0}^{m-1}(\lambda hN)^j/j!$. In the maximum of the four channel Euclidean norms the induced factor is
 $M_4(h)=e^{-\lambda h}\sum_{j=0}^3(\lambda h)^j/j!$.
 The last row attains this bound for equal initial channel errors.
+Let $\|e\|_\infty=\max_j |e_j|$ and
+$d_Z=\lambda\epsilon_\rho+u_v+\epsilon_r\|\hat Z\|_\infty$.
+Variation of constants on $[a,t]$ gives
+$$
+ \|e(t)\|_\infty\le M_4(t-a)\|e(a)\|_\infty
+      +\int_a^t M_4(t-s)d_Z(s)\,ds .
+$$
+Since $\int_0^\infty M_4(h)\,dh=4/\lambda$, the forced term is bounded
+by $(4/\lambda)\sup_{a\le s\le t} d_Z(s)$. This is an input-to-state
+bound with respect to the combined forcing. The moment error tends to zero
+when this forcing vanishes asymptotically. Unique physical reconstruction
+further requires an identifiable domain. The safety filter
+uses the enclosing set even when several physical states share the data.
+
 At $\lambda=6$ s$^{-1}$ and $h=0.5$ s, $M_4=0.6472$, and
 the single-pole factor is $0.0498$. In fixed axes with constant radar and velocity errors, $e_j^{\rm ss}=e_\rho-j\delta v/\lambda$, so its second channel difference vanishes. With rotating axes the common skew transport remains in the error equation. The controller conditions on one persistent sensor bias per physical hypothesis. For positive Young rates with sum $\mu<2\lambda$, use the Hermitian shape $P=P^*\succeq0$ and $e\in P^{1/2}\mathbb B_{\mathbb C^m}$. Propagate
 $$
@@ -442,7 +504,9 @@ $$
  &+u_v^2\mathbf1\mathbf1^*/\mu_v+\epsilon_r^2\hat Z\hat Z^*/\mu_r .
 \end{aligned}
 $$
-For $P\succ0$ put $y=P^{-1}e$. On $e^*y=1$, each common input
+For $P\succ0$ put $y=P^{-1}e$. The derivative of $e^*P^{-1}e$ is
+$2\Re(y^*\dot e)-y^*\dot P y$. The terms in $A_J$ cancel.
+On the boundary $e^*y=1$, each common input
 $v_k d_k$ contributes at most $\mu_k+|d_k|^2|y^*v_k|^2/\mu_k$
 to the energy derivative. These terms are covered by $y^*\dot P y$,
 and $2\Re(-ir e^*y)=0$. Positive-definite initial limits give the
@@ -458,7 +522,7 @@ chord times the Hermitian outer product of these arms.
 At admission initialize all estimates at the radar fix. The travel part of row $j$ has radius $r_j=V_+j/\lambda+A_+j(j+1)/(2\lambda^2)$ by the first two gamma moments. A valid initial shape is $2(\epsilon_\rho^2\mathbf1\mathbf1^\top+m\operatorname{diag}(r_j^2))$.
 
 For a held radar input $\rho_m(t_k)$ in body coordinates, with age at most $h_s$, the
-kinematics $\dot\rho=w-v-rJ\rho$ give the intersample residual bound
+kinematics $\dot\rho=w-v-ir\rho$ give the intersample residual bound
 $$
  \epsilon_\rho^{\rm hold}
  =\epsilon_\rho+h_s(V_C^++V_E^++r_E^+\rho^+),
@@ -620,19 +684,19 @@ The ISS bound establishes containment of the true extended target in (3). Restri
 
 ## 4. Robust clearance and terminal continuation
 
-Let $B_E$ and $B_T$ be the two rectangular footprints in their respective body frames. In ego axes they occupy $B_E$ and $\rho+QB_T$. Hence they intersect exactly when $\rho\in Z(Q)=B_E\oplus(-QB_T)$. This polygon has at most eight edges. With $h_B(n)=\max_{x\in B}n^\top x$, its support is $h_{B_E}(n)+h_{B_T}(-Q^\top n)$. The signed clearance is therefore
+Let $B_E$ and $B_T$ be the two rectangular footprints in their respective body frames. In ego axes they occupy $B_E$ and $\rho+s_{ET}B_T$. Hence they intersect exactly when $\rho\in Z(s_{ET})=B_E\oplus(-s_{ET}B_T)$. This polygon has at most eight edges. With $h_B(n)=\max_{x\in B}\langle n,x\rangle$, its support is $h_{B_E}(n)+h_{B_T}(-\bar s_{ET}n)$. The signed clearance is therefore
 $$
- g(\rho,Q)=\max_{\|n\|=1}
- \big\{n^\top\rho-h_{B_E}(n)-h_{B_T}(-Q^\top n)\big\}. \tag{5}
+ g(\rho,s_{ET})=\max_{\|n\|=1}
+ \big\{\langle n,\rho\rangle-h_{B_E}(n)-h_{B_T}(-\bar s_{ET}n)\big\}. \tag{5}
 $$
-Outside $Z(Q)$, projection of $\rho$ onto the polygon gives the maximizing normal and the Euclidean distance. Inside, the smallest supporting-plane slack gives the distance to the boundary with the opposite sign. At contact $g=0$.
+Outside $Z(s_{ET})$, projection of $\rho$ onto the polygon gives the maximizing normal and the Euclidean distance. Inside, the smallest supporting-plane slack gives the distance to the boundary with the opposite sign. At contact $g=0$.
 
-For a common input $u$, each joint state $z$ predicts a relative pose $(\rho_z(h;u),Q_z(h;u))$. The robust gap is
+For a common input $u$, each joint state $z$ predicts a relative pose $(\rho_z(h;u),s_{ET,z}(h;u))$. The robust gap is
 $$
- G_t(h;u)=\inf_{z\in\Theta_t}g(\rho_z(h;u),Q_z(h;u)). \tag{6}
+ G_t(h;u)=\inf_{z\in\Theta_t}g(\rho_z(h;u),s_{ET,z}(h;u)). \tag{6}
 $$
 
-For a relative footprint $Z=B_T^{\rm pose}\oplus(-B_E^{\rm pose})$, (5) reads $g=\max_{\|n\|=1}\inf_{d\in Z}n^\top d$. Any unit direction thus gives a lower bound. The same input acts on all compatible states.
+For a relative footprint $Z=B_T^{\rm pose}\oplus(-B_E^{\rm pose})$, (5) reads $g=\max_{\|n\|=1}\inf_{d\in Z}\langle n,d\rangle$. Any unit direction thus gives a lower bound. The same input acts on all compatible states.
 
 **From observer error to clearance.** Express each motion in axes fixed at its own initial ego pose. In these coordinates the initial ego pose is the origin with heading zero, and the target starts at $\rho$. Common translation and yaw cancel exactly. A unit direction in these axes provides a valid geometric witness in each hypothesis.
 
@@ -778,7 +842,7 @@ $$
 $$
 Put $w(b)=2\sin(\min\{\pi,b\}/2)$. With both center bounds about the same nominal and a uniform heading bound, the total target vertex allowance is $a^T_j=\min\{R_C,r_\rho+b_p\}+\|c_j\|w(b_\psi)$. Use the available center bound if only one is computed. All vertex allowances refer to the same nominal motion and hold uniformly over $\Theta_t$. In particular, a target already at its absorbing stop has zero displacement and retains its initial heading. If both moving and stopped states are compatible and the moving chart is inapplicable on the whole set, any common upper bound $s^+(h)$ on distance traveled gives $b_p(h)=s^+(h)+\hat s(h)$ by the triangle inequality, and $b_\psi(h)=\pi$ bounds the heading error. The initial relative-position allowance is taken uniformly from the sensor or observer bounds.
 
-For the ego motion, collect $\nu_E$ and the uncertain parameters and actuator states in $y$ with $\dot y=f_y(y,u)$, including zero derivatives for persistent parameters. Let $e_0$ enclose the initial Euclidean error. For the same input, put $e_y=y-\hat y$. A one-sided bound $e_y^\top(f_y(y,u)-f_y(\hat y,u))\le\alpha(h)\|e_y\|^2$ on the forecast domain yields
+For the ego motion, collect the real components $(\Re v,\Im v,r)$ and the uncertain parameters and actuator states in $y$ with $\dot y=f_y(y,u)$, including zero derivatives for persistent parameters. Let $e_0$ enclose the initial Euclidean error. For the same input, put $e_y=y-\hat y$. A one-sided bound $e_y^\top(f_y(y,u)-f_y(\hat y,u))\le\alpha(h)\|e_y\|^2$ on the forecast domain yields
 $$
  \|e_y(h)\|\le e(h)=e_0\exp\!\left(\int_0^h\alpha(s)\,ds\right).
 $$
@@ -809,7 +873,7 @@ Each endpoint difference polygon has at most eight vertices, so the
 hull has at most sixteen. Put $s(P)=\operatorname{sd}_P(0)$, positive
 outside. The common-normal distance dual gives
 $$
- s(P)=\max_{\|n\|=1}\min_{x\in P} n^\top x,\qquad
+ s(P)=\max_{\|n\|=1}\min_{x\in P} \langle n,x\rangle,\qquad
  g(\Phi_h^u(z))\ge s(P_j)-\varepsilon_j .\tag{6a}
 $$
 for every compatible trajectory throughout the interval. Outside, the
@@ -877,21 +941,21 @@ Substitution gives $\dot S\le0$, $\dot Q\ge-\ell Q$ and $y(h)\le y(0)e^{-\lambda
 $$
  I=[\psi_E-\Gamma,\psi_E+\Gamma],\qquad \Gamma=y/(d\lambda)
 $$
-is nested along the coast since $|\dot\psi_E|\le-\dot\Gamma$ almost everywhere. Its limit is the single heading $\Psi_\infty=\psi_E+\int_0^\infty r(s)\,ds$, with $\Psi_\infty(\Phi_h^0(z))=\Psi_\infty(z)$ by additivity of the yaw integral. Take $\Gamma<\pi/2$. For any $\phi\in I$ and $n=\pm Je(\phi)$, the instantaneous projected speed of an ego material point $p$ satisfies
+is nested along the coast since $|\dot\psi_E|\le-\dot\Gamma$ almost everywhere. Its limit is the single heading $\Psi_\infty=\psi_E+\int_0^\infty r(s)\,ds$, with $\Psi_\infty(\Phi_h^0(z))=\Psi_\infty(z)$ by additivity of the yaw integral. Take $\Gamma<\pi/2$. For any $\phi\in I$ and $n=\pm i e^{i\phi}$, the instantaneous projected speed of an ego material point $p$ satisfies
 $$
- |n^\top\dot p|\le V_+\Gamma+|v_y|+a|r|\le K y,
+ |\langle n,\dot p\rangle|\le V_+\Gamma+|v_y|+a|r|\le K y,
  \qquad W=K y/\lambda ,
 $$
 where $a$ is the largest vertex radius and $K=V_+/(d\lambda)+\sqrt{1+a^2/d^2}$. Here $V_+\Gamma$ bounds the longitudinal projection and Cauchy--Schwarz gives the second term of $K$. Since $-\dot W\ge Ky$, the loss of projected clearance over $[0,h]$ is at most $W(0)-W(h)$ for every fixed $\phi\in I(h)$, since nesting makes the speed bound valid throughout.
 
 Write $u_E(n)$ for the current upper ego footprint projection. Let $I_T=[l_T',u_T']$ be the interval of all future target projections on a fixed unit $n$. For a stopped target it is the footprint projection. For a straight moving target add the projected remaining path segment or ray to that projection. Its remaining length is $V^2/(-2A)$ for $A<0$ and unbounded otherwise. For $\kappa\ne0$ each vertex $c_j$ follows
 $$
- x_j(s)=O+R(\psi_T+\kappa s)\big(c_j-Je(\beta)/\kappa\big),
- \qquad O=p_T+Je(\gamma)/\kappa .
+ x_j(s)=O+s_T e^{i\kappa s}\big(c_j-i e^{i\beta}/\kappa\big),
+ \qquad O=p_T+i e^{i\gamma}/\kappa .
 $$
-On a finite arc the extremes of $n^\top x_j$ occur at endpoints or at alignment of the rotating radius with $\pm n$. On a full turn they are $n^\top O\pm\|c_j-Je(\beta)/\kappa\|$. Taking the extrema over four vertices gives $I_T$, which shrinks by restriction of the future.
+On a finite arc the extremes of $\langle n,x_j\rangle$ occur at endpoints or at alignment of the rotating radius with $\pm n$. On a full turn they are $\langle n,O\rangle\pm\|c_j-i e^{i\beta}/\kappa\|$. Taking the extrema over four vertices gives $I_T$, which shrinks by restriction of the future.
 
-For any unit $n$ let $q_z(n)=l_T'(n)-u_E(n)$, the lower endpoint of the future target projection minus the upper endpoint of the current ego projection. Write $n_\pm=Je(\psi_E\pm\Gamma)$. The terminal condition is
+For any unit $n$ let $q_z(n)=l_T'(n)-u_E(n)$, the lower endpoint of the future target projection minus the upper endpoint of the current ego projection. Write $n_\pm=i s_E e^{\pm i\Gamma}$. The terminal condition is
 $$
  F(z)=\max_{\sigma\in\{-1,1\}}
        \min_{j\in\{-,+\}}q_z(\sigma n_j)-W-d_*\ge0 .
