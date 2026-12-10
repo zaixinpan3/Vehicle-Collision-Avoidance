@@ -43,3 +43,32 @@ Use `runJointOutputFeedbackScenario(Scenarios=["stoppedLead","trafficHeadOn"],Sp
 The minimum represented gap lower bound, when available, was 0.10 m for all six runs. With the adopted ego proxy the one-second area ratios in these scenarios matched the preceding four-moment implementation to the displayed precision. The midpoint minimizes the Euclidean disk around the instantaneous velocity box and yielded smaller mean forecast areas here. Its longitudinal speed error on the independent unknown-initial-cruise regression was 1.399 m/s against the existing 0.5 m/s acceptance threshold. The motion-corrected proxy passed that regression and remains the default.
 
 The fixed-parameter disk is an exact projection of the mathematical ellipsoid section. The sampled controller combines parameter cells, marginal disks and other physical constraints. Set inclusion against HGO varies with the trajectory and acquisition age. Full-domain ordering, hardware timing bounds and closed-loop safety require separate evidence.
+
+## Decoder cost and failed continuation in the December 9 controller
+
+The December 3 controller completed 39 of 39 encounters with mean and peak call times of 4.001 and 45.085 ms. The December 9 controller completed 36 of 39 with mean and peak times of 10.505 and 278.945 ms. These are archived, prewarmed PC campaigns. The newer controller attempted 11,771 candidate validations in 5,004 successful active continuation calls. Six of those calls invoked IPOPT. The two campaigns used the same seed and scenario settings. Their closed-loop trajectories can differ.
+
+### Same-input decoder comparison
+
+The isolated experiment used MATLAB R2026a on a Ryzen 7 7800X3D with one MATLAB computational thread. The input set contains 953 decoder calls from the matched observer replay above and ten from three saved refusal frames. The x86 MATLAB Coder MEX evaluates the stock four-moment decoder. A separate MATLAB variant hoists cell-invariant algebra and exits the cell loop once the union attains its parent bounds.
+
+| Computation | Stock MATLAB | Isolated variant | Agreement on these inputs |
+|---|---:|---:|---|
+| One decode, median of six batch means | 0.869 ms | 0.715 ms, hoisted MATLAB | All outputs identical on 963/963 |
+| One decode, median of six batch means | 0.875 ms | 0.040 ms, native MEX | All point estimates identical, largest absolute bound discrepancy 7.11 × 10⁻¹⁵ |
+| Full controller call, 20 active snapshots | 28.46 ms | 25.45 ms, native decoder only | Identical commanded steering and longitudinal input in every pair |
+
+The full-call statistic is the mean of six-repeat per-snapshot medians, with method order alternated. The 20 active snapshots come from 27 saved raw-sensor calls in the 8 m/s head-on, hard-braking and crossing encounters (seed 20261107). Both paths used the same prior controller state, observations, reference, CasADi/IPOPT backend and acceptance rules. Suppressing the parameter-cell union yielded 0.185 ms per decode but changed 674 of 963 uncertainty certificates. In a separate recursive observer replay it changed 125 of 953 one-second forecast rectangles. This ablation changes the input to the controller.
+
+### Why the worst call entered a search
+
+At the two reproducible 8 m/s continuation refusals, the observer identified a stopped target and reported a 0.02828 m position radius. The target footprint carried root-position padding. The companion center range represented displacement from the estimated root and had effectively zero width before the coordinate change. The whole-footprint compatibility check passed. The subsequent center-range intersection failed at every forecast node, including time zero. The largest axis gap at the first node was 3.44 mm for hard braking and 8.80 mm for traffic braking, after the ego-frame uncertainty had been included.
+
+A diagnostic added the recorded position radius to the fresh center-box half-widths at this intersection only. It kept the original frozen state, measurements, footprint, solver and budget tests. This isolates the consequence of the missing origin allowance at this gate. It does not certify the stored historical center enclosure or establish inclusion for the full controller.
+
+| Frozen call, original solve deadlines | Compatible nodes, stock / diagnostic | Decisions returned out of six, stock / diagnostic | Median full call, stock / diagnostic |
+|---|---:|---:|---:|
+| Hard-braking lead, original campaign peak | 0/201 → 201/201 | 0 → 6 | 336.9 → 37.0 ms |
+| Traffic braking lead | 0/211 → 211/211 | 0 → 0 | 262.3 → 261.6 ms |
+
+The first diagnostic accepted the shifted controls with zero deficit. In the second, the shifted trajectory reached the budget check, which recomputed a deficit of 0.00023537 m·s against zero remaining budget. This quantity bounds the deficit calculated by the verifier. The third saved refusal, braking lead at admission, returned a command with either decoder in all six paired repeats. The original 278.945 ms peak and the frozen-call medians measure different executions. The diagnostic results cover frozen calls. The simulated ego tube still omits a nonlinear remainder, so sampled agreement alone cannot justify unconditional certificate reuse.
