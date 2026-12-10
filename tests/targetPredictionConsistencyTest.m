@@ -10,6 +10,25 @@ classdef targetPredictionConsistencyTest < matlab.unittest.TestCase
         end
     end
     methods (Test)
+        function theCenterRangeIncludesTranslationOfTheOrbitOrigin(testCase)
+            root=[4;-2;.7;0;0;0;1.6;2.4;1;0;0];
+            radius=.028;
+            for speed=[0,8]
+                root(4)=speed;limits=[0,-.02;0,.02];times=[0,.15,1,4];
+                motion=struct('speed',[speed;speed],'headingRadius',0,'courseOffsets',limits(:,2));
+                [original,displacement]=predictiveSafetyGeometry.targetMotionEnvelope(root,limits,times,[],struct,motion);
+                motion.positionRadius=radius;
+                [footprint,centers]=predictiveSafetyGeometry.targetMotionEnvelope(root,limits,times,[],struct,motion);
+                testCase.verifyEqual(footprint,original);
+                testCase.verifyEqual(centers,displacement+radius*[-1;1;-1;1],AbsTol=2e-14);
+                for angle=[0,.8,2.5]
+                    member=root;member(1:2)=member(1:2)+radius*[cos(angle);sin(angle)];
+                    truth=predictiveSafetyGeometry.predictTarget(member,times);
+                    testCase.verifyLessThanOrEqual(max(predictiveSafetyGeometry.targetEnvelopeRange( ...
+                        truth,footprint(1:3,:),centers)),1e-12);
+                end
+            end
+        end
         function aShortStoppingArcCannotAcquireTheTurnOfALongerArc(testCase)
             root=[3;-4;.8;10;0;0;1.6;2;1;0;0];
             limits=[-4,-.016;3,.016];time=6;

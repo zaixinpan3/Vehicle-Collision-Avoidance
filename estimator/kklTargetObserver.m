@@ -78,6 +78,18 @@ classdef kklTargetObserver
         end
 
         function [point,fit,certificate]=decode(s,d,limits,restPossible)
+            if coder.target('MATLAB') && d.order==4 && exist('nrmmFourMomentDecodeMex','file')==3
+                domain=d.domain;
+                parameters=[domain.speedMaximum;domain.scalarAccelerationMaximum;domain.sideslipMaximum; ...
+                    domain.rearAxleDistance;domain.yawRateMaximum;domain.accelerationNormBound];
+                [point,fit,certificate]=nrmmFourMomentDecodeMex(s.z,complex(s.P),s.fix,s.fixRadius, ...
+                    d.jet,d.bandwidth,limits,logical(restPossible),parameters);
+            else
+                [point,fit,certificate]=kklTargetObserver.decodeMoments(s,d,limits,restPossible);
+            end
+        end
+
+        function [point,fit,certificate]=decodeMoments(s,d,limits,restPossible)
             % T0 is the current radar fix. Apply the exact chirp recurrence
             % on moving signed-speed extensions, in unit SI parameter scales.
             l=d.bandwidth;m=d.order;n=m-1;j=(1:n).';t=j/l;

@@ -720,8 +720,11 @@ classdef predictiveSafetyGeometry
                 [arcLow,arcHigh,vLow,vHigh]=predictiveSafetyGeometry.clockBounds(root,limits,initialMotion,time);
                 clock=[arcLow;arcHigh;vLow;vHigh];
             end
+            originRadius=0;
+            if isfield(initialMotion,'positionRadius'),originRadius=initialMotion.positionRadius;end
+            centerPadding=originRadius*[-1;1;-1;1];
             if initialMotion.speed(2)==0 && initialMotion.headingRadius==0
-                box=repmat(root,1,numel(time));centers=zeros(4,numel(time));return
+                box=repmat(root,1,numel(time));centers=repmat(centerPadding,1,numel(time));return
             end
             if nargin<4 || isempty(nominal),nominal=predictiveSafetyGeometry.predictTarget(root,time);end
             box=nominal;
@@ -821,6 +824,9 @@ classdef predictiveSafetyGeometry
                 box(9+k,:)=(upper+lower)/2;
                 axes=[-axes(2,:);axes(1,:)];
             end
+            % Footprint vertices already include root translation. The center
+            % interval separately encloses the absolute center in the box axes.
+            centers=centers+centerPadding;
         end
 
         function [boxes,evaluated]=restrictToMomentFootprint(boxes,root,limits,motion,time)

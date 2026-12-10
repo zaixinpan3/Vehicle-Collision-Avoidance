@@ -102,8 +102,12 @@ function [runtime,out]=localEgoSample(runtime,y,input,member,cfg,known,~,publish
         prior=runtime.rollingMomentum;
         [limits,cone,rolling]=nrmmRollingBounds.hold(prior.body,h,limits,runtime.rollingCalibration, ...
             runtime.rollingSettings,vmax,c.ego.yaw.sideslipDomainMaximum);
+        intervalKernel=@nrmmRollingBounds.interval;
+        if coder.target('MATLAB') && exist('nrmmRollingIntervalMex','file')==3
+            intervalKernel=@nrmmRollingIntervalMex;
+        end
         [increment,limits]=nrmmRollingBounds.increment(prior.body,h,runtime.rate,rate,noise(3),input, ...
-            limits,runtime.rollingLimits,runtime.rollingCalibration,cfg.vehicle.wheelbase,spread,vmax,rolling,@nrmmRollingBounds.interval);
+            limits,runtime.rollingLimits,runtime.rollingCalibration,cfg.vehicle.wheelbase,spread,vmax,rolling,intervalKernel);
         % The previous body box and held force bound give an endpoint
         % proxy in body axes, independently of estimated world heading.
         bodyBox=prior.body(1:2,:);
@@ -135,12 +139,22 @@ function [runtime,out]=localEgoSample(runtime,y,input,member,cfg,known,~,publish
     if ~first && ~isfield(runtime,'straightHeading')
         sensors=struct('velocityNoiseMaximum',s.velocityRadius,'gyroscopeNoiseMaximum',noise(3), ...
             'accelerometerNoiseMaximum',noise(2));
-        lateral=nrmmEgoCourseGeometry("lateralVelocity",s.w,rate,a,input,c.ego.model,sensors,cone);
-        if lateral.consistent
-            box(2,:)=[max(box(2,1),lateral.lower),min(box(2,2),lateral.upper)];
+        if coder.target('MATLAB') && exist('nrmmLateralIntervalMex','file')==3
+            values=nrmmLateralIntervalMex(s.w,rate,a,input,c.ego.model,sensors,cone);
+            lower=values(2);upper=values(3);consistent=logical(values(5));
+        else
+            lateral=nrmmEgoCourseGeometry("lateralVelocity",s.w,rate,a,input,c.ego.model,sensors,cone);
+            lower=lateral.lower;upper=lateral.upper;consistent=lateral.consistent;
+        end
+        if consistent
+            box(2,:)=[max(box(2,1),lower),min(box(2,2),upper)];
         end
     end
-    runtime.rollingMomentum=nrmmRollingBounds.momentum(prior,~first,y.time,box,true,input,a,runtime.rollingCalibration,limits,spread);
+    if coder.target('MATLAB') && exist('nrmmRollingMomentumMex','file')==3
+        runtime.rollingMomentum=nrmmRollingMomentumMex(prior,~first,y.time,box,true,input,a,runtime.rollingCalibration,limits,spread);
+    else
+        runtime.rollingMomentum=nrmmRollingBounds.momentum(prior,~first,y.time,box,true,input,a,runtime.rollingCalibration,limits,spread);
+    end
     % Recenter the body-speed disk after projecting onto force-consistent velocities.
     body=runtime.rollingMomentum.body;
     v=min(body(1:2,2),max(body(1:2,1),v));

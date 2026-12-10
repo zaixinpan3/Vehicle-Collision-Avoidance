@@ -72,3 +72,33 @@ A diagnostic added the recorded position radius to the fresh center-box half-wid
 | Traffic braking lead | 0/211 → 211/211 | 0 → 0 | 262.3 → 261.6 ms |
 
 The first diagnostic accepted the shifted controls with zero deficit. In the second, the shifted trajectory reached the budget check, which recomputed a deficit of 0.00023537 m·s against zero remaining budget. This quantity bounds the deficit calculated by the verifier. The third saved refusal, braking lead at admission, returned a command with either decoder in all six paired repeats. The original 278.945 ms peak and the frozen-call medians measure different executions. The diagnostic results cover frozen calls. The simulated ego tube still omits a nonlinear remainder, so sampled agreement alone cannot justify unconditional certificate reuse.
+
+## Center uncertainty and shifted-plan validation in the raw-sensor controller
+
+The target center enclosure now includes the initial position disk at every forecast time, including a stopped target. The occupied rectangle already includes that disk. Both range-based release and measurement intersection use the corrected center enclosure. On a shifted plan, the controller can carry the accepted clearance deficit through the matching controls in the preceding joint coordinates when the measured successor restricts the old prediction. It checks changed controls, physical admissibility, the terminal continuation and both budget caps. For saved states with displacement-only center ranges, transfer ends before any hold whose geometry could have been skipped on the strength of that range.
+
+The desktop MATLAB runtime dispatches the four-moment decoder and the three ego force-bound kernels to native MEX functions when available. The decoder uses the same MATLAB source for code generation and interpreted execution. A paired replay of 24 ego sensor blocks (96 readings) gave zero maximum absolute difference in the compared states, uncertainty generators and hold bounds. The selected observer, forecast, compact-controller and native-kernel tests passed (73 + 4).
+
+The experiment used the same 13 encounters at 8, 15 and 20 m/s, seed 20261107, 400 holds per encounter, the default raw-sensor controller and CasADi/IPOPT. All 39 passed initial physical qualification, completed 20 seconds and showed positive clearance in independent plant replay. Across 15,600 calls, the mean was 7.931 ms, median 3.378 ms, 95th percentile 21.302 ms, 99th percentile 31.355 ms and maximum 66.238 ms. Five calls exceeded the 50 ms control period. All finished within 100 ms. Startup warmup took 27.0 s and was excluded from these times. The smallest replayed gap was 0.135 m in the 8 m/s traffic-braking encounter. The recorded common and per-label budget checks had zero violations at an audit tolerance of 1e-10.
+
+| Encounter | 8 m/s mean / max (ms) | 15 m/s mean / max (ms) | 20 m/s mean / max (ms) |
+|---|---:|---:|---:|
+| stoppedLead | 30.96 / 66.24 | 6.55 / 36.30 | 5.34 / 37.97 |
+| hardBrakingLead | 8.80 / 41.01 | 10.44 / 31.00 | 5.07 / 30.64 |
+| brakingLead | 14.63 / 39.77 | 13.45 / 39.85 | 11.05 / 40.93 |
+| headOn | 5.29 / 54.11 | 4.96 / 40.76 | 4.99 / 35.26 |
+| acceleratingHeadOn | 5.11 / 27.14 | 4.92 / 42.39 | 4.91 / 36.88 |
+| intersectionCrossing | 6.64 / 46.95 | 7.16 / 33.91 | 7.28 / 26.27 |
+| crossing | 9.46 / 31.73 | 17.80 / 42.51 | 7.16 / 47.67 |
+| turningCrossing | 9.14 / 30.67 | 6.50 / 25.30 | 6.22 / 29.40 |
+| curvedHeadOn | 5.28 / 29.86 | 5.10 / 34.84 | 5.29 / 46.04 |
+| curvedCrossing | 9.23 / 28.18 | 6.89 / 25.77 | 6.59 / 28.98 |
+| trafficBrakingLead | 8.57 / 34.63 | 8.85 / 57.24 | 5.37 / 36.23 |
+| trafficHeadOn | 4.95 / 26.92 | 4.72 / 33.01 | 4.70 / 33.20 |
+| trafficCrossing | 6.99 / 44.17 | 6.36 / 25.95 | 6.60 / 29.22 |
+
+The longest call occurred at 0.05 s, on admission of the stopped lead at 8 m/s. It took 66.238 ms, including one 27.131 ms IPOPT call, 9.585 ms of certificate replay, 6.465 ms of target forecasting and 4.626 ms of information update. Active-target calls averaged 15.654 ms across 5,854 frames. The December 3 reference averaged 8.254 ms across 5,461 active frames. Full calls to IPOPT totaled 35 here and 42 in that reference.
+
+An independent restart loaded each earlier 8 m/s refusal directly from its saved controller state after the three-speed startup warmup. The hard-braking and traffic-braking continuations returned commands on their first replay in 66.24 and 47.77 ms. The braking-lead admission still refused after 187.44 ms on the first replay and returned a command in 40.45 ms on the second. A separate warmup trial with a private braking target also produced a first-replay refusal. The 66.238 ms campaign maximum applies to the sequential closed-loop experiment. Restarting from a saved admission state follows a different timing path.
+
+By the separate driving-quality criteria, 34 encounters kept the ego footprint on the road at all hold ends, 31 recovered cruise throughout the final second and 30 met both. The immediately preceding campaign met both in 29 runs and the December 3 reference in 37. The 8 m/s stopped-lead encounter regressed on this measure. It retained the shifted joint plan on 219 frames, left the road at 322 hold ends and ended at 0.56 m/s. The preceding run of the same case ended at 8.00 m/s. The mean time for this encounter rose to 30.956 ms. These results measure sampled closed-loop behavior and desktop latency. The ego-tube nonlinear remainder and a hardware execution-time bound remain unverified.

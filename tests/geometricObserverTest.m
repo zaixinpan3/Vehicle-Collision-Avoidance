@@ -9,6 +9,20 @@ classdef geometricObserverTest < matlab.unittest.TestCase
     end
 
     methods (Test)
+        function nativeFourMomentDecodePreservesTheEstimateAndUncertainty(test)
+            root=fileparts(fileparts(mfilename('fullpath')));
+            test.applyFixture(matlab.unittest.fixtures.PathFixture(fullfile(root,'solver','nrmm')));
+            test.assumeEqual(exist('nrmmFourMomentDecodeMex','file'),3);
+            [s,d,limits]=localArc(12,-.6,.008,.3);
+            z=complex(s.z(1,:),s.z(2,:)).';s.P=.0001*(eye(4)+z*z');
+            for rest=[true,false]
+                [p,fit,c]=kklTargetObserver.decode(s,d,limits,rest);
+                [expected,parameters,bounds]=kklTargetObserver.decodeMoments(s,d,limits,rest);
+                test.verifyEqual(p,expected,AbsTol=1e-11);
+                test.verifyEqual(fit,parameters,AbsTol=1e-11);
+                test.verifyEqual(c,bounds,AbsTol=1e-10);
+            end
+        end
         function complexYawSupportPreservesPhaseAndOrdersBothShapes(test)
             [s,d]=localArc(11,1,.03,.6);
             s.P=eye(4);R=invariantEgoObserver.rotate(.4,eye(2));origin=[-3;4];

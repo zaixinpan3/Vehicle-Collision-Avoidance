@@ -943,6 +943,7 @@ function [members,consistent]=localCompactPlanningMembers(members,cfg,count,prio
         if ~isempty(members(j).motionLimits) || (initialMotion.speed(2)==0 && isfinite(members(j).acquiredAt))
             radius=members(j).positionRadius;
             if ~isempty(obs.current),radius=min(radius,norm(physical(1:2)-obs.current)+obs.radius);end
+            initialMotion.positionRadius=radius;
             coverRoot=physical;coverRoot(8:9)=physicalHalfSize+radius;
             if isfield(track,'kkl') && ~track.kkl.fresh && size(track.kkl.z,2)>=4 && initialMotion.speed(2)>0
                 design=onlineNrmmTrackingRuntime("prepareTarget",cfg);
@@ -968,7 +969,7 @@ function [members,consistent]=localCompactPlanningMembers(members,cfg,count,prio
                     [joint,valid]=localRestrictTimedBoxes(old.footprints,joint,gauge);
                     consistent(j)=all(valid(1:last));
                     cover.boxes=joint(:,1:last);tail.boxes=joint(:,last:end);
-                    if isfield(old,'rangeBoxes') && ~isempty(old.rangeBoxes)
+                    if isfield(old,'centerRangeIncludesRoot') && old.centerRangeIncludesRoot && ~isempty(old.rangeBoxes)
                         range=localRangeBoxes([cover.rangePose,tail.rangePose(:,2:end)], ...
                             [cover.centers,tail.centers(:,2:end)]);
                         range=localRestrictTimedBoxes(old.rangeBoxes,range,gauge);
@@ -1055,20 +1056,28 @@ function [members,compatible]=localAdvanceJointPrediction(previous,indices,fresh
             continue
         end
         age=tail.age+h;
+        absoluteCenters=isfield(tail.motion,'positionRadius');
+        if ~absoluteCenters
+            % Saved displacement-only ranges omit uncertainty of the root.
+            % Regenerate from the original motion and its enclosing disk.
+            tail.motion.positionRadius=m.positionRadius;
+        end
         [nextTail,cover,clock]=localTerminalForecast(tail.root,tail.bounds,tail.motion,count,cfg,age);
         boxes=cover.boxes;rangeBoxes=localRangeBoxes(cover.rangePose,cover.centers);
         % Old and new forecasts here share a single inertial gauge. Preserve
         % earlier restrictions over their temporal overlap, including the bridge.
         oldBoxes=[m.cover.boxes,tail.boxes(:,2:end)];
-        oldRange=localRangeBoxes([m.cover.rangePose,tail.rangePose(:,2:end)],[m.cover.centers,tail.centers(:,2:end)]);
         allBoxes=[boxes,nextTail.boxes(:,2:end)];
         [allBoxes,valid]=localRestrictTimedBoxes(oldBoxes,allBoxes,[]);
         if ~all(valid),return;end
         times=age+(0:size(allBoxes,2)-1)*h;
         allBoxes=predictiveSafetyGeometry.restrictToTargetArcs(allBoxes,tail.root,tail.bounds,tail.motion,times,domain);
         rangeBoxes=[rangeBoxes,localRangeBoxes(nextTail.rangePose(:,2:end),nextTail.centers(:,2:end))];
-        [rangeBoxes,valid]=localRestrictTimedBoxes(oldRange,rangeBoxes,[]);
-        if ~all(valid),return;end
+        if absoluteCenters
+            oldRange=localRangeBoxes([m.cover.rangePose,tail.rangePose(:,2:end)],[m.cover.centers,tail.centers(:,2:end)]);
+            [rangeBoxes,valid]=localRestrictTimedBoxes(oldRange,rangeBoxes,[]);
+            if ~all(valid),return;end
+        end
         % Both enclosures refer to this same target at the same absolute
         % times. Express the measured successor in the preceding ego gauge
         % before intersecting, including the uncertain successor pose.
@@ -1318,7 +1327,7 @@ function [result,info] = localCondensedSolve(request,cfg,hypotheses,conditioning
         end
         if isempty(best)
             try
-                [shifted,reused]=localCompactShiftedCache(prior,hypotheses,conditioning,inherited,kernel,cfg,[]);
+                [shifted,reused]=localCompactShiftedCache(prior,hypotheses,conditioning,inherited,kernel,cfg,false);
                 [selected,peak]=validatePlan(inherited,shifted);
                 inheritedContact=peak>=cfg.outputFeedback.clearanceMeters && peak>0;
                 if selected,retained=true;inheritedReusedHolds=reused;end
@@ -1698,7 +1707,8 @@ function [result,info] = localCondensedSolve(request,cfg,hypotheses,conditioning
         retainedTrajectories{s}=struct('inputs',trace.inputs,'denseEgo',trace.denseEgo, ...
             'collisionEgo',trace.collisionEgo,'validationSubsteps',kernel.validationSubsteps, ...
             'parameters',hypotheses(s).parameters,'stateJacobians',trace.stateJacobians,'target',hypotheses(s).target, ...
-            'stationaryWidths',stationaryWidths,'footprints',footprints,'rangeBoxes',rangeBoxes,'acquiredAt',hypotheses(s).acquiredAt, ...
+            'stationaryWidths',stationaryWidths,'footprints',footprints,'rangeBoxes',rangeBoxes, ...
+            'centerRangeIncludesRoot',~isempty(rangeBoxes),'acquiredAt',hypotheses(s).acquiredAt, ...
             'observedFootprint',~isempty(hypotheses(s).observedFootprint),'integrationRule',integrationRule);
     end
     input=best(:,1);state=struct('kind',"compactOutputFeedback-v3",'time',request.block.time,'memory',zeros(0,1), ...
@@ -1724,7 +1734,7 @@ function [result,info] = localCondensedSolve(request,cfg,hypotheses,conditioning
         if isempty(m.cover),continue;end
         range=predictiveSafetyGeometry.targetEnvelopeRange(trace.collisionEgo(:,2), ...
             m.cover.rangePose(:,2),m.cover.centers(:,2));
-        limit=cfg.collision.encounterRangeMeters+m.positionRadius;
+        limit=cfg.collision.encounterRangeMeters;
         if ~isempty(trace.egoTube),limit=limit+trace.egoTube.position(2);end
         state.successorOutsideRange(s)=range>limit;
     end
@@ -1880,7 +1890,8 @@ function [result,info] = localCondensedSolve(request,cfg,hypotheses,conditioning
         if compatible
             joint=localCacheTargetGrid(joint,count,h);
             clock=tic;
-            [shifted,reused]=localCompactShiftedCache(prior,joint,conditioning,inherited,kernel,cfg,[]);
+            sameAppliedInput=isequal(previous,prior.appliedInput);
+            [shifted,reused]=localCompactShiftedCache(prior,joint,conditioning,inherited,kernel,cfg,sameAppliedInput);
             [ok,checked,v,sl]=replayCandidate(inherited,joint,shifted,[],priorCap+slackRoundoff,coastProof);
             if ok && sum(sl)<=priorCap+slackRoundoff
                 best=inherited;traces=checked;bestSlacks=sl;bestLoss=sum(sl);violation=v;
@@ -3739,7 +3750,7 @@ function matches=localCompactCacheMatches(rollouts,inputs,hypotheses,previous,ke
         && kernel.integrationSubsteps==rollouts.integrationSubsteps;
 end
 
-function [cache,reusedHolds]=localCompactShiftedCache(prior,hypotheses,conditioning,inputs,kernel,cfg,checkBudget)
+function [cache,reusedHolds]=localCompactShiftedCache(prior,hypotheses,conditioning,inputs,kernel,cfg,restrictedJoint)
     % Reuse only the identical suffix of the accepted numerical trajectory.
     % Measurement conditioning may prune members, so use their retained indices.
     cache=[];reusedHolds=zeros(1,numel(hypotheses));
@@ -3749,7 +3760,6 @@ function [cache,reusedHolds]=localCompactShiftedCache(prior,hypotheses,condition
         'cfg',cfg,'holds',kernel.holds,'integrationSubsteps',kernel.integrationSubsteps, ...
         'trajectories',{cell(1,numel(hypotheses))});
     for s=1:numel(hypotheses)
-        if ~isempty(checkBudget),checkBudget();end
         original=conditioning.retainedIndices(s);item=hypotheses(s);prefix=0;
         if original<=numel(prior.retainedTrajectories)
             old=prior.retainedTrajectories{original};
@@ -3787,17 +3797,37 @@ function [cache,reusedHolds]=localCompactShiftedCache(prior,hypotheses,condition
             dense=item.ego;ends=zeros(6,0);root=item.ego;
         end
         if prefix<count
-            [points,states]=localCompactHeldFlow(kernel,root,inputs(:,prefix+1:end),item.parameters,checkBudget);
+            [points,states]=localCompactHeldFlow(kernel,root,inputs(:,prefix+1:end),item.parameters,[]);
             dense=[dense,points];ends=[ends,states];
         end
         reusedHolds(s)=prefix;
-        % Geometry, physical-domain constraints and terminal continuation are rechecked.
+        % The validator rechecks the physical domain and terminal continuation.
         matrices=[];
         if prefix>0 && isfield(old,'stateJacobians') && size(old.stateJacobians,2)>=6*(prefix+1)
             matrices=old.stateJacobians(:,7:6*(prefix+1));
         end
         cache.trajectories{s}=struct('dense',dense,'states',ends(:,cumsum(kernel.holds)), ...
             'collisionStates',[item.ego,ends],'backup',[],'stateJacobians',matrices);
+        if restrictedJoint && prefix>0 && ~isempty(item.cover) && ...
+                isfield(prior,'deficitCertificate') && isstruct(prior.deficitCertificate) && ...
+                isfield(prior.deficitCertificate,'density')
+            % The transported member and executed prefix are identical. Older
+            % center ranges only described travel. Keep their density only up
+            % to the first node where a range exit could have skipped geometry.
+            densityHolds=prefix;
+            if ~isfield(old,'centerRangeIncludesRoot') || ~old.centerRangeIncludesRoot
+                previousCover=prior.jointPrediction(original).cover;
+                nodes=1:prefix+2;
+                distances=predictiveSafetyGeometry.targetEnvelopeRange(old.collisionEgo(:,nodes), ...
+                    previousCover.rangePose(:,nodes),previousCover.centers(:,nodes));
+                outside=find(distances>cfg.collision.encounterRangeMeters,1);
+                if ~isempty(outside),densityHolds=max(0,outside-3);end
+            end
+            cert=prior.deficitCertificate;
+            if densityHolds>0 && size(cert.density,2)==8
+                cache.trajectories{s}.restrictedDensity=cert.density(2:densityHolds+1,:,original);
+            end
+        end
         if prefix>0 && isfield(old,'stationaryWidths') && ~isempty(old.stationaryWidths) && ...
                 isequal(item.target,old.target) && isempty(item.cover) && isempty(item.observedFootprint) && ...
                 cfg.outputFeedback.clearanceMeters==prior.configuration.outputFeedback.clearanceMeters && ...
@@ -3884,7 +3914,11 @@ function [valid,traces,violation,nodeStates,slacks,transferred,prefixHolds] = lo
                 q=localTargetGridNodes(item,1:numel(times),h);
                 slackBound=[];
                 skip=false(1,numel(times)-1);
-                if ~isempty(anchor) && ~reuse
+                if reuse && isfield(flow,'restrictedDensity')
+                    eligible=1:size(flow.restrictedDensity,1);
+                    inheritedSlackHolds=numel(eligible);
+                    skip(eligible)=true;
+                elseif ~isempty(anchor) && ~reuse
                     skip=localTransferClearance(anchor{s},item,collisionStates,times,shape,cfg);
                     skip(1:common)=true;
                 end
@@ -3943,7 +3977,9 @@ function [valid,traces,violation,nodeStates,slacks,transferred,prefixHolds] = lo
             if common>0
                 density(1:common,:)=anchor{s}.density(1:common,:);
             end
-            if ~isempty(eligible) && isfield(flow,'priorDensity')
+            if ~isempty(eligible) && isfield(flow,'restrictedDensity')
+                density(eligible,:)=flow.restrictedDensity;
+            elseif ~isempty(eligible) && isfield(flow,'priorDensity')
                 old=flow.priorDensity(eligible,:);
                 % Four-column certificates predate the endpoint witnesses.
                 density(eligible,:)=0;
@@ -4144,7 +4180,7 @@ function [gap,boxes,remaining]=localCompactOccupied(item,states,times,shape,cfg,
     if nargin<6 || isempty(remaining),remaining=true;end
     if ~remaining,return;end
     ranges=predictiveSafetyGeometry.targetEnvelopeRange(states,cover.rangePose(:,nodes),cover.centers(:,nodes));
-    limit=cfg.collision.encounterRangeMeters+item.positionRadius;
+    limit=cfg.collision.encounterRangeMeters;
     if ~isempty(item.egoTube),limit=limit+item.egoTube.position(nodes);end
     last=find(ranges>limit,1);
     remaining=isempty(last);
@@ -4255,7 +4291,8 @@ function [value,normal,gradient,exitSteps]=localCompactMovingValue(x,target,item
         [item,jacobians,bodyRadii]=localEgoForecast(item,states,commands,kernel,jacobians);
     end
     centers=tail.centers;boxes=tail.boxes;
-    limit=R+item.positionRadius;
+    limit=R;
+    if isempty(tail.bounds),limit=limit+item.positionRadius;end
     if ~isempty(item.egoTube),limit=limit+item.egoTube.position(nodes);end
     ranges=predictiveSafetyGeometry.targetEnvelopeRange(states,tail.rangePose,centers);
     outside=find(ranges>limit,1);
