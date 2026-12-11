@@ -15,7 +15,7 @@ classdef kklTargetObserver
             P=2*(radius^2*ones(d.order)+d.order*diag(travel.^2));
             state=struct('z',repmat(position,1,d.order),'P',complex(P), ...
                 'fix',position,'fixRadius',radius,'latentSpeed',[-Inf;d.domain.speedMaximum], ...
-                'signedSpeed',0,'fresh',true, ...
+                'signedSpeed',0,'fresh',true,'channelRadius',radius+travel, ...
                 'transportTravel',0,'transportYaw',complex(zeros(d.order)));
         end
 
@@ -68,6 +68,10 @@ classdef kklTargetObserver
                 mass=1-F*ones(d.order,1);left=mass-right;
                 s.z=s.z*F.'+s.fix*left.'+position*right.';
                 er=max(radius,s.fixRadius)+d.domain.accelerationNormBound*h^2/8;
+                % The positive Jordan weights split unit mass between
+                % transported history and the entire noisy radar chord.
+                impulse=s.transportTravel+sqrt(max(0,real(diag(s.transportYaw))));
+                s.channelRadius=F*(s.channelRadius+impulse)+max(0,mass)*er;
                 s.P=factor*(F*P*F.')+er^2*W;
                 s.P=(s.P+s.P')/2;
                 s.latentSpeed=s.latentSpeed+h*d.domain.scalarAccelerationMaximum*[-1;1];
@@ -78,12 +82,12 @@ classdef kklTargetObserver
         end
 
         function [point,fit,certificate]=decode(s,d,limits,restPossible)
-            if coder.target('MATLAB') && d.order==4 && exist('nrmmFourMomentDecodeMex','file')==3
+            if coder.target('MATLAB') && d.order==4 && exist('nrmmFourMomentDecodeV2Mex','file')==3
                 domain=d.domain;
                 parameters=[domain.speedMaximum;domain.scalarAccelerationMaximum;domain.sideslipMaximum; ...
                     domain.rearAxleDistance;domain.yawRateMaximum;domain.accelerationNormBound];
-                [point,fit,certificate]=nrmmFourMomentDecodeMex(s.z,complex(s.P),s.fix,s.fixRadius, ...
-                    d.jet,d.bandwidth,limits,logical(restPossible),parameters);
+                [point,fit,certificate]=nrmmFourMomentDecodeV2Mex(s.z,complex(s.P),s.fix,s.fixRadius, ...
+                    d.jet,d.bandwidth,limits,logical(restPossible),parameters,s.channelRadius);
             else
                 [point,fit,certificate]=kklTargetObserver.decodeMoments(s,d,limits,restPossible);
             end
@@ -99,7 +103,7 @@ classdef kklTargetObserver
             chiMax=d.domain.scalarAccelerationMaximum*sin(d.domain.sideslipMaximum)/d.domain.rearAxleDistance;
             I=eye(m);L=I(1:n,:)-[zeros(1,m);I(1:n-1,:)];
             rad=s.fixRadius;
-            support=@(Q) sqrt(max(0,real(sum((Q*s.P).*conj(Q),2))));
+            support=@(Q) min(sqrt(max(0,real(sum((Q*s.P).*conj(Q),2)))),abs(Q)*s.channelRadius);
             % Support of a signed row in the joint moment ellipsoid.
             dO=support(I(1:n,:))+rad;
             jet=d.jet*D;

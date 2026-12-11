@@ -21,7 +21,14 @@ classdef terminalDissipationStudyTest < matlab.unittest.TestCase
             testCase.verifyGreaterThan(rows.targetPositionMarginMeters(1),0);
             testCase.verifyLessThan(rows.targetPositionMarginMeters(2),0);
         end
-        function exceedingLinearCeilingPrecludesPositiveRate(testCase)
+        function weightedConeAdmitsSmallLateralMotionAboveTheEnergyCeiling(testCase)
+            data = runTerminalDissipationStudy(24,[.1 1],1);
+            rows = data(data.vehicle=="controller",:);
+            testCase.verifyLessThan(rows.lambdaAtSpeed,zeros(2,1));
+            testCase.verifyEqual(rows.weightedParallelHandoff,[true;false]);
+            testCase.verifyFalse(any(rows.withinSpeedDomain));
+        end
+        function exceedingTheEnergyCeilingPrecludesPositiveEnergyDecay(testCase)
             data = runTerminalDissipationStudy(22,.1,1);
             testCase.verifyTrue(all(data.speedBound>data.linearSpeedCeiling));
             testCase.verifyTrue(all(data.lambdaAtSpeed<0));

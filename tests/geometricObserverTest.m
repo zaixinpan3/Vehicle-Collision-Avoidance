@@ -12,7 +12,7 @@ classdef geometricObserverTest < matlab.unittest.TestCase
         function nativeFourMomentDecodePreservesTheEstimateAndUncertainty(test)
             root=fileparts(fileparts(mfilename('fullpath')));
             test.applyFixture(matlab.unittest.fixtures.PathFixture(fullfile(root,'solver','nrmm')));
-            test.assumeEqual(exist('nrmmFourMomentDecodeMex','file'),3);
+            test.assumeEqual(exist('nrmmFourMomentDecodeV2Mex','file'),3);
             [s,d,limits]=localArc(12,-.6,.008,.3);
             z=complex(s.z(1,:),s.z(2,:)).';s.P=.0001*(eye(4)+z*z');
             for rest=[true,false]
@@ -145,6 +145,22 @@ classdef geometricObserverTest < matlab.unittest.TestCase
                     test.verifyLessThanOrEqual(max(abs(local-joint(10:11,j)),[],2),joint(8:9,j)+1e-10);
                 end
             end
+        end
+
+        function fixedSpeedCancelsCorrelatedCornerTranslation(test)
+            % At speed 4 and bandwidth 2, |W|=2. Here rho=2-W, so
+            % the body point at longitudinal offset 2 is exactly fixed.
+            factor=[-.5;.5];
+            cell=struct('physical',[0;2],'gram',factor*factor','resolved',true, ...
+                'pair',[0;0],'width',[0;0]);
+            model=struct('origin',0,'speed',4,'bandwidth',2,'unresolved',false, ...
+                'tailSpeed',0,'rest',false,'cells',cell);
+            root=[0;0;0;4;0;0;1.6;.1;.1;2;0];
+            motion=struct('physicalHalfSize',root(8:9),'moments',model,'speed',[4;4]);
+            box=root;box(8:9)=5;
+            tight=predictiveSafetyGeometry.restrictToMomentFootprint(box,root,zeros(2),motion,0);
+            test.verifyLessThanOrEqual(tight(8:9)+abs(tight(10:11)-[2;0]),.151*ones(2,1));
+            test.verifyGreaterThanOrEqual(tight(8:9)-abs(tight(10:11)-[2;0]),.1*ones(2,1));
         end
 
         function jointFootprintRecheckCoversConditionalCornersAcrossAStop(test)
@@ -464,6 +480,18 @@ classdef geometricObserverTest < matlab.unittest.TestCase
             test.verifyGreaterThanOrEqual(cert.radii(3),norm(point(5:6)));
         end
 
+        function radarChordHasUnitSteadyStateGainInEachChannel(test)
+            [s,d]=localArc(12,0,0,0);
+            h=d.samplePeriod;radius=.04;
+            d.domain.accelerationNormBound=0;
+            s.fixRadius=radius;s.channelRadius(:)=radius;
+            steady=kklTargetObserver.advance(s,s.fix,radius,h,d);
+            test.verifyEqual(steady.channelRadius,radius*ones(d.order,1),AbsTol=1e-14);
+            s.channelRadius(:)=0;
+            step=kklTargetObserver.advance(s,s.fix,radius,h,d);
+            test.verifyEqual(step.channelRadius,radius*gammainc(h*d.bandwidth,(1:d.order).'),AbsTol=1e-14);
+        end
+
         function rotatingGaugeAndCommonRadarRemainInTheJointEllipsoid(test)
             [s,d,~,~]=localArc(12,0,0,0);h=.02;
             s.P=eye(d.order)*1e-6;
@@ -478,6 +506,7 @@ classdef geometricObserverTest < matlab.unittest.TestCase
                 p=p+h*v;s=kklTargetObserver.advance(s,p+sensor,.04,h,d);
                 error=s.z-exact;
                 error=complex(error(1,:),error(2,:)).';
+                test.verifyLessThanOrEqual(abs(error),s.channelRadius+1e-12);
                 test.verifyLessThanOrEqual(real(error'*(s.P\error)),1+1e-9);
             end
         end

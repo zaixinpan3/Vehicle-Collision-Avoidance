@@ -28,19 +28,19 @@ its own motion and the relative position of a second vehicle. We
 express past and future target displacements in the same two complex
 coordinates. On a bounded domain of normalized acceleration and turn
 rate, three ideal covariant moments identify the moving target. A
-fourth supplies an algebraic consistency relation. Conditioning their
-joint error ellipsoid on the motion model gives a disk of future
-positions for each compatible parameter pair. The symmetry of two
+fourth supplies a polynomial left inverse for every fixed parameter
+pair. Conditioning the joint error ellipsoid gives exact disks of
+future centers before physical restrictions and bounds on each corner. The symmetry of two
 congruent rectangles reduces their exact signed clearance to the
-distance to two line segments. Under zero input, a bound on projected
-ego motion yields a terminal separation condition that also admits a
-faster vehicle traveling ahead in the same lane. We prove that the
+distance to two line segments. Under zero input, a weighted bound on lateral motion
+and yaw yields a terminal separation test along one fixed normal.
+It admits a faster vehicle traveling ahead in the same lane. We prove that the
 minimum accumulated clearance deficit is a trajectory-wise
 output-feedback control barrier function under information consistency
 and admissible terminal continuation. For feasible plans, the same
 time shift bounds the sum of realized and remaining deficit. A uniform
-clearance rate bound on both parts gives an explicit lower bound on
-the instantaneous gap.
+clearance rate bound on both parts gives a lower bound on the
+instantaneous gap even for an initial clearance deficit.
 \end{abstract}
 
 \begin{IEEEkeywords}
@@ -176,13 +176,14 @@ contributions are as follows.
 \begin{enumerate}
 \item We couple an invariant ego observer to four covariant target
 moments. We prove identifiability on a stated moving domain and derive
-the future position directly from the joint moment error ellipsoid.
-The projection preserves position--velocity correlation.
+a polynomial inverse for fixed motion parameters. We project the joint
+moment ellipsoid to future centers and corners while preserving
+position--velocity correlation.
 \item We reduce the exact rectangle distance dual to two segments in
 the heading bisector frame. An inflated convex hull then bounds
-clearance over a continuous interval. Under neutral coasting, lateral
-and yaw dissipation bound the advance of every ego corner along a
-moving separating plane.
+clearance over a continuous interval. Under neutral coasting, eight
+matrix inequalities certify contraction of lateral motion and yaw
+rate. A fixed normal then bounds the advance of every ego corner.
 \item We prove that the minimum accumulated deficit is a control
 barrier function on the joint information state
 (Theorem~\ref{thm:shift}). Restricting a feasible control and its
@@ -637,7 +638,18 @@ and $\mathbb E_j[zf]=j\mathbb E_{j+1}f$ yields
 \begin{equation*}
  \ell_j=(jb-1)W_1+io(jbX_{j+1}-X_j).
 \end{equation*}
-Eliminating $W_1$ between rows two and three gives
+For fixed real $(b,o)$, set $Y_j=\ell_j-io(jbX_{j+1}-X_j)$.
+Since $2(3b-1)-3(2b-1)=1$, the inverse is polynomial,
+\begin{equation*}
+\begin{aligned}
+ W_1&=2Y_3-3Y_2,\qquad \ell_1=(b-1)W_1+iobX_2,\\
+ \rho&=T_1-\ell_1,\qquad W=W_1-io\ell_1 .
+\end{aligned}
+\end{equation*}
+It uses only $T_1,\ldots,T_4$ and works even at $b=1/3$ and
+$b=1/2$. Thus the map from $(\rho,W)$ to four moments has rank two
+for every finite pair. Identifying the pair itself is a separate
+question. Eliminating $W_1$ between rows two and three gives
 \begin{equation}\label{eq:cubic}
 \begin{aligned}
  N(x)&=(1-3x)\ell_2-(1-2x)\ell_3,\\
@@ -664,9 +676,9 @@ $|q+1|\le3|r_-|+6.75B<0.525$. Consequently
  -\Re(q\bar k)\ge0.475(0.8)-1.525(0.011)>1/3 .
 \end{equation*}
 Since $\Re(n\bar k)=(x-b)\Re(q\bar k)$, the root is unique.
-Recover $o=\Im(N(b)/K(b))$, $W_1$ from row two, $\rho$ from row one
-and $W$ from its definition. This completes the identifiability proof for ideal data. The noisy
-observer uses the undivided identity on the joint ellipsoid.
+Here $K(b)\ne0$, so $o=\Im(N(b)/K(b))$ and the polynomial inverse
+recovers $(\rho,W)$. With uncertain moments we retain the undivided
+identity, including its degenerate cases.
 
 \subsection{Recursive joint error certificate}
 
@@ -674,21 +686,29 @@ Let $\mathbf T=(T_1,\ldots,T_4)^\top$, $e=\hat Z-\mathbf T$, $A_J=\lambda(N-I)$ 
 \begin{equation*}
  \dot e=(A_J-irI)e+b_J e_\rho-\mathbf1\delta v-i\delta r\hat Z .
 \end{equation*}
-Nominal propagation is the product of a common unit complex phase and $e^{-\lambda h}\sum_{j=0}^3(\lambda hN)^j/j!$. In the maximum of the four channel Euclidean norms the induced factor is
-$M_4(h)=e^{-\lambda h}\sum_{j=0}^3(\lambda h)^j/j!$.
-The last row attains this bound for equal initial channel errors.
-Let $\|e\|_\infty=\max_j |e_j|$ and
-$d_Z=\lambda\epsilon_\rho+u_v+\epsilon_r\|\hat Z\|_\infty$.
-Variation of constants on $[a,t]$ gives
+Up to a common unit phase the transition over $h$ is
+$e^{-\lambda h}\sum_{k=0}^3(\lambda h N)^k/k!$.
+Its row $j$ has absolute sum $M_j(h)$ and radar impulse magnitude
+$-M_j'(h)$, where
 \begin{equation*}
- \|e(t)\|_\infty\le M_4(t-a)\|e(a)\|_\infty
-      +\int_a^t M_4(t-s)d_Z(s)\,ds .
+ M_j(h)=e^{-\lambda h}\sum_{k=0}^{j-1}(\lambda h)^k/k! .
 \end{equation*}
-Since $\int_0^\infty M_4(h)\,dh=4/\lambda$, the forced term is bounded
-by $(4/\lambda)\sup_{a\le s\le t} d_Z(s)$. This gives input-to-state stability (ISS) with respect to the combined forcing. The moment error tends to zero
-when this forcing vanishes asymptotically. Unique physical reconstruction
-further requires an identifiable domain. The safety filter
-uses the enclosing set even when several physical states share the data.
+Let $\|e\|_\infty=\max_j|e_j|$, $d_v=u_v+\epsilon_r\|\hat Z\|_\infty$
+and $\Delta=t-a$. Variation of constants gives
+\begin{equation*}
+\begin{aligned}
+ |e_j(t)|\le{}& M_j(\Delta)\|e(a)\|_\infty
+       +(1-M_j(\Delta))\epsilon_\rho\\
+ &+\int_a^t M_j(t-s)d_v(s)\,ds .
+\end{aligned}
+\end{equation*}
+Thus the radar gain is one in every channel, attained by a constant
+error in fixed axes at steady state. Since $\int_0^\infty M_j=j/\lambda$,
+the maximum error is bounded by
+$M_4(\Delta)\|e(a)\|_\infty+\epsilon_\rho+(4/\lambda)\sup_{[a,t]}d_v$.
+This proves input-to-state stability (ISS). Integrability of both
+kernels gives convergence to zero when the actual forcing tends to
+zero. Unique physical reconstruction still requires identifiability.
 
 For $\mu_\rho,\mu_v,\mu_r>0$ with sum $\mu<2\lambda$, consider the Hermitian shape $P=P^*\succeq0$ and $e\in P^{1/2}\mathbb B_{\mathbb C^4}$, where $\mathbb B$ denotes a closed unit ball. Set
 \begin{equation*}
@@ -697,13 +717,20 @@ For $\mu_\rho,\mu_v,\mu_r>0$ with sum $\mu<2\lambda$, consider the Hermitian sha
  &+u_v^2\mathbf1\mathbf1^*/\mu_v+\epsilon_r^2\hat Z\hat Z^*/\mu_r .
 \end{aligned}
 \end{equation*}
-For $P\succ0$ put $y=P^{-1}e$. The derivative of $e^*P^{-1}e$ is
-$2\Re(y^*\dot e)-y^*\dot P y$. The terms in $A_J$ cancel.
-On the boundary $e^*y=1$, each common input
-$v_k d_k$ contributes at most $\mu_k+|d_k|^2|y^*v_k|^2/\mu_k$
-to the energy derivative. These terms are covered by $y^*\dot P y$,
-and $2\Re(-ir e^*y)=0$. Positive-definite initial limits give the
-closed ellipsoid for singular shapes.
+Write each forcing as $f_k=v_k u_k$ with $|u_k|\le d_k$ so that
+its shape term is $d_k^2v_kv_k^*/\mu_k$. Ellipsoid membership is
+equivalent to $X=P-ee^*\succeq0$, including for singular $P$,
+by factoring through $P^{1/2}$ on its range. The common phase cancels
+from $\dot X$. Completing squares with $w_k=e-f_k/\mu_k$ gives
+\begin{equation*}
+\begin{aligned}
+ &\dot X-A_JX-XA_J^*-\mu X\\
+ &\quad=\sum_k\left(\mu_k w_kw_k^*
+       +\frac{d_k^2-|u_k|^2}{\mu_k}v_kv_k^*\right)\succeq0 .
+\end{aligned}
+\end{equation*}
+The flow of $A_J+\mu I/2$ transports $X(a)$ and this positive
+forcing by congruence, preserving $X\succeq0$.
 
 At admission time $a$ initialize $\hat Z_j=\rho_m$ for every $j$. Let $V_0^+$
 and $A_0^+$ bound target speed and absolute tangential acceleration
@@ -743,7 +770,7 @@ This quadratic inequality in $o$ follows from $lH=0$ and
 Cauchy--Schwarz. The joint restriction is \eqref{eq:observer}.
 
 \begin{lemma}[Conditional prediction]\label{lem:disk}
-Suppose $P\succ0$ and $\operatorname{rank}H=2$. Put
+For $P\succ0$ the polynomial left inverse ensures $H^*P^{-1}H\succ0$. Put
 \begin{equation*}
 \begin{aligned}
  M&=H^*P^{-1}H,\qquad \theta_0=M^{-1}H^*P^{-1}\hat Z,\\
@@ -774,9 +801,7 @@ position--velocity correlation,
 \begin{equation*}
  R_h^2=\Sigma_{11}+2\Re(\overline{D_h}\Sigma_{12})+|D_h|^2\Sigma_{22}.
 \end{equation*}
-Physical restrictions can shrink the disk. The rank
-condition holds in Lemma~\ref{lem:three} since $H_2-H_1=-S_2\ne0$.
-For singular $P$, \eqref{eq:observer} requires the residual to lie in
+Physical restrictions can shrink the disk. For singular $P$, \eqref{eq:observer} requires the residual to lie in
 $\operatorname{range}P$ with squared $P^\dagger$-norm at most one.
 Restrict \eqref{eq:observer}
 to the physical prior before projection. The identifiability domain limits only the uniqueness claim.
@@ -814,11 +839,18 @@ Applying the comparisons to each such trajectory yields
  \{z:\ z_E\in E_t,\quad\hat Z-\mathbf T(z)
                 \in P^{1/2}\mathbb B_{\mathbb C^4}\}.
 \end{equation*}
-Intersecting the exact set with this enclosure leaves it unchanged.
-The enclosure gives computable bounds on predictions. Successive
-enclosures alone need not satisfy \eqref{eq:conditioning}.
-All projections below must cover the same joint family, including
-compatible stopped targets.
+This intersection leaves the exact posterior unchanged. For an outer
+information state $\widehat\Theta$, the shift argument needs only
+\begin{equation*}
+ z_{\rm true}(t+\delta)\in\widehat\Theta_{t+\delta}
+ \subseteq\Phi_\delta^u(\widehat\Theta_t).
+\end{equation*}
+For example, intersect the propagated prior with the new sensor and
+observer constraints. Flow composition then gives the same forecast
+inclusion. Independently recomputed enclosures can contain the truth
+and still violate this inclusion. Below $\Theta$ may denote either
+update, provided every projection covers the same joint family,
+including compatible stopped targets.
 
 \section{Controller Design}\label{sec:control}
 
@@ -882,6 +914,23 @@ axes fixed at its own initial ego pose. All ego trajectories start at
 the origin with zero heading and each target starts at its own $\rho$.
 Common initial position and yaw errors cancel from clearance.
 
+A moving target's center and heading share the same $W$. Put
+$\chi=\sqrt{|W|^2-(l_C o)^2}$ on the physical sideslip branch.
+Since $\chi+i l_C o=|W|e^{i\beta_C}$, the position of corner $c_\ell$
+in these axes is
+\begin{equation*}
+\begin{aligned}
+ p_{C,\ell}(h)&=\rho+D_{h,\ell}W,\\
+ D_{h,\ell}&=D_h+\frac{c_\ell e^{io\sigma_h}}{\chi+i l_C o}.
+\end{aligned}
+\end{equation*}
+For $P\succ0$ and fixed $(b,o,\chi)$ use the disk formula with row
+$(1,D_{h,\ell})$. Its image of the whole ellipsoid bounds the physical
+slice, which also imposes $|W|^2=\chi^2+(l_C o)^2$. The corner freezes
+at a predicted stop. Take the supremum of distance to the nominal
+corner over all slices, including the separate states already at rest.
+A separate translation and rotation bound also works near $W=0$.
+
 Fix a nominal target center $\hat p_C(h)$ and heading $\hat\psi_C(h)$
 in these axes. Each nonempty disk in \eqref{eq:disk} contributes a
 center error bound $|m_h-\hat p_C(h)|+R_h$. Take a uniform upper bound
@@ -893,6 +942,8 @@ the target vertex $c_\ell$ has position error at most
 \begin{equation*}
  a_\ell^C(h)=r_C(h)+|c_\ell|w(\omega_C(h)).
 \end{equation*}
+
+When both bounds cover the family, use the smaller one for each corner.
 
 For the ego, collect body velocity, yaw rate, actuator states and
 persistent parameters in a real vector $Y$ with field $f_Y$.
@@ -964,170 +1015,124 @@ Since $\Phi_h^0\Phi_s^0=\Phi_{h+s}^0$ and admissibility passes to
 suffixes, $\Phi_s^0(\mathcal K_f)\subseteq\mathcal K_f$. This
 continuation assumes a realizable zero command and coverage by the
 terminal model, including the target law and absorbing stop.
-The following construction assumes the stated rolling dynamics throughout the tail.
+If a simpler terminal model is used, we assume its handoff set
+maps into admissible physical states and that its continuation
+preserves this relation and the clearance for every compatible
+state. The construction below uses the stated rolling dynamics.
 
-\subsubsection{Terminal dissipation under neutral input}
-To construct a finitely verifiable subset of $\mathcal K_f$ under neutral
-coasting, collect the lateral--yaw state $\vct x=[v_y,r]^\top$
-and define the mass--inertia metric, gyration radius, normalized lateral--yaw
-speed, and kinetic energy as
+\subsubsection{A weighted rolling cone}
+Under neutral input let $x=(v_y,r)^\top$, $D=\operatorname{diag}(m,I_z)$,
+$b_f=(1,l_f)^\top$, $b_r=(1,-l_r)^\top$ and $w_i=b_i^\top x$.
+Choose a length $d_c>0$ and a slope $k>0$. Write
 \begin{equation*}
-\begin{aligned}
- \mtx D&=\operatorname{diag}(m,I_z),\qquad d=\sqrt{\frac{I_z}{m}},\\
- y&=\sqrt{\frac{\vct x^\top\mtx D\vct x}{m}},\qquad E=\frac{1}{2}m y^2.
-\end{aligned}
+ P_c=\operatorname{diag}(1,d_c),\quad y=\|P_c x\|,\quad
+ 0<v_x\le V_+,\quad y\le k v_x .
 \end{equation*}
-With axle lever vectors $\vct b_f=[1,l_f]^\top$ and $\vct b_r=[1,-l_r]^\top$,
-the wheel lateral velocities under $\delta=0$ are $w_i=\vct b_i^\top\vct x$ for
-$i\in\{f,r\}$, and differentiating $E$ along \eqref{eq:egoDynamics} yields
+The length $d_c$ sets the weight on yaw rate. On this cone $s_i=|w_i|/v_x\le\bar s_i=k\sqrt{1+(l_i/d_c)^2}$. At zero
+drive let $D_i=\mu_i F_{z,i}$ and
 \begin{equation*}
- \dot E=\sum_{i\in\{f,r\}} w_i F_{y,i}-m v_x v_y r.
+ f_i(s)=D_i\left[1-\left(1-\min\{C_i s/(3D_i),1\}\right)^3\right].
 \end{equation*}
+Concavity and $f_i(0)=0$ give $F_{y,i}=-a_i w_i/v_x$ with
+$a_i=f_i(s_i)/s_i\in[f_i(\bar s_i)/\bar s_i,C_i]$, extended by
+$C_i$ at zero. Thus with $e_1,e_2$ the coordinate vectors,
+\begin{equation*}
+ v_x\dot x=-A_0 x,\qquad
+ A_0=D^{-1}\sum_i a_i b_i b_i^\top+v_x^2 e_1e_2^\top .
+\end{equation*}
+Let $\operatorname{sym}(M)=(M+M^\top)/2$. Require, uniformly over
+the admitted vehicle parameters,
+\begin{equation*}
+ \operatorname{sym}(P_c A_0 P_c^{-1})\succeq\lambda_f V_+ I,
+ \qquad \lambda_f>0 .
+\end{equation*}
+For each vehicle the matrix is affine in $(a_f,a_r,v_x^2)$, so the
+eight vertices of the two slope intervals and $[0,V_+^2]$ suffice.
+At $v_x^2=0$ only the matrix is evaluated. Since
+$v_x\,d(y^2)/dt\le-2\lambda_f V_+ y^2$, we have $\dot y\le-\lambda_f y$ for $y>0$, and $x=0$ is invariant.
 
-Because the gyroscopic cross term $-m v_x v_y r$ is indefinite, restrict the
-rolling state to $0<v_x\le V_+$ and $y\le Y$ with $Y>0$, and let $D_i=D_i(0)$
-denote the neutral lateral force capacity. At slip ratio $s=|w_i|/v_x$, the
-modified Fiala lateral force opposes $w_i$ with magnitude
+Let $0\le F_d(v)/m\le\ell v$ on $[0,V_+]$. Choose the cone and
+decay rate to satisfy the following inequality and define $S$ by
 \begin{equation*}
- f_i(s)=D_i\left[1-\left(1-\min\!\left\{\frac{C_i s}{3D_i},1\right\}\right)^3\right].
+ \ell+\frac{k^2V_+}{2d_c}\le\lambda_f,\qquad
+ S=v_x+\frac{y^2}{4d_c\lambda_f}.
 \end{equation*}
-Because $f_i$ is concave and nondecreasing with $f_i(0)=0$, the secant slope
-$f_i(s)/s$ is nonincreasing. Bounding $|w_i|$ over $y\le Y$ therefore gives a
-sector bound through tire saturation,
-\begin{equation*}
-\begin{aligned}
- p_i&=Y\sqrt{1+\frac{l_i^2}{d^2}},\qquad k_i=\frac{f_i(p_i/V_+)}{p_i},\\
- |w_i|&\le p_i \;\Longrightarrow\; w_i F_{y,i}\le-k_i w_i^2.
-\end{aligned}
-\end{equation*}
-Substituting this sector bound into $\dot E$ yields the speed-parametrized
-quadratic dissipation inequality
-\begin{equation*}
-\begin{aligned}
- \dot E&\le-\vct x^\top\mtx A(v_x)\vct x,\\
- \mtx A(v)&=\sum_{i\in\{f,r\}}k_i\vct b_i\vct b_i^\top
-            +\frac{1}{2}m v\begin{bmatrix}0&1\\1&0\end{bmatrix}.
-\end{aligned}
-\end{equation*}
-Because $\mtx A(v)$ is affine in $v$, checking the two endpoint matrix
-inequalities (with $v=0$ serving purely as the affine endpoint)
-\begin{equation*}
- \mtx A(0)\succeq\lambda_f\mtx D,\qquad \mtx A(V_+)\succeq\lambda_f\mtx D
- \quad\Longrightarrow\quad \dot E\le-2\lambda_f E
-\end{equation*}
-certifies exponential lateral--yaw decay with rate $\lambda_f>0$ across the
-forward-rolling domain. For uncertain vehicle parameters, the same bounds must
-hold uniformly.
+Since $\dot v_x=-F_d(v_x)/m+v_y r$ and $|v_y r|\le y^2/(2d_c)$,
+we have $\dot S\le0$ and $\dot v_x\ge-\lambda_f v_x$. Thus
+$y/v_x$ cannot increase. The field points inward or is tangent at
+both upper boundaries $S=V_+$ and $y=k v_x$, and
+$v_x(h)\ge v_x(0)e^{-\lambda_f h}$ excludes finite-time loss of
+rolling. Local uniqueness and these bounds give forward invariance
+of $v_x>0$, $S\le V_+$, $y\le k v_x$ and continuation on every
+finite interval. This argument also holds for a convex blend with
+$\dot x=-x/\tau$ if $1/\tau\ge\lambda_f$ and the longitudinal
+equation is unchanged. The remaining state and actuator limits must
+admit the neutral law.
 
-To verify forward invariance of the longitudinal speed bounds during neutral
-coasting, the longitudinal equation under neutral input is
-\begin{equation*}
- \dot v_x=-\frac{F_d(v_x)}{m}+v_y r,\qquad
- 0\le\frac{F_d(v)}{m}\le\ell v\quad\text{on }[0,V_+],
-\end{equation*}
-with $\ell<2\lambda_f$. Using $|v_y r|\le c y^2$ with $c=1/(2d)$, define the
-bounding invariants
-\begin{equation*}
- S=v_x+\frac{c y^2}{2\lambda_f},\qquad Q=v_x-\frac{c y^2}{2\lambda_f-\ell},
-\end{equation*}
-which satisfy
-\begin{equation*}
- \dot S\le 0,\qquad \dot Q\ge-\ell Q,\qquad y(h)\le y(0)e^{-\lambda_f h}.
-\end{equation*}
-If initially $S\le V_+$, $Q>0$, and $y\le Y$, then
-\begin{equation*}
- 0<Q(0)e^{-\ell h}\le Q(h)\le v_x(h)\le S(h)\le V_+
- \qquad (h\ge0).
-\end{equation*}
-Indeed, comparison gives these bounds while the solution remains in the
-region. Together with $y(h)\le Y$, they keep it bounded and away from
-$v_x=0$ on every finite time interval, so the rolling solution continues.
-If $\lambda_f\ge\ell$, the initial bound $y\le kQ$ also preserves the
-sideslip constraint $|v_y|\le k v_x$. The handoff must satisfy the
-remaining state and actuator constraints under zero input.
-
-\subsubsection{Separation under neutral coasting}
-A transverse gap can remain positive during coasting. A longitudinal
-gap can also persist when the target ahead moves away. To cover both
-cases, bound how fast the ego footprint can advance along a given
-direction.
-
-Use a continuous lift of $\psi_E$. Since $|r|\le y/d$ and
-$\dot y\le-\lambda_f y$ almost everywhere, the intervals
+\subsubsection{Separation along a fixed normal}
+Use a continuous lift of $\psi_E$. Since $|r|\le y/d_c$, the left
+endpoint of $I(z)$ below is nondecreasing and the right endpoint is
+nonincreasing along the neutral flow,
 \begin{equation*}
  I(z)=[\psi_E-\Gamma,\psi_E+\Gamma],\qquad
- \Gamma=\frac{y}{d\lambda_f}<\frac{\pi}{2}
+ \Gamma=y/(d_c\lambda_f).
 \end{equation*}
-are nested along the neutral flow. Indeed, the left endpoint is
-nondecreasing and the right endpoint is nonincreasing.
-For an offset $\varphi$ from a heading $\phi\in I(z)$ take
-$n=e^{i(\phi+\varphi)}$ and define
+Fix a unit inertial normal $n$ and let $a_E=\max_{e\in B_E}|e|$.
+Define
 \begin{equation*}
 \begin{aligned}
- \sigma(z)&=S(z)[\cos\varphi]_+,\quad
- K=\frac{V_+}{d\lambda_f}+\sqrt{1+a_E^2/d^2},\\
- W_f(z)&=Ky/\lambda_f,\qquad a_E=\max_{x\in B_E}|x|.
+ \sigma_n(z)&=S(z)\left[\max_{\phi\in I(z)}
+                  \langle n,e^{i\phi}\rangle\right]_+,\\
+ K&=\sqrt{1+a_E^2/d_c^2},\qquad R(z)=Ky/\lambda_f .
 \end{aligned}
 \end{equation*}
-For an ego material point $x=p_E+s_E e_i$,
-$\dot x=s_E(v+ir e_i)$. Its longitudinal projection is bounded by
-$\sigma+V_+\Gamma$ because cosine is 1-Lipschitz. The remaining
-projection is at most $|v_y|+a_E|r|\le y\sqrt{1+a_E^2/d^2}$.
-Thus
+Both factors of $\sigma_n$ are nonnegative and nonincreasing.
+For each ego point $p_e=p_E+s_E e$, the projection of
+$s_E v_x$ is at most $\sigma_n$. The remaining speed is bounded by
+$|v_y|+a_E|r|\le Ky$. Hence
 \begin{equation}\label{eq:drift}
- \langle n,\dot x\rangle\le\sigma+Ky,\qquad
- \dot W_f\le-Ky,\qquad \dot\sigma\le0 .
+ \langle n,\dot p_e\rangle\le\sigma_n+Ky,\qquad \dot R\le-Ky .
 \end{equation}
-
-Let $U_E(z,n)$ denote the current maximum ego projection and define the
-minimum future target projection in a frame moving at speed $\sigma$,
+Write $U_E(z,n)$ for the maximum current ego projection. Define
+the least future target projection in a frame moving at speed $\sigma$
+along $n$ by
 \begin{equation*}
  L_C^\sigma(z,n)=\inf_{s\ge0}
- \min_{x\in\mathcal B_C(s)}\{\langle n,x\rangle-\sigma s\}.
+ \min_{p\in\mathcal B_C(s)}\{\langle n,p\rangle-\sigma s\}.
 \end{equation*}
-For $n_\pm=e^{i(\psi_E+\varphi\pm\Gamma)}$, put
+The separation surplus is
 \begin{equation}\label{eq:sector}
-\begin{aligned}
- F_\varphi(z)={}&
- \min_{n\in\{n_-,n_+\}}\{L_C^{\sigma(z)}(z,n)-U_E(z,n)\}\\
- &-W_f(z)-d_* .
-\end{aligned}
+ F(z,n)=L_C^{\sigma_n(z)}(z,n)-U_E(z,n)-R(z)-d_* .
 \end{equation}
 
-\begin{lemma}[Moving separation]\label{lem:sector}
-On the invariant rolling domain above, with admissible neutral
-continuation, $F_\varphi(z)\ge0$ for some $\varphi$ defines a
-positively invariant subset of $\mathcal K_f$.
+\begin{lemma}[Fixed normal]\label{lem:sector}
+On the invariant rolling domain with admissible neutral continuation,
+$F(z,n)\ge0$ for some unit $n$ defines a positively invariant
+subset of $\mathcal K_f$.
 \end{lemma}
 \begin{proof}
-For each future time $s$, both endpoint projections separate every
-future target point from every current ego point by at least
-$d_*+W_f(z)+\sigma(z)s$. Every intermediate unit direction is a
-nonnegative combination of the endpoints with coefficient sum at
-least one, since the arc width is below $\pi$. The same bound holds
-throughout the arc, also when it is a singleton.
-
-Put $z_h=\Phi_h^0(z)$ and keep $\varphi$ fixed. Each direction of
-the new arc belonged to every earlier arc. For such a fixed $n$,
-integrating \eqref{eq:drift} and restricting the target infimum to
-the remaining future give
+Put $z_h=\Phi_h^0(z)$, $\sigma=\sigma_n(z)$ and
+$\sigma'=\sigma_n(z_h)\le\sigma$. Integrating the pointwise
+bound and restricting the target infimum to times after $h$ give
 \begin{equation*}
 \begin{aligned}
- U_E(z_h,n)&\le U_E(z,n)+\sigma(z)h+W_f(z)-W_f(z_h),\\
- L_C^{\sigma(z_h)}(z_h,n)&\ge L_C^{\sigma(z)}(z,n)+\sigma(z)h .
+ U_E(z_h,n)&\le U_E(z,n)+\sigma h+R(z)-R(z_h),\\
+ L_C^{\sigma'}(z_h,n)&\ge L_C^\sigma(z_h,n)
+                    \ge L_C^\sigma(z,n)+\sigma h .
 \end{aligned}
 \end{equation*}
-The second line uses $\sigma(z_h)\le\sigma(z)$. Subtraction gives
-$F_\varphi(z_h)\ge F_\varphi(z)$, retaining the original nonnegative
-surplus in the arc argument. At $s=0$ the projection gap implies
-$g(z_h)\ge d_*$ by \eqref{eq:distance}.
+Subtracting gives $F(z_h,n)\ge F(z,n)$ with the same $n$.
+Taking future time zero in the infimum shows that this projection
+separates the current rectangles by at least $d_*$.
 \end{proof}
 
-The offset is a geometric witness. Different states may use different
-offsets under the same command $u_f=0$. For $\varphi=\pm\pi/2$ the
-frame is stationary. For $\varphi=0$, $y=0$ and a collinear target
-ahead moving at constant speed $V\ge v_x$, the test reduces to the
-current longitudinal gap exceeding or equaling $d_*$.
+Each compatible state may use its own witness under the common
+command $u_f=0$. A normal with no positive heading projection gives
+$\sigma_n=0$. For a collinear lead traveling at constant speed
+$V\ge v_x$ and $y=0$, the forward normal reduces the condition to a
+current longitudinal gap of at least $d_*$. These are sufficient
+conditions for terminal membership. They impose no restriction on
+the target at admission.
 
 \subsubsection{Evaluating the future target projection}
 Let $\mu=\langle n,e^{i\gamma}\rangle$
@@ -1195,11 +1200,11 @@ For fixed $u$ the pointwise least slack is $c_t$. Eliminating it
 recovers \eqref{eq:barrier} as the primary value. The nominal
 criterion breaks ties among primary minimizers.
 
-We use a trajectory-wise barrier condition on information states.
-From each feasible state a common control must keep the value
-nonincreasing along every compatible observation trajectory, with
-upper right derivative at most the negative current deficit. Its zero level must imply the
-design clearance and be controlled invariant.
+At each decision time $t$ the trajectory-wise barrier condition asks
+for a common input such that, along every compatible observation
+trajectory, the value at each prefix endpoint plus the accumulated
+predicted deficit is at most its value at $t$. The zero level must
+imply the design clearance and be controlled invariant.
 
 \begin{theorem}[Value function barrier]\label{thm:shift}
 Under \eqref{eq:conditioning}, continuous footprint motion,
@@ -1221,15 +1226,18 @@ Integrating proves the single shift inequality
  D_{t+\delta}(\mathsf S_\delta u)+\int_0^\delta c_t(h;u)\,dh\le D_t(u).
 \end{equation}
 This proves recursive feasibility. For a primary minimizer $u^\star$
-and $T'=T$ it gives
+and any such $T'$ it gives
 \begin{equation*}
- \mathcal V(\Theta_{t+\delta},T)+\int_0^\delta c_t(h;u^\star)\,dh
+ \mathcal V(\Theta_{t+\delta},T')+\int_0^\delta c_t(h;u^\star)\,dh
  \le\mathcal V(\Theta_t,T).
 \end{equation*}
-Each individual deficit is continuous. Their supremum $c_t$ is
-lower semicontinuous, so division by $\delta$ and the upper limit
-as $\delta\downarrow0$ give $D^+\mathcal V\le-c_t(0;u^\star)$
-along the executed plan. A strict shortfall on any compatible
+Each individual deficit is continuous, so their supremum $c_t$ is
+lower semicontinuous. Set $T'=T$, divide by $\delta$ and take the
+upper limit as $\delta\downarrow0$. The upper right derivative at
+the decision time satisfies $D^+\mathcal V\le-c_t(0;u^\star)$.
+This comparison restarts at each primary optimum. After an observation, the previous suffix can be suboptimal,
+so the comparison need not hold between arbitrary intermediate times
+without reoptimization. A strict shortfall on any compatible
 trajectory would persist on an interval of positive length. Hence
 value zero ensures $g\ge d_*$, and nonnegativity and descent
 preserve that level.
@@ -1253,8 +1261,11 @@ and the cap
 \begin{equation}\label{eq:budgetUpdate}
  B_{t+\delta}\le B_t-\int_0^\delta\xi_t(h)\,dh .
 \end{equation}
-The restricted pair meets this cap with equality. Hence the cap lies
-above or at the primary infimum and preserves every primary minimizer.
+The restricted pair meets this cap with equality. Hence it preserves
+every primary minimizer paired with its exact density $c_{t+\delta}$.
+A more restrictive family of upper bounds must admit the shifted
+density for this feasibility argument and the exact minimizing density
+for the same optimality conclusion.
 For an arbitrary feasible pair, the cap controls the accepted budget.
 The optimal-value inequality uses a primary minimizer.
 
@@ -1278,36 +1289,50 @@ $B_{\rm rem}$ by zero. Integrating proves \eqref{eq:dissipation}.
 \end{proof}
 
 \begin{corollary}[Peak shortfall]\label{cor:noContact}
-Suppose also $g(z(a))\ge d_*$ and the same $L_g>0$ bounds the
-clearance Lipschitz constant on the realized prefix and on the
-remaining certified trajectory from the true state until it regains
-$d_*$. Then
+Under the cumulative shortfall hypotheses, let
+$q(t)=[d_*-g(z(t))]_+$. Suppose $L_g>0$ bounds the clearance
+Lipschitz constant along the realized motion and along each certified
+suffix from the true state until recovery of $d_*$. Then
 \begin{equation}\label{eq:floor}
- g(z(t))\ge d_*-\sqrt{L_g B_a}.
+\begin{aligned}
+ q(t)^2&\le\mathcal W(t)=L_g B_{\rm rem}(t)+q(t)^2/2
+                \le\mathcal W(a),\\
+ g(z(t))&\ge d_*-\sqrt{L_g B_a+q(a)^2/2}.
+\end{aligned}
 \end{equation}
-In particular, $L_gB_a<d_*^2$ precludes contact.
+In particular, $\mathcal W(a)<d_*^2$ precludes contact even
+when the initial gap is below the design clearance.
 \end{corollary}
 \begin{proof}
-Let $q=[d_*-g(z(t))]_+>0$. Reaching this shortfall from zero takes
-at least $q/L_g$. Returning to zero on the feasible continuation
-also takes at least $q/L_g$, and terminal inclusion guarantees
-recovery. At distance $s\in[0,q/L_g]$ in either time direction
-the shortfall is at least $q-L_gs$. Thus
-\begin{equation*}
- C(t)\ge\frac{q^2}{2L_g},\qquad B_{\rm rem}(t)\ge\frac{q^2}{2L_g}.
-\end{equation*}
-The second triangle uses the certified continuation available at $t$,
-independently of later plan changes. Adding and using \eqref{eq:dissipation}
-gives \eqref{eq:floor}.
+Between changes $q\le\xi$ at the elapsed plan time, so
+$\dot{\mathcal W}=-L_g\xi+q\dot q\le0$ almost everywhere.
+At a switch $q$ is continuous and the budget can only decrease.
+The certified suffix reaches the terminal clearance and incurs
+shortfall at least $[q(t)-L_g h]_+$ before recovery. Integrating
+gives $L_g B_{\rm rem}(t)\ge q(t)^2/2$, proving both bounds.
 \end{proof}
+
+The same argument works for the worst current shortfall
+$Q_t=\sup_{z\in\Theta_t}[d_*-g(z)]_+$ if $L_g$ holds uniformly on
+the forecasts through handoff. Indeed, $c_t$ is then $L_g$-Lipschitz,
+$c_t(0;u)=Q_t$ and $Q_{t+\delta}\le c_t(\delta;u)$ by forecast
+inclusion. Thus
+\begin{equation*}
+ \frac{Q_{t+\delta}^2-Q_t^2}{2}
+ \le L_g\int_0^\delta c_t(h;u)\,dh .
+\end{equation*}
+Integrating the lower bound $[Q_t-L_g h]_+$ on $c_t$ gives the
+remaining-area inequality without differentiating the posterior.
+For primary minimizers the shift inequality gives the same result
+with $\mathcal V$ in place of $B_{\rm rem}$ at decision times.
 
 A sufficient rate is
 $L_g=V_E^++V_C^++a_E r_E^++a_C r_C^+$, where $V_i^+$ and $r_i^+$
 bound center speed and absolute yaw rate, and $a_i$ is the maximum
 corner radius. Indeed every
 relative vertex projection has this Lipschitz bound and taking minima
-and maxima preserves it. Bounds are needed only up to recovery on
-the chosen continuation. Zero initial budget
+and maxima preserves it. For a single realized trajectory, rate bounds
+on the chosen suffix are needed only until recovery. Zero initial budget
 preserves $d_*$ by continuity without a rate assumption. A positive
 budget alone permits contact. The guarantee covers the encounter
 while the model and sensing assumptions hold. Confirmed departure

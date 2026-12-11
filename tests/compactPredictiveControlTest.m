@@ -876,6 +876,12 @@ classdef compactPredictiveControlTest < matlab.unittest.TestCase
             testCase.verifyFalse(data.sampledCollisionDetected || data.nodeCollisionDetected);
             testCase.verifyTrue(all([active.deficitDescentMet] & [active.terminalSetEnforced]));
             testCase.verifyLessThanOrEqual(max([active.terminalValue]),cfg.outputFeedback.nlpTolerance);
+            % The first correction has a brief interior deficit. Even the
+            % sum of the hold means understates that pointwise peak.
+            forecasts=[data.trace([frames.collisionTargetActive]).forecast];
+            margin=cfg.outputFeedback.clearanceMeters;
+            testCase.verifyLessThan(forecasts(1).representedGapLowerMeters,margin-active(1).pcbfValue);
+            testCase.verifyLessThanOrEqual(forecasts(end).representedGapLowerMeters,margin);
             testCase.verifyEqual(active(end).pcbfValue,0);
             for k=2:numel(active)
                 testCase.verifyLessThanOrEqual(active(k).labelTotalDeficitMeterSeconds, ...
@@ -1991,6 +1997,43 @@ classdef compactPredictiveControlTest < matlab.unittest.TestCase
             testCase.verifyEqual(testCase.state.terminal.input, ...
                 terminalSafeSet.movingControl(testCase.cfg));
         end
+        function rollingHandoffSeparatesTheWholeHeadingConeAtCruise(testCase)
+            cfg=testCase.cfg;cfg.model.speedMaximum=24;
+            shape=[2.4;.95;0;0];x=[0;0;0;20;.18;-.06];
+            tail=struct('straight',true,'stopped',false,'course',0,'courseWidth',.03, ...
+                'minSpeed',21,'travel',Inf);
+            box=[12;0;0;21;0;0;1.6;shape];errors=[.05;.02;.005];
+            check=@(ego,scales,box,forecast) terminalSafeSet.rollingSeparation( ...
+                ego,shape,errors,.01,scales,box,forecast,1,cfg);
+            nominal=ones(4,1);
+            testCase.verifyTrue(check(x,nominal,box,tail));
+            testCase.verifyFalse(check(x,[.1;.1;1;1],box,tail));
+            testCase.verifyFalse(check([x(1:4);.65;0],nominal,box,tail));
+            tail.minSpeed=20;
+            testCase.verifyFalse(check(x,nominal,box,tail));
+            tail.stopped=true;tail.travel=0;box(4)=0;
+            testCase.verifyFalse(check(x,nominal,box,tail));
+            box(1:2)=[5;4];
+            testCase.verifyTrue(check(x,nominal,box,tail));
+            tail.stopped=false;tail.straight=false;tail.travel=3;
+            testCase.verifyFalse(check(x,nominal,box,tail));
+        end
+
+        function cruiseCanHandOffWithResidualLateralMotion(testCase)
+            cfg=testCase.cfg;cfg.model.speedMaximum=24;
+            item=testCase.block.initialHypotheses;item.ego=[0;0;0;20;.18;-.06];
+            item.target=[12;0;0;21;0;0;1.6;2.4;.95;0;0];
+            request=struct('operation',"validateInputSequence",'cfg',cfg, ...
+                'hypotheses',item,'input',[0;0],'inputs',[0;0]);
+            value=solvePredictiveControl('outputFeedback',request);
+            testCase.assertTrue(value.accepted);
+            terminal=value.trajectories{1}.terminal;
+            testCase.verifyEqual(terminal.input,[0;0]);
+            testCase.verifyEqual(terminal.exitSteps,Inf);
+            testCase.verifyTrue(terminal.safetyAssumed);
+            testCase.verifyFalse(terminal.safetyProved);
+        end
+
         function neutralCoastEnclosesTheFootprintDuringLateralRelaxation(testCase)
             cfg=testCase.cfg;shape=[2.1;.9;.4;-.12];
             x=[5;-3;.6;1.6;-.24;.32];bodyError=[.08;.05;.04];yawError=.06;
@@ -2428,6 +2471,10 @@ classdef compactPredictiveControlTest < matlab.unittest.TestCase
             row=state.deficitCertificate.density(1,:,1);
             rootDeficit=min(row(4),max(0,row(1)+min([0,row(5:2:end)])));
             testCase.verifyGreaterThanOrEqual(rootDeficit,cfg.outputFeedback.clearanceMeters-rootSideGap-1e-10);
+            testCase.verifyEqual(prediction.metadata.rootDeficitBoundMeters,rootDeficit,AbsTol=1e-12);
+            limit=prediction.metadata.conditionalClearanceRateLimitMetersPerSecond;
+            testCase.verifyEqual(limit*prediction.metadata.remainingDeficitMeterSeconds, ...
+                max(0,cfg.outputFeedback.clearanceMeters^2-rootDeficit^2/2),AbsTol=1e-12);
             testCase.verifyGreaterThan(state.stageDeficits(1),0);
             testCase.verifyEqual(prediction.metadata.pcbfValue,sum(state.stageDeficits));
             testCase.verifyFalse(prediction.metadata.primaryOptimumComputed);
@@ -2500,6 +2547,10 @@ classdef compactPredictiveControlTest < matlab.unittest.TestCase
             testCase.verifyEqual(m.spentDeficitMeterSeconds,h*certificate.stageMeters(1,2));
             testCase.verifyEqual(m.conditionedSuffixCapMeterSeconds,h*tightCap);
             testCase.verifyEqual(m.remainingDeficitMeterSeconds,h*successor.pcbfDeficit);
+            [root,limit]=predictiveSafetyGeometry.deficitRateLimit(successor.deficitCertificate.density, ...
+                h*successor.pcbfDeficit,cfg.outputFeedback.clearanceMeters);
+            testCase.verifyEqual(m.rootDeficitBoundMeters,root);
+            testCase.verifyEqual(m.conditionalClearanceRateLimitMetersPerSecond,limit);
             testCase.verifyEqual(m.totalDeficitMeterSeconds,m.spentDeficitMeterSeconds+m.remainingDeficitMeterSeconds);
             testCase.verifyLessThanOrEqual(m.totalDeficitMeterSeconds,first.metadata.totalDeficitMeterSeconds+1e-12);
             if pruningPosition==-4.75

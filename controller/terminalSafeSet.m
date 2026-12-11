@@ -197,6 +197,60 @@ classdef terminalSafeSet
             gradient(1:4)=-[normal.',[frameSlope,0]+angleSlope*angleGradient(:,k).'*[x(4)*J*e,e]];
         end
 
+        function [safe,normal]=rollingSeparation(x,shape,bodyError,yawError,scales,box,tail,j,cfg)
+            % Sufficient neutral handoff for the continuous blended bicycle.
+            % The sampled rollout and its first-variation tube remain assumptions.
+            safe=false;normal=zeros(2,1);
+            d=4;k=min(.03,tan(cfg.model.sideslipMaximum));
+            rate=min(2,1/cfg.model.kinematicLagSeconds);
+            cap=min(24,cfg.model.speedMaximum);
+            y=hypot(abs(x(5))+bodyError(2),d*(abs(x(6))+bodyError(3)));
+            speed=x(4)+bodyError(1)+y^2/(4*d*rate);
+            if x(4)<=bodyError(1) || y>k*(x(4)-bodyError(1)) || speed>cap ...
+                    || y>min(cfg.model.lateralVelocityMaximum,d*cfg.model.yawRateMaximum) ...
+                    || cfg.model.speedMinimum>0,return;end
+            car=cfg.vehicle;road=cfg.roadLoad;
+            loadRate=.5*road.airDensity*road.dragCoefficient*road.frontalArea*cap/car.m ...
+                +car.gravity*(road.rollingCoefficient/road.rollingTransitionSpeed ...
+                +road.rollingSpeedCoefficient+road.rollingQuarticCoefficient*cap^3);
+            if loadRate+k^2*cap/(2*d)>rate,return;end
+
+            % Fiala secants bound the two slopes in the relative slip cone.
+            % Check the symmetric part in coordinates [v_y; d*r] at all
+            % vertices of the (front slope, rear slope, v_x^2) box.
+            cfg.tire.corneringStiffness=cfg.tire.corneringStiffness(:).*scales(1:2);
+            cfg.tire.frictionCoefficient=cfg.tire.frictionCoefficient(:).*scales(3:4);
+            slip=k*hypot(1,[car.lf;car.lr]/d);
+            slopes=[-nonlinearBicycleModel.tireForces(atan(slip),0,cfg)./slip,cfg.tire.corneringStiffness];
+            [front,rear,v2]=ndgrid(slopes(1,:),slopes(2,:),[0,cap^2]);
+            p=(front+rear)/car.m-rate*cap;
+            t=(car.lf^2*front+car.lr^2*rear)/car.Iz-rate*cap;
+            q=((car.lf*front-car.lr*rear)*(1/(car.m*d)+d/car.Iz)+v2/d)/2;
+            if ~all(p>0 & t>0 & p.*t>q.^2,'all'),return;end
+
+            arm=norm(shape(1:2))+norm(shape(3:4));
+            required=cfg.outputFeedback.clearanceMeters+hypot(1,arm/d)*y/rate;
+            width=yawError+y/(d*rate);
+            % Normals in this file point toward the ego. For a straight
+            % target compare minimum progress against maximum ego progress.
+            if tail.straight && ~tail.stopped(j)
+                [gap,g]=predictiveSafetyGeometry.rectangleClearance(x(1:3),box,shape);
+                if gap<required,return;end
+                normal=g(1:2)/norm(g(1:2));
+                ego=terminalSafeSet.velocitySector(0,speed,x(3),width);
+                target=terminalSafeSet.velocitySector(1,1,tail.course,tail.courseWidth);
+                toward=-terminalSafeSet.velocitySupport(target,normal);
+                safe=toward>=0 && toward*tail.minSpeed(j)>=terminalSafeSet.velocitySupport(ego,-normal);
+                if safe,return;end
+            end
+            if isfinite(tail.travel(j))
+                % Reverse the ego cone to require zero forward projection.
+                % Subtract the full remaining target material-point travel.
+                [gap,normal]=terminalSafeSet.parkedStraightProjection(x(1:3),shape,box,x(3)+pi,width);
+                safe=gap>=required+tail.travel(j);
+            end
+        end
+
         function swept=neutralCoastFootprint(x,shape,bodyError,yawError,cfg)
             % The low-speed coast dissipates each signed longitudinal speed.
             % With w = [+-v_x]_+ + tau*|v_y*r|/2, D+w <= -a*tanh([+-v_x]_+/v0).

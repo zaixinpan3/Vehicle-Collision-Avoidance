@@ -402,10 +402,12 @@ function metrics=localForecastMetrics(state,target,cfg)
         end
         if ~isempty(ratios) && all(isfinite(ratios)),metrics.oneSecondTargetAreaRatio=max(ratios);end
     end
-    if isfield(state,'deficitCertificate') && isfield(state.deficitCertificate,'stageMeters')
-        loss=state.deficitCertificate.stageMeters;
-        if ~isempty(loss)
-            metrics.representedGapLowerMeters=cfg.outputFeedback.clearanceMeters-max(loss(:));
+    if isfield(state,'deficitCertificate') && isfield(state.deficitCertificate,'density')
+        % Stage means charge the PCBF budget. Only the pointwise caps
+        % bound the shortfall throughout every represented hold.
+        density=state.deficitCertificate.density;
+        if ~isempty(density)
+            metrics.representedGapLowerMeters=cfg.outputFeedback.clearanceMeters-max(density(:,4,:),[],'all');
         end
     end
 end

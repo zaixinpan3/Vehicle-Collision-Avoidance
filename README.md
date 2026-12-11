@@ -28,13 +28,24 @@ The target observer propagates four planar gamma moments in a Jordan chain at
 one repeated pole (6 per second) and a joint deterministic shape matrix. The
 quadratic phase of constant-curvature, constant-tangential-acceleration motion
 gives a division-free complex identity for two dimensionless motion parameters.
-Its real cubic supplies nominal candidates. Projecting the joint ellipsoid
+Its real cubic supplies nominal candidates. For a fixed parameter pair the
+adjusted rows give a polynomial inverse even when either row loses its
+velocity coefficient. The radar chord contributes only the Jordan mass
+missing from each propagated channel. Signed row bounds use the smaller
+of the joint shape support and the sum of channel radii weighted by
+absolute coefficients. Projecting the joint ellipsoid
 onto the same identity gives a quadratic inequality in the normalized turn
 rate at each normalized acceleration. The decoder encloses complete parameter
 intervals, including unresolved branches. The PCBF uses physical speed,
 tangential acceleration, curvature and course to predict footprint motion.
 A declared constant-speed domain also supports the two-moment ratio.
-Stopped headings remain in the physical prior.
+The footprint recheck projects position and each rotating corner together
+on tiles of the velocity disk. It keeps the independent heading bound near
+zero speed. Stopped headings remain in the physical prior.
+
+After changing observer sources, run `addpath('scripts'); buildNrmmObserverKernel`
+to refresh the optional MEX kernels. The four-moment decoder uses the V2
+interface with channel radii. Without that binary it uses MATLAB.
 
 The static decoder uses the current moments and radar fix. The target filter
 has no measurement window, periodic reset or online trajectory inversion.
@@ -157,6 +168,31 @@ Collision checks use the rectangle distance dual at the control boundaries.
 A candidate must pass nonlinear replay for every retained member, including
 terminal membership and its continuation. CasADi/IPOPT minimizes the
 sum of stage deficits under the inherited cap. A shifted plan must pass the same checks on the updated information.
+
+The neutral terminal check can also accept small lateral motion at cruise.
+For each physical member it tests the eight slope and speed vertices with a
+4 m yaw weight, cone slope at most 0.03, longitudinal speed cap at most
+24 m/s and decay rate at most 2 per second. The low-speed neutral branch
+relaxes both transverse states at the inverse lag, so the continuous blend
+shares the decay inequality. A reset to rest leaves pose unchanged. The
+fixed normal must separate the entire continuation, using either a
+nonclosing straight target or a bound on remaining material-point travel.
+Other terminal checks remain available. Handoff, sampled propagation and
+the first-variation tubes still carry modeling assumptions. The continuous
+proof does not establish recursive feasibility of the numerical controller.
+
+For each accepted encounter plan, `rootDeficitBoundMeters` evaluates the
+common density at the start of the first hold. With this bound q, remaining
+area B in meter-seconds and design margin d in meters, the diagnostic
+`conditionalClearanceRateLimitMetersPerSecond` is
+`max(0,(d^2-q^2/2)/B)` for positive B and infinity for zero B.
+A uniform clearance rate strictly below this limit excludes contact under
+the coverage, recovery and budget assumptions in [ALGORITHM.md](ALGORITHM.md).
+The controller recomputes the threshold after conditioning. It never infers
+a rate from sampled gaps or uses the diagnostic to accept a plan.
+The scenario trace reports `representedGapLowerMeters` using the largest
+pointwise cap over all member holds. A nonpositive forecast bound leaves
+contact undecided. Plant replay reports measured gaps separately.
 
 ## Tests and comparisons
 

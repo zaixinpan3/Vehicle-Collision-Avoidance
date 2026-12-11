@@ -1,6 +1,6 @@
-function [point,fit,certificate]=nrmmFourMomentDecode(z,gram,fix,radius,jet,bandwidth,limits,rest,parameters)
+function [point,fit,certificate]=nrmmFourMomentDecode(z,gram,fix,radius,jet,bandwidth,limits,rest,parameters,channelRadius)
 %#codegen
-    state=struct('z',z,'P',gram,'fix',fix,'fixRadius',radius);
+    state=struct('z',z,'P',gram,'fix',fix,'fixRadius',radius,'channelRadius',channelRadius);
     domain=struct('speedMaximum',parameters(1),'scalarAccelerationMaximum',parameters(2), ...
         'sideslipMaximum',parameters(3),'rearAxleDistance',parameters(4), ...
         'yawRateMaximum',parameters(5),'accelerationNormBound',parameters(6));

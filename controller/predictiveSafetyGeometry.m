@@ -882,23 +882,50 @@ classdef predictiveSafetyGeometry
                 betaHi(away)=min(betaHi(away),asin(max(-1,min(1,max(ratios,[],2)))));
                 % Keep a conservative angular range on inconsistent tiles.
                 empty=betaLo>betaHi;betaLo(empty)=limits(1,2);betaHi(empty)=limits(2,2);
-                yawLo=angle(w)-courseRadius-betaHi+min(turns,[],1);
-                yawHi=angle(w)+courseRadius-betaLo+max(turns,[],1);
+                phaseLo=min(turns,[],1)-betaHi;phaseHi=max(turns,[],1)-betaLo;
+                yawLo=angle(w)-courseRadius+phaseLo;
+                yawHi=angle(w)+courseRadius+phaseHi;
+                % Project rho+(D+C)*W in one row. Freeze only the modulus
+                % and the turn-minus-sideslip phase of C on this tile.
+                radial=[abs(w)-spread,abs(w)+spread];
+                if isfield(motion,'speed')
+                    radial(:,1)=max(radial(:,1),motion.speed(1)/model.bandwidth);
+                    radial(:,2)=min(radial(:,2),motion.speed(2)/model.bandwidth);
+                end
+                % A square wholly outside the measured speed annulus
+                % cannot contribute a corner. Keep roundoff tangencies.
+                excluded=radial(:,1)>radial(:,2)+256*eps*(1+abs(w)+spread);
+                use=away & radial(:,1)<=radial(:,2);
+                r=mean(radial,2);r(~use)=1;
+                rotation=exp(1i*(phaseLo+phaseHi)/2)./r;
+                rotationError=diff(radial,1,2)./(2*r)+2*sin(min(pi,(phaseHi-phaseLo)/2)/2);
+                rotationError(~use,:)=Inf; % Keep the independent angular bound near zero.
                 for axis=1:2
                     dir=axes(axis,:);coefficient=conj(dir).*slope;
                     position=real(conj(dir).*center)+real(u.*coefficient);
                     radius=residual+chordError+half*(abs(real(coefficient))+abs(imag(coefficient)));
-                    vertexLo=inf(size(position));vertexHi=-vertexLo;
+                    tileLo=inf(size(position));tileHi=-tileLo;
                     for corner=corners
                         phase=angle(corner)-angle(dir);
                         [lo,hi]=localCosRange(yawLo+phase,yawHi+phase);
-                        vertexLo=min(vertexLo,abs(corner)*lo);
-                        vertexHi=max(vertexHi,abs(corner)*hi);
+                        lo=position-radius+abs(corner)*lo;
+                        hi=position+radius+abs(corner)*hi;
+                        if corner~=0
+                            C=corner*conj(dir).*rotation;
+                            row=coefficient+sigma*C;
+                            p=position+real(C.*w);
+                            bound=residual+chordError+abs(corner)*rotationError ...
+                                +half*(abs(real(row))+abs(imag(row)));
+                            lo=max(lo,p-bound);hi=min(hi,p+bound);
+                        end
+                        tileLo=min(tileLo,lo);tileHi=max(tileHi,hi);
                     end
-                    lower(axis,:)=min(lower(axis,:),min(position-radius+vertexLo,[],1));
-                    upper(axis,:)=max(upper(axis,:),max(position+radius+vertexHi,[],1));
+                    tileLo(excluded,:)=Inf;tileHi(excluded,:)=-Inf;
+                    lower(axis,:)=min(lower(axis,:),min(tileLo,[],1));
+                    upper(axis,:)=max(upper(axis,:),max(tileHi,[],1));
                 end
             end
+            if ~all(isfinite(lower) & isfinite(upper),'all'),return;end
             pad=512*eps*(1+abs(base)+abs(model.origin)+abs(lower)+abs(upper));
             lo=max(boxes(10:11,:)-boxes(8:9,:),lower-pad);
             hi=min(boxes(10:11,:)+boxes(8:9,:),upper+pad);
@@ -1347,6 +1374,20 @@ classdef predictiveSafetyGeometry
             end
             % A clipped positive constant remains an independent upper bound.
             area=min(cap*width,max(0,area)+256*eps*width*max(abs(rows),[],'all'));
+        end
+
+        function [root,rateLimit]=deficitRateLimit(density,remaining,margin)
+            % Evaluate each clipped density at the start of the first hold.
+            % The peak bound excludes contact if a uniform clearance rate L
+            % exists through recovery and L*remaining + root^2/2 < margin^2.
+            row=density(1,:,:);
+            correction=min(cat(2,zeros(1,1,size(row,3)),row(:,5:2:end,:)),[],2);
+            root=max(min(row(:,4,:),max(0,row(:,1,:)+correction)),[],3);
+            if remaining==0
+                rateLimit=Inf;
+            else
+                rateLimit=max(0,(margin^2-root^2/2)/remaining);
+            end
         end
 
         function result=commonDensity(density)

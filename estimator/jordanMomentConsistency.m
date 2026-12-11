@@ -83,30 +83,37 @@ classdef jordanMomentConsistency
             end
         end
 
-        function [L,c,dL,dc]=affineRows(b,o,db,do)
+        function [L,c,dL,dc]=affineRows(b,o,db,do,z,P)
             % Rows for [rho; w/lambda] and the physical hyperplane. The
-            % last outputs bound coefficient variation over a whole box.
-            unit=eye(4);X=unit(2:4,:)-unit(1,:);
-            inc=diff(unit);a=2*b-1;h=3*b-1;den=a*a+h*h;
-            Y2=inc(1,:)+1i*(o*X(1,:)-2*b*o*X(2,:));
-            Y3=inc(2,:)+1i*(o*X(2,:)-3*b*o*X(3,:));
-            H=(a*Y2+h*Y3)/den;
-            D1=(b-1)*H+1i*b*o*X(1,:);
+            % last outputs bound variation over a box, coefficient by
+            % coefficient or on the entire supplied moment ellipsoid.
+            unit=eye(4);inc=diff(unit);
+            % 2(3b-1)-3(2b-1)=1. The two adjusted rows give W1
+            % even when either individual coefficient vanishes.
+            turn=2*inc(2,:)-inc(1,:);
+            H=2*inc(2,:)-3*inc(1,:)+1i*o*(turn-6*b*inc(3,:));
+            D1=(b-1)*H+1i*b*o*inc(1,:);
             L=[unit(1,:)-D1;H-1i*o*D1];
             n=(1-3*b)*inc(1,:)-(1-2*b)*inc(2,:);
             k=(1-3*b)*inc(2,:)-3*b*(1-2*b)*inc(3,:);
             c=n-1i*o*k;
             if nargout<=2,return;end
+            % Take supports after differencing. In particular a common
+            % position error cancels in every one of these rows.
+            rows=[turn-6*b*inc(3,:);inc(3,:);H;inc(1,:);D1; ...
+                -3*inc(2,:)+(12*b-3)*inc(3,:);-3*inc(1,:)+2*inc(2,:);k];
+            if nargin<6
+                bounds=abs(rows);
+            else
+                guard=128*eps*sum((abs(rows)*abs(P)).*abs(rows),2);
+                bounds=abs(rows*(z-z(1)))+sqrt(max(0,real(sum((rows*P).*conj(rows),2)))+guard);
+            end
             dz=abs(o)*db+(abs(b)+db)*do;
-            e2=do*abs(X(1,:))+2*dz*abs(X(2,:));
-            e3=do*abs(X(2,:))+3*dz*abs(X(3,:));
-            denMin=1/13+13*max(0,abs(b-5/13)-db)^2;
-            eH=((abs(a)+2*db)*e2+2*db*abs(Y2)+(abs(h)+3*db)*e3 ...
-                +3*db*abs(Y3)+abs(H)*db*(abs(26*b-10)+13*db))/denMin;
-            eD=(abs(b-1)+db)*eH+db*abs(H)+dz*abs(X(1,:));
-            dL=[eD;eH+(abs(o)+do)*eD+do*abs(D1)];
-            dk=db*abs(-3*inc(2,:)+(12*b-3)*inc(3,:))+6*db^2*abs(inc(3,:));
-            dc=db*abs(-3*inc(1,:)+2*inc(2,:))+(abs(o)+do)*dk+do*abs(k);
+            eH=do*bounds(1,:)+6*db*(abs(o)+do)*bounds(2,:);
+            eD=(abs(b-1)+db)*eH+db*bounds(3,:)+dz*bounds(4,:);
+            dL=[eD;eH+(abs(o)+do)*eD+do*bounds(5,:)];
+            dk=db*bounds(6,:)+6*db^2*bounds(2,:);
+            dc=db*bounds(7,:)+(abs(o)+do)*dk+do*bounds(8,:);
         end
 
         function [center,shape,gain,feasible]=sectionImage(z,P,L,c,slab,sPad)
@@ -129,13 +136,10 @@ classdef jordanMomentConsistency
             % parameter in the box. A zero-width box gives the section
             % projection up to numerical padding; an unresolved normal
             % uses the unconditional support. Polynomial tests prune cells.
-            [L,c,dL,dc]=jordanMomentConsistency.affineRows(pair(1),pair(2),halfWidth(1),halfWidth(2));
-            D=eye(4)-[ones(4,1),zeros(4,3)];
-            scale=real(abs(D)*abs(P)*abs(D).');
-            offsets=abs(z-z(1))+sqrt(max(0,real(diag(D*P*D.')))+64*eps*diag(scale));
+            [L,c,dL,dc]=jordanMomentConsistency.affineRows(pair(1),pair(2),halfWidth(1),halfWidth(2),z,P);
             padding=128*eps*(1+norm(z)+sqrt(norm(P,1)));
-            rowError=dL*offsets+padding*(1+sum(abs(L)+dL,2));
-            slab=dc*offsets+padding*(1+sum(abs(c)+dc));
+            rowError=dL+padding*(1+sum(abs(L),2)+dL);
+            slab=dc+padding*(1+sum(abs(c))+dc);
             center=L*z;
             u=real(diag(L*P*L'));
             uHi=max(0,u)+128*eps*real(diag(abs(L)*abs(P)*abs(L).'));
@@ -226,9 +230,6 @@ classdef jordanMomentConsistency
             [~,~,boxes,count]=jordanMomentConsistency.project(data,bp,op);
             z=complex(s.z(1,1:4),s.z(2,1:4)).';P=s.P(1:4,1:4);
             origin=z(1);z=z-origin;
-            delta=eye(4)-[ones(4,1),zeros(4,3)];
-            offsets=abs(z)+sqrt(max(0,real(diag(delta*P*delta'))) ...
-                +128*eps*diag(abs(delta)*abs(P)*abs(delta).'));
             cellTemplate=struct('pair',zeros(2,1),'width',zeros(2,1),'center',complex(zeros(2,1)), ...
                 'shape',complex(zeros(2)),'extra',zeros(2,1),'physical',complex(zeros(2,1)), ...
                 'gram',complex(zeros(2)),'resolved',false);
@@ -251,16 +252,16 @@ classdef jordanMomentConsistency
                     continue
                 end
                 pair=[mean(box(1:2));mean(box(3:4))];width=[box(2)-box(1);box(4)-box(3)]/2;
-                [L,c,dL,dc]=jordanMomentConsistency.affineRows(pair(1),pair(2),width(1),width(2));
+                [L,c,dL,dc]=jordanMomentConsistency.affineRows(pair(1),pair(2),width(1),width(2),z,P);
                 pad=256*eps*(1+norm(z)+sqrt(norm(P,1)));
-                slab=dc*offsets+pad*(1+sum(abs(c)+dc));
+                slab=dc+pad*(1+sum(abs(c))+dc);
                 sPad=128*eps*(abs(c)*abs(P)*abs(c).');
                 [center,shape,gain,ok]=jordanMomentConsistency.sectionImage(z,P,L,c,slab,sPad);
                 if ~all(isfinite([L(:);c(:);dL(:);dc(:);slab;sPad]))
                     unresolved=true;continue
                 end
                 if ~ok,continue;end
-                extra=dL*offsets+abs(gain)*slab+pad*(1+sum(abs(L)+dL,2));
+                extra=dL+abs(gain)*slab+pad*(1+sum(abs(L),2)+dL);
                 [a,da]=jordanMomentConsistency.historyColumn(pair(1),pair(2),width);
                 if ~all(isfinite([a;da;extra;shape(:);center]))
                     unresolved=true;continue

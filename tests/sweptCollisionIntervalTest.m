@@ -39,6 +39,17 @@ classdef sweptCollisionIntervalTest < matlab.unittest.TestCase
             testCase.verifyEqual(cost(first,[0,1]),2/3,AbsTol=1e-12);
         end
 
+        function peakBoundUsesCurrentWitnessesAndTheCommonRemainingArea(testCase)
+            density=permute([1,0,0,1,-1,2,1,-2;.9,0,0,.5,0,0,0,0],[3,2,1]);
+            [root,limit]=predictiveSafetyGeometry.deficitRateLimit(density,5/8,1);
+            testCase.verifyEqual(root,.5);
+            testCase.verifyEqual(limit,1.4,AbsTol=1e-14);
+            [~,limit]=predictiveSafetyGeometry.deficitRateLimit(density(:,1:4,:),1,.5);
+            testCase.verifyEqual(limit,0);
+            [root,limit]=predictiveSafetyGeometry.deficitRateLimit(zeros(1,4),0,1);
+            testCase.verifyEqual([root,limit],[0,Inf]);
+        end
+
         function batchedSweepsPreserveDistanceAndBothPoseDerivatives(testCase)
             shape=[2.4;.9;.2;-.1];
             x=[0,1,3,4;0,.3,.5,.6;.1,-.3,.2,.4];

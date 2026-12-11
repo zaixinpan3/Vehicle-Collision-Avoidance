@@ -21,8 +21,13 @@ Load external CasADi with `setupJointNlpSolver` before execution. See the
 
 From the repository root, run the rolling handoff scan with
 `matlab -batch "addpath('scripts'); disp(runTerminalDissipationStudy())"`.
-Each row records the rate test, geometric handoff diagnosis and computation
-time for one speed bound, lateral energy radius and axle stiffness scale.
+Each row compares the kinetic-energy test with the online weighted
+rolling cone for one speed bound, lateral speed and axle stiffness scale.
+The linear speed ceiling and margin columns refer to the kinetic-energy
+test. `weightedParallelHandoff` checks a parked target in the next lane
+at the same longitudinal position, with zero initial yaw rate and the
+scanned ego speed limit. Rows outside the configured speed domain are
+diagnostic.
 
 With Python and SymPy installed, `python scripts/runParkedEgoBudgetStudy.py`
 exercises the exact hold integrator on a bounded two-label passing scenario.

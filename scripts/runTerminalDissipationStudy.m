@@ -7,7 +7,9 @@ function results = runTerminalDissipationStudy(speeds, lateralBounds, stiffnessS
 % offset 3.6 m and the same longitudinal coordinate and heading. The ego
 % speed is 0.95 V+, lateral energy radius Y, and previous command neutral.
 % The reported radius is the available isotropic target position margin.
-% Rows outside the configured speed domain are matrix diagnostics only.
+% The energy-metric columns are a comparison. weightedParallelHandoff
+% queries the controller at v_y=Y, r=0, where both norms agree. It uses
+% the scanned speed limit. Rows outside the configured domain are diagnostic.
     arguments
         speeds (1,:) double {mustBeReal,mustBeFinite,mustBePositive} = [4 8 12 15 18 20 22]
         lateralBounds (1,:) double {mustBeReal,mustBeFinite,mustBePositive} = [.1 .5 1 2]
@@ -111,9 +113,18 @@ function row = evaluate(cfg,v,y)
             end
         end
     end
+    % Evaluate the same parallel encounter with the online rolling test.
+    probe = cfg;
+    probe.model.speedMaximum = v;
+    ego = [0;0;0;.95*v;y;0];
+    shape = [car.length/2;car.width/2;car.rectangleOffset];
+    box = [0;3.6;0;0;0;0;cfg.target.rearAxleDistance; ...
+        cfg.target.defaultLength/2;cfg.target.defaultWidth/2;0;0];
+    tail = struct('straight',true,'stopped',true,'travel',0);
+    weighted = terminalSafeSet.rollingSeparation(ego,shape,zeros(3,1),0,ones(4,1),box,tail,1,probe);
     row = struct('speedBound',v,'lateralBound',y,'linearSpeedCeiling',ceiling, ...
         'lambdaAtZero',atRest,'lambdaAtSpeed',atSpeed,'lambda',rate,'ell',ell, ...
         'rateFeasible',feasible,'coneRateFeasible',cone,'rateDiagnosis',reason, ...
-        'withinSpeedDomain',v<=cfg.model.speedMaximum, ...
+        'withinSpeedDomain',v<=cfg.model.speedMaximum,'weightedParallelHandoff',weighted, ...
         'parallelHandoffDiagnosis',entry,'targetPositionMarginMeters',radius);
 end

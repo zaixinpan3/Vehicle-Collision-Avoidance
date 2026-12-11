@@ -1735,7 +1735,7 @@ function [result,info] = localCondensedSolve(request,cfg,hypotheses,conditioning
         'pcbfDeficit',bestLoss,'stageDeficits',bestSlacks, ...
         'retainedTrajectories',{retainedTrajectories});
     state.deficitCertificate=[];
-    labelTotal=max(spent);
+    labelTotal=max(spent);rootDeficit=NaN;rateLimit=NaN;
     if ~isempty(item.target)
         stageMeters=cellfun(@(trace)trace.stageMeters,traces,'UniformOutput',false);
         stageMeters=[stageMeters{:}];
@@ -1744,6 +1744,10 @@ function [result,info] = localCondensedSolve(request,cfg,hypotheses,conditioning
         state.deficitCertificate=struct('density',cat(3,densities{:}),'startTime',budgetStart, ...
             'densityEpoch',request.block.time,'holdSeconds',h,'labelIds',labelIds, ...
             'spentMeterSeconds',spent,'stageMeters',stageMeters);
+        % A conditional threshold for this accepted suffix. No common rate
+        % or physical coverage is inferred from sampled clearance values.
+        [rootDeficit,rateLimit]=predictiveSafetyGeometry.deficitRateLimit( ...
+            state.deficitCertificate.density,h*bestLoss,cfg.outputFeedback.clearanceMeters);
     end
     state.successorOutsideRange=false(size(verifiedMembers));
     for s=1:numel(verifiedMembers)
@@ -1768,6 +1772,7 @@ function [result,info] = localCondensedSolve(request,cfg,hypotheses,conditioning
         'spentDeficitMeterSeconds',max(spent),'labelTotalDeficitMeterSeconds',labelTotal, ...
         'inheritedLabelTotalMeterSeconds',inheritedLabelTotal, ...
         'inheritedSlackHolds',sum(cellfun(@(t)t.inheritedSlackHolds,traces)), ...
+        'rootDeficitBoundMeters',rootDeficit,'conditionalClearanceRateLimitMetersPerSecond',rateLimit, ...
         'remainingDeficitMeterSeconds',h*bestLoss,'totalDeficitMeterSeconds',max(spent)+h*bestLoss, ...
         'informationUpdateSeconds',inferenceSeconds,'nonlinearValidationSeconds',validationSeconds, ...
         'inheritedReusedHolds',sum(inheritedReusedHolds), ...
@@ -4536,6 +4541,14 @@ function [value,normal,gradient]=localTerminalInvariant(x,j,node,item,shape,cfg,
             [~,g]=terminalSafeSet.orbitClearance(x(1:3),swept,tail.orbit);
             value=margin+pad-gap;normal=g(1:2)/max(realmin,norm(g(1:2)));
             return
+        end
+    end
+    if value>cfg.outputFeedback.nlpTolerance && (any(speed(2:3)>0) || yaw>0) ...
+            && (tail.straight || isfinite(tail.travel(j)))
+        [safe,n]=terminalSafeSet.rollingSeparation(x,shape,bodyError,yaw,item.parameters,box,tail,j,cfg);
+        if safe
+            % This additional membership test has a constant feasible row.
+            value=-cfg.outputFeedback.nlpTolerance;normal=n;gradient=zeros(1,6);return
         end
     end
     if x(4)<0 || any(speed(2:3)>0),return;end
