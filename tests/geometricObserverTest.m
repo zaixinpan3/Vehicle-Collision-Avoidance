@@ -23,6 +23,34 @@ classdef geometricObserverTest < matlab.unittest.TestCase
                 test.verifyEqual(c,bounds,AbsTol=1e-10);
             end
         end
+        function compiledForecastPreservesTheMomentEnvelope(test)
+            root=fileparts(fileparts(mfilename('fullpath')));
+            test.applyFixture(matlab.unittest.fixtures.PathFixture(fullfile(root,'solver','nrmm')));
+            test.assumeEqual(exist('nrmmForecastModelMex','file'),3);
+            test.assumeEqual(exist('nrmmForecastRadiusMex','file'),3);
+            [s,d,wide]=localArc(4,-2,.08,.6);
+            time=[0,.05,.5,1,2,4];
+            arc=4*min(time,2)-min(time,2).^2;
+            truth=6-3i+exp(.6i)*expm1(1i*.08*arc)/(1i*.08);
+            nominal=truth+.2i;
+            for covariance=[0,.001]
+                s.P=covariance*eye(4);
+                for limits={repmat([4,-2,.08],2,1),wide}
+                    expected=jordanMomentConsistency.predictionModel(s,d.bandwidth,limits{1},1,true);
+                    actual=nrmmForecastModelMex(s.z,complex(s.P),s.fix,s.fixRadius,d.bandwidth,limits{1},1,true);
+                    test.verifyEqual(actual.acceleration,max(abs(limits{1}(:,2))));
+                    test.verifyEqual([actual.unresolved,actual.rest],[expected.unresolved,expected.rest]);
+                    test.verifyEqual([actual.tailSpeed,actual.tailAcceleration], ...
+                        [expected.tailSpeed,expected.tailAcceleration],AbsTol=1e-12);
+                    test.verifyEqual(numel(actual.cells),numel(expected.cells));
+                    radii=nrmmForecastRadiusMex(actual,time,nominal);
+                    test.verifyEqual(radii,jordanMomentConsistency.forecastRadius(expected,time,nominal), ...
+                        AbsTol=1e-10,RelTol=1e-10);
+                    test.verifyGreaterThanOrEqual(radii,abs(truth-nominal)-1e-12);
+                end
+            end
+        end
+
         function complexYawSupportPreservesPhaseAndOrdersBothShapes(test)
             [s,d]=localArc(11,1,.03,.6);
             s.P=eye(4);R=invariantEgoObserver.rotate(.4,eye(2));origin=[-3;4];

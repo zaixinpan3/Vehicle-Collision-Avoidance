@@ -164,7 +164,7 @@ classdef jordanMomentConsistency
             variation=width(1)*j2/2+width(2)*(j2-b*j3+b^2*j4/4)/2;
             if o==0 || b==0
                 if o==0
-                    a=-j+b*j2/2;
+                    a=complex(-j+b*j2/2);
                 else
                     a=expm1(-j*log1p(1i*o))/(1i*o);
                 end
@@ -172,17 +172,7 @@ classdef jordanMomentConsistency
                 return
             end
             if isempty(nodes)
-                nodes=linspace(0,40,321);step=nodes(2);
-                mass=zeros(4,numel(nodes)-1);weights=zeros(4,numel(nodes));
-                for row=1:4
-                    mass(row,:)=diff(gammainc(nodes,row,'lower'));
-                    moment=row*diff(gammainc(nodes,row+1,'lower'));
-                    right=(moment-nodes(1:end-1).*mass(row,:))/step;
-                    weights(row,1:end-1)=mass(row,:)-right;
-                    weights(row,2:end)=weights(row,2:end)+right;
-                end
-                tail1=j.*gammainc(nodes(end),j+1,'upper');
-                tail2=j.*(j+1).*gammainc(nodes(end),j+2,'upper');
+                [nodes,weights,mass,tail1,tail2]=coder.const(@jordanMomentConsistency.historyWeights);
             end
             s=nodes-b*nodes.^2/2;
             chord=expm1(-1i*o*s)/(-1i*o);
@@ -192,6 +182,21 @@ classdef jordanMomentConsistency
                 +tail1+abs(b)*tail2/2;
             errorBound=errorBound+variation;
             errorBound=errorBound+512*eps*(1+abs(weights)*abs(s.')+abs(b)*j4);
+        end
+
+        function [nodes,weights,mass,tail1,tail2]=historyWeights()
+            j=(1:4).';
+            nodes=linspace(0,40,321);step=nodes(2);
+            mass=zeros(4,numel(nodes)-1);weights=zeros(4,numel(nodes));
+            for row=1:4
+                mass(row,:)=diff(real(gammainc(nodes,row,'lower')));
+                moment=row*diff(real(gammainc(nodes,row+1,'lower')));
+                right=(moment-nodes(1:end-1).*mass(row,:))/step;
+                weights(row,1:end-1)=mass(row,:)-right;
+                weights(row,2:end)=weights(row,2:end)+right;
+            end
+            tail1=j.*real(gammainc(nodes(end),j+1,'upper'));
+            tail2=j.*(j+1).*real(gammainc(nodes(end),j+2,'upper'));
         end
 
         function [center,shape,resolved,compatible]=physicalSection(z,P,H,columnError,wMax)
@@ -224,24 +229,24 @@ classdef jordanMomentConsistency
             delta=eye(4)-[ones(4,1),zeros(4,3)];
             offsets=abs(z)+sqrt(max(0,real(diag(delta*P*delta'))) ...
                 +128*eps*diag(abs(delta)*abs(P)*abs(delta).'));
-            model=struct('origin',origin,'fix',complex(s.fix(1),s.fix(2)), ...
-                'fixRadius',s.fixRadius,'bandwidth',l,'speed',limits(2,1), ...
-                'acceleration',max(abs(limits(:,2))),'rest',rest,'unresolved',count==0, ...
-                'tailSpeed',0,'tailAcceleration',0, ...
-                'cells',struct('pair',{},'width',{},'center',{},'shape',{}, ...
-                'extra',{},'physical',{},'gram',{},'resolved',{}));
+            cellTemplate=struct('pair',zeros(2,1),'width',zeros(2,1),'center',complex(zeros(2,1)), ...
+                'shape',complex(zeros(2)),'extra',zeros(2,1),'physical',complex(zeros(2,1)), ...
+                'gram',complex(zeros(2)),'resolved',false);
+            tailSpeed=0;tailAcceleration=0;unresolved=count==0;
+            acceleration=max(abs(limits(:,2)));
             wMax=limits(2,1)/l;
+            kept=repmat(cellTemplate,1,count);used=0;
             for index=1:count
                 box=boxes(:,index);
                 if any(~isfinite(box))
                     minB=max([0,box(1),-box(2)]);
                     if minB>0
-                        speed=min(limits(2,1),model.acceleration/(l*minB));
-                        acceleration=max(0,limits(2,2))*(box(2)>0);
-                        model.tailSpeed=max(model.tailSpeed,speed);
-                        model.tailAcceleration=max(model.tailAcceleration,acceleration);
+                        speed=min(limits(2,1),acceleration/(l*minB));
+                        upperAcceleration=max(0,limits(2,2))*(box(2)>0);
+                        tailSpeed=max(tailSpeed,speed);
+                        tailAcceleration=max(tailAcceleration,upperAcceleration);
                     else
-                        model.unresolved=true;
+                        unresolved=true;
                     end
                     continue
                 end
@@ -252,22 +257,26 @@ classdef jordanMomentConsistency
                 sPad=128*eps*(abs(c)*abs(P)*abs(c).');
                 [center,shape,gain,ok]=jordanMomentConsistency.sectionImage(z,P,L,c,slab,sPad);
                 if ~all(isfinite([L(:);c(:);dL(:);dc(:);slab;sPad]))
-                    model.unresolved=true;continue
+                    unresolved=true;continue
                 end
                 if ~ok,continue;end
                 extra=dL*offsets+abs(gain)*slab+pad*(1+sum(abs(L)+dL,2));
                 [a,da]=jordanMomentConsistency.historyColumn(pair(1),pair(2),width);
                 if ~all(isfinite([a;da;extra;shape(:);center]))
-                    model.unresolved=true;continue
+                    unresolved=true;continue
                 end
                 [physical,gram,resolved,ok]=jordanMomentConsistency.physicalSection( ...
                     z,P,[ones(4,1),a],da,wMax);
                 if ~ok,continue;end
                 cell=struct('pair',pair,'width',width,'center',center,'shape',shape, ...
                     'extra',extra,'physical',physical,'gram',gram,'resolved',resolved);
-                model.cells(end+1)=cell;
+                used=used+1;kept(used)=cell;
             end
-            if isempty(model.cells) && ~rest && model.tailSpeed==0,model.unresolved=true;end
+            if used==0 && ~rest && tailSpeed==0,unresolved=true;end
+            model=struct('origin',origin,'fix',complex(s.fix(1),s.fix(2)), ...
+                'fixRadius',s.fixRadius,'bandwidth',l,'speed',limits(2,1), ...
+                'acceleration',acceleration,'rest',rest,'unresolved',unresolved, ...
+                'tailSpeed',tailSpeed,'tailAcceleration',tailAcceleration,'cells',kept(1:used));
         end
 
         function radius=forecastRadius(model,time,nominal)
@@ -286,7 +295,7 @@ classdef jordanMomentConsistency
             for index=1:numel(model.cells)
                 cell=model.cells(index);b=cell.pair(1);o=cell.pair(2);
                 duration=tau;if b<0,duration=min(duration,-1/b);end
-                S=duration.*(1+b*duration/2);D=S;
+                S=duration.*(1+b*duration/2);D=complex(S);
                 if o~=0,D=expm1(1i*o*S)/(1i*o);end
                 variation=(tau.^2*cell.width(1)+S.^2*cell.width(2))/2;
                 row=[ones(numel(D),1),D.'];

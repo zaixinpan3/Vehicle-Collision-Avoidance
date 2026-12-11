@@ -784,8 +784,12 @@ classdef predictiveSafetyGeometry
             padding=64*eps(max([1;abs(root(1:2));root(8:9);abs(root(10:11))])+arcHigh).*(1+far);
             direct=isfield(initialMotion,'moments');
             if direct
-                centerRadius=jordanMomentConsistency.forecastRadius(initialMotion.moments,time, ...
-                    complex(nominal(1,:),nominal(2,:)));
+                position=complex(nominal(1,:),nominal(2,:));
+                if isfield(initialMotion,'nativeMoments') && initialMotion.nativeMoments && exist('nrmmForecastRadiusMex','file')==3
+                    centerRadius=nrmmForecastRadiusMex(initialMotion.moments,time,position);
+                else
+                    centerRadius=jordanMomentConsistency.forecastRadius(initialMotion.moments,time,position);
+                end
                 physical=root(10:11)+initialMotion.physicalHalfSize.*[-1,1,1,-1;-1,-1,1,1];
                 physicalAngles=atan2(physical(2,:),physical(1,:)).';physicalRadii=vecnorm(physical).';
             end

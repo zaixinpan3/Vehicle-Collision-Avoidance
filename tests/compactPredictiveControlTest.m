@@ -721,6 +721,24 @@ classdef compactPredictiveControlTest < matlab.unittest.TestCase
             testCase.verifyLessThanOrEqual(max(abs(final(6,:))),.01);
         end
 
+        function crossingRetainsCertifiedControlsAfterBrakingToRest(testCase)
+            folder=testCase.applyFixture(matlab.unittest.fixtures.TemporaryFolderFixture());
+            cfg=collisionAvoidanceControllerConfig();
+            cfg.target.observerDomain=collisionThreatContract(strings(1,0),[8,15,20], ...
+                WindowSeconds=20,ControllerConfiguration=cfg);
+            run=runJointOutputFeedbackScenario(Scenarios="crossing",Speeds=15,Frames=180, ...
+                RandomSeed=20261107,ControllerConfiguration=cfg,OutputDirectory=string(folder.Folder));
+            testCase.assertEqual(run.results.outcome,"completed");
+            data=jsondecode(fileread(run.results.source));
+            decisions=[data.trace.metadata];
+            active=[decisions.collisionTargetActive];
+            states=[data.trace(active).stateAfterHold];
+            testCase.verifyLessThan(min(states(4,:)),.1);
+            testCase.verifyTrue(all([decisions(active).terminalSetEnforced]));
+            testCase.verifyEqual([decisions(active).pcbfValue],zeros(1,nnz(active)));
+            testCase.verifyGreaterThan(data.minimumReplayClearanceMeters,0);
+        end
+
         function firstStoppedLeadEncounterReachesZeroDeficitWithIpopt(testCase)
             folder=testCase.applyFixture(matlab.unittest.fixtures.TemporaryFolderFixture());
             campaign=runJointOutputFeedbackScenario(Frames=8,Speeds=15,Scenarios="stoppedLead", ...

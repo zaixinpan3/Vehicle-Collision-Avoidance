@@ -948,8 +948,15 @@ function [members,consistent]=localCompactPlanningMembers(members,cfg,count,prio
             if isfield(track,'kkl') && ~track.kkl.fresh && size(track.kkl.z,2)>=4 && initialMotion.speed(2)>0
                 design=onlineNrmmTrackingRuntime("prepareTarget",cfg);
                 limits=[initialMotion.speed,bounds(:,1),sin(bounds(:,2))/physical(7)];
-                initialMotion.moments=jordanMomentConsistency.predictionModel(track.kkl,design.bandwidth, ...
-                    limits,design.domain.yawRateMaximum,track.restCompatible);
+                if exist('nrmmForecastModelMex','file')==3
+                    joint=track.kkl;
+                    initialMotion.moments=nrmmForecastModelMex(joint.z(:,1:4),complex(joint.P(1:4,1:4)), ...
+                        joint.fix,joint.fixRadius,design.bandwidth,limits,design.domain.yawRateMaximum,track.restCompatible);
+                    initialMotion.nativeMoments=true;
+                else
+                    initialMotion.moments=jordanMomentConsistency.predictionModel(track.kkl,design.bandwidth, ...
+                        limits,design.domain.yawRateMaximum,track.restCompatible);
+                end
                 initialMotion.physicalHalfSize=physicalHalfSize;
             end
             [tail,cover,clock]=localTerminalForecast(coverRoot,bounds,initialMotion,count,cfg);
@@ -1910,6 +1917,22 @@ function [result,info] = localCondensedSolve(request,cfg,hypotheses,conditioning
                 verifiedMembers=joint;retained=true;usedPriorJoint=true;inheritedReusedHolds=reused;
                 if ~preparing,deadline=min(deadline,h);end
                 initializationSource="shiftedJointPrediction";
+            elseif isempty(best) && ~ok && loss==0 && toc(timer)<deadline && ...
+                    all(cellfun(@(t)isstruct(t) && isfield(t,'terminal'),checked)) && ...
+                    any(cellfun(@(t)~t.terminal.member,checked))
+                % The shifted driving prefix passed. Test an earlier handoff
+                % to the existing continuation law in these same joint coordinates.
+                neutral=terminalSafeSet.continuationControl(cfg,true);
+                trial=localCompactRateLimit(repmat(neutral,1,count),previous,ones(1,count),cfg);
+                if ~isequal(trial,inherited)
+                    [ok,checked,v,sl]=replayCandidate(trial,joint,[],[],priorCap+slackRoundoff,true);
+                    if ok && sum(sl)==0
+                        best=trial;traces=checked;bestSlacks=sl;bestLoss=0;violation=v;
+                        verifiedMembers=joint;usedPriorJoint=true;coastProof=true;
+                        if ~preparing,deadline=min(deadline,h);end
+                        initializationSource="certifiedTerminalContinuation";
+                    end
+                end
             end
             replaySeconds=toc(clock);validationSeconds=validationSeconds+replaySeconds;
         end
