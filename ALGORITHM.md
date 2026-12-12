@@ -653,24 +653,64 @@ axes fixed at its own initial ego pose. All ego trajectories start at
 the origin with zero heading and each target starts at its own $\rho$.
 Common initial position and yaw errors cancel from clearance.
 
-A moving target's center and heading share the same $W$. Put
-$\chi=\sqrt{|W|^2-(l_T o)^2}$ on the physical sideslip branch.
-Since $\chi+i l_T o=|W|e^{i\beta}$, the position of corner $c_\ell$
-in these axes is
-
+For fixed $(b,o)$ and $P\succ0$, write $\theta_0=(\rho_0,W_0)^\top$,
+$m=M_{11}$, $k=M_{12}/m$, $\nu=M_{22}-m|k|^2>0$ and
+$\Delta=1-r_0^2$. Completing the square a second time gives
+$$
+ m|u_\rho|^2+\nu|W-W_0|^2\le\Delta,\qquad
+ u_\rho=\rho-\rho_0+k(W-W_0).
+$$
+Fix a moving speed with $r_W=V/\lambda>|l_T o|$. Then
+$\beta=\arcsin(l_T o/r_W)$ on the physical branch. With initial
+relative body heading $s=s_{ET}$ and $a=r_W e^{i\beta}$, we have
+$W=as$. Each target corner $c_\ell$ follows
 $$
 \begin{aligned}
- p_{T,\ell}(h)&=\rho+D_{h,\ell}W,\\
- D_{h,\ell}&=D_h+\frac{c_\ell e^{io\sigma_h}}{\chi+i l_T o}.
+ p_{T,\ell}(h)&=\rho_0+kW_0+u_\rho+C_\ell(h)s,\\
+ C_\ell(h)&=(D_h-k)a+c_\ell e^{io\sigma_h}.
 \end{aligned}
 $$
+This expression freezes at a predicted stop and never divides a
+corner offset by speed.
 
-For $P\succ0$ and fixed $(b,o,\chi)$ use the disk formula with row
-$(1,D_{h,\ell})$. Its image of the whole ellipsoid bounds the physical
-slice, which also imposes $|W|^2=\chi^2+(l_T o)^2$. The corner freezes
-at a predicted stop. Take the supremum of distance to the nominal
-corner over all slices, including the separate states already at rest.
-A separate translation and rotation bound also works near $W=0$.
+**Lemma (Corner projections at fixed speed).**
+Before additional physical restrictions, the convex hull of the
+joint $(u_\rho,s)$ slice is
+$$
+\begin{aligned}
+ |s|&\le1,\qquad |u_\rho|^2\le \alpha+2\Re(\chi s),\\
+ \alpha&=\frac{\Delta-\nu(r_W^2+|W_0|^2)}{m},
+ \qquad \chi=\frac{\nu\overline{W_0}a}{m}.
+\end{aligned}
+\tag{6a}
+$$
+Thus it gives the exact support of every affine corner projection.
+
+**Proof.**
+Expand $|as-W_0|^2$ using $|s|=1$ before relaxing the circle.
+The displayed set is convex. At fixed $u_\rho$ any interior heading
+in the unit disk lies on a chord of constant $\Re(\chi s)$. Both endpoints
+are feasible unit headings. If $\chi=0$ any chord through the point
+works. This proves the reverse inclusion.
+$\square$
+
+For unit $n$, the support of corner $c_\ell$ is
+$\langle n,\rho_0+kW_0\rangle$ plus
+$$
+ \inf_{\lambda_c>0}\left\{\lambda_c \alpha+\frac{1}{4\lambda_c}
+                  +|\bar n C_\ell(h)+2\lambda_c\chi|\right\}.
+$$
+Indeed, dualize the quadratic constraint in (6a)
+with multiplier $\lambda_c$. Maximizing over $u_\rho$ gives
+$1/(4\lambda_c)$ and maximizing over the unit disk gives the modulus.
+If $\alpha+2|\chi|>0$, strict feasibility gives equality by convex duality.
+If $\alpha+2|\chi|=0$, then $u_\rho=0$ and the limit $\lambda_c\to\infty$ gives the
+support. A negative sum excludes the slice. Every positive multiplier
+gives an upper bound.
+For uncertain parameters take an upper bound over all compatible
+slices. Further physical constraints can reduce this support.
+Already stopped targets retain all compatible poses. For singular
+or unresolved sections one may use the following separate bounds.
 
 Fix a nominal target center $\hat p_T(h)$ and heading $\hat\psi_T(h)$
 in these axes. Each nonempty disk in (3a) contributes a
@@ -685,7 +725,9 @@ $$
  a_\ell^T(h)=r_T(h)+|c_\ell|w(\omega_T(h)).
 $$
 
-When both bounds cover the family, use the smaller one for each corner.
+For a lower projection along $n$, take the larger of the nominal
+projection minus this allowance and the negative support along $-n$
+whenever both cover the same family.
 
 For the ego, collect body velocity, yaw rate, actuator states and
 persistent parameters in a real vector $Y$ with field $f_Y$.
@@ -702,12 +744,12 @@ segments, the mean-value formula permits any upper bound on
 $\lambda_{\max}((A+A^\top)/2)$, $A=D_Y f_Y$. This bound must hold throughout the forecast. Let $b_v,b_r$ bound the velocity and yaw-rate errors
 by projecting this ball and put $\omega_E(h)=\int_0^h b_r(s)\,ds$.
 Integrating the difference of rotated velocities gives the allowance
-for an ego vertex $e_i$,
+for an ego vertex $e_j$,
 
 $$
 \begin{aligned}
- a_i^E(h)={}&\int_0^h\big(b_v(s)+|\hat v(s)|w(\omega_E(s))\big)\,ds\\
-            &+|e_i|w(\omega_E(h)).
+ a_j^E(h)={}&\int_0^h\big(b_v(s)+|\hat v(s)|w(\omega_E(s))\big)\,ds\\
+            &+|e_j|w(\omega_E(h)).
 \end{aligned}
 $$
 
@@ -716,10 +758,10 @@ $$
 Let $\mathcal B_E(h),\mathcal B_T(h)$ denote occupied rectangles.
 On $I=[a,b]$ let $Z_m=\widehat{\mathcal B}_T(m)\oplus
 (-\widehat{\mathcal B}_E(m))$ at either endpoint $m$. Each relative
-vertex difference $D_{i\ell}$ has endpoint error at most
-$a_m=\max_i a_i^E(m)+\max_\ell a_\ell^T(m)$. Suppose the relative
+vertex difference $D_{j\ell}$ has endpoint error at most
+$a_m=\max_j a_j^E(m)+\max_\ell a_\ell^T(m)$. Suppose the relative
 vertex velocities are absolutely continuous with
-$|\ddot D_{i\ell}|\le M_I$ almost everywhere, uniformly over $\Theta_t$.
+$|\ddot D_{j\ell}|\le M_I$ almost everywhere, uniformly over $\Theta_t$.
 One may sum the rigid-body bounds
 $|\ddot p|+|c|(|\dot r|+r^2)$ for the corresponding corners.
 An interval crossing a velocity jump requires separate bounds on
@@ -747,9 +789,14 @@ $$
  G_t(h;u)\ge
  \underbrace{\max_{|n|=1}\min_{x\in P_I}\langle n,x\rangle}_{s(P_I)}
  -\varepsilon_I .
-\tag{6a}
+\tag{6b}
 $$
 
+A direction-dependent bound follows from the same interpolation.
+For each $n$, replace the two nominal endpoint minima minus
+$\max(a_a,a_b)$ by the smaller of the two certified endpoint gaps
+along $n$. Each gap is the lower target projection minus the upper
+ego projection. Subtract $M_I(b-a)^2/8$ before maximizing over $n$.
 Each endpoint polygon has at most eight vertices, so $P_I$ has at most
 sixteen. Convexification can fill space between distinct safe motions.
 Consequently failure of this lower bound to certify separation leaves
@@ -769,7 +816,7 @@ $$
 $$
 
 Since $\Phi_h^0\Phi_s^0=\Phi_{h+s}^0$ and admissibility passes to
-suffixes, $\Phi_s^0(K_f)\subseteqK_f$. This
+suffixes, $\Phi_s^0(K_f)\subseteq K_f$. This
 continuation assumes a realizable zero command and coverage by the
 terminal model, including the target law and absorbing stop.
 If a simpler terminal model is used, we assume its handoff set
@@ -945,7 +992,7 @@ Fix $T>0$. Write $\mathcal U_t(T)$ for the common admissible inputs on
 $[0,\infty)$ for which some $H\in[0,T]$ satisfies
 
 $$
- \mathcal X_t(H;u)\subseteqK_f,\qquad u(h)=0\quad(h\ge H).
+ \mathcal X_t(H;u)\subseteq K_f,\qquad u(h)=0\quad(h\ge H).
 $$
 
 State, tire and actuator constraints include the initial and terminal
@@ -1041,7 +1088,7 @@ preserve that level. $\square$
 
 For a feasible control reaching $K_f$, let $\xi_t(h)$ be
 an integrable upper bound on $c_t(h;u)$, zero from handoff onward.
-For a partition of $[0,H)$ into intervals $I$, (6a) gives
+For a partition of $[0,H)$ into intervals $I$, (6b) gives
 $\xi_t(h)=[d_*+\varepsilon_I-s(P_I)]_+$ on each $I$, using its closure for the endpoint bound.
 Therefore
 
@@ -1087,54 +1134,108 @@ almost everywhere at the elapsed plan time. At a switch $C$ is
 continuous and (10) bounds the jump in
 $B_{\rm rem}$ by zero. Integrating proves (11). $\square$
 
-**Corollary (Peak shortfall).** Under the cumulative shortfall hypotheses, let
-$q(t)=[d_*-g(z(t))]_+$. Suppose $L_g>0$ bounds the clearance
-Lipschitz constant along the realized motion and along each certified
-suffix from the true state until recovery of $d_*$. Then
+**Corollary (Peak shortfall).** Under the cumulative shortfall hypotheses, take $\mathcal A_t=\{z(t)\}$
+for the realized motion or $\mathcal A_t=\Theta_t$ for the worst
+compatible motion. For the active suffix $u_t$, define
+
+$$
+ f_t(h)=\sup_{z\in\mathcal A_t}[d_*-g(\Phi_h^{u_t}(z))]_+,\qquad q(t)=f_t(0).
+$$
+
+Assume a common Lipschitz bound $L_g>0$ for $f_t$ on each executed
+prefix and up to its first zero on each recovery suffix. Then
 
 $$
 \begin{aligned}
  q(t)^2&\le\mathcal W(t)=L_g B_{\rm rem}(t)+q(t)^2/2
                 \le\mathcal W(a),\\
- g(z(t))&\ge d_*-\sqrt{L_g B_a+q(a)^2/2}.
+ \inf_{z\in\mathcal A_t}g(z)&\ge d_*-\sqrt{L_g B_a+q(a)^2/2}.
 \end{aligned}
 \tag{12}
 $$
 
-In particular, $\mathcal W(a)<d_*^2$ precludes contact even
-when the initial gap is below the design clearance.
+Thus $\mathcal W(a)<d_*^2$ precludes contact even when the initial
+gap is below the design clearance.
 
-**Proof.** Between changes $q\le\xi$ at the elapsed plan time, so
-$\dot{\mathcal W}=-L_g\xi+q\dot q\le0$ almost everywhere.
-At a switch $q$ is continuous and the budget can only decrease.
-The certified suffix reaches the terminal clearance and incurs
-shortfall at least $[q(t)-L_g h]_+$ before recovery. Integrating
-gives $L_g B_{\rm rem}(t)\ge q(t)^2/2$, proving both bounds. $\square$
-
-The same argument works for the worst current shortfall
-$Q_t=\sup_{z\in\Theta_t}[d_*-g(z)]_+$ if $L_g$ holds uniformly on
-the forecasts through handoff. Indeed, $c_t$ is then $L_g$-Lipschitz,
-$c_t(0;u)=Q_t$ and $Q_{t+\delta}\le c_t(\delta;u)$ by forecast
-inclusion. Thus
+**Proof.**
+The remaining density $\xi_t$ bounds $f_t$ in both cases.
+Since $|(f_t^2)'|\le2L_g f_t$ almost everywhere on either
+interval, integration gives
 
 $$
- \frac{Q_{t+\delta}^2-Q_t^2}{2}
- \le L_g\int_0^\delta c_t(h;u)\,dh .
+ |f_t(h)^2-q(t)^2|\le 2L_g\int_0^h\xi_t(s)\,ds .
 $$
 
-Integrating the lower bound $[Q_t-L_g h]_+$ on $c_t$ gives the
-remaining-area inequality without differentiating the posterior.
-For primary minimizers the shift inequality gives the same result
+At the end of an executed prefix, $q(t+\delta)\le f_t(\delta)$
+by (4). The upper bound with $h=\delta$ and
+(10) give $\mathcal W(t+\delta)\le\mathcal W(t)$.
+Terminal continuation ensures a first zero of $f_t$. At that zero
+the same inequality gives $q(t)^2\le2L_g B_{\rm rem}(t)$.
+Together these prove (12) without differentiating the
+information set. $\square$
+
+For primary minimizers, (9) gives the same result
 with $\mathcal V$ in place of $B_{\rm rem}$ at decision times.
 
-A sufficient rate is
-$L_g=V_E^++V_T^++a_E r_E^++a_T r_T^+$, where $V_i^+$ and $r_i^+$
-bound center speed and absolute yaw rate, and $a_i$ is the maximum
-corner radius. Indeed every
-relative vertex projection has this Lipschitz bound and taking minima
-and maxima preserves it. For a single realized trajectory, rate bounds
-on the chosen suffix are needed only until recovery. Zero initial budget
-preserves $d_*$ by continuity without a rate assumption. A positive
-budget alone permits contact. The guarantee covers the encounter
-while the model and sensing assumptions hold. Confirmed departure
-ends the encounter and a later one requires fresh admission.
+### Clearance rate in relative coordinates
+
+The peak bound in (12) is sharp given only the
+budget, initial shortfall and rate. A rise from $q(a)$ to $Q\ge q(a)$
+at rate $L_g$ followed by a return to zero at rate $-L_g$ uses
+exactly $(Q^2-q(a)^2/2)/L_g$ of the budget.
+
+In fixed inertial axes put
+$D_{j\ell}=p_T+s_T c_\ell-p_E-s_E e_j$.
+Then $g=\max_{|n|=1}\min_{j,\ell}\langle n,D_{j\ell}\rangle$.
+Each unit projection is $1$-Lipschitz in the largest vertex
+displacement. Extrema preserve this bound and a common rotation
+preserves $g$. Thus
+
+$$
+ |g(D')-g(D)|\le\min_{|s|=1}\max_{j,\ell}|D'_{j\ell}-sD_{j\ell}|.
+$$
+
+Set $D'=D(t+h)$, $D=D(t)$ and $s=e^{i\omega h}$. Divide by
+$|h|$ and pass to the limit for each real $\omega$. Along absolutely
+continuous vertex paths this gives, almost everywhere,
+$$
+\begin{aligned}
+ |\dot g|&\le\inf_{\omega\in\mathbb R}\max_{j,\ell}
+      |\dot D_{j\ell}-i\omega D_{j\ell}|\\
+ &\le |\dot p_T-\dot p_E|+a_E|r|+a_T|\Omega|.
+\end{aligned}
+$$
+The second bound uses $\omega=0$, with $a_E,a_T$ the
+maximum corner radii and $\dot p_T=\Omega=0$ at an absorbing stop.
+Any trial rotation gives an upper bound. A common rigid rotation
+contributes zero at its own angular rate.
+
+For an interval of length $\delta$ with the acceleration bound
+$M_I$ in (6b), let $\widehat D_m$ denote
+the nominal vertex differences at $m=a,b$. For each pair let $U$ be a
+constant velocity with $|\dot D-U|\le E$ throughout the interval.
+A sufficient rate for each fixed $\omega$ is
+$$
+ L_I(\omega)=\max_{j,\ell,\,m\in\{a,b\}}|U-i\omega\widehat D_m|
+          +E+|\omega|\varepsilon_I .
+$$
+Here $U,\widehat D_m$ carry the suppressed indices $j,\ell$.
+The nominal chord interpolates the endpoint terms and its position
+error is at most $\varepsilon_I$. Two choices give this bound.
+For $U=(\widehat D_b-\widehat D_a)/\delta$, use
+$E=(a_a+a_b)/\delta+M_I\delta/2$ since the velocity differs from
+its average by at most
+$(M_I/\delta)\int_I|h-s|\,ds\le M_I\delta/2$ for $h\in I$.
+For an initial velocity estimate $U$ with error $e_a$, use
+$E=e_a+M_I\delta$ by integration. The smaller bound remains valid.
+
+Taking the positive part preserves a Lipschitz bound, as does a
+supremum over a family with the same bound. On intervals of certified
+zero shortfall use rate zero. Split at velocity jumps and bound all
+other intervals uniformly, including replacement plans through recovery.
+
+Zero initial budget preserves $d_*$ by continuity without a rate
+assumption. A positive budget alone permits contact. The guarantee
+covers the encounter while the model and sensing assumptions hold.
+Confirmed departure ends the encounter. A later encounter requires
+fresh admission.

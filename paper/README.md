@@ -19,9 +19,11 @@ intermediates with `latexmk -c manuscript.tex`.
 
 The current continuous-time derivation for the observer and controller is
 maintained in [ALGORITHM.md](../ALGORITHM.md). The manuscript derives the
-observer error bounds, joint information update, continuous-time rectangle
-clearance certificate and terminal continuation. It states the predictive
-control problem and proves recursive feasibility and the clearance-budget bound.
+observer error bounds, joint information update, fixed-speed corner
+projections and terminal continuation. It uses forecast inclusion to
+prove recursive feasibility and converts the clearance budget into a
+peak shortfall bound under a uniform rate assumption. The appendix
+proves the two moving-target identification results.
 
 ## Numerical evidence and implementation scope
 

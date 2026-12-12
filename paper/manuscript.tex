@@ -23,24 +23,22 @@
 \maketitle
 
 \begin{abstract}
-An ego vehicle must steer and brake using uncertain measurements of
-its own motion and the relative position of a second vehicle. We
-express past and future target displacements in the same two complex
-coordinates. On a bounded domain of normalized acceleration and turn
-rate, three ideal covariant moments identify the moving target. A
-fourth supplies a polynomial left inverse for every fixed parameter
-pair. Conditioning the joint error ellipsoid gives exact disks of
-future centers before physical restrictions and bounds on each corner. The symmetry of two
-congruent rectangles reduces their exact signed clearance to the
-distance to two line segments. Under zero input, a weighted bound on lateral motion
-and yaw yields a terminal separation test along one fixed normal.
-It admits a faster vehicle traveling ahead in the same lane. We prove that the
-minimum accumulated clearance deficit is a trajectory-wise
-output-feedback control barrier function under information consistency
-and admissible terminal continuation. For feasible plans, the same
-time shift bounds the sum of realized and remaining deficit. A uniform
-clearance rate bound on both parts gives a lower bound on the
-instantaneous gap even for an initial clearance deficit.
+An ego vehicle must steer and brake while estimating its own motion
+and the relative motion of a second vehicle. We require that each
+new observation restrict the previous forecast under the applied
+control. With an invariant terminal continuation, the unused part
+of the plan remains feasible. This shift proves that the minimum
+accumulated clearance deficit is a trajectory-wise output-feedback
+control barrier function. Given a uniform clearance rate bound,
+the remaining budget also limits the peak shortfall of a feasible
+suboptimal plan.
+Four covariant moments express past and future target displacements
+in the same two complex coordinates. Conditioning their joint error
+ellipsoid gives exact center disks and, at fixed speed and motion
+parameters, the convex hull of the rotating corners before additional
+physical restrictions. We derive a continuous clearance bound for
+two rectangles, a neutral coasting certificate for the handoff and
+a clearance rate bound that removes common rigid motion.
 \end{abstract}
 
 \begin{IEEEkeywords}
@@ -169,16 +167,19 @@ previous forecast under the applied control.
 
 To close this gap, this paper develops an output-feedback collision-avoidance
 framework that couples a covariant NRMM observer with a PCBF safety filter
-for a dynamic bicycle model with modified Fiala tires. The observer uses ego
-position, body acceleration, yaw rate, and target relative position. The main
+for a dynamic bicycle model with modified Fiala tires. The key
+requirement is that every motion retained after an
+observation was possible under the previous forecast at the same
+physical time. This allows the controller to reuse a plan even when
+several target motions remain indistinguishable. The main
 contributions are as follows.
 
 \begin{enumerate}
 \item We couple an invariant ego observer to four covariant target
 moments. We prove identifiability on a stated moving domain and derive
-a polynomial inverse for fixed motion parameters. We project the joint
-moment ellipsoid to future centers and corners while preserving
-position--velocity correlation.
+a polynomial inverse for fixed motion parameters. Conditioning the
+joint moment ellipsoid at fixed speed yields exact directional
+corner bounds before additional physical restrictions.
 \item We reduce the exact rectangle distance dual to two segments in
 the heading bisector frame. An inflated convex hull then bounds
 clearance over a continuous interval. Under neutral coasting, eight
@@ -188,7 +189,8 @@ rate. A fixed normal then bounds the advance of every ego corner.
 barrier function on the joint information state
 (Theorem~\ref{thm:shift}). Restricting a feasible control and its
 deficit bound gives recursive feasibility and a bound on the peak
-shortfall even when the accepted plan is suboptimal
+shortfall under a uniform rate bound, even for suboptimal plans.
+We derive this bound in a rotating frame shared by both vehicles
 (Corollaries~\ref{cor:accepted} and~\ref{cor:noContact}).
 \end{enumerate}
 
@@ -199,6 +201,7 @@ observers, their error bounds, and joint information consistency.
 Section~\ref{sec:control} derives the robust rectangle-clearance bounds,
 terminal continuation certificates, and output-feedback PCBF synthesis, and
 establishes recursive feasibility and cumulative deficit bounds.
+The appendix proves the two identifiability results.
 
 \section{Vehicle Dynamics}\label{sec:systemDesign}
 Although the vehicle and observer models apply to general planar road layouts,
@@ -341,6 +344,16 @@ yields the exact inertial trajectory
 where $[a]_+=\max(a,0)$ and $\operatorname{sinc}(x)=\sin(x)/x$ with continuous
 extension $\operatorname{sinc}(0)=1$. Conditional on the initial state, the
 target trajectory is independent of the ego control input.
+
+\subsection{Output-feedback objective}
+Choose a single steering and longitudinal command from the sensor
+history. It must apply to every joint state compatible with that
+history. The primary objective is to minimize the accumulated
+worst-case shortfall from a prescribed clearance $d_*>0$ while
+retaining an admissible safe continuation. Among minimizers we prefer
+the command closest to the nominal cruise controller. Physical
+separation with a positive shortfall budget requires the additional
+rate and budget conditions in Corollary~\ref{cor:noContact}.
 
 \section{Invariant--Covariant Observer Design}\label{sec:estimator}
 \subsection{Ego and radar measurements}
@@ -590,45 +603,10 @@ Taking the ratio of adjacent increments removes translation and complex scale.
 For $V>0$ and $|b|,|o|\le B=1/30$, the three ideal moments
 $(T_1,T_2,T_3)$ determine the moving state uniquely within this domain.
 \end{lemma}
-\begin{proof}
-Differentiation of $ae$ gives
-$S_{j-1}-S_j=\mathbb E_j[(b+io a^2)e]$. Subtracting
-$\zeta S_j$ leaves $b\mathbb E_j[z(b-io a)e]$. Hence
-\begin{equation*}
- R_j=\frac{\ell_{j-1}}{\ell_j}-1
- =\zeta+b\frac{K_j}{S_j},\qquad
- K_j=\mathbb E_j[z(b-io a)e].
-\end{equation*}
-We bound the perturbation of the identity in real Euclidean coordinates
-$(b,o)$. Polynomial domination permits differentiation under the integral.
-With $f=b-io a$,
-\begin{equation*}
-\begin{aligned}
- |e-1|&\le B(z+Bz^2/2),& \|De\|&\le z+Bz^2,\\
- |f|&\le B(3/2+Bz),&\|Df\|&\le1+2Bz .
-\end{aligned}
-\end{equation*}
-For $j\le3$, use $\mathbb E_j z^k\le (k+2)!/2$ for $1\le k\le4$. The product rule gives
-\begin{equation*}
-\begin{aligned}
- |S_j-1|&\le B(6+6B)<0.21,\\
- |K_j|&\le B(9/2+12B)<1/6,\\
- \|DS_j\|&\le6+24B+60B^2<7,\\
- \|DK_j\|&\le3+24B+B(18+150B+360B^2)<5 .
-\end{aligned}
-\end{equation*}
-Thus $S_j\ne0$ and
-\begin{equation*}
- \|D(bK_j/S_j)\|
- \le\frac{1/6+5B}{0.79}+\frac{7B}{6(0.79)^2}<\tfrac12 .
-\end{equation*}
-Integrating along any segment in the square yields
-$|R_j(\zeta)-R_j(\zeta')|\ge|\zeta-\zeta'|/2$.
-Thus $R_3$ determines $\zeta$.
-Then $W=-\ell_j/S_j$, $\rho=T_1-H_1 W$,
-$V=\lambda|W|$, $d=W/|W|$, $A=\lambda b V$ and
-$\kappa=\lambda o/V$.
-\end{proof}
+The proof in the appendix bounds the distortion of the ratio
+$\ell_2/\ell_3-1$ as a function of $b+io$. The observer retains a
+fourth moment to obtain a division-free inverse at fixed parameters
+even outside this uniqueness domain.
 
 \subsubsection{Algebraic identity of the four moments}
 The fourth moment supplies a cubic equation for $b$. Put $X_j=T_j-T_1$ and
@@ -658,25 +636,8 @@ question. Eliminating $W_1$ between rows two and three gives
 \end{aligned}
 \end{equation}
 For ideal data in Lemma~\ref{lem:three}, this cubic has exactly one
-root in $[-B,B]$. Indeed, write $r_- = R_3$ and
-$r_+=\ell_4/\ell_3-1$. The preceding estimates give $|r_-|<0.056$.
-The identity for $S_3-S_4$ gives
-$|r_+|\le B(2+8B+20B^2)/0.79<0.1$. Thus
-\begin{equation*}
-\begin{aligned}
- n(x)&=N(x)/\ell_3=-x+(1-3x)r_-,\\
- k(x)&=K(x)/\ell_3=k_0(x)-3x(1-2x)r_+,\\
- k_0(x)&=1-6x+6x^2\ge0.8 .
-\end{aligned}
-\end{equation*}
-Here $|k-k_0|<0.011$ and $|k'|<6.75$. For $x\ne b$, the divided
-difference $q=(n(x)-io k(x))/(x-b)$ satisfies
-$|q+1|\le3|r_-|+6.75B<0.525$. Consequently
-\begin{equation*}
- -\Re(q\bar k)\ge0.475(0.8)-1.525(0.011)>1/3 .
-\end{equation*}
-Since $\Re(n\bar k)=(x-b)\Re(q\bar k)$, the root is unique.
-Here $K(b)\ne0$, so $o=\Im(N(b)/K(b))$ and the polynomial inverse
+root in $[-B,B]$. The appendix proves uniqueness and $K(b)\ne0$.
+Thus $o=\Im(N(b)/K(b))$ and the polynomial inverse
 recovers $(\rho,W)$. With uncertain moments we retain the undivided
 identity, including its degenerate cases.
 
@@ -914,22 +875,63 @@ axes fixed at its own initial ego pose. All ego trajectories start at
 the origin with zero heading and each target starts at its own $\rho$.
 Common initial position and yaw errors cancel from clearance.
 
-A moving target's center and heading share the same $W$. Put
-$\chi=\sqrt{|W|^2-(l_C o)^2}$ on the physical sideslip branch.
-Since $\chi+i l_C o=|W|e^{i\beta_C}$, the position of corner $c_\ell$
-in these axes is
+For fixed $(b,o)$ and $P\succ0$, write $\theta_0=(\rho_0,W_0)^\top$,
+$m=M_{11}$, $k=M_{12}/m$, $\nu=M_{22}-m|k|^2>0$ and
+$\Delta=1-r_0^2$. Completing the square a second time gives
+\begin{equation*}
+ m|u_\rho|^2+\nu|W-W_0|^2\le\Delta,\qquad
+ u_\rho=\rho-\rho_0+k(W-W_0).
+\end{equation*}
+Fix a moving speed with $r_W=V/\lambda>|l_C o|$. Then
+$\beta_C=\arcsin(l_C o/r_W)$ on the physical branch. With initial
+relative body heading $s=s_{EC}$ and $a=r_W e^{i\beta_C}$, we have
+$W=as$. Each target corner $c_\ell$ follows
 \begin{equation*}
 \begin{aligned}
- p_{C,\ell}(h)&=\rho+D_{h,\ell}W,\\
- D_{h,\ell}&=D_h+\frac{c_\ell e^{io\sigma_h}}{\chi+i l_C o}.
+ p_{C,\ell}(h)&=\rho_0+kW_0+u_\rho+C_\ell(h)s,\\
+ C_\ell(h)&=(D_h-k)a+c_\ell e^{io\sigma_h}.
 \end{aligned}
 \end{equation*}
-For $P\succ0$ and fixed $(b,o,\chi)$ use the disk formula with row
-$(1,D_{h,\ell})$. Its image of the whole ellipsoid bounds the physical
-slice, which also imposes $|W|^2=\chi^2+(l_C o)^2$. The corner freezes
-at a predicted stop. Take the supremum of distance to the nominal
-corner over all slices, including the separate states already at rest.
-A separate translation and rotation bound also works near $W=0$.
+This expression freezes at a predicted stop and never divides a
+corner offset by speed.
+
+\begin{lemma}[Corner projections at fixed speed]\label{lem:corner}
+Before additional physical restrictions, the convex hull of the
+joint $(u_\rho,s)$ slice is
+\begin{equation}\label{eq:cornerHull}
+\begin{aligned}
+ |s|&\le1,\qquad |u_\rho|^2\le \alpha+2\Re(\chi s),\\
+ \alpha&=\frac{\Delta-\nu(r_W^2+|W_0|^2)}{m},
+ \qquad \chi=\frac{\nu\overline{W_0}a}{m}.
+\end{aligned}
+\end{equation}
+Thus it gives the exact support of every affine corner projection.
+\end{lemma}
+\begin{proof}
+Expand $|as-W_0|^2$ using $|s|=1$ before relaxing the circle.
+The displayed set is convex. At fixed $u_\rho$ any interior heading
+in the unit disk lies on a chord of constant $\Re(\chi s)$. Both endpoints
+are feasible unit headings. If $\chi=0$ any chord through the point
+works. This proves the reverse inclusion.
+\end{proof}
+
+For unit $n$, the support of corner $c_\ell$ is
+$\langle n,\rho_0+kW_0\rangle$ plus
+\begin{equation*}
+ \inf_{\lambda_c>0}\left\{\lambda_c \alpha+\frac{1}{4\lambda_c}
+                  +|\bar n C_\ell(h)+2\lambda_c\chi|\right\}.
+\end{equation*}
+Indeed, dualize the quadratic constraint in \eqref{eq:cornerHull}
+with multiplier $\lambda_c$. Maximizing over $u_\rho$ gives
+$1/(4\lambda_c)$ and maximizing over the unit disk gives the modulus.
+If $\alpha+2|\chi|>0$, strict feasibility gives equality by convex duality.
+If $\alpha+2|\chi|=0$, then $u_\rho=0$ and the limit $\lambda_c\to\infty$ gives the
+support. A negative sum excludes the slice. Every positive multiplier
+gives an upper bound.
+For uncertain parameters take an upper bound over all compatible
+slices. Further physical constraints can reduce this support.
+Already stopped targets retain all compatible poses. For singular
+or unresolved sections one may use the following separate bounds.
 
 Fix a nominal target center $\hat p_C(h)$ and heading $\hat\psi_C(h)$
 in these axes. Each nonempty disk in \eqref{eq:disk} contributes a
@@ -943,7 +945,9 @@ the target vertex $c_\ell$ has position error at most
  a_\ell^C(h)=r_C(h)+|c_\ell|w(\omega_C(h)).
 \end{equation*}
 
-When both bounds cover the family, use the smaller one for each corner.
+For a lower projection along $n$, take the larger of the nominal
+projection minus this allowance and the negative support along $-n$
+whenever both cover the same family.
 
 For the ego, collect body velocity, yaw rate, actuator states and
 persistent parameters in a real vector $Y$ with field $f_Y$.
@@ -958,11 +962,11 @@ segments, the mean-value formula permits any upper bound on
 $\lambda_{\max}((A+A^\top)/2)$, $A=D_Y f_Y$. This bound must hold throughout the forecast. Let $b_v,b_r$ bound the velocity and yaw-rate errors
 by projecting this ball and put $\omega_E(h)=\int_0^h b_r(s)\,ds$.
 Integrating the difference of rotated velocities gives the allowance
-for an ego vertex $e_i$,
+for an ego vertex $e_j$,
 \begin{equation*}
 \begin{aligned}
- a_i^E(h)={}&\int_0^h\big(b_v(s)+|\hat v(s)|w(\omega_E(s))\big)\,ds\\
-            &+|e_i|w(\omega_E(h)).
+ a_j^E(h)={}&\int_0^h\big(b_v(s)+|\hat v(s)|w(\omega_E(s))\big)\,ds\\
+            &+|e_j|w(\omega_E(h)).
 \end{aligned}
 \end{equation*}
 
@@ -970,10 +974,10 @@ for an ego vertex $e_i$,
 Let $\mathcal B_E(h),\mathcal B_C(h)$ denote occupied rectangles.
 On $I=[a,b]$ let $Z_m=\widehat{\mathcal B}_C(m)\oplus
 (-\widehat{\mathcal B}_E(m))$ at either endpoint $m$. Each relative
-vertex difference $D_{i\ell}$ has endpoint error at most
-$a_m=\max_i a_i^E(m)+\max_\ell a_\ell^C(m)$. Suppose the relative
+vertex difference $D_{j\ell}$ has endpoint error at most
+$a_m=\max_j a_j^E(m)+\max_\ell a_\ell^C(m)$. Suppose the relative
 vertex velocities are absolutely continuous with
-$|\ddot D_{i\ell}|\le M_I$ almost everywhere, uniformly over $\Theta_t$.
+$|\ddot D_{j\ell}|\le M_I$ almost everywhere, uniformly over $\Theta_t$.
 One may sum the rigid-body bounds
 $|\ddot p|+|c|(|\dot r|+r^2)$ for the corresponding corners.
 An interval crossing a velocity jump requires separate bounds on
@@ -997,6 +1001,11 @@ Applying the distance dual to this inclusion yields, throughout $I$,
  \underbrace{\max_{|n|=1}\min_{x\in P_I}\langle n,x\rangle}_{s(P_I)}
  -\varepsilon_I .
 \end{equation}
+A direction-dependent bound follows from the same interpolation.
+For each $n$, replace the two nominal endpoint minima minus
+$\max(a_a,a_b)$ by the smaller of the two certified endpoint gaps
+along $n$. Each gap is the lower target projection minus the upper
+ego projection. Subtract $M_I(b-a)^2/8$ before maximizing over $n$.
 Each endpoint polygon has at most eight vertices, so $P_I$ has at most
 sixteen. Convexification can fill space between distinct safe motions.
 Consequently failure of this lower bound to certify separation leaves
@@ -1289,55 +1298,172 @@ $B_{\rm rem}$ by zero. Integrating proves \eqref{eq:dissipation}.
 \end{proof}
 
 \begin{corollary}[Peak shortfall]\label{cor:noContact}
-Under the cumulative shortfall hypotheses, let
-$q(t)=[d_*-g(z(t))]_+$. Suppose $L_g>0$ bounds the clearance
-Lipschitz constant along the realized motion and along each certified
-suffix from the true state until recovery of $d_*$. Then
+Under the cumulative shortfall hypotheses, take $\mathcal A_t=\{z(t)\}$
+for the realized motion or $\mathcal A_t=\Theta_t$ for the worst
+compatible motion. For the active suffix $u_t$, define
+\begin{equation*}
+ f_t(h)=\sup_{z\in\mathcal A_t}[d_*-g(\Phi_h^{u_t}(z))]_+,\qquad q(t)=f_t(0).
+\end{equation*}
+Assume a common Lipschitz bound $L_g>0$ for $f_t$ on each executed
+prefix and up to its first zero on each recovery suffix. Then
 \begin{equation}\label{eq:floor}
 \begin{aligned}
  q(t)^2&\le\mathcal W(t)=L_g B_{\rm rem}(t)+q(t)^2/2
                 \le\mathcal W(a),\\
- g(z(t))&\ge d_*-\sqrt{L_g B_a+q(a)^2/2}.
+ \inf_{z\in\mathcal A_t}g(z)&\ge d_*-\sqrt{L_g B_a+q(a)^2/2}.
 \end{aligned}
 \end{equation}
-In particular, $\mathcal W(a)<d_*^2$ precludes contact even
-when the initial gap is below the design clearance.
+Thus $\mathcal W(a)<d_*^2$ precludes contact even when the initial
+gap is below the design clearance.
 \end{corollary}
 \begin{proof}
-Between changes $q\le\xi$ at the elapsed plan time, so
-$\dot{\mathcal W}=-L_g\xi+q\dot q\le0$ almost everywhere.
-At a switch $q$ is continuous and the budget can only decrease.
-The certified suffix reaches the terminal clearance and incurs
-shortfall at least $[q(t)-L_g h]_+$ before recovery. Integrating
-gives $L_g B_{\rm rem}(t)\ge q(t)^2/2$, proving both bounds.
+The remaining density $\xi_t$ bounds $f_t$ in both cases.
+Since $|(f_t^2)'|\le2L_g f_t$ almost everywhere on either
+interval, integration gives
+\begin{equation*}
+ |f_t(h)^2-q(t)^2|\le 2L_g\int_0^h\xi_t(s)\,ds .
+\end{equation*}
+At the end of an executed prefix, $q(t+\delta)\le f_t(\delta)$
+by \eqref{eq:conditioning}. The upper bound with $h=\delta$ and
+\eqref{eq:budgetUpdate} give $\mathcal W(t+\delta)\le\mathcal W(t)$.
+Terminal continuation ensures a first zero of $f_t$. At that zero
+the same inequality gives $q(t)^2\le2L_g B_{\rm rem}(t)$.
+Together these prove \eqref{eq:floor} without differentiating the
+information set.
 \end{proof}
 
-The same argument works for the worst current shortfall
-$Q_t=\sup_{z\in\Theta_t}[d_*-g(z)]_+$ if $L_g$ holds uniformly on
-the forecasts through handoff. Indeed, $c_t$ is then $L_g$-Lipschitz,
-$c_t(0;u)=Q_t$ and $Q_{t+\delta}\le c_t(\delta;u)$ by forecast
-inclusion. Thus
-\begin{equation*}
- \frac{Q_{t+\delta}^2-Q_t^2}{2}
- \le L_g\int_0^\delta c_t(h;u)\,dh .
-\end{equation*}
-Integrating the lower bound $[Q_t-L_g h]_+$ on $c_t$ gives the
-remaining-area inequality without differentiating the posterior.
-For primary minimizers the shift inequality gives the same result
+For primary minimizers, \eqref{eq:descent} gives the same result
 with $\mathcal V$ in place of $B_{\rm rem}$ at decision times.
 
-A sufficient rate is
-$L_g=V_E^++V_C^++a_E r_E^++a_C r_C^+$, where $V_i^+$ and $r_i^+$
-bound center speed and absolute yaw rate, and $a_i$ is the maximum
-corner radius. Indeed every
-relative vertex projection has this Lipschitz bound and taking minima
-and maxima preserves it. For a single realized trajectory, rate bounds
-on the chosen suffix are needed only until recovery. Zero initial budget
-preserves $d_*$ by continuity without a rate assumption. A positive
-budget alone permits contact. The guarantee covers the encounter
-while the model and sensing assumptions hold. Confirmed departure
-ends the encounter and a later one requires fresh admission.
+\subsection{Clearance rate in relative coordinates}
+The peak bound in \eqref{eq:floor} is sharp given only the
+budget, initial shortfall and rate. A rise from $q(a)$ to $Q\ge q(a)$
+at rate $L_g$ followed by a return to zero at rate $-L_g$ uses
+exactly $(Q^2-q(a)^2/2)/L_g$ of the budget.
 
+In fixed inertial axes put
+$D_{j\ell}=p_C+s_C c_\ell-p_E-s_E e_j$.
+Then $g=\max_{|n|=1}\min_{j,\ell}\langle n,D_{j\ell}\rangle$.
+Each unit projection is $1$-Lipschitz in the largest vertex
+displacement. Extrema preserve this bound and a common rotation
+preserves $g$. Thus
+\begin{equation*}
+ |g(D')-g(D)|\le\min_{|s|=1}\max_{j,\ell}|D'_{j\ell}-sD_{j\ell}|.
+\end{equation*}
+Set $D'=D(t+h)$, $D=D(t)$ and $s=e^{i\omega h}$. Divide by
+$|h|$ and pass to the limit for each real $\omega$. Along absolutely
+continuous vertex paths this gives, almost everywhere,
+\begin{equation*}
+\begin{aligned}
+ |\dot g|&\le\inf_{\omega\in\mathbb R}\max_{j,\ell}
+      |\dot D_{j\ell}-i\omega D_{j\ell}|\\
+ &\le |\dot p_C-\dot p_E|+a_E|r|+a_C|\Omega|.
+\end{aligned}
+\end{equation*}
+The second bound uses $\omega=0$, with $a_E,a_C$ the
+maximum corner radii and $\dot p_C=\Omega=0$ at an absorbing stop.
+Any trial rotation gives an upper bound. A common rigid rotation
+contributes zero at its own angular rate.
+
+For a whole interval of length $\delta$ with the acceleration
+bound $M_I$ used in \eqref{eq:hullBound}, let $\widehat D_m$ denote
+the nominal vertex differences at $m=a,b$. For each pair let $U$ be a
+constant velocity with $|\dot D-U|\le E$ throughout the interval.
+A sufficient rate for each fixed $\omega$ is
+\begin{equation*}
+ L_I(\omega)=\max_{j,\ell,\,m\in\{a,b\}}|U-i\omega\widehat D_m|
+          +E+|\omega|\varepsilon_I .
+\end{equation*}
+Here $U,\widehat D_m$ carry the suppressed indices $j,\ell$.
+The nominal chord interpolates the endpoint terms and its position
+error is at most $\varepsilon_I$. Two choices give this bound.
+For $U=(\widehat D_b-\widehat D_a)/\delta$, use
+$E=(a_a+a_b)/\delta+M_I\delta/2$ since the velocity differs from
+its average by at most
+$(M_I/\delta)\int_I|h-s|\,ds\le M_I\delta/2$ for $h\in I$.
+For an initial velocity estimate $U$ with error $e_a$, use
+$E=e_a+M_I\delta$ by integration. The smaller bound remains valid.
+
+Taking the positive part preserves a Lipschitz bound, as does a
+supremum over a family with the same bound. On intervals of certified
+zero shortfall use rate zero. Split at velocity jumps and bound all
+other intervals uniformly, including replacement plans through recovery.
+
+Zero initial budget preserves $d_*$ by continuity without a rate
+assumption. A positive budget alone permits contact. The guarantee
+covers the encounter while the model and sensing assumptions hold.
+Confirmed departure ends the encounter. A later encounter requires
+fresh admission.
+
+\appendix[Identification of a Moving Target]
+\subsection{Proof of Lemma~\ref{lem:three}}
+\begin{proof}
+Differentiation of $ae$ gives
+$S_{j-1}-S_j=\mathbb E_j[(b+io a^2)e]$. Subtracting
+$\zeta S_j$ leaves $b\mathbb E_j[z(b-io a)e]$. Hence
+\begin{equation*}
+ R_j=\frac{\ell_{j-1}}{\ell_j}-1
+ =\zeta+b\frac{K_j}{S_j},\qquad
+ K_j=\mathbb E_j[z(b-io a)e].
+\end{equation*}
+We bound the perturbation of the identity in real Euclidean coordinates
+$(b,o)$. Polynomial domination permits differentiation under the integral.
+With $f=b-io a$,
+\begin{equation*}
+\begin{aligned}
+ |e-1|&\le B(z+Bz^2/2),& \|De\|&\le z+Bz^2,\\
+ |f|&\le B(3/2+Bz),&\|Df\|&\le1+2Bz .
+\end{aligned}
+\end{equation*}
+For $j\le3$, use $\mathbb E_j z^k\le (k+2)!/2$ for $1\le k\le4$. The product rule gives
+\begin{equation*}
+\begin{aligned}
+ |S_j-1|&\le B(6+6B)<0.21,\\
+ |K_j|&\le B(9/2+12B)<1/6,\\
+ \|DS_j\|&\le6+24B+60B^2<7,\\
+ \|DK_j\|&\le3+24B+B(18+150B+360B^2)<5 .
+\end{aligned}
+\end{equation*}
+Thus $S_j\ne0$ and
+\begin{equation*}
+ \|D(bK_j/S_j)\|
+ \le\frac{1/6+5B}{0.79}+\frac{7B}{6(0.79)^2}<\tfrac12 .
+\end{equation*}
+Integrating along any segment in the square yields
+$|R_j(\zeta)-R_j(\zeta')|\ge|\zeta-\zeta'|/2$.
+Thus $R_3$ determines $\zeta$.
+Then $W=-\ell_j/S_j$, $\rho=T_1-H_1 W$,
+$V=\lambda|W|$, $d=W/|W|$, $A=\lambda b V$ and
+$\kappa=\lambda o/V$.
+\end{proof}
+
+\subsection{Uniqueness of the cubic root}
+For the same ideal data and parameter domain as Lemma~\ref{lem:three},
+we prove that \eqref{eq:cubic} has just one real root in $[-B,B]$
+and that $K$ does not vanish there.
+\begin{proof}
+Write $r_- = R_3$ and
+$r_+=\ell_4/\ell_3-1$. The preceding estimates give $|r_-|<0.056$.
+The identity for $S_3-S_4$ gives
+$|r_+|\le B(2+8B+20B^2)/0.79<0.1$. Thus
+\begin{equation*}
+\begin{aligned}
+ n(x)&=N(x)/\ell_3=-x+(1-3x)r_-,\\
+ k(x)&=K(x)/\ell_3=k_0(x)-3x(1-2x)r_+,\\
+ k_0(x)&=1-6x+6x^2\ge0.8 .
+\end{aligned}
+\end{equation*}
+Here $|k-k_0|<0.011$ and $|k'|<6.75$. For $x\ne b$, the divided
+difference $q=(n(x)-io k(x))/(x-b)$ satisfies
+$|q+1|\le3|r_-|+6.75B<0.525$. Consequently
+\begin{equation*}
+ -\Re(q\bar k)\ge0.475(0.8)-1.525(0.011)>1/3 .
+\end{equation*}
+Since $\Re(n\bar k)=(x-b)\Re(q\bar k)$, the root is unique.
+Moreover, $|k|\ge0.8-0.011$ and $\ell_3\ne0$ imply $K(b)\ne0$.
+\end{proof}
+
+\IEEEtriggeratref{45}
 \bibliographystyle{IEEEtran}
 \bibliography{references}
 
