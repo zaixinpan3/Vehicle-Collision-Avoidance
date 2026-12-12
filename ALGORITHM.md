@@ -54,9 +54,11 @@ $$
 $$
 Conversely, for $V=\|q\|>0$ recover $A=\Re(\bar d_B s_B)$, $N=\Im(\bar d_B s_B)$, $\Omega=N/V$ and $\kappa=N/V^2$. Along (2), $\dot V=A$, $\dot A=\Omega N-\Omega^2 V=0$ and $\dot N=-A\Omega+3A\Omega=2A\Omega$, hence $\dot\kappa=0$. The physical body yaw is $\psi_T=\psi+\arg q-\arcsin(l_T\kappa)$ modulo $2\pi$. Substitution recovers (1), the same relative-position output and the same four body corners for every admissible ego input. These maps give a bijection of moving trajectories on $|l_T\kappa|<1$. At an absorbing stop the pose is supplied by the forward motion law.
 
-## 2. Invariant–covariant observation and joint uncertainty
+## 2. Joint information and observer design
 
-The observer restricts the joint physical states on which the controller evaluates clearance.
+Each observation restricts the possible target positions at the start of
+the encounter. We first describe these restrictions for each motion
+hypothesis. The observer then bounds the same family of physical states.
 
 At the current time $t$ let $z$ contain the ego and target states, persistent parameters, actuator state and any sensor bias $\eta$. The current joint physical domain imposes $V\ge0$, $|l_T\kappa|<1$ and $\beta=\arcsin(l_T\kappa)$. Relative position, ego position, yaw rate and body-frame inertial acceleration obey
 $$
@@ -68,6 +70,72 @@ $$
  \end{aligned}
 $$
 The current errors $n$ belong to the declared joint sensor error set $\mathcal N$. Use the physical input that generated each observation. The continuous observation model assumes relative position is available throughout the in-range encounter. The compensated relative position is $\rho_m=y_\rho-\hat\eta_\rho$. Its residual $e_\rho=\rho_m-\rho=(\eta_\rho-\hat\eta_\rho)+n_\rho$ has bound $\|e_\rho\|\le\epsilon_\rho$, for example the sum of the bias-compensation and noise bounds. The sensor-frame bias persists throughout the encounter. With $w_E=s_Ev$ the inertial ego velocity, define $p_m,a_m,r_m$ by subtracting the corresponding bias estimates from $y_p,y_a,y_r$. Assume $|p_m-p|\le\epsilon_p$, $|a_m-(\dot v+irv)|\le\epsilon_a$ and $|r_m-r|\le\epsilon_r$.
+
+### Target position at admission
+
+At admission time $a$ write the joint state as $(\chi,x)$, where
+$x=p_T(a)$ is the target position in inertial coordinates. The hypothesis
+$\chi$ fixes the ego and actuator states, persistent parameters and sensor
+biases, and every target variable except $x$. It includes the body
+heading, speed, tangential acceleration, sideslip and any stop clock.
+Keep every compatible heading at rest. Under the same applied input
+history the ego pose is independent of $x$. Let $d_\chi$ denote the
+target displacement in (1), with $d_\chi(0)=0$. For $\tau\ge a$,
+
+$$
+\begin{aligned}
+ p_T(\tau)&=x+d_\chi(\tau-a),\\
+ \rho(\tau)&=\overline{s_E(\tau)}
+                \big(x+d_\chi(\tau-a)-p_E(\tau)\big).
+\end{aligned}
+\tag{2a}
+$$
+
+After a braking stop $d_\chi$ stays constant. For a target absorbed at
+admission $d_\chi$ vanishes identically. This representation uses the
+forward flow even when the current speed is zero.
+
+Let $\mathcal C_{\rm pr}(\chi)$ be the section of the admission prior at
+$\chi$. For each observation time $\tau$, let $\mathcal C_\tau(\chi)$
+consist of the positions $x$ whose joint sensor residual lies in
+$\mathcal N$. Use the input that generated each observation and the same
+biases throughout. For example, if $|n_\rho|\le\epsilon$, multiplying
+the residual by $s_E$ gives the disk constraint
+
+$$
+ \big|x-\big(p_E+s_E(y_\rho-\eta_\rho)-d_\chi(\tau-a)\big)\big|
+ \le\epsilon .
+$$
+
+All signals are evaluated at $\tau$.
+For correlated errors use the section of $\mathcal N$ at the ego
+residuals implied by $\chi$. If the prior and noise sections are closed
+and convex, so are the position constraints by (2a). For arbitrary
+sections and $\delta\ge0$ we have
+
+$$
+\begin{aligned}
+ \mathcal I_t&=\{\mathrm{pr}\}\cup[a,t],\qquad
+ X_t(\chi)=\bigcap_{i\in\mathcal I_t}\mathcal C_i(\chi),\\
+ X_{t+\delta}(\chi)&=X_t(\chi)\cap
+             \bigcap_{t<\tau\le t+\delta}\mathcal C_\tau(\chi)
+             \subseteq X_t(\chi).
+\end{aligned}
+\tag{2b}
+$$
+
+Write $z_t(\chi,x)$ for the joint state reached from $(\chi,x)$ under
+the applied input history. The exact information state is
+
+$$
+ \Theta_t=\{z_t(\chi,x):x\in X_t(\chi)\}.
+$$
+
+The true admission pair satisfies every constraint if the prior,
+dynamics and sensor bounds cover the encounter. Its current image
+therefore belongs to $\Theta_t$. A hypothesis with $X_t(\chi)=\varnothing$
+stays excluded. The nesting in (2b) compares initial positions at the
+same admission time, while $\Theta_t$ moves with the vehicles.
 
 ### Invariant displacement and body velocity
 
@@ -250,7 +318,7 @@ $$
  T_j&=\rho+H_j W,\qquad p_T^{E_t}(h)=\rho+D_hW,\\
  \psi_T^{E_t}(h)&=\arg W+o\sigma_h-\arcsin(l_T o/|W|).
 \end{aligned}
-\tag{2a}
+\tag{2c}
 $$
 
 At a braking stop, $\sigma_h$ becomes constant. The target pose
@@ -349,7 +417,7 @@ $$
  K(x)&=(1-3x)\ell_3-3x(1-2x)\ell_4,\\
  N(b)&=ioK(b),\qquad \Re(N(b)\overline{K(b)})=0 .
 \end{aligned}
-\tag{2b}
+\tag{2d}
 $$
 
 For ideal data in the three-moment lemma, this cubic has exactly one
@@ -458,7 +526,7 @@ four travel supports.
 
 For fixed $(b,o)$, stack
 the rows $(1,H_j)$ into $H$ and put $L_h=(1,D_h)$.
-Equation~(2a) becomes
+Equation (2c) becomes
 
 $$
  \mathbf T=H\theta,\quad p_T^{E_t}(h)=L_h\theta,\qquad
@@ -474,7 +542,7 @@ $$
 \tag{3}
 $$
 
-A necessary condition follows immediately from (2b).
+A necessary condition follows immediately from (2d).
 Let the row $l$ act by $l\mathbf T=N(b)-ioK(b)$. Since $l\mathbf T=0$,
 
 $$
@@ -526,35 +594,21 @@ $\operatorname{range}P$ with squared $P^\dagger$-norm at most one.
 Restrict (3)
 to the physical prior before projection. The identifiability domain limits only the uniqueness claim.
 
-### Consistency of the physical information state
+### Observer constraints and forecast inclusion
 
-Let $z$ contain both vehicles, their persistent parameters, sensor biases,
-actuator states and the stop clock after braking.
-Write $\Phi_h^u$ for their joint flow. Let $C_s$ consist of states
-whose measured output, including bias, differs from the observation
-by a member of the declared joint noise set $\mathcal N$. Use the
-physical input that generated the observation. From a prior containing
-the true state at admission $a$, intersect first with $C_a$ and evolve by
+Translation by $x$ adds $\bar s_E(t)x$ to the entire backward position
+history in the current ego axes. The moment kernels have unit mass, so
+for every $\chi$, including a stopped target,
 
 $$
-\begin{aligned}
- \Theta_{t+\delta}=\{\Phi_\delta^u(z):\;&z\in\Theta_t,\\
- &\Phi_s^u(z)\in C_{t+s},\quad 0<s\le\delta\}.
-\end{aligned}
+ \mathbf T(z_t(\chi,x))
+    =\mathbf b_t(\chi)+\mathbf1\,\bar s_E(t)x .
 $$
 
-For a common applied prefix and $\mathcal X_t(h;u)=\Phi_h^u(\Theta_t)$,
-let $(\mathsf S_\delta u)(h)=u(h+\delta)$. The shift obeys
-$\mathsf S_s\mathsf S_\delta=\mathsf S_{s+\delta}$.
-Composition of the physical flows gives
-
-$$
-\begin{aligned}
- z_{\rm true}(t+\delta)&\in\Theta_{t+\delta}\subseteq\mathcal X_t(\delta;u),\\
- \mathcal X_{t+\delta}(h;\mathsf S_\delta u)&\subseteq\mathcal X_t(h+\delta;u).
-\end{aligned}
-\tag{4}
-$$
+Here $\mathbf b_t$ is the moment vector evaluated at $x=0$. For fixed
+observations the residual $\hat Z-\mathbf T(z_t(\chi,x))$ is affine
+in $x$. Requiring it to lie in the error ellipsoid gives a closed
+convex position constraint even for singular $P$.
 
 Every trajectory compatible with the same prior, inputs and measurements
 satisfies the observer error equations with the same forcing bounds,
@@ -567,8 +621,28 @@ $$
                 \in P^{1/2}\mathbb B_{\mathbb C^4}\}.
 $$
 
-This intersection leaves the exact posterior unchanged. For an outer
-information state $\widehat\Theta$, the shift argument needs only
+These constraints leave the exact posterior unchanged. They can reduce
+an outer approximation of it.
+
+Write $\Phi_h^u$ for the joint flow, $\mathcal X_t(h;u)=\Phi_h^u(\Theta_t)$
+for its forecast and $(\mathsf S_\delta u)(h)=u(h+\delta)$ for the
+remaining input. After a common applied prefix of duration $\delta$,
+every surviving pair satisfies
+$z_{t+\delta}(\chi,x)=\Phi_\delta^u(z_t(\chi,x))$. By (2b), each such
+pair was possible at time $t$. Applying the remaining input to its
+current image is equivalent to applying $u$ for $\delta+h$ from its
+previous image. Hence
+
+$$
+\begin{aligned}
+ z_{\rm true}(t+\delta)&\in\Theta_{t+\delta}\subseteq\mathcal X_t(\delta;u),\\
+ \mathcal X_{t+\delta}(h;\mathsf S_\delta u)&\subseteq\mathcal X_t(h+\delta;u).
+\end{aligned}
+\tag{4}
+$$
+
+For an outer information state $\widehat\Theta$, the same argument
+needs only
 
 $$
  z_{\rm true}(t+\delta)\in\widehat\Theta_{t+\delta}
@@ -644,11 +718,98 @@ $$
 
 The two-segment formula evaluates the full distance dual for one pose.
 Taking only the two face projections can underestimate exterior distance
-near a corner. We next bound (6) for a whole family of poses.
+near a corner.
+
+#### Signed clearance over the observation history
+
+Fix $\chi$, the common input $u$ and the forecast time $\tau=t+h$.
+By (2a), contact or overlap occurs when some $e\in B_E$ and $c\in B_T$
+satisfy $p_E+s_E e=x+d_\chi(\tau-a)+s_T c$. Thus the collision polygon
+in the coordinates of the target position at admission is
+
+$$
+ Z_\chi=p_E-d_\chi(\tau-a)+\big(s_E B_E\oplus(-s_T B_T)\big),
+$$
+
+with all poses evaluated at $\tau$. Translating and rotating (5) gives
+the signed clearance as a function of $x$. For information states
+represented by the position sets in (2b), (6) becomes
+
+$$
+\begin{aligned}
+ g_\chi(x)&=\max_{|n|=1}\{\langle n,x\rangle-h_{Z_\chi}(n)\},\\
+ G_t(h;u)&=\inf_{\chi:X_t(\chi)\ne\varnothing}
+              \ \inf_{x\in X_t(\chi)}g_\chi(x).
+\end{aligned}
+\tag{6a}
+$$
+
+The maximizing normal may depend on both $\chi$ and $x$. The same
+input must work for all of them. Convexity in $x$ alone gives no
+convexity guarantee for the coupled control problem.
+
+**Proposition (Conditional signed clearance).** Fix $\chi,h,u$.
+If $\mathcal C_i=\mathcal C_i(\chi)$ are closed convex sets with
+nonempty intersection $X_t(\chi)$, then
+
+$$
+ \min_{x\in X_t(\chi)}g_\chi(x)=
+ \sup_{i,j\in\mathcal I_t}\ \min_{x\in\mathcal C_i\cap\mathcal C_j}g_\chi(x).
+\tag{6b}
+$$
+
+Repeated indices are allowed. For a finite family the supremum is a maximum.
+
+**Proof.** The maximum in (6a) is over affine functions with unit
+gradients. Thus $g_\chi$ is convex and $1$-Lipschitz even in overlap.
+The bound $g_\chi(x)\ge |x|-\max_{z\in Z_\chi}|z|$ makes every sublevel
+set compact. All the displayed minima exist. Each pairwise intersection
+contains $X_t(\chi)$, so the right side cannot exceed the left side.
+
+We use [Helly's theorem in the plane](https://homepages.math.uic.edu/~suk/helly.pdf)
+(Matoušek, Theorem 1.3.2). Any finite family of convex sets with empty
+intersection has a subfamily of at most three with empty intersection.
+To see this, take a minimal such subfamily and for each member choose
+a point common to all the other members. If there are at least four
+members, four chosen points are affinely dependent in the plane.
+Splitting the dependence into positive and negative coefficients and
+normalizing each side gives the same point as convex combinations of
+two disjoint groups. For every member at least one combination uses
+only points in that member. The common point then lies in every
+member, a contradiction.
+
+For $b$ strictly below the left side of (6b), put
+$K_b=\{x:g_\chi(x)\le b\}$. If $K_b$ is empty, every pair has minimum
+above $b$. Otherwise the open complements of the $\mathcal C_i$ cover
+$K_b$. Compactness gives a finite subcover even for a continuous
+observation history. Apply the planar result to the corresponding
+constraints together with $K_b$. A subfamily of at most three with
+empty intersection must contain $K_b$, since all constraints share a
+point. The remaining one or two constraints give a minimum above $b$.
+Taking $b$ up to the left side proves (6b). $\square$
+
+For example, in meters let $Z_\chi=[-4,0]\times[-1,1]$ and take two
+disks of radius $0.5$ centered at $(0.5,\pm0.3)$. Each alone admits
+contact. Averaging the squared inequalities gives
+$(x_1-0.5)^2+x_2^2\le0.16$, so $x_1\ge0.1$. Both disks contain
+$(0.1,0)$, which attains the joint minimum clearance of $0.1$.
+
+The pair may vary with $\chi,h,u$ and may only approach the supremum
+for an infinite family. For example, with the same polygon the sets
+$[1-1/k,2]\times[-1,1]$, $k=1,2,\ldots$, give a joint minimum of
+$1$ while every pair gives less. Consistency requires a separate check.
+Three unit disks with centers at the vertices of an equilateral
+triangle of side $1.8$ intersect pairwise, yet their common
+intersection is empty since the circumradius is $1.8/\sqrt{3}>1$.
+Thus (6b) applies inside the infimum over surviving hypotheses in (6a).
+The history must still constrain future updates.
 
 #### From moment errors to vertex errors
 
-Rigid motions preserve (5). Express each trajectory in
+To bound (6) for a family of motions, group moving hypotheses by
+$(b,o)$ and speed and bound the projections of all compatible corners.
+These bounds also apply when some position constraints are nonconvex.
+Express each trajectory in
 axes fixed at its own initial ego pose. All ego trajectories start at
 the origin with zero heading and each target starts at its own $\rho$.
 Common initial position and yaw errors cancel from clearance.
@@ -678,19 +839,19 @@ Before additional physical restrictions, the convex hull of the
 joint $(u_\rho,s)$ slice is
 $$
 \begin{aligned}
- |s|&\le1,\qquad |u_\rho|^2\le \alpha+2\Re(\chi s),\\
+ |s|&\le1,\qquad |u_\rho|^2\le \alpha+2\Re(\chi_c s),\\
  \alpha&=\frac{\Delta-\nu(r_W^2+|W_0|^2)}{m},
- \qquad \chi=\frac{\nu\overline{W_0}a}{m}.
+ \qquad \chi_c=\frac{\nu\overline{W_0}a}{m}.
 \end{aligned}
-\tag{6a}
+\tag{6c}
 $$
 Thus it gives the exact support of every affine corner projection.
 
 **Proof.**
 Expand $|as-W_0|^2$ using $|s|=1$ before relaxing the circle.
 The displayed set is convex. At fixed $u_\rho$ any interior heading
-in the unit disk lies on a chord of constant $\Re(\chi s)$. Both endpoints
-are feasible unit headings. If $\chi=0$ any chord through the point
+in the unit disk lies on a chord of constant $\Re(\chi_c s)$. Both endpoints
+are feasible unit headings. If $\chi_c=0$ any chord through the point
 works. This proves the reverse inclusion.
 $\square$
 
@@ -698,13 +859,13 @@ For unit $n$, the support of corner $c_\ell$ is
 $\langle n,\rho_0+kW_0\rangle$ plus
 $$
  \inf_{\lambda_c>0}\left\{\lambda_c \alpha+\frac{1}{4\lambda_c}
-                  +|\bar n C_\ell(h)+2\lambda_c\chi|\right\}.
+                  +|\bar n C_\ell(h)+2\lambda_c\chi_c|\right\}.
 $$
-Indeed, dualize the quadratic constraint in (6a)
+Indeed, dualize the quadratic constraint in (6c)
 with multiplier $\lambda_c$. Maximizing over $u_\rho$ gives
 $1/(4\lambda_c)$ and maximizing over the unit disk gives the modulus.
-If $\alpha+2|\chi|>0$, strict feasibility gives equality by convex duality.
-If $\alpha+2|\chi|=0$, then $u_\rho=0$ and the limit $\lambda_c\to\infty$ gives the
+If $\alpha+2|\chi_c|>0$, strict feasibility gives equality by convex duality.
+If $\alpha+2|\chi_c|=0$, then $u_\rho=0$ and the limit $\lambda_c\to\infty$ gives the
 support. A negative sum excludes the slice. Every positive multiplier
 gives an upper bound.
 For uncertain parameters take an upper bound over all compatible
@@ -717,7 +878,7 @@ in these axes. Each nonempty disk in (3a) contributes a
 center error bound $|m_h-\hat p_T(h)|+R_h$. Take a uniform upper bound
 $r_T(h)$ over all compatible pairs, including the distances to every
 compatible stopped center and the images for singular cases. Let
-$\omega_T(h)$ bound circular heading error using (2a) on
+$\omega_T(h)$ bound circular heading error using (2c) on
 the same physical family and the retained headings at rest. With $w(\alpha)=2\sin(\min(\pi,\alpha)/2)$,
 the target vertex $c_\ell$ has position error at most
 
@@ -789,7 +950,7 @@ $$
  G_t(h;u)\ge
  \underbrace{\max_{|n|=1}\min_{x\in P_I}\langle n,x\rangle}_{s(P_I)}
  -\varepsilon_I .
-\tag{6b}
+\tag{6d}
 $$
 
 A direction-dependent bound follows from the same interpolation.
@@ -1054,9 +1215,17 @@ barrier function on its feasible domain.
 **Proof.** Execute a prefix of duration $\delta$ of any feasible $u$.
 The shift $\mathsf S_\delta u$ is zero from $[H-\delta]_+$ onward.
 By (4) and terminal invariance it is feasible
-for any new horizon $T'\ge[H-\delta]_+$. At equal physical times
-(4) restricts the infimum in (6)
-to a subset. Thus
+for any new horizon $T'\ge[H-\delta]_+$. At physical time $t+\delta+h$
+each surviving hypothesis has the same collision polygon under the
+remaining input. By (2b) the infima in (6a) now range over a subset
+of the original pairs $(\chi,x)$. More generally, applying (4) to
+(6) gives
+
+$$
+ G_{t+\delta}(h;\mathsf S_\delta u)\ge G_t(h+\delta;u).
+$$
+
+This step holds without the convexity assumption of (6b). Thus
 $c_{t+\delta}(h;\mathsf S_\delta u)\le c_t(h+\delta;u)$.
 Integrating proves the single shift inequality
 
@@ -1088,7 +1257,7 @@ preserve that level. $\square$
 
 For a feasible control reaching $K_f$, let $\xi_t(h)$ be
 an integrable upper bound on $c_t(h;u)$, zero from handoff onward.
-For a partition of $[0,H)$ into intervals $I$, (6b) gives
+For a partition of $[0,H)$ into intervals $I$, (6d) gives
 $\xi_t(h)=[d_*+\varepsilon_I-s(P_I)]_+$ on each $I$, using its closure for the endpoint bound.
 Therefore
 
@@ -1211,7 +1380,7 @@ Any trial rotation gives an upper bound. A common rigid rotation
 contributes zero at its own angular rate.
 
 For an interval of length $\delta$ with the acceleration bound
-$M_I$ in (6b), let $\widehat D_m$ denote
+$M_I$ in (6d), let $\widehat D_m$ denote
 the nominal vertex differences at $m=a,b$. For each pair let $U$ be a
 constant velocity with $|\dot D-U|\le E$ throughout the interval.
 A sufficient rate for each fixed $\omega$ is

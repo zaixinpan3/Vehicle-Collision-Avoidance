@@ -17,13 +17,24 @@ intermediates with `latexmk -c manuscript.tex`.
 
 ## Algorithm specification
 
-The current continuous-time derivation for the observer and controller is
-maintained in [ALGORITHM.md](../ALGORITHM.md). The manuscript derives the
-observer error bounds, joint information update, fixed-speed corner
-projections and terminal continuation. It uses forecast inclusion to
-prove recursive feasibility and converts the clearance budget into a
-peak shortfall bound under a uniform rate assumption. The appendix
-proves the two moving-target identification results.
+The continuous-time derivation is maintained in
+[ALGORITHM.md](../ALGORITHM.md). Section III of the manuscript expresses
+each observation as a constraint on the target position at admission
+for a fixed motion hypothesis. It derives the observer error bounds and
+shows how retaining these constraints gives forecast inclusion.
+
+In Section IV, Proposition 1 evaluates the minimum signed clearance at
+a fixed hypothesis, input and forecast time over a nonempty intersection
+of closed convex position constraints. A pair attains this minimum for
+a finite family. For continuous histories the formula uses a supremum
+over pairs. The determining pair can change, so past observations still
+constrain future updates.
+
+Theorem 1 uses forecast inclusion and invariant terminal continuation
+to prove recursive feasibility and deficit decrease. It also applies to
+nonconvex information sets. Corollary 2 gives a peak shortfall bound
+under a uniform rate assumption. The appendix proves the two moving-target
+identification results.
 
 ## Numerical evidence and implementation scope
 
