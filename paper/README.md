@@ -18,36 +18,32 @@ intermediates with `latexmk -c manuscript.tex`.
 ## Algorithm specification
 
 The continuous-time derivation is maintained in
-[ALGORITHM.md](../ALGORITHM.md). In Section III, Proposition 1 shows why
-the conditional filters need eight planar vectors. Two ego headings and
-two target motions suffice to recover them. The lower bound assumes
-smooth exact readouts and independently variable sensor histories.
+[ALGORITHM.md](../ALGORITHM.md). The manuscript follows the effect
+of ego velocity error on the target estimate and on the maneuver
+the controller can certify.
 
-Section III uses the same initial
-target position for radar and observer constraints. Equations (21)–(26)
-give the observer disk, causal error bounds and finite update. The
-accepted plan supplies the prior. The controller intersects it with
-the current prediction and both observation constraints.
+- Sections II and III derive the nonlinear relative motion model
+  and couple the GNSS and inertial observer to the radar observer.
+- Section IV proves joint coverage in Theorem 1. The ego error bound
+  limits the velocity error entering the target observer. The resulting
+  target error restricts the possible initial positions, including
+  for a braking target that has stopped.
+- Section V translates the position bound into a loss of projected
+  clearance and constructs the PCBF using signed rectangle distance,
+  a common input and an invariant terminal continuation.
+- Section VI proves recursive feasibility in Theorem 2 and the
+  trajectory-wise output-feedback barrier property in Theorem 3.
+  The exact family admits a shift after any prefix. The finite cover
+  admits a shift at certified boundaries because every remaining
+  segment covers its full entry set. Optimal value decrease assumes
+  attainment. The zero level guarantees continuous physical clearance.
 
-In Section IV, Proposition 2 gives the exact signed clearance over a
-nonempty intersection of closed convex position constraints. It takes
-the larger of the best bound from one constraint and the best bound
-from a normal shared by all positions in that intersection.
-
-Theorem 1 proves recursive feasibility and deficit decrease from
-forecast inclusion and invariant terminal continuation, including for
-nonconvex information sets. Corollary 2 bounds peak shortfall. Theorem 2
-uses a rate bound on every plan within the original budget through
-handoff. Under (13) of [ALGORITHM.md](../ALGORITHM.md), one optimized
-normal per motion and forecast time preserves the primary minimizers
-and the cruise tie-breaker. The appendix establishes local recovery near
-straight cruise and bounds compatible acceleration and turn coordinates.
-
-Lemma 1 proves a separate shift result for finite covers. Each
-segment must cover the entire set predicted at its start. The next
-decision can therefore retain the remaining segments and the unused
-shortfall budget. The straight-lead example compares exact and
-piecewise constant bounds for the same maneuver.
+Appendices A and B cover the minimum dimension of the conditional
+filters and local recovery near straight cruise. Appendix C gives
+a sufficient terminal test. Appendix D derives cumulative and peak
+shortfall bounds for suboptimal plans. Appendix E proves the conditional
+clearance formula and the conditions under which a common normal
+preserves the primary minimizers and cruise tie-breaker.
 
 ## Numerical evidence and implementation scope
 
@@ -59,7 +55,7 @@ minimum clearance of 0.292 m. On a Ryzen 7 7800X3D under normal scheduling,
 15,600 complete calls averaged 15.46 ms and peaked at 87.11 ms after 39.32 s
 of separate warm-up. Forty-six calls exceeded the 50 ms control period.
 These measurements predate the unified observer and the common-normal
-result. The finite construction in Sections III and IV specifies what
+result. The finite construction in Sections IV–VI specifies what
 a controller must certify. The sampled MATLAB controller uses separate
 numerical propagation and replay checks. Its coverage of every entry
 set, continuous-time bounds and terminal handoff remain unverified.
