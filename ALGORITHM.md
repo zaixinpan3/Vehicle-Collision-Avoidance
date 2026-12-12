@@ -58,7 +58,10 @@ Conversely, for $V=\|q\|>0$ recover $A=\Re(\bar d_B s_B)$, $N=\Im(\bar d_B s_B)$
 
 Each observation restricts the possible target positions at the start of
 the encounter. We first describe these restrictions for each motion
-hypothesis. The observer then bounds the same family of physical states.
+hypothesis. The observer turns its error bound into a second observation of
+that position. Section 3 intersects the two restrictions inside the
+first prediction of the accepted plan. Section 5 shows why this
+single intersection preserves the remaining plan.
 
 At the current time $t$ let $z$ contain the ego and target states, persistent parameters, actuator state and any sensor bias $\eta$. The current joint physical domain imposes $V\ge0$, $|l_T\kappa|<1$ and $\beta=\arcsin(l_T\kappa)$. Relative position, ego position, yaw rate and body-frame inertial acceleration obey
 $$
@@ -305,9 +308,9 @@ $$
 
 Apply the jump before continuing the comparison on an absorbed branch.
 For instance, the triangle inequality gives the new radius
-$\|T_3\Pi T_3^{-1}\|R_3^-+\|T_3(B-\Pi Z^-)\|$. For the ego, intersect
+$\|T_3\Pi T_3^{-1}\|R_3(t_{\rm stop}^-)+\|T_3(B-\Pi Z^-)\|$. For the ego, intersect
 the angular comparison with the gyro prior and the physical velocity
-bounds. Write $E_t$ for the surviving ego states. The known measured
+bounds. The known measured
 filter states and the bounded motion domain supply finite uniform
 forcing bounds on a finite encounter. Any change of nominal point
 requires recentering its error set.
@@ -465,61 +468,227 @@ against the unit-mass kernel. For an initialization shift $d$, the
 shape $2(P_z+dd^*)$ covers the shifted error by Young's inequality.
 No point inversion is required for these inequalities.
 
-### Observer constraints and forecast inclusion
+### From a filter state to a position constraint
 
-For fixed $\chi$, translation of the admission position by $x$
-adds $\bar s_E(t)x$ to $\rho$. It leaves $W,b,o$ unchanged.
-Thus $Z-X$ in (3) is affine in $x$. This holds on the absorbed
-branch with $Z=B$, $X=(\rho,0,0)^\top$ as well. In the equivalent
-basis the ideal history translates by $\mathbf1\,\bar s_E(t)x$.
-Each uniform ellipsoid test therefore gives a closed convex position
-constraint, including when the shape is singular.
+The exact posterior is useful for specifying coverage. Computing it
+would require intersecting a continuum of observations. Moreover, an
+observer driven by those observations cannot remove any member of
+that exact posterior under the stated bounds. Its role is to retain
+information lost when a finite representation encloses the posterior.
 
-Every trajectory compatible with the prior, input history and sensor
-bounds satisfies the comparisons initialized over that prior. With the
-branch-specific shapes and the stop update understood, this gives
-
-$$
- \Theta_t\subseteq
- \{z:\ z_E\in E_t,\quad Z(z)-X(z)
-                \in P(z)^{1/2}\mathbb B_{\mathbb C^3}\}.
-$$
-
-The comparisons may tighten an outer approximation. They preserve the
-exact posterior when intersected with (2b). Replacing the transported
-prior by a newly fitted error disk would lose the nesting argument.
-
-Write $\Phi_h^u$ for the joint flow, $\mathcal X_t(h;u)=\Phi_h^u(\Theta_t)$
-for its forecast and $(\mathsf S_\delta u)(h)=u(h+\delta)$ for the
-remaining input. After a common applied prefix of duration $\delta$,
-every surviving pair satisfies
-$z_{t+\delta}(\chi,x)=\Phi_\delta^u(z_t(\chi,x))$. By (2b), each such
-pair was possible at time $t$. Applying the remaining input to its
-current image is equivalent to applying $u$ for $\delta+h$ from its
-previous image. Hence
+For fixed motion, the target position enters all three rows along
+a single complex column. Put
 
 $$
 \begin{aligned}
- z_{\rm true}(t+\delta)&\in\Theta_{t+\delta}\subseteq\mathcal X_t(\delta;u),\\
+ l&=(1,-i\omega,-i\xi)^\top,\qquad
+ j=(0,Ud,a_*d)^\top,\qquad X=j+l\rho,\\
+ w&=T_3(Z-j),\qquad b_\rho=T_3 l,\qquad m_\rho=b_\rho^*b_\rho,\\
+ c&=b_\rho^* w/m_\rho,\qquad
+ \Delta_\rho=R_3^2-\|w-b_\rho c\|^2 .
+\end{aligned}
+\tag{3b}
+$$
+
+After absorption take $j=0$, $l=e_1$, $Z=B$, with the post-jump
+radius. The first row gives $m_\rho\ge1$. Orthogonality of the residual
+to $b_\rho$ gives
+$\|T_3(Z-X)\|^2=\|w-b_\rho c\|^2+m_\rho|\rho-c|^2$. A negative
+$\Delta_\rho$ excludes the motion. Otherwise the **exact section of
+the transformed error ball** is
+
+$$
+ |x-(p_E+s_E c-d_\chi(t-a))|\le\sqrt{\Delta_\rho/m_\rho}.
+\tag{3c}
+$$
+
+This is a constraint in the same coordinates as (2b). It needs no
+point inversion, division by speed or choice of a root of $r_T$.
+At zero radius it can give a singleton. A braking target keeps the
+displacement and heading reached at its own stop. The companion
+bound alone suffices here. A valid additional moment shape can
+supply another constraint.
+
+### A causal comparison on one observation interval
+
+Use locally finite decision times with $t_0=a$. Motion, observer error
+and clearance are bounded over continuous time. Cover a compact
+admission prior by finitely many labelled cells. One cell stores a
+box $Y$ for current ego and actuator states, persistent parameters
+and biases, a box $K$ for **admission** target motion (including
+heading and mode), a planar box $P$ for $x$, and two radii. Retain
+physical restrictions and correlations by label. A cell can cover a
+continuum of motions. Never interpret its center as the only motion.
+
+Initialize the measured filters from known data, for example
+$b=(p_m,0)^\top$, $m=0$, $B=(\rho_m,0,0)^\top$, $Q=0$ and any unit
+$\hat s$. Use a common causal bias compensation and enclose its residual
+in each cell. Evaluate upper bounds on
+$\|T_2(b+s_E m-X_E)\|$ and $\|T_3(Z-X)\|$ using (2a) and (3b).
+These initialize $R_2,R_3$. Apply the admission sensor and observer
+tests below with $R_n^-=R_n$. Use the stopped convention for an initially absorbed
+member. The angular prior can be the whole circle.
+
+On $[t,t+\delta]$ first enclose the **incoming** cell under the
+applied command, before any endpoint tests. The ego field is independent
+of $x$. The target uses (1) at absolute age, splitting possible modes
+or bounding their union. Advance the shared measured filters. Require
+bounds on the actual driving signals and their errors over this
+interval. For example, for a held position observation the error is
+at most its error at capture plus the elapsed time times a speed bound
+for that output. For radar one may use $V+|v|+|r||\rho|$ by (2).
+Apply the same principle to gyro and acceleration with valid variation
+bounds, splitting at command jumps. A bound at the sample alone does
+not bound an interpolant. Include integration errors in filter
+enclosures. The continuous measurement model remains sufficient.
+
+Write $[f]$ for any computable upper bound on a real quantity over
+these incoming enclosures and the interval. Suppress the cell index.
+Take $\bar\omega=[|\kappa|V/\lambda_T]$ and
+$\bar\xi=[|\kappa A|/\lambda_T^2]$ on the moving parts and zero on
+stopped parts. With $t_{nj}=\|T_ne_j\|$ the triangle inequality gives
+
+$$
+ \bar d_2=\lambda_E\|T_2 L_2\|\epsilon_p+
+ t_{22}\epsilon_a/\lambda_E+\epsilon_r[\|T_2m\|].
+$$
+
+For constant upper inputs put
+$P_n(s)=e^{-\alpha_n s}R_n+(1-e^{-\alpha_n s})\bar d_n/\alpha_n$,
+where $R_n$ is the incoming radius. Then $R_2^-=P_2(\delta)$ and
+$R_2^{\max}=\max(R_2,R_2^-)$. A chord bound
+$\zeta_E=[|\hat s-s_E|]\le2$ follows from the predicted heading arc
+and the measured estimate, using 2 if unresolved. Rotation of
+$e_{E,2}$ to body axes gives
+
+$$
+\begin{aligned}
+ E_v &= \lambda_E\big(\|e_2^\top T_2^{-1}\| R_2^{\max}
+                             +[|b_2|]\zeta_E\big),\\
+ \bar d_3 &=\lambda_T(\|T_3L_3\|+\bar\omega t_{31})\epsilon_\rho\\
+ &\quad +(t_{31}+\bar\omega t_{32}+\bar\xi t_{33})E_v\\
+ &\quad +\epsilon_r\big([\|T_3B\|]+\bar\omega[\|T_3C\|]
+                                      +\bar\xi[\|T_3D\|]\big).
+\end{aligned}
+\tag{3d}
+$$
+
+Indeed $\lambda_T|\delta u|=|\hat v-v|\le E_v$. One may tighten
+$E_v$ by taking the smaller of this bound and $[|\hat v-v|]$
+from the predicted ego box. No bound uses an unknown true error
+or the posterior under construction. An unverified lateral cue can
+be omitted. A large heading uncertainty weakens the target test.
+
+If a moving member can stop anywhere in this interval, set
+$A_J=\max(1,\|T_3\Pi T_3^{-1}\|)$ and
+$J_*=[\|T_3(B-\Pi Z^-)\|]$ over possible jumps. Otherwise take
+$A_J=1$, $J_*=0$. A uniform endpoint radius is
+
+$$
+ R_3^-=A_J P_3(\delta)+J_* .
+\tag{3e}
+$$
+
+At a stop time $s$ the jump acts on $P_3(s)$. Subsequent decay
+multiplies the additive term by at most one. Multiplying even the
+post-stop forcing by $A_J\ge1$ gives (3e), which also covers
+nonstopping members. There is at most one jump per physical history.
+Here the superscript on $R_n^-$ means before endpoint conditioning,
+including any jump at the endpoint.
+
+### The first prediction is the next prior
+
+Write $F$ for the union of the retained cells. Include the admission
+variables in the state, transported unchanged, and interpret each cell
+at its current time by (2a). The accepted plan already provides
+a cover $D_1$ of the successors $\Phi_\delta^u(F)$ under its
+first segment. After earlier updates a fresh propagation
+$D_{\rm in}=Y^-\times K\times P$ from the current cell may be
+tighter. Keep both in the update
+
+$$
+\begin{aligned}
+ \Phi_\delta^u(F)&\subseteq D_1\cap D_{\rm in},\\
+ F^+&=D_1\cap D_{\rm in}\cap C_{\rm sens}\cap C_{\rm obs}
+             \subseteq D_1 .
+\end{aligned}
+\tag{3f}
+$$
+
+Here and below take intersections within matching labels and the
+union over alternatives. In particular the immutable coordinates
+$K,P$ cannot widen on a shift. The last two factors are the finite
+outer tests below. At admission use the prior cover for both predictions.
+
+1. Use the generating input and the same persistent biases to test
+   the joint sensor residual. Intersect the predicted ego box with the gyro
+   and GNSS intervals and the ego observer constraint. For example,
+   with $a_j=\|e_j^\top T_2^{-1}\|R_2^-$ the two row projections are
+   $|p_E-b_1-s_E m_1|\le a_1$ and
+   $|v-\lambda_E(\bar s_E b_2+m_2)|\le\lambda_E a_2$.
+   The first also gives a heading cut
+   $|p_m-b_1-s_E m_1|\le\epsilon_p+a_1$. For $m_1\ne0$ this
+   intersects the predicted unit arc with a disk centered at
+   $(p_m-b_1)/m_1$ of radius $(\epsilon_p+a_1)/|m_1|$.
+   With $m_1=0$ it gives no heading information.
+2. Both position cuts have the form
+   $|x-(p_E+s_E y-d_\chi)|\le r$. For the radar marginal use
+   $(y,r)=(y_\rho-\eta_\rho,\epsilon)$ and for the observer use
+   $(c,\sqrt{\Delta_\rho/m_\rho})$ from (3c) with $R_3^-$.
+   In the product already restricted by $D_1\cap D_{\rm in}$,
+   enclose each inertial center in $C_i$ and its radius by $r_i^+$.
+   For the position box $P$ of that intersection the update is
+
+   $$
+    P^+=P\cap\bigcap_{i\in\{\rm radar,observer\}}
+                     (C_i+[-r_i^+,r_i^+]^2).
+   \tag{3g}
+   $$
+
+   Use the upper bound on $\Delta_\rho$ and a positive lower bound
+   on $m_\rho$. A strictly negative upper bound excludes the branch.
+   For correlated errors keep the joint test or use valid marginals.
+   The two cuts share data and require no independence assumption.
+   Enclose a union of alternative modes inside its parent or retain
+   separate children. Never intersect mutually exclusive alternatives.
+3. On the retained boxes $Y^+,K^+,P^+$ repeat the two initialization
+   bounds and take $R_n^+=\min(R_n^-,[\|T_ne\|]_{\rm retained})$.
+   These are the incoming radii for the next interval. The retained
+   heading and speed ranges also return to (3d). Thus the cuts and
+   the comparison feed each other without an implicit equation.
+
+These operations use outward enclosures. An undecided inequality
+leaves its input box intact. For example, on a smooth flow slice of
+length $s$, a box $D$ with $Y+[0,s]f(D,u)\subset\operatorname{int}D$
+encloses the path by first exit, and $Y+s f(D,u)$ encloses the endpoint.
+Use the input range on the slice. The same argument applies to the
+measured filters with bounded driving data. Failure to enclose a flow
+cannot exclude a motion. Use an existing valid cover or report loss
+of the bound. An empty family signals inconsistency.
+
+**Two inclusions.** Denote (2b) by $\Theta_t^{\rm ex}$. Each compatible
+history starts in a covering cell. If retained, it follows the applied
+prefix into $D_1$, satisfies the comparisons and passes both cuts.
+Induction gives
+$\Theta_{t+\delta}^{\rm ex}\subseteq F^+\subseteq D_1$.
+This statement concerns the computed sets. For the exact family,
+write $\mathcal X_t(h;u)=\Phi_h^u(\Theta_t^{\rm ex})$ and
+$(\mathsf S_\delta u)(h)=u(h+\delta)$. Every surviving admission
+pair was possible before the prefix by (2b). Flow composition gives
+
+$$
+\begin{aligned}
+ z_{\rm true}(t+\delta)&\in\Theta_{t+\delta}^{\rm ex}
+                               \subseteq\mathcal X_t(\delta;u),\\
  \mathcal X_{t+\delta}(h;\mathsf S_\delta u)&\subseteq\mathcal X_t(h+\delta;u).
 \end{aligned}
 \tag{4}
 $$
 
-For an outer information state $\widehat\Theta$, the same argument
-needs only
-
-$$
- z_{\rm true}(t+\delta)\in\widehat\Theta_{t+\delta}
- \subseteq\Phi_\delta^u(\widehat\Theta_t).
-$$
-
-For example, intersect the propagated prior with the new sensor and
-observer constraints. Flow composition then gives the same forecast
-inclusion. Independently recomputed enclosures can contain the truth
-and still violate this inclusion. Below $\Theta$ may denote either
-update, provided every projection covers the same joint family,
-including compatible stopped targets.
+Below $\Theta_t$ denotes the exact family or any family satisfying
+(4) with the same flow. In general $F^+\not\subseteq\Phi_\delta^u(F)$.
+The enclosure in (3f) may contain unreachable states. Section 5
+proves the finite controller's shift directly from $F^+\subseteq D_1$.
 
 ## 4. Robust clearance and terminal continuation
 
@@ -764,6 +933,139 @@ with its exact density also meets the cap. A restricted family of
 bounds must admit the shift for feasibility and the minimizing
 densities to retain all optima. For a suboptimal plan the cap
 controls the accepted budget.
+
+### The observer and the PCBF use the same prediction
+
+A finite controller can enforce the budget without evaluating (2b)
+or assuming (4) for boxes. Write one certified interval as
+
+$$
+ D_i \xrightarrow[\delta_i]{u_i,\,\xi_i} D_{i+1}.
+\tag{10a}
+$$
+
+For **every** state in $D_i$ the common input segment is admissible,
+including its transition, and
+
+$$
+ \Phi_{\delta_i}^{u_i}(D_i)\subseteq D_{i+1},\qquad
+ g(\Phi_h^{u_i}(z))+\xi_i(h)\ge d_*
+ \quad(z\in D_i,\ 0\le h\le\delta_i).
+\tag{10b}
+$$
+
+Carry the previous input or actuator memory in the state. Endpoints
+refer to the same absolute times and persistent labels. The sets
+are finite covers as in (3f). In particular, the next interval must
+be verified from **all** of its entry cover, including any excess
+introduced by enclosing the preceding flow. This condition makes
+the interval certificates compose.
+
+**From a cell to a clearance bound.** For a unit inertial normal
+$n$, the least projection for a fixed motion and position box $P$
+is $-h_P(-n)-h_{Z_\chi}(n)$ by (6a). For a whole cell $j$ and
+interval $I$ enclose each target minus ego corner difference
+$x+d_\chi+s_Tc_\ell-p_E-s_Ee_k$ using the propagated $Y$, admission
+motion $K$ and retained $P$. A box with center $q$ and half-widths
+$r_1,r_2$ gives the lower projection
+$\langle n,q\rangle-r_1|\Re n|-r_2|\Im n|$. Minimize over corner
+pairs to get $b_{j,I}(n)$, or use (15). A sufficient common density is
+
+$$
+ \xi_I\ge0,\qquad |n_{j,I}|=1,\qquad
+ b_{j,I}(n_{j,I})+\xi_I\ge d_*\quad\text{for every }j.
+\tag{10c}
+$$
+
+The unit dual variables range over the entire circle. This is a
+sufficient check on a plan for (5)–(8a). By (5) it
+bounds the pointwise worst deficit even if the worst label changes
+inside $I$. Taking a maximum after integration over separate labels
+could miss such switches. Sharing a direction over a cell and time
+interval can be conservative even under (13).
+
+**Closed-loop law.** Store the measured filters, labelled cells and
+radii, and a certified chain starting at $F\subseteq D_0$. Require
+$\sum_i\delta_i=H\le T$ and $D_N\subseteq K_f$ with a common
+admissible handoff. For example, Section 6 supplies a sufficient
+invariant subset by the rolling inequalities and a lower bound on
+(17) for every member. An inconclusive tail bound cannot certify
+handoff. Append the invariant self-transition
+$K_f\xrightarrow[\delta]{0,\,0}K_f$ for any $\delta>0$.
+One may carry a certified invariant subset instead. After handoff
+store that membership with the current boxes. Intersecting the
+boxes with this inherited condition needs no new infinite rollout.
+Use the whole boxes for new proposals if necessary.
+
+Require nonnegative densities and positive segment durations.
+With current time and labels understood, define
+$\mathcal V_{\rm cert}(F,T)$ as the infimum of the integrated
+common density over these chains. For (10c) the area is
+$\sum_I|I|\xi_I$. The chain covers $\Theta_t^{\rm ex}$, so
+$\mathcal V(\Theta_t^{\rm ex},T)\le\mathcal V_{\rm cert}(F,T)$.
+The interval bounds and terminal test can increase this upper value.
+The exact program remains (8a).
+
+**Proposition (Certificate shift).** At admission require one chain.
+Take the next decision at its first endpoint. Apply $u_0$, propagate
+the comparisons and use its $D_1$ in (3f). If the chain's area is
+$B$, then
+
+$$
+ \mathcal V_{\rm cert}(F^+,T')\le
+ B^-:=B-\int_0^{\delta_0}\xi_0(h)\,dh
+ \qquad (T'\ge[H-\delta_0]_+).
+\tag{10d}
+$$
+
+**Proof.** Since $F^+\subseteq D_1$, delete the first arrow. Every
+remaining arrow still has its original entry set, so (10b) and the
+terminal proof hold unchanged. If already terminal, use the
+self-transition. The remaining area is exactly $B^-$. $\square$
+
+Thus an attained minimizing chain gives decrease for
+$\mathcal V_{\rm cert}$. For a finite search keep the remaining
+chain as a candidate and accept only new certified chains within
+$B^-$. Minimize area first and use the fixed cruise objective only
+for ties. Apply the next segment and repeat. The accepted area $B^+$
+satisfies the closed-loop comparison
+
+$$
+ \mathcal V(\Theta_{t+\delta_0}^{\rm ex},T')
+ \le \mathcal V_{\rm cert}(F^+,T')\le B^+\le B^- .
+\tag{10e}
+$$
+
+Thus (10) holds even without an optimum, giving (11) for the exact family.
+No future observer contraction is needed. The nominal command may
+use the point estimate, but only the joint cover certifies a plan.
+
+The finite proof needs locally finite decisions and a representation
+that retains the executable suffix. Schedule decision boundaries in
+the certificate. To cut inside an interval, first certify the remainder
+from a cover at the cut. A bound on the original trajectory at that
+instant alone does not certify every state of a new box. An altered
+applied command, a new target or an unrelated reset loses the transfer.
+These restrictions on the finite realization do not limit the
+continuous shift (9).
+
+**Example.** In aligned axes let the ego roll at 8 m/s without
+drag and the straight lead at 9 m/s. Both have zero yaw rate and
+zero acceleration. Suppose the prior and radar allow current
+longitudinal separation in $[5,7]$ m with zero lateral offset.
+For $B=(6,9/\lambda_T,0)^\top$, $R_3=\sqrt6/4$ m, (3b) gives
+$b_\rho=(1,-2,1)^\top$, $c=6$ m and radius $1/4$ m. The retained
+separation is $[5.75,6.25]$ m. With half-lengths of 2 m and
+$d_*=2$ m, the least gap over this cell under neutral input is
+$1.75+h$ in SI units. At $H=1/4$ s the lead is clear and receding.
+Split the plan into two equal segments. The exact cell density
+$[1/4-h]_+$ costs $1/32$ m s and leaves $1/128$ m s after the first
+segment. The constant upper bounds $1/4,1/8$ m from (10c) cost
+$3/64$ m s and leave $1/64$ m s. Each certificate carries its own
+unused area, even if the next radar reading alone again permits
+a 2 m wide interval.
+
+### From the budget to physical separation
 
 **Corollary (Cumulative shortfall).** Assume the containment, continuity and shift conditions of
 the value function theorem, a feasible certificate at admission $a$,

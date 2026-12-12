@@ -18,13 +18,11 @@ intermediates with `latexmk -c manuscript.tex`.
 ## Algorithm specification
 
 The continuous-time derivation is maintained in
-[ALGORITHM.md](../ALGORITHM.md). Section III of the manuscript expresses
-each observation as a constraint on the target position at admission
-for a fixed motion hypothesis. A single conditional high-gain law
-uses a second-order ego chain and a third-order target chain.
-One complex residual yields both a local estimate and a disk of possible
-future centers. The section derives the common input-to-state bound
-and shows how retaining earlier constraints gives forecast inclusion.
+[ALGORITHM.md](../ALGORITHM.md). Section III uses the same initial
+target position for radar and observer constraints. Equations (20)–(25)
+give the observer disk, causal error bounds and finite update. The
+accepted plan supplies the prior. The controller intersects it with
+the current prediction and both observation constraints.
 
 In Section IV, Proposition 1 gives the exact signed clearance over a
 nonempty intersection of closed convex position constraints. It takes
@@ -40,10 +38,11 @@ normal per motion and forecast time preserves the primary minimizers
 and the cruise tie-breaker. The appendix gives a local contraction condition
 for estimating acceleration and turn near straight cruise.
 
-The manuscript defines the continuous-time optimization problem and
-states the assumptions behind its guarantees. Numerical solution methods,
-enclosure calculations and terminal membership tests belong with the
-implementation.
+Lemma 1 proves a separate shift result for finite covers. Each
+segment must cover the entire set predicted at its start. The next
+decision can therefore retain the remaining segments and the unused
+shortfall budget. The straight-lead example compares exact and
+piecewise constant bounds for the same maneuver.
 
 ## Numerical evidence and implementation scope
 
@@ -54,8 +53,11 @@ completed. Independent plant replay detected no collisions and recorded a
 minimum clearance of 0.292 m. On a Ryzen 7 7800X3D under normal scheduling,
 15,600 complete calls averaged 15.46 ms and peaked at 87.11 ms after 39.32 s
 of separate warm-up. Forty-six calls exceeded the 50 ms control period.
-These measurements predate the unified observer and the common-normal result. The continuous-time
-theorem assumes sound joint predictions and invariant terminal continuation.
+These measurements predate the unified observer and the common-normal
+result. The finite construction in Sections III and IV specifies what
+a controller must certify. The sampled MATLAB controller uses separate
+numerical propagation and replay checks. Its coverage of every entry
+set, continuous-time bounds and terminal handoff remain unverified.
 
 ## Figures and submission fields
 
