@@ -156,10 +156,12 @@ input must work for every compatible motion.
 
 We connect estimation and control through three results.
 \begin{enumerate}
-\item Section~\ref{sec:estimator} derives a common high-gain
-law for both vehicles. We turn its error bound into a disk
-in the same coordinates as the radar constraints. This gives
-a recursive update for a finite cover of the joint state.
+\item Section~\ref{sec:estimator} derives one high-gain law for
+both vehicles. Eight planar vectors suffice to evaluate every
+conditional estimate. Proposition~\ref{prop:memory} shows when
+all eight are necessary. The error bound gives a disk in the
+same coordinates as the radar constraints, allowing a recursive
+update of a finite cover of the joint state.
 \item For closed convex position constraints, we recover the worst
 signed rectangle clearance from a common normal and the best
 bound from any single constraint (Proposition~\ref{prop:clearance}).
@@ -462,15 +464,15 @@ where $\mathcal D=\lambda^{-1}\nabla_{r_m}$ in ego axes and
 $\mathcal D=\lambda^{-1}d/dt$ in inertial axes. In physical units
 the gains in row $j$ scale as $\lambda^j$.
 
-How much memory does the whole family require? We use
-one first-order filter repeatedly,
+One first-order filter supplies the entire family,
 \begin{equation}\label{eq:cascade}
  \mathcal D y_j=y_{j-1}-y_j-\gamma,\qquad j=1,\ldots,n_f .
 \end{equation}
 Here $y_0$ supplies the measurement and $\gamma$ accounts
-for the motion of the origin. Changing the hypothesized motion
-changes only the readout. We use two stages for each ego input
-and four for radar.
+for the motion of the origin. We use two stages for each ego
+input and four for radar. Changing the hypothesized motion
+changes only the readout. The ego stage aligns vectors on a
+circle. The target stage projects a vector onto a line segment.
 
 \subsection{Ego Motion From Two Vector Pairs}
 The ego state is $X_E=\operatorname{col}(p_E,R_Ev/\lambda_E)$.
@@ -516,6 +518,9 @@ With $k_\psi,\sigma>0$, align the pairs on the unit circle,
 Omit the second pair from both $H$ and $I$ when the lateral
 cue or the sign is unresolved. For the slipping bicycle, the cue
 must account for tire forces and the applied input.
+For fixed pairs, half the sum of squared alignment errors is
+a constant minus $\hat s^\top H$. Thus the correction in
+\eqref{eq:align} follows the negative angular gradient.
 
 Let $\delta=\psi_E-\hat\psi_E$ be wrapped to $[-\pi,\pi]$.
 With an exact gyro and $H=Is_E$, it obeys $\dot\delta=-k_\psi I\sin\delta/(\sigma^2+I)$. For
@@ -567,12 +572,58 @@ using $\dot\omega/\lambda=\xi$ gives \eqref{eq:chain} with
 input $-e_1\hat u_v+\omega J(e_1\rho_m+e_2\hat u_v)
 +\xi e_3J\hat u_v$. Write $B=Z(0,0)$.
 
-Why four stages? The coefficient of $\xi$ in $Z_2$ is
-$6J\Delta_3$. With zero frame rate and ego velocity, its transfer
-from radar is $6sJ/(1+s)^4$ in normalized Laplace frequency
-$s$. The fourth-order pole survives in two independent
-directions. Four planar states therefore suffice and are
-necessary for a linear realization of this conditional map.
+Could fewer states give the same estimates? Two evaluations
+of each readout suffice to recover the entire filter state.
+
+\begin{proposition}[Minimum filter dimension]\label{prop:memory}
+Fix the frame rate, origin velocity and current readings.
+Allow independent smooth perturbations of the GNSS,
+acceleration and radar histories on an earlier open interval.
+Suppose a smooth filter must return $b+Rm$ at two distinct
+headings and $Z$ for straight motion and a turn with $\xi\ne0$.
+The smallest common state for these exact readouts has
+16 real coordinates.
+\end{proposition}
+\begin{proof}
+First recover the stored vectors. Subtracting the ego estimates
+at $R_a$ and $R_b$ gives $(R_b-R_a)m$. Distinct planar rotations
+have an invertible difference, so we recover $m$, then $b$,
+then all four ego stages by \eqref{eq:egoChain}.
+
+For radar, $B_3=\Delta_1-\Delta_2$ and
+$B_2=3\Delta_1-2\Delta_2$. These determine both differences,
+and $B_1$ then gives $z_1,z_2,z_3$. The turn supplies the
+missing vector through
+\begin{equation*}
+ Z_2-B_2=-\omega J(3\Delta_2+z_3)+6\xi J\Delta_3 .
+\end{equation*}
+The coefficient of $z_4$ in this row is $-6\xi J$.
+Both changes of basis in \eqref{eq:egoChain} have unit absolute
+determinant, as does the map from $(z_1,z_2,z_3)$ to $B$.
+Thus the map from the eight stages to the two ego estimates,
+$B$ and $Z_2(\omega,\xi)$ has absolute determinant
+\begin{equation*}
+ [6\xi\det(R_b-R_a)]^2>0 .
+\end{equation*}
+
+It remains to show that the stages can vary independently.
+Express input perturbations in inertial axes to remove the
+prescribed rotation. At lag $\tau$ the kernel of stage $j$ is
+$\lambda e^{-\lambda\tau}(\lambda\tau)^{j-1}/(j-1)!$.
+Within each cascade these kernels are linearly independent
+on any open interval. A linear combination that integrates to
+zero against every smooth perturbation supported there must
+vanish there. Thus past inputs can vary all 16 coordinates
+independently. The derivative of the selected outputs with
+respect to those variations has rank 16. It factors through
+the common state, so that state needs at least 16 coordinates.
+The eight planar stages attain the bound.
+\end{proof}
+When the ego stage supplies the origin velocity smoothly,
+the derivative is block triangular with the same diagonal
+blocks because radar leaves the ego estimates fixed.
+The count excludes heading, predictor and uncertainty states.
+Recovering the filter state need not identify the true motion.
 
 \subsection{One Residual for Estimation and Prediction}
 For $V_C>0$, write $(U,a_*)=L(g,\ell)$ with $L>0$,
@@ -1466,7 +1517,7 @@ These bounds follow from the orthogonal decomposition and
 the mean value theorem. The bound in \eqref{eq:motionBall}
 holds for every compatible motion even if the point fit fails.
 
-\IEEEtriggeratref{39}
+\IEEEtriggeratref{32}
 \bibliographystyle{IEEEtran}
 \bibliography{references}
 

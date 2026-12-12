@@ -206,7 +206,9 @@ $$
 
 The first two chains use $\lambda_E$. The last uses $\lambda_T$.
 Changing the hypothesized heading or target motion changes only
-the readout of these eight planar vectors.
+the readout of these eight planar vectors. The ego correction
+aligns vectors on the unit circle. For each acceleration angle,
+the target readout projects a vector onto a line segment.
 
 ### Ego translation and heading
 
@@ -252,6 +254,18 @@ $$
  I=|m_1|^2+|b_v|^2,\quad
  \dot{\hat\psi}_E=r_m+k_\psi\frac{(J\hat s)^\top H}{\sigma^2+I} .
 $$
+
+With the available pairs held fixed, the alignment cost is
+
+$$
+ \tfrac12 |p_m-b_1-\mathcal F(m_1)\hat s|^2
+ +\tfrac12 |b_2-\mathcal F(b_v)\hat s|^2
+ = C-\hat s^\top H ,
+$$
+
+where $C$ is independent of heading. Omit the second term when
+its cue is unavailable. Since $d\hat s/d\hat\psi_E=J\hat s$,
+the correction follows the negative angular gradient of this cost.
 
 Let $\delta=\psi_E-\hat\psi_E$ be wrapped to $[-\pi,\pi]$.
 With an exact gyro and $H=Is_E$, it satisfies
@@ -316,16 +330,79 @@ $B_1=z_1+2\Delta_1-\Delta_2$, $B_2=3\Delta_1-2\Delta_2$,
 $B_3=\Delta_1-\Delta_2$ and $Q=\Delta_3$. They form an invertible
 change of basis since $\Delta_1=B_2-2B_3$ and $\Delta_2=B_2-3B_3$.
 
-**Why four radar stages?** The coefficient of $\xi$ in $Z_2$
-is $6J\Delta_3$. At zero frame rate and zero ego velocity, the
-zero-state transfer from radar to that coefficient is
-$6sJ/(1+s)^4$ in normalized Laplace frequency $s$. Each of two
-independent input axes has an uncancelled pole of order four.
-Thus a shared linear time-invariant realization of this exact
-conditional map needs at least eight real states. The four planar
-stages attain this bound. This claim concerns the linear filter
-only. It excludes predictors, set memory and alternative nonlinear
-maps.
+### Minimum dimension of the conditional filters
+
+**Proposition (Minimum filter dimension).** Fix positive poles,
+initial conditions and the frame rate and origin velocity supplied
+to the filters. Allow independent smooth perturbations of the GNSS,
+acceleration and radar histories on an open interval before the
+readout time, keeping current readings fixed. Suppose the same
+filter state must return $b+Rm$ at two distinct heading rotations
+$R_a,R_b$ and $Z$ at $(0,0)$ and at a pair $(\omega,\xi)$ with
+$\xi\ne0$. Among smooth realizations of these exact conditional
+readouts the minimum state dimension is 16.
+
+**Proof.** First recover the stages from the outputs. The two ego
+estimates differ by $(R_b-R_a)m$. For headings $\psi_a,\psi_b$,
+
+$$
+ \det(R_b-R_a)=4\sin^2((\psi_b-\psi_a)/2)>0 .
+$$
+
+Thus the estimates determine $m$ and then $b$. The two changes
+of basis from $(\pi_1,\pi_2)$ and $(\eta_1,\eta_2)$ have unit
+absolute determinant. The straight radar estimate $B$ likewise
+determines $z_1,z_2,z_3$ by a change of basis with unit absolute
+determinant. The second row for an accelerating turn gives
+
+$$
+ Z_2(\omega,\xi)-B_2=-\omega J(3\Delta_2+z_3)+6\xi J\Delta_3 .
+$$
+
+Its coefficient on $z_4$ is $-6\xi J$. Consequently the map from
+the eight stages to $\operatorname{col}(b+R_a m,b+R_b m,B,Z_2(\omega,\xi))$
+has absolute determinant $[6\xi\det(R_b-R_a)]^2$.
+
+Next show that sensor histories can vary all these coordinates.
+Rotate perturbations into inertial axes using the prescribed
+frame rate. The common origin forcing cancels in variations.
+On either axis the response of stage $j$ to an input perturbation
+is integration against the lag kernel
+
+$$
+ h_j(\tau)=\lambda e^{-\lambda\tau}
+            \frac{(\lambda\tau)^{j-1}}{(j-1)!}.
+$$
+
+Within each cascade, the kernels are a common positive factor
+times independent monomials. If a linear combination of the stage
+variations vanished for all smooth inputs supported inside the
+interval, the corresponding kernel would vanish throughout it.
+All coefficients would then be zero. Thus one can choose 16 past
+input perturbations whose stage variations form a basis, even
+when $\lambda_E=\lambda_T$.
+
+The derivative of the selected outputs with respect to the 16
+perturbation amplitudes has rank 16. In any smooth realization
+it factors through the common state, since the current readings
+and query parameters stay fixed. The state therefore needs at
+least 16 real coordinates. The eight planar stages attain this
+bound and supply the full family of conditional readouts. $\square$
+
+In the cascade, the estimated origin velocity comes from ego
+measurements alone. The same rank argument applies if it is
+generated internally by a smooth ego stage. Vary the ego inputs
+first, then use the independent radar input to vary the four
+radar stages while keeping the ego outputs fixed. The derivative
+is block triangular with the same full-rank diagonal blocks.
+
+The bound concerns the memory needed to evaluate the same
+conditional filters. Heading estimation, intersample prediction
+and uncertainty sets require separate accounting. If only a single
+motion estimate is required, or the histories are constrained to
+an exact noise-free trajectory family, this argument gives no
+such lower bound. Recovering the stored vectors from conditional
+readouts leaves the physical motion potentially ambiguous.
 
 ### Two parameters from one planar residual
 

@@ -18,13 +18,18 @@ intermediates with `latexmk -c manuscript.tex`.
 ## Algorithm specification
 
 The continuous-time derivation is maintained in
-[ALGORITHM.md](../ALGORITHM.md). Section III uses the same initial
+[ALGORITHM.md](../ALGORITHM.md). In Section III, Proposition 1 shows why
+the conditional filters need eight planar vectors. Two ego headings and
+two target motions suffice to recover them. The lower bound assumes
+smooth exact readouts and independently variable sensor histories.
+
+Section III uses the same initial
 target position for radar and observer constraints. Equations (21)–(26)
 give the observer disk, causal error bounds and finite update. The
 accepted plan supplies the prior. The controller intersects it with
 the current prediction and both observation constraints.
 
-In Section IV, Proposition 1 gives the exact signed clearance over a
+In Section IV, Proposition 2 gives the exact signed clearance over a
 nonempty intersection of closed convex position constraints. It takes
 the larger of the best bound from one constraint and the best bound
 from a normal shared by all positions in that intersection.

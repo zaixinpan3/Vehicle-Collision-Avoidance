@@ -19,6 +19,11 @@ certification, a complete physical-feasibility test, or guaranteed deadlines.
 ## One covariant high-gain observer
 
 One first-order filter runs twice for each ego input and four times for radar.
+These eight planar vectors give the [minimum filter dimension](ALGORITHM.md#minimum-dimension-of-the-conditional-filters)
+for smooth, exact evaluation of the full family of conditional estimates
+when the three sensor histories can vary independently. The count excludes
+heading estimation, intersample prediction and uncertainty propagation.
+
 We filter GNSS positions in world axes and IMU accelerations in body axes.
 Each assumed ego heading gives a position and a velocity.
 A heading correction aligns the two vector pairs when the lateral
