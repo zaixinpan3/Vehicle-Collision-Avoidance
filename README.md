@@ -27,9 +27,10 @@ straight cruise preserves the heading ambiguity. Radar never feeds back
 into the ego stage.
 
 The radar stage removes the target turn from the course derivative
-by subtracting $i\kappa\rho$ from the course vector. A third-order
-chain and one extra complex state then serve every possible turn and
-tangential acceleration. One complex residual estimates both parameters
+by subtracting $\kappa J\rho$ from the course vector, where $J$ rotates
+a planar vector by 90 degrees counterclockwise. Four planar filter
+vectors serve all turns and tangential accelerations. The two
+components of one residual estimate both parameters
 locally. The controller retains a physical trajectory whenever
 its bounds allow it, even if the iteration fails to converge. This includes
 ambiguous courses and absorbing stops. It intersects the forecast with
