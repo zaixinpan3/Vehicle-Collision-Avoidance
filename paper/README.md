@@ -19,7 +19,7 @@ intermediates with `latexmk -c manuscript.tex`.
 
 The continuous-time derivation is maintained in
 [ALGORITHM.md](../ALGORITHM.md). Section III uses the same initial
-target position for radar and observer constraints. Equations (20)–(25)
+target position for radar and observer constraints. Equations (21)–(26)
 give the observer disk, causal error bounds and finite update. The
 accepted plan supplies the prior. The controller intersects it with
 the current prediction and both observation constraints.
@@ -35,8 +35,8 @@ nonconvex information sets. Corollary 2 bounds peak shortfall. Theorem 2
 uses a rate bound on every plan within the original budget through
 handoff. Under (13) of [ALGORITHM.md](../ALGORITHM.md), one optimized
 normal per motion and forecast time preserves the primary minimizers
-and the cruise tie-breaker. The appendix gives a local contraction condition
-for estimating acceleration and turn near straight cruise.
+and the cruise tie-breaker. The appendix establishes local recovery near
+straight cruise and bounds compatible acceleration and turn coordinates.
 
 Lemma 1 proves a separate shift result for finite covers. Each
 segment must cover the entire set predicted at its start. The next

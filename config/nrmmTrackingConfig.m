@@ -16,7 +16,7 @@ function cfg = nrmmTrackingConfig()
     cfg.highGain.targetPole = 6;                % 1/s
     cfg.highGain.headingGain = 1;               % 1/s
     cfg.highGain.alignmentScale = 0.05;         % m
-    cfg.highGain.pointIterations = 10;          % local residual corrections
+    cfg.highGain.pointIterations = 10;          % maximum scalar fit evaluations
 
     %% Ego operating domain (Assumption 1)
     % The body-frame core permits a zero lower speed. A positive value here

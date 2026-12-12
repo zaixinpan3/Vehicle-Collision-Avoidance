@@ -18,9 +18,9 @@ certification, a complete physical-feasibility test, or guaranteed deadlines.
 
 ## One covariant high-gain observer
 
-The same position-feedback law estimates both vehicles. The GNSS and IMU
-stage filters position in world axes and acceleration in body axes. For
-each ego heading the two filtered vectors give a position and a velocity.
+One first-order filter runs twice for each ego input and four times for radar.
+We filter GNSS positions in world axes and IMU accelerations in body axes.
+Each assumed ego heading gives a position and a velocity.
 A heading correction aligns the two vector pairs when the lateral
 velocity is informative. Without excitation or a valid lateral cue,
 straight cruise preserves the heading ambiguity. Radar never feeds back
@@ -28,17 +28,22 @@ into the ego stage.
 
 The radar stage removes the target turn from the course derivative
 by subtracting $\kappa J\rho$ from the course vector, where $J$ rotates
-a planar vector by 90 degrees counterclockwise. Four planar filter
-vectors serve all turns and tangential accelerations. The two
-components of one residual estimate both parameters
-locally. The controller retains a physical trajectory whenever
-its bounds allow it, even if the iteration fails to converge. This includes
-ambiguous courses and absorbing stops. It intersects the forecast with
+a planar vector by 90 degrees counterclockwise. Three consecutive
+differences of the four radar stages cancel a common translation.
+For each motion angle, projection onto a line segment gives the nominal
+turn. The current speed, acceleration and curvature bounds limit the
+segment before the position and velocity readout. A local search from
+straight cruise stops when the residual ceases to decrease or the step
+vanishes. The default limit is ten evaluations.
+Intersecting the line with the error disk gives the compatible turn
+interval. The controller uses the same residual coefficients with the
+joint error shape. The point fit cannot rule out alternative courses
+or absorbing stops. The controller intersects the forecast with
 measurements and preserves the accepted control tail.
 
 `config/nrmmTrackingConfig.m` sets the ego and target poles to 2.5 and
-6 per second in both sampled interfaces. `estimator/covariantHighGain.m` defines both stages and their
-common parameters. `estimator/onlineNrmmTrackingRuntime.m` provides both
+6 per second in both sampled interfaces. `estimator/covariantHighGain.m` defines
+both stages and their common parameters. `estimator/onlineNrmmTrackingRuntime.m` provides both
 sampled interfaces. The synchronized standalone experiment uses joint
 RK4 with intersample position prediction. The controller processes
 completed sensor holds. It propagates the two transformed ego errors
@@ -49,7 +54,7 @@ estimate that already satisfies the constraints. The controller
 transports the four target vectors in a basis with unit translation
 mass. The shape matrix and channel radii retain joint information
 for footprint prediction. They remain available even when the nominal
-point iteration is ambiguous. The standalone experiment uses broader
+motion estimate is ambiguous. The standalone experiment uses broader
 physical bounds. Its point errors do not measure controller coverage.
 
 The [closed-loop checks](report/JORDAN_OBSERVER_PREDICTIVE_OCCUPANCY.md#validation-after-adopting-the-joint-observer)

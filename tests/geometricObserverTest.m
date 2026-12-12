@@ -265,6 +265,67 @@ classdef geometricObserverTest < matlab.unittest.TestCase
                 "onlineNrmmTrackingRuntime:incompatibleTrack");
         end
 
+        function commonCascadeReproducesTheConditionalDynamics(test)
+            design=covariantHighGain.parameters(nrmmTrackingConfig());
+            gains=design.highGain;
+            x=[2+3i;1-.4i;.2i;.1-.2i;.4;21+3i;1+.2i;-.1+.3i;.1;2+3.1i;21+4i];
+            accel=-.4+.1i;rate=-.13;
+            dx=covariantHighGain.jointFlow(x,accel,rate,NaN,gains,true);
+            le=gains.egoPole;lt=gains.targetPole;
+            v=le*(exp(-1i*x(5))*x(2)+x(4));
+            dp=x(10)-x(1);dr=x(11)-x(6);
+            test.verifyEqual(dx(1:2),le*[x(2)+2*dp;dp],AbsTol=1e-12);
+            test.verifyEqual(dx(3:4)+1i*rate*x(3:4), ...
+                le*[x(4)-2*x(3);accel/le^2-x(3)],AbsTol=1e-12);
+            test.verifyEqual(dx(6:9)+1i*rate*x(6:9), ...
+                lt*[x(7)+3*dr;x(8)+3*dr;dr;x(7)-3*x(8)-x(9)]-[v;0;0;0],AbsTol=1e-12);
+        end
+
+        function nominalResidualIsTheMovingSectionInAngularCoordinates(test)
+            z=[2+4i;1+.4i;-.6+.8i;-.5-.3i];
+            x=covariantHighGain.companion(z);
+            [n,k]=jordanMomentConsistency.residualBasis(-diff(z));
+            [g,h,turn,r]=covariantHighGain.fitMotion(n,k,.15,10);
+            [~,c]=jordanMomentConsistency.affineRows(h/g,g*turn,0,0);
+            [~,~,~,pointResidual]=covariantHighGain.point(x,6,.15,10);
+            test.verifyGreaterThan(g,0);
+            test.verifyEqual(r,-g*(c*z),AbsTol=2e-13);
+            test.verifyEqual(pointResidual,r,AbsTol=2e-13);
+        end
+
+        function turnProjectionResolvesBothSignsAndTheClippedEndpoint(test)
+            % At the initial angle N = delta1-delta2 and K = delta2.
+            [n,k]=jordanMomentConsistency.residualBasis([1+.04i;1;.6]);
+            [~,~,left,r]=covariantHighGain.fitMotion(n,k,.1,1);
+            [~,~,right]=covariantHighGain.fitMotion(conj(n),conj(k),.1,1);
+            [~,~,clipped,remaining]=covariantHighGain.fitMotion(n,k,.01,1);
+            test.verifyEqual([left,right,clipped],[.04,-.04,.01],AbsTol=1e-14);
+            test.verifyEqual([r,remaining],[0,.03i],AbsTol=1e-14);
+        end
+
+        function currentSpeedBoundLimitsTurnBeforeThePositionReadout(test)
+            [s,d,~,truth]=localArc(6,0,0,0);
+            % One noisy moment gives k0=.04 at cruise. With v<=6,
+            % a=0 and |curvature|<=.01, the endpoint is k=.01.
+            s.z(2,1)=s.z(2,1)+.04;
+            s.P=.04^2*eye(4);
+            s.channelRadius(:)=.04;
+            d.iterations=1;
+            limits=[0,0,-.01;6,0,.01];
+            [p,~,cert]=covariantHighGain.decode(s,d,limits,false);
+            test.verifyEqual(cert.residual,.03,AbsTol=1e-12);
+            test.verifyEqual(p(1:2),truth(1:2)+[-.0004;.12],AbsTol=1e-12);
+        end
+
+        function aCommonStationaryPositionHasNoDistinguishedTurn(test)
+            z=(12-4i)*ones(4,1);
+            [p,v,a,r]=covariantHighGain.point(covariantHighGain.companion(z),6,.15,10);
+            test.verifyEqual([p;v;a;r],[z(1);0;0;0],AbsTol=1e-14);
+            [n,k]=jordanMomentConsistency.residualBasis([1;0;2]);
+            [~,~,turn,residual]=covariantHighGain.fitMotion(n,k,.1,1);
+            test.verifyEqual([turn,residual],[0,1],AbsTol=1e-14);
+        end
+
         function companionCoordinatesCommuteWithRigidTransport(test)
             [s,d]=localArc(13,-.4,.005,-.1);
             z=complex(s.z(1,:),s.z(2,:)).';

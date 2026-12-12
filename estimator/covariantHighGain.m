@@ -18,7 +18,7 @@ classdef covariantHighGain
             if isfield(d,'accelerationNormBound'),acc=min(acc,d.accelerationNormBound);end
             d.accelerationNormBound=acc;
             lambda=g.targetPole;
-            m=4; % Three companion coordinates and the common sensitivity state Q.
+            m=4; % Four equal-pole stages retain the turn-rate sensitivity.
             design.highGain.turnLimit=sin(d.sideslipMaximum)/d.rearAxleDistance ...
                 *hypot(d.speedMaximum/lambda,d.scalarAccelerationMaximum/lambda^2);
             dt=cfg.runtime.samplePeriod;
@@ -47,28 +47,36 @@ classdef covariantHighGain
             end
         end
 
+        function dx=cascade(x,input,pole)
+            % Covariant derivative. Apply the frame rotation once below.
+            dx=pole*([input;x(1:end-1)]-x);
+        end
+
         function dx=jointFlow(x,accel,rate,lateral,g,tracked)
-            % State order is [b(1:2); m(1:2); yaw; B(1:3); Q; GNSS; radar].
-            % Only body coordinates receive the common rotation term.
+            % Preserve the exported [b;m;yaw;B;Q;GNSS;radar] coordinates.
+            % The same first-order stage runs twice on each ego input and
+            % four times on radar. Center positions before differencing.
             le=g.egoPole;lt=g.targetPole;
             heading=exp(1i*real(x(5)));
             world=le*(x(2)+heading*x(4));
             body=conj(heading)*world;
-            dp=x(10)-x(1);
+            gps=covariantHighGain.cascade(-[1;2]*x(2),x(10)-x(1),le);
+            imu=covariantHighGain.cascade([x(4)-x(3);x(3)],accel/le^2,le);
             correction=covariantHighGain.innovation(x(1:2),x(3:4),real(x(5)),x(10),lateral,g);
             dx=complex(zeros(11,1));
-            dx(1:5)=[le*(x(2)+2*dp);le*dp;le*(x(4)-2*x(3));accel/le-le*x(3);rate+correction];
+            dx(1:5)=[2*gps(1)-gps(2);gps(1)-gps(2);imu(2);sum(imu);rate+correction];
             dx(10)=world;
             if tracked
-                dr=x(11)-x(6);
-                [~,q]=covariantHighGain.point(x(6:9),lt,g.turnLimit,g.pointIterations);
-                dx(6:9)=[lt*(x(7)+3*dr)-body;lt*(x(8)+3*dr);lt*dr;lt*(x(7)-3*x(8)-x(9))];
+                delta=covariantHighGain.differences(x(6:9));
+                z=delta(2)-2*delta(1)-[0;cumsum(delta)];
+                radar=covariantHighGain.cascade(z,x(11)-x(6),lt)-body;
+                dx(6:9)=covariantHighGain.companion(radar);
+                [~,q]=covariantHighGain.readout(x(6),delta,lt,g.turnLimit,g.pointIterations);
                 dx(11)=q-body;
             end
             rotating=[3,4,6:9,11];
             dx(rotating)=dx(rotating)-1i*rate*x(rotating);
         end
-
     end
 
     % Conditional order-two observer. b is in world axes, m in body axes.
@@ -101,7 +109,7 @@ classdef covariantHighGain
         end
 
         function s=advanceEgo(s,p,a,h,turn,turnRadius,limits,cfg,proxy,proxyRadius)
-            % Completed hold. Integrate the companion chain exactly for a
+            % Exact two-stage flow in the b,m readout basis for a
             % linear GNSS chord and constant gyro increment rate and IMU.
             g=cfg.highGain;
             pole=g.egoPole;
@@ -212,35 +220,58 @@ classdef covariantHighGain
             x=[3,-3,1,0;3,-5,2,0;1,-2,1,0;0,0,1,-1]*z;
         end
 
-        function [rho,q,a,residual]=point(z,pole,turnLimit,iterations)
-            % Conditional estimate B + i*turn*(cos(phi)*C + sin(phi)*D).
-            % A single scalar filter z(4) suffices for both sensitivity columns.
-            base = z(1:3);
-            c = [z(3);3*z(3)-z(1);3*z(3)-z(2)];
-            f = [c(3)+3*z(4);6*z(4);-z(1)+3*z(2)-6*z(3)+3*z(4)];
-            % Local point iteration initialized at cruise. Clipping a nominal iterate
-            % supplies no reason to exclude any other physical motion.
-            phi = 0;
-            turn = 0;
-            for j = 1:iterations
-                g = cos(phi);
-                h = sin(phi);
-                x = base+1i*turn*(g*c+h*f);
-                if abs(z(2))<=1e-10
-                    break
+        function delta=differences(x)
+            % z_j-z_(j+1) from [B;Q]. No position or angle is needed.
+            delta=[x(2)-2*x(3);x(2)-3*x(3);x(4)];
+        end
+
+        function [rho,q,a,residual]=point(x,pole,turnLimit,iterations)
+            [rho,q,a,residual]=covariantHighGain.readout(x(1), ...
+                covariantHighGain.differences(x),pole,turnLimit,iterations);
+        end
+
+        function [rho,q,a,residual]=readout(origin,delta,pole,turnLimit,iterations)
+            [n,k]=jordanMomentConsistency.residualBasis(delta);
+            [g,h,turn,residual]=covariantHighGain.fitMotion(n,k,turnLimit,iterations);
+            % F and G contain only differences. A common translation
+            % affects rho through B1 and cancels from velocity and acceleration.
+            omega=g*turn;xi=h*turn;
+            F=delta(1)-1i*omega*delta(2);
+            G=delta(2)-3i*xi*delta(3);
+            offset=1i*(omega*n(1)+xi*(3*delta(3)-delta(2)));
+            rho=origin+offset;
+            w=(3*g+h)*F-(2*g+h)*G+1i*turn*(3*delta(1)+offset);
+            q=pole*g*w;
+            a=pole^2*(h+1i*g^2*turn)*w;
+        end
+
+        function [g,h,turn,residual]=fitMotion(n,k,limit,iterations)
+            % For each angle project N onto the segment i*[-limit,limit]*K.
+            % Take a scalar Gauss-Newton step in the remaining direction.
+            % Only the nominal point uses this local fit. The set uses
+            % every compatible parameter cell, including singular ones.
+            phi=0;g=1;h=0;turn=0;residual=n(1);
+            for j=1:iterations
+                u=cos(phi);v=sin(phi);
+                N=u*n(1)+v*n(2);
+                K=u^2*k(1)+u*v*k(2)+v^2*k(3);
+                scale=abs(K)^2;
+                t=0;
+                if scale>0
+                    t=max(-limit,min(limit,imag(conj(K)*N)/scale));
                 end
-                step = (g*x(3)-h*x(2))/z(2);
-                phi = max(-pi/2,min(pi/2,phi+real(step)));
-                turn = max(-turnLimit,min(turnLimit,turn+imag(step)));
+                r=N-1i*t*K;
+                if j>1 && abs(r)>=abs(residual),break;end
+                g=u;h=v;turn=t;residual=r;
+                tangent=u*n(2)-v*n(1)-1i*t*((u^2-v^2)*k(2)+2*u*v*(k(3)-k(1)));
+                if scale>0 && abs(t)<limit
+                    tangent=K*(real(conj(K)*tangent)/scale);
+                end
+                if abs(tangent)<=eps*max(abs(n)),break;end
+                next=max(-pi/2,min(pi/2,phi-real(r/tangent)));
+                if abs(next-phi)<=8*eps,break;end
+                phi=next;
             end
-            g = cos(phi);
-            h = sin(phi);
-            x = base+1i*turn*(g*c+h*f);
-            residual = g*x(3)-h*x(2);
-            rho = x(1);
-            w = g*x(2)+h*x(3)+1i*turn*rho;
-            q = pole*g*w;
-            a = pole^2*(h+1i*g^2*turn)*w;
         end
 
         function state=initializeTarget(position,radius,d)
@@ -342,8 +373,13 @@ classdef covariantHighGain
             % Support of a signed row in the joint moment ellipsoid.
             dO=support(I(1:n,:))+rad;
             moments=complex(s.z(1,:),s.z(2,:)).';
-            chain=covariantHighGain.companion(moments);
-            [position,w,total,residual]=covariantHighGain.point(chain,l,d.turnLimit,d.iterations);
+            delta=-diff(moments);
+            origin=moments(1)+2*delta(1)-delta(2);
+            % k = curvature*hypot(speed/l,acceleration/l^2). Use the current
+            % motion box before fitting, including during radar acquisition.
+            bound=max(abs(limits),[],1);
+            cap=min(d.turnLimit,bound(3)*hypot(bound(1)/l,bound(2)/l^2));
+            [position,w,total,residual]=covariantHighGain.readout(origin,delta,l,cap,d.iterations);
             a=complex(0);omega=0;
             if abs(w)>0
                 direction=w/abs(w);

@@ -1,11 +1,19 @@
 classdef jordanMomentConsistency
     % Four-moment physical consistency in normalized acceleration and turn rate.
     methods (Static)
+        function [n,k]=residualBasis(delta)
+            % Coefficients of r = [g,l]*n - i*turn*[g^2,g*l,l^2]*k.
+            % Supply consecutive differences for a point, or difference
+            % rows to apply the same residual to an entire error shape.
+            a=delta(1,:);b=delta(2,:);c=delta(3,:);
+            n=[a-b;2*b-3*a];
+            k=[b;-3*(b+c);6*c];
+        end
+
         function data=coefficients(z,P)
             inc=diff(complex(z(1,1:4),z(2,1:4))).';
             delta=diff(eye(4),1,1);
-            n=[1,-1,0;-3,2,0];
-            k=[0,1,0;0,-3,-3;0,0,6];
+            [n,k]=jordanMomentConsistency.residualBasis(eye(3));
             N=n*inc;K=k*inc;
             gram=delta*P(1:4,1:4)*delta.';
             % Columns of Q contain A, B, C in ascending powers of b.
@@ -44,14 +52,15 @@ classdef jordanMomentConsistency
             H=2*inc(2,:)-3*inc(1,:)+1i*o*(turn-6*b*inc(3,:));
             D1=(b-1)*H+1i*b*o*inc(1,:);
             L=[unit(1,:)-D1;H-1i*o*D1];
-            n=(1-3*b)*inc(1,:)-(1-2*b)*inc(2,:);
-            k=(1-3*b)*inc(2,:)-3*b*(1-2*b)*inc(3,:);
-            c=n-1i*o*k;
+            % inc = -delta, so c*z = -r/g for b=l/g and o=g*turn.
+            [n,turnRows]=jordanMomentConsistency.residualBasis(inc);
+            k=turnRows(1,:)+b*(turnRows(2,:)+b*turnRows(3,:));
+            c=n(1,:)+b*n(2,:)-1i*o*k;
             if nargout<=2,return;end
             % Take supports after differencing. In particular a common
             % position error cancels in every one of these rows.
             rows=[turn-6*b*inc(3,:);inc(3,:);H;inc(1,:);D1; ...
-                -3*inc(2,:)+(12*b-3)*inc(3,:);-3*inc(1,:)+2*inc(2,:);k];
+                turnRows(2,:)+2*b*turnRows(3,:);n(2,:);k];
             if nargin<6
                 bounds=abs(rows);
             else

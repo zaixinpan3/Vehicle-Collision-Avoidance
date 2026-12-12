@@ -181,15 +181,32 @@ $$
  \qquad \mathcal D=\lambda^{-1}\nabla_{r_m}.
 $$
 
-Use zero frame rate in inertial axes. Undoing the scaling gives the usual powers of the gain. If $u=u_0+G\theta$ and $\dot\theta/\lambda=S\theta$, propagate only
+Use zero frame rate in inertial axes. In physical units the gain of
+row $j$ scales as $\lambda^j$. For $u=u_0+G\theta$ and
+$\dot\theta/\lambda=S\theta$, the conditional estimate $B+M\theta$
+solves this equation when
+$\mathcal D B=F_n B+u_0+L_n y$ and $\mathcal D M=F_n M+G-MS$.
+The product rule cancels $MS\theta$. As in
+[Zhang's adaptive observer](https://doi.org/10.1109/9.989154),
+the measured history is shared. Accuracy at the physical parameter
+and identification of that parameter are separate questions.
+
+Both vehicles use the same first-order stage. The input is $y_0$,
+and $\gamma$ is the scaled velocity of the coordinate origin.
 
 $$
- \mathcal D B=F_nB+u_0+L_n y,\qquad
- \mathcal D M=F_nM+G-MS,\qquad
- \hat X(\theta)=B+M\theta .
+ \mathcal D y_j=y_{j-1}-y_j-\gamma,\qquad 1\le j\le n_f .
 $$
 
-The product rule cancels $MS\theta$ and proves the identity for matching initialization along each trajectory of the auxiliary parameter. This is a filtered regressor construction related to [Zhang's adaptive observer](https://doi.org/10.1109/9.989154). The measurement history is shared. Evaluating another parameter changes the readout without rerunning the observer. Convergence of the error **at the physical parameter** and identification of that parameter are separate questions.
+| Signal | $y_0$ | Frame rate | $\gamma$ | $n_f$ |
+|---|---|---|---|---|
+| GNSS | $p_m$ | $0$ | $0$ | $2$ |
+| IMU | $a_m/\lambda_E^2$ | $r_m$ | $0$ | $2$ |
+| Radar | $\rho_m$ | $r_m$ | $\hat v/\lambda_T$ | $4$ |
+
+The first two chains use $\lambda_E$. The last uses $\lambda_T$.
+Changing the hypothesized heading or target motion changes only
+the readout of these eight planar vectors.
 
 ### Ego translation and heading
 
@@ -197,11 +214,16 @@ Use the two orthogonal columns of $\mathcal F(v)=[v\;\;Jv]$.
 They give $\mathcal F(v)^\top\mathcal F(v)=|v|^2I_2$ and
 $R_E v=\mathcal F(v)s_E$. In world axes put
 $w=R_Ev$, $a=\nabla_r v$ and $X_E=\operatorname{col}(p,w/\lambda_E)$.
-Since $\dot w=R_E a$, take $y=p_m$, $u_0=0$,
-$G=e_2\mathcal F(a_m)/\lambda_E^2$, $\theta=s_E$ and
-$S=r_m J/\lambda_E$. Here $G$ has two columns.
-Write $B=b$ and the two block rows of $M$ as $\mathcal F(m_j)$.
-Since $\mathcal F(Jv)=\mathcal F(v)J$, the regressor equations give
+Since $\dot w=R_E a$, the heading rotates the measured acceleration.
+Let $\pi_j,\eta_j$ be the GNSS and IMU stages. The readouts are
+
+$$
+ b=\operatorname{col}(2\pi_1-\pi_2,\pi_1-\pi_2),\qquad
+ m=\operatorname{col}(\eta_2,\eta_1+\eta_2).
+$$
+
+Equivalently $\pi_j=b_1-j b_2$, $\eta_1=m_2-m_1$ and $\eta_2=m_1$.
+Substitution gives
 
 $$
  \dot b=\lambda_E(F_2 b+L_2p_m),\qquad
@@ -256,50 +278,121 @@ $$
  \frac{\dot\omega}{\lambda}=\xi,\quad\dot\xi=0 .
 $$
 
-The two parameters $(\omega,\xi)$ are the scaled turn rate and its scaled derivative. Every pair uses the same four planar vectors $B_1,B_2,B_3,Q$. With $y=\rho_m$, $\hat u=\hat v/\lambda$, take
+Let $z_j$ denote the radar stages. Every $z_j$ translates by the
+same vector under a change of origin. Form the three differences
+$\Delta_j=z_j-z_{j+1}$, $1\le j\le3$. Translation cancels, and a
+rotation acts on every difference by the same matrix. Set
+
+$$
+ U_1=\Delta_1-\omega J\Delta_2,\qquad
+ U_2=\Delta_2-3\xi J\Delta_3 .
+$$
+
+For any scaled turn rate $\omega$ and derivative $\xi$ read out
 
 $$
 \begin{aligned}
- \mathcal D B &= F_3 B+L_3y-e_1\hat u, &
- \mathcal D Q &= B_2-3B_3-Q,\\
- C&=\operatorname{col}(B_3,3B_3-B_1,3B_3-B_2),\\
- D&=\operatorname{col}(C_3+3Q,6Q,-B_1+3B_2-6B_3+3Q),\\
- Z&=B+J(\omega C+\xi D) .
+ Z_1&=z_1+2\Delta_1-\Delta_2+
+       J\{\omega(\Delta_1-\Delta_2)+\xi(3\Delta_3-\Delta_2)\},\\
+ Z_2&=3U_1-2U_2-\omega Jz_3,\qquad
+ Z_3=U_1-U_2-\xi Jz_3 .
 \end{aligned}
 $$
 
-Indeed $\mathcal D C=F_3C+e_1 y+e_2\hat u$ and $\mathcal D D=F_3D+e_3\hat u-C$. The last term cancels the derivative of $\omega$ in $Z$. This proves the common observer equation for the whole moving family. Ego yaw enters only through the rotating frame.
+To verify the readout, put $\Delta_0=\rho_m-z_1$. Then
+$(\mathcal D+1)\Delta_j=\Delta_{j-1}$ and
+$(\mathcal D+1)z_j=z_{j-1}-\hat u$ with $\hat u=\hat v/\lambda$.
+Differentiate the three rows using $\dot\omega/\lambda=\xi$.
+The terms from differentiating $\omega$ cancel those from the
+next difference, giving exactly
+
+$$
+ \mathcal D Z=F_3Z+L_3\rho_m-e_1\hat u+
+ \omega J(e_1\rho_m+e_2\hat u)+\xi e_3J\hat u .
+$$
+
+Write $B=Z(0,0)$. The equivalent companion coordinates are
+$B_1=z_1+2\Delta_1-\Delta_2$, $B_2=3\Delta_1-2\Delta_2$,
+$B_3=\Delta_1-\Delta_2$ and $Q=\Delta_3$. They form an invertible
+change of basis since $\Delta_1=B_2-2B_3$ and $\Delta_2=B_2-3B_3$.
+
+**Why four radar stages?** The coefficient of $\xi$ in $Z_2$
+is $6J\Delta_3$. At zero frame rate and zero ego velocity, the
+zero-state transfer from radar to that coefficient is
+$6sJ/(1+s)^4$ in normalized Laplace frequency $s$. Each of two
+independent input axes has an uncancelled pole of order four.
+Thus a shared linear time-invariant realization of this exact
+conditional map needs at least eight real states. The four planar
+stages attain this bound. This claim concerns the linear filter
+only. It excludes predictors, set memory and alternative nonlinear
+maps.
 
 ### Two parameters from one planar residual
 
-Write $(U,a_*)=L(g,\ell)$, with $L>0$, $(g,\ell)=(\cos\phi,\sin\phi)$ and $g>0$. Let $k=\kappa L$. Then $\omega=kg$, $\xi=k\ell$, and $X=\operatorname{col}(\rho,gP,\ell P)$ with $P=L f$. The last two entries are parallel. Mix those two rows with $R(-\phi)$ to obtain a physical estimate and a residual,
+For $V>0$ write $(U,a_*)=L(g,\ell)$ with $L>0$,
+$(g,\ell)=(\cos\phi,\sin\phi)$ and $g>0$. Then $k=\kappa L$,
+$\omega=kg$, $\xi=k\ell$ and $X=\operatorname{col}(\rho,gP,\ell P)$
+with $P=L f$. Rotate the last two rows by $-\phi$,
 
 $$
- Z=B+kJ(gC+\ell D),\qquad
- \hat P=gZ_2+\ell Z_3,\qquad r_T=gZ_3-\ell Z_2 .
+\begin{aligned}
+ \hat P&=gZ_2+\ell Z_3,\\
+ r_T&=gZ_3-\ell Z_2=(g-3\ell)U_1-(g-2\ell)U_2=N-kJT,\\
+ N&=(g-3\ell)\Delta_1-(g-2\ell)\Delta_2,\\
+ T&=g(g-3\ell)\Delta_2-3\ell(g-2\ell)\Delta_3 .
+\end{aligned}
 $$
 
-The vector $W_*=P+kJ\rho=L d$ gives $q=\lambda g W_*$ and $s_B=\lambda^2(\ell I_2+kg^2J)W_*$. Substitution of $Z_1$ and $\hat P$ for $\rho$ and $P$ gives the point readout.
+The $z_3$ terms cancel because $g\xi=\ell\omega$. Thus only
+three differences determine the residual. The vector
+$W_*=P+kJ\rho=Ld$ gives $q=\lambda g W_*$ and
+$s_B=\lambda^2(\ell I_2+kg^2J)W_*$. Use $\hat P$ and $Z_1$
+to obtain the nominal estimate.
 
-At ideal steady straight cruise $B_2=W_*\ne0$, $B_3=0$.
-For $z=(\phi,k)^\top$ the derivative at $z=0$ is
-$Dr_T(0)=-[B_2\;\;JB_2]=-\mathcal F(B_2)$. Acceleration and
-turn therefore appear along perpendicular directions of equal
-sensitivity. For $B_2\ne0$, start at zero and iterate
+For fixed $\phi$ with $T\ne0$, resolve $N$ along $T$ and $JT$,
 
 $$
- z^+=\operatorname{proj}_{\mathcal B}
- \left(z+\frac{\mathcal F(B_2)^\top r_T(z)}{|B_2|^2}\right)
+ k_0=\frac{(JT)^\top N}{|T|^2},\qquad S=\frac{T^\top N}{|T|},
+ \qquad |r_T|^2=S^2+|T|^2(k-k_0)^2 .
 $$
 
-on a closed convex parameter box $\mathcal B$. Before projection
-the derivative vanishes at ideal straight cruise. If
-$\mu=\sup_{\mathcal B}\|Dr_T+\mathcal F(B_2)\|_2<|B_2|$,
-nonexpansive projection gives a contraction factor at most
-$\mu/|B_2|$. A compatible pair with $|r_T|\le E$ moves at most
-$E/|B_2|$ in one step, so it lies within $E/(|B_2|-\mu)$ of the
-fixed point in this box. This local argument gives no global root
-selection rule.
+The current motion bounds give a turn interval. If $V\le\bar V$,
+$|A|\le\bar A$ and $|\kappa|\le\bar\kappa$, then
+
+$$
+ |k|\le\bar\kappa
+ \sqrt{(\bar V/\lambda)^2+(\bar A/\lambda^2)^2}.
+$$
+
+For the nominal point, project $k_0$ onto this interval intersected
+with the design interval. This minimizes the residual at that angle
+and leaves one scalar to fit. Start at $\phi=0$ and let primes
+denote derivatives with respect to $\phi$. For an interior turn,
+Newton's step is $-S/S'$ with $S'=T^\top(N'-k_0JT')/|T|$.
+At a fixed endpoint, set $D=N'-kJT'$ and take the least-squares
+step $-D^\top r_T/|D|^2$. When $T=0$ all turns give $r_T=N$.
+Use zero for the nominal turn there and retain the full turn
+interval for the compatibility test. Restrict the angle to
+$[-\pi/2,\pi/2]$ and keep the last improving point if a step
+is undefined or fails to decrease $|r_T|$.
+
+At ideal straight cruise $\Delta_1=\Delta_2=B_2\ne0$.
+The derivative with respect to $(\phi,k)$ at zero is
+$-[B_2\;\;JB_2]$. Hence $T=B_2$ and $S'(0)=-|B_2|$.
+The implicit function theorem gives a unique nearby root under
+small perturbations. With an interior turn, Newton's method on
+$S$ converges quadratically from a sufficiently close start.
+On an interval with $|T|\ge\tau>0$, $|S'|\ge m_0>0$ and
+$|k_0'|\le L_0$, suppose $S(\phi_*)=0$. For any pair there with
+$|r_T|\le E$, orthogonality and the mean value theorem give
+
+$$
+ |\phi-\phi_*|\le E/m_0,\qquad
+ |k-k_0(\phi_*)|\le E/\tau+L_0 E/m_0 .
+$$
+
+This is a local statement. No point fit selects a physical branch
+for the uncertainty calculation.
 
 The uncertainty calculation works even at $B_2=0$. Since the two-row rotation is orthogonal, for any uniform error ball $\|Z-X\|\le E$ the exact constraint is
 
@@ -307,7 +400,10 @@ $$
  |Z_1-\rho|^2+|\hat P-P|^2\le E^2-|r_T|^2 .
 $$
 
-For each $\phi$, $r_T$ is affine in $k$. The inequality $|r_T|\le E$ gives an interval, possibly empty, a singleton or the entire line. Intersect with the physical prior. For horizon $h$ put
+When $T\ne0$ and $S^2\le E^2$ the allowed turns obey
+$|k-k_0|\le\sqrt{E^2-S^2}/|T|$. If $S^2>E^2$ that section is empty.
+When $T=0$ the bound admits every turn if $|N|\le E$ and none
+otherwise. Intersect each section with the physical prior. For horizon $h$ put
 
 $$
  b_h=\int_0^{\lambda h}[g+\ell\tau]_+\,d\tau,\quad
@@ -462,23 +558,24 @@ require the residual in (3) to lie in $\operatorname{range}P$
 with squared $P^\dagger$-norm at most one. Keep every compatible
 branch, including singular sections and stops.
 
-### Equivalent coordinates for joint uncertainty
+### The same residual in the joint error shape
 
-A rigid change of origin acts particularly simply on the same four
-stored vectors in a basis $z_j$ of unit translation mass. Set $z_0=\rho_m$
-and $\nabla_{r_m}z_j=\lambda(z_{j-1}-z_j)-\hat v$ for $1\le j\le4$.
-Direct substitution gives
+For $b=\ell/g$ and $o=kg$, let $c$ be the block row with
 
 $$
- B_1=3z_1-3z_2+z_3,\quad B_2=3z_1-5z_2+2z_3,\quad
- B_3=z_1-2z_2+z_3,\quad Q=z_3-z_4 .
+ cz=-(1-3b)\Delta_1+(1-2b)\Delta_2+
+ oJ\{(1-3b)\Delta_2-3b(1-2b)\Delta_3\}.
 $$
 
-This invertible change of basis realizes the same $B,Q$ dynamics.
-Every row translates by the same vector in the $z$ basis. Only $B_1$
-translates in companion coordinates. A rotation acts on every row by
-the same matrix. These identities allow a common
-translation and rotation error to enter the joint bound once.
+Thus $r_T=-g\,cz$. The moving consistency test and the nominal
+fit use the same coefficients. For a joint shape $P_z$, a compatible
+ideal history must satisfy $c\mathcal Z=0$. Hence $cz$ belongs
+to $(cP_zc^\top)^{1/2}\mathbb B_2$ if the shape covers $z-\mathcal Z$.
+Equivalently test the range and the pseudoinverse quadratic form.
+The condition is exact for this linear section of the error ellipsoid.
+Physical constraints can further restrict it. The angular form stays
+finite as $g$ approaches zero. On an absorbed branch use the stopped
+model and retain the reached pose.
 
 Define an ideal reference to bound these coordinates without selecting a point estimate.
 At a moving state put $d=d_B$ and $w=q=Vd$. In frozen ego axes the signed backward extension has $s=V\tau-A\tau^2/2$,
@@ -627,7 +724,7 @@ physical restrictions and correlations by label. A cell can cover a
 continuum of motions. Never interpret its center as the only motion.
 
 Initialize the measured filters from known data, for example
-$b=\operatorname{col}(p_m,0)$, $m=0$, $B=\operatorname{col}(\rho_m,0,0)$, $Q=0$ and any unit
+$b=\operatorname{col}(p_m,0)$, $m=0$, $z_j=\rho_m$ for all four stages and any unit
 $\hat s$. Use a common causal bias compensation and enclose its residual
 in each cell. Evaluate upper bounds on
 $\|T_2(b+R_E m-X_E)\|$ and $\|T_3(Z-X)\|$ using (2a) and (3b).
@@ -672,11 +769,15 @@ $$
                              +[|b_2|]\zeta_E\big),\\
  \bar d_3 &=\lambda_T(\|T_3L_3\|+\bar\omega t_{31})\epsilon_\rho\\
  &\quad +(t_{31}+\bar\omega t_{32}+\bar\xi t_{33})E_v\\
- &\quad +\epsilon_r\big([\|T_3B\|]+\bar\omega[\|T_3C\|]
-                                      +\bar\xi[\|T_3D\|]\big).
+ &\quad +\epsilon_r[\|T_3Z\|].
 \end{aligned}
 \tag{3d}
 $$
+
+For fixed filter values, $Z$ is affine in $(\omega,\xi)$. Convexity
+of the norm bounds $\|T_3Z\|$ by its largest value at the corners
+of any enclosing parameter rectangle. Bound these corner values over
+the entire incoming interval, including $(0,0)$ on stopped branches.
 
 Indeed $\lambda_T|\delta u|=|\hat v-v|\le E_v$. One may tighten
 $E_v$ by taking the smaller of this bound and $[|\hat v-v|]$
