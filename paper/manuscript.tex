@@ -507,14 +507,19 @@ retains its initial heading error. Radar measurements of another
 vehicle never enter this stage.
 
 \subsection{Removing the Target Turn From the Course Derivative}
-The course $d$ turns at a rate proportional to target speed.
-The same speed multiplies $d$ in the radar velocity. This gives
-a cancellation,
+In inertial axes the course direction $d_I=e(\gamma_C)$
+satisfies $\dot d_I=\kappa_C J\dot p_C$. Hence
+$d_I-\kappa_C Jp_C$ is constant. For $\kappa_C\ne0$ this
+vector is $-\kappa_C J$ times the fixed turn center
+$p_C+Jd_I/\kappa_C$. On a straight path it is the course
+direction itself. Moving the origin to the ego vehicle gives
 \begin{equation}\label{eq:cancel}
  c=d-\kappa_C J\rho,\qquad
  \nabla_r c=\kappa_C J(w-\nabla_r\rho)=\kappa_C Jv .
 \end{equation}
-The identity also holds on a straight path. Write $\lambda=\lambda_T$,
+Thus only ego motion drives $c$. We use the same identity
+between radar observations in Section~\ref{sec:cuts}.
+Write $\lambda=\lambda_T$,
 $U=V_C/\lambda$, $a_*=A_C/\lambda^2$, $u_v=v/\lambda$,
 $\omega=\kappa_C U$, and $\xi=\kappa_C a_*$. For
 $X=\operatorname{col}(\rho,Uc,a_*c)$ we obtain
@@ -811,11 +816,11 @@ For $[t,t+\delta]$, let $[f]$ denote an upper bound on $f$
 over the interval and the incoming cell propagated under the
 applied input. The domain includes the measured filters and
 uses \eqref{eq:target} at the absolute age of each motion.
-It is independent of the endpoint tests. With
-$t_{nj}=\|T_ne_j\|$, the ego forcing satisfies
+It is independent of the endpoint tests. Since
+$T_2L_2=(2,-1)^\top$ and $T_2e_2=e_2$, the ego forcing satisfies
 \begin{equation*}
- \|T_2d_2\|\le\bar d_2=\lambda_E\|T_2L_2\|\epsilon_p
-       +t_{22}\epsilon_a/\lambda_E+\epsilon_r[\|T_2m\|].
+ \|T_2d_2\|\le\bar d_2=\sqrt{5}\lambda_E\epsilon_p
+       +\epsilon_a/\lambda_E+\epsilon_r[\|T_2m\|].
 \end{equation*}
 For constant upper inputs, \eqref{eq:radius} gives
 \begin{equation*}
@@ -824,25 +829,39 @@ For constant upper inputs, \eqref{eq:radius} gives
 \end{equation*}
 Put $R_2^-=P_2(\delta)$ and $R_{\max}=\max(R_2,R_2^-)$.
 The predicted heading arc bounds $\zeta=[|\hat s-s_E|]$,
-with $\zeta=2$ always available. Let $\bar\omega=[|\omega|]$
-and $\bar\xi=[|\xi|]$ from $K$, with zero turn inputs after
-absorption. Projecting the ego error onto velocity and applying
-the triangle inequality to $T_3d_3$ give
+with $\zeta=2$ always available. Since $e_2^\top T_2^{-1}=(1,1)$,
+we have
+\begin{equation}\label{eq:egoVelocityBound}
+ |\hat v-v|\le E_v=\lambda_E\big(\sqrt{2}\,R_{\max}+[|b_2|]\zeta\big).
+\end{equation}
+We may take the smaller of this bound and a direct bound from
+the incoming ego enclosure.
+
+The same two columns $b_\rho$ that determine the position disk
+in \eqref{eq:observer} carry the ego velocity error into all
+three target rows. Grouping the terms in \eqref{eq:conditionalError} gives
+\begin{equation*}
+\begin{aligned}
+ T_3d_3&=\lambda_T A_\rho e_\rho-b_\rho(\hat v-v)-\delta r\,JT_3 Z,\\
+ A_\rho&=(T_3L_3)\otimes I_2+\omega(T_3e_1)\otimes J .
+\end{aligned}
+\end{equation*}
+Here $T_3L_3=(3,-3,1)^\top$ and $T_3e_1=(1,-2,1)^\top$.
+Skew symmetry cancels the cross terms in
+$A_\rho^\top A_\rho=(19+6\omega^2)I_2$. Both inputs therefore
+have an exact gain independent of direction. Applying the
+triangle inequality between inputs gives
 \begin{equation}\label{eq:forcing}
 \begin{aligned}
- E_v&=\lambda_E\big(\|e_2^\top T_2^{-1}\|R_{\max}
-                              +[|b_2|]\zeta\big),\\
- \bar d_3&=\lambda_T(\|T_3L_3\|+\bar\omega t_{31})\epsilon_\rho\\
- &\quad +(t_{31}+\bar\omega t_{32}+\bar\xi t_{33})E_v\\
- &\quad +\epsilon_r[\|T_3Z\|].
+ \|T_3d_3\|\le\bar d_3
+   &=\big[\lambda_T\sqrt{19+6\omega^2}\,\epsilon_\rho\\
+   &\quad+\sqrt{m_\rho}\,E_v+\epsilon_r\|T_3Z\|\big].
 \end{aligned}
 \end{equation}
-For fixed filter values, the norm of the affine map
-$T_3 Z(\omega,\xi)$ attains its maximum over a rectangle
-at a corner. Bound all corners over the interval.
-Also, $\lambda_T|\delta u_v|=|\hat v-v|\le E_v$. We can
-also bound this difference directly from the incoming ego
-enclosure and use the smaller bound.
+For fixed filter values the sum is convex in $(\omega,\xi)$
+because each term is a scaled norm of an affine map. Its
+maximum over a rectangle occurs at a corner. Bound these
+corners over the interval and include $(0,0)$ after absorption.
 
 If a braking stop is possible during this interval, put
 \begin{equation*}
@@ -924,13 +943,56 @@ A negative upper bound on $\Delta_\rho$ excludes the branch.
 Keep unresolved alternatives, including distinct stops, in
 separate cells or enclose their union within the parent.
 
+\subsubsection{One chord constrains both course and travel}
+Subtracting positions in \eqref{eq:translation} eliminates $x$.
+Express two fixes $\tau>0$ apart in the same inertial frame.
+For the true chord $\Delta p=p_C(t)-p_C(t-\tau)$,
+\eqref{eq:cancel} gives $d_I(t)-d_I(t-\tau)=\kappa_C J\Delta p$.
+If the target travels distance $s$, put $\theta=\kappa_C s/2$.
+Integration of \eqref{eq:target} gives
+\begin{equation*}
+ \Delta p=s\operatorname{sinc}(\theta)R(-\theta)d_I(t).
+\end{equation*}
+Let a nonzero chord have length $l$ and bearing $\alpha$.
+If $|\kappa_C|s\le\bar\phi\le\pi$ over the whole arc, then
+\begin{equation}\label{eq:chord}
+ \theta=\arcsin(\kappa_C l/2),\quad
+ \gamma_C(t)=\alpha+\theta,\quad
+ s=l/\operatorname{sinc}(\theta).
+\end{equation}
+Here course is taken modulo $2\pi$. The straight limit gives
+$\theta=0$ and $s=l$.
+
+Let $L=[l_-,l_+]$, $C$, and $K_\kappa$ enclose length,
+bearing, and curvature, including errors in transporting both
+fixes. The signed half-angle lies in
+\begin{equation*}
+ \mathcal H=[-\bar\phi/2,\bar\phi/2]\cap
+ \arcsin\big((K_\kappa L/2)\cap[-1,1]\big).
+\end{equation*}
+For $l_->0$, intersect the course with $C+\mathcal H$ on
+the circle, retaining all components. For nonempty $\mathcal H$
+let $h_-$ and $h_+$ be the least and greatest $|\theta|$
+in it. Monotonicity of sinc on $[0,\pi/2]$ gives
+\begin{equation*}
+ \frac{l_-}{\operatorname{sinc}(h_-)}
+ \le s\le\frac{l_+}{\operatorname{sinc}(h_+)} .
+\end{equation*}
+On a moving branch this bounds $V_C(t)-A_C\tau/2=s/\tau$.
+A braking target keeps the course reached at its own stop.
+A chord that may vanish supplies no bearing. If the turn
+may exceed $\pi$, retain the forward prediction without
+this inverse test. The chord uses the same measurements as
+\eqref{eq:positionSet}. It can recover information lost when
+the finite cover encloses that set.
+
 \subsubsection{Return to the observer}
 Repeat the initialization bounds on each retained cell and take
 \begin{equation*}
  R_n^+=\min\{R_n^-,[\|T_ne\|]_{\rm retained}\}.
 \end{equation*}
 These radii start the next comparison. In particular, a narrower
-heading arc can reduce $E_v$ in \eqref{eq:forcing} at the next
+ego heading arc can reduce $E_v$ in \eqref{eq:egoVelocityBound} at the next
 update. The radius recursion is therefore causal.
 
 \subsection{Joint Coverage and Prediction Consistency}
@@ -945,7 +1007,7 @@ For each compatible history there is a retained cell in which
 \begin{equation*}
  \|T_2e_E\|\le R_2,\qquad \|T_3e_T\|\le R_3 .
 \end{equation*}
-On the next interval $|\hat v-v|\le E_v$ from \eqref{eq:forcing}.
+On the next interval $|\hat v-v|\le E_v$ from \eqref{eq:egoVelocityBound}.
 At its endpoint, given a prediction covering the applied
 segment as in \eqref{eq:boxCut}, the update satisfies
 \begin{equation}\label{eq:cover}
@@ -970,8 +1032,9 @@ and \eqref{eq:stopBound} cover both continued motion and a stop.
 
 The history therefore passes the ego tests and lies in the
 disk \eqref{eq:admissionDisk}. It also passes the sensor test
-with its original biases. Both predictions contain its image,
-so \eqref{eq:boxCut} retains it. Both arguments of the minimum
+with its original biases and satisfies \eqref{eq:chord} whenever
+the chord test applies. Both predictions contain its image, so
+\eqref{eq:boxCut} retains it. Both arguments of the minimum
 defining $R_n^+$ bound its error in the retained cell. This
 closes the induction and proves \eqref{eq:cover}. For the exact
 family, every surviving admission pair was possible before the

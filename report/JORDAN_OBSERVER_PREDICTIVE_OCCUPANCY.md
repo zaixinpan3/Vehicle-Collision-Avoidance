@@ -385,3 +385,21 @@ The turn interval matters during acquisition. In the 15 m/s crossing with seed 2
 With the same seed, the 160-hold head-on, intersection-crossing and hard-braking-lead runs at 8 m/s had minimum sampled clearances of 1.267, 0.296 and 0.147 m. Four of the 660 calls across the four replays exceeded 50 ms under concurrent testing. The separate 400-hold stopped-lead test still failed road containment with a minimum margin of −9.184 m. These checks leave continuous clearance, terminal closure and deadline guarantees open.
 
 The generated observer and prediction kernels passed 15,351 host comparisons with a maximum absolute difference of 7.29 × 10⁻¹³. The native application built from the same export passed the session check. Its plant replay stopped before the first sensor update. The application still reads `trackingWeights` and `inputWeight`, which commit `492bf79` removed from the controller configuration. The host comparisons establish agreement for the tested kernel inputs only.
+
+### Course and travel from the same radar chord
+
+The [signed half-angle](../ALGORITHM.md#two-positions-constrain-one-turn) links the target's final course and distance traveled. The tracker now uses the same angle interval for both. The raw sensor update also uses it for course between fixes in one block. The sharper continuous-time observer gains in (3d) are a separate analytical result. The sampled error propagation used here does not implement those gains.
+
+We ran `benchmarkObserverOccupancy` at `3eb3993` and with the chord update, using the matched target replay above (seed 20261104). The fixed ego frame isolates the tracker from control decisions. Each row compares the mean one-second forecast area divided by the physical target area, before the optional velocity tile check.
+
+| Admission motion | Paired forecasts | Previous mean | Revised mean | Smaller area |
+|---|---:|---:|---:|---:|
+| Straight cruise | 238 | 6.9278 | 6.4092 | 238 |
+| Braking turn | 238 | 7.3081 | 6.8752 | 237 |
+| Braking to rest | 237 | 1.7729 | 1.6627 | 91 |
+| Initially stationary | 240 | 1.2563 | 1.2544 | 240 |
+| All forecasts | 953 | 4.3125 | 4.0470 | 806 |
+
+Mean area fell by **6.16%**. At 2.0625 s in the braking turn the ratio increased from 2.9262 to 2.9492. Testing containment in both directions gave 736 strict subsets, 146 equal rectangles and 71 pairs in which neither rectangle contained the other. All 3,812 simulated target corners lay inside the revised rectangles with at least 8.6 mm of margin. A tighter angle interval alone cannot guarantee nesting of the final rectangles.
+
+In a separate CasADi/IPOPT replay, `runJointOutputFeedbackScenario` completed 160 holds per encounter at 8 m/s with seed 20261107. Minimum sampled clearances in head-on, intersection-crossing, hard-braking-lead and turning-crossing runs were 1.267, 0.296, 0.143 and 0.493 m. The preceding revision gave 1.267, 0.296, 0.147 and 0.492 m. Four revised calls exceeded 50 ms under concurrent testing, with a maximum of 76.4 ms. These runs leave continuous clearance, terminal closure and timing guarantees open.

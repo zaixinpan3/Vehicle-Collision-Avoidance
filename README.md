@@ -46,6 +46,15 @@ joint error shape. The point fit cannot rule out alternative courses
 or absorbing stops. The controller intersects the forecast with
 measurements and preserves the accepted control tail.
 
+The [same turn identity](ALGORITHM.md#two-positions-constrain-one-turn)
+also links two radar fixes. For a turn of at most half a revolution,
+the chord length and signed curvature bound one angle. Adding that
+angle to the chord bearing bounds the final course. The angle also
+converts chord length to distance traveled, which constrains speed
+and acceleration while the target is moving. A stopped branch keeps
+the course reached at its own stop. Both the target tracker and the
+raw sensor update use `covariantHighGain.chordBounds`.
+
 `config/nrmmTrackingConfig.m` sets the ego and target poles to 2.5 and
 6 per second in both sampled interfaces. `estimator/covariantHighGain.m` defines
 both stages and their common parameters. `estimator/onlineNrmmTrackingRuntime.m` provides both

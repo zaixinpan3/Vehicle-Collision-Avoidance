@@ -1,4 +1,8 @@
 classdef geometricObserverTest < matlab.unittest.TestCase
+    properties (TestParameter)
+        curvature = struct('right',-.08,'straight',0,'left',.08)
+    end
+
     methods (TestClassSetup)
         function useProject(test)
             root=fileparts(fileparts(mfilename('fullpath')));
@@ -9,6 +13,51 @@ classdef geometricObserverTest < matlab.unittest.TestCase
     end
 
     methods (Test)
+        function oneChordRecoversTravelAndFinalCourseAfterBraking(test,curvature)
+            % The target travels 9 m and stops after three seconds.
+            beta=asin(1.6*curvature);
+            initial=[7;-3;pi-.1;6;-2;beta;1.6;2.4;.95;0;0];
+            final=predictiveSafetyGeometry.predictTarget(initial,5);
+            chord=final(1:2)-initial(1:2);
+            bearing=atan2(chord(2),chord(1));
+
+            [course,travel]=covariantHighGain.chordBounds([pi;1],[bearing;0], ...
+                norm(chord)*ones(2,1),curvature*ones(2,1),2);
+
+            test.verifyEqual(travel,[9;9],AbsTol=1e-11);
+            test.verifyEqual(course,[final(3)+beta;0],AbsTol=1e-11);
+        end
+
+        function signedCurvatureTightensBothEndsOfTheTravelInterval(test)
+            [course,travel]=covariantHighGain.chordBounds([0;pi],[.4;.02], ...
+                [8;10],[.02;.04],1.2);
+
+            angles=asin([.08;.2]);
+            test.verifyEqual(course(1)+[-1;1]*course(2),[.38;.42]+angles,AbsTol=1e-12);
+            test.verifyEqual(travel,[8;10].*angles./sin(angles),AbsTol=1e-11);
+        end
+
+        function unresolvedChordDoesNotChooseAnOrientation(test)
+            prior=[2;.3];
+            [course,travel]=covariantHighGain.chordBounds(prior,[0;0],[0;.2],[-.1;.1],.4);
+            [ambiguous,unrestricted]=covariantHighGain.chordBounds( ...
+                prior,[2;.01],[1;2],[-.1;.1],pi+.1);
+
+            test.verifyEqual(course,prior,AbsTol=1e-12);
+            test.verifyGreaterThanOrEqual(travel(2),.2);
+            test.verifyEqual(ambiguous,prior,AbsTol=1e-12);
+            test.verifyEqual(unrestricted,[0;Inf],AbsTol=1e-12);
+        end
+
+        function aSemicircleRetainsTheTangentAtTheInverseSineLimit(test)
+            [course,travel]=covariantHighGain.chordBounds([0;pi],[0;0], ...
+                [20;20],[.1;.1],pi);
+
+            test.verifyLessThanOrEqual(abs(course(1)-pi/2),course(2)+1e-12);
+            test.verifyLessThanOrEqual(travel(1),10*pi);
+            test.verifyGreaterThanOrEqual(travel(2),10*pi-1e-12);
+        end
+
         function straightCruiseNeedsAHeadingCue(test)
             root = fileparts(fileparts(mfilename('fullpath')));
             test.applyFixture(matlab.unittest.fixtures.PathFixture(fullfile(root,'scripts')));

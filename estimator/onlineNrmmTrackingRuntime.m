@@ -248,7 +248,7 @@ function [track,motion]=localTargetSample(track,time,reading,egoHeading,~,relati
             'clock',[[0,-limits(1);domain.speedMaximum,-limits(1);domain.speedMaximum,limits(1);0,limits(1)].',zeros(2,4)], ...
             'clockSize',4,'targetChain',covariantHighGain.initializeTarget(fix,radius,design), ...
             'positionMoment',struct('point',fix,'radius',radius,'extent',zeros(2,1), ...
-            'age',0,'remainder',0,'halfAgeSquared',0),'courseArc',[0;pi], ...
+            'age',0,'remainder',0),'courseArc',[0;pi], ...
             'velocityDisk',[0;0;domain.speedMaximum],'movingAcceleration',[-limits(1);limits(1)], ...
             'expired',false,'motionStrips',localInitialStrips(fix,radius,domain,settings));
 
@@ -347,10 +347,10 @@ function [track,motion]=localTargetSample(track,time,reading,egoHeading,~,relati
     % Transport the acquisition origin in the current ego gauge. On one
     % physical orbit its chord and elapsed clock constrain the present jet.
     elapsed=h;
-    if ~isfield(track,'positionMoment') || ~isfield(track.positionMoment,'halfAgeSquared')
+    if ~isfield(track,'positionMoment')
         elapsed=0;
         track.positionMoment=struct('point',center(:,1),'radius',radii(1),'extent',zeros(2,1), ...
-            'age',0,'remainder',0,'halfAgeSquared',0);
+            'age',0,'remainder',0);
         if seen,track.positionMoment.point=position;track.positionMoment.radius=radius;end
     end
     moment=track.positionMoment;
@@ -362,11 +362,12 @@ function [track,motion]=localTargetSample(track,time,reading,egoHeading,~,relati
     end
     drive=max(abs(movingAcceleration));
     speedPath=min(domain.speedMaximum,priorSpeed+h*drive);
-    turnPath=min(domain.yawRateMaximum,speedPath*max(abs(sin(track.motionBounds(:,2))))/domain.rearAxleDistance);
+    curvatureBounds=sin(track.motionBounds(:,2))/domain.rearAxleDistance;
+    maxCurvature=max(abs(curvatureBounds));
+    turnPath=min(domain.yawRateMaximum,speedPath*maxCurvature);
     accelPath=min(domain.accelerationNormBound,hypot(drive,speedPath*turnPath));
     ageIncrement=moment.age*elapsed+elapsed^2/2;
     moment.remainder=moment.remainder+ageIncrement*accelPath;
-    moment.halfAgeSquared=moment.halfAgeSquared+ageIncrement;
     moment.age=moment.age+elapsed;
     velocity=center(:,2);velocityRadius=radii(2);
     if ~isfield(track,'courseArc'),track.courseArc=[0;pi];end
@@ -382,18 +383,10 @@ function [track,motion]=localTargetSample(track,time,reading,egoHeading,~,relati
         corners=complex(local(1),local(2))+complex(half(1)*[-1,1,1,-1],half(2)*[-1,-1,1,1]);
         lower=max([0,lengthChord-positionError,norm(max(0,abs(local)-half))]);
         upper=min(lengthChord+positionError,max(abs(corners)));
-        totalTurn=domain.yawRateMaximum*(time-track.acquiredAt);
-        if totalTurn<pi
-            % Project the path integral on the bisector of its course arc.
-            % On a still-moving member its mean travel is age*V-halfAgeSquared*A.
-            chordFactor=1;
-            if totalTurn>0,chordFactor=sin(totalTurn/2)/(totalTurn/2);end
-            arcStrip=[lower,upper/chordFactor]/moment.age;
-            clockNormal=[1,-moment.halfAgeSquared/moment.age];
-        end
-        if lower>0 && totalTurn<=pi
-            % Every forward chord ends within half the total turn of the
-            % final course. Their positive weighted sum lies in that cone.
+        % Curvature is constant over the whole observed arc. Its speed
+        % bound here must cover that arc, including any braking to rest.
+        totalTurn=min(domain.yawRateMaximum,domain.speedMaximum*maxCurvature)*moment.age;
+        if totalTurn<=pi
             course=atan2(displacement(2),displacement(1));halfWidth=pi;
             if lengthChord>positionError,halfWidth=asin(positionError/lengthChord);end
             if any(abs(local)>half)
@@ -405,22 +398,12 @@ function [track,motion]=localTargetSample(track,time,reading,egoHeading,~,relati
             end
             chordDirection=course;
             chordHalfWidth=halfWidth;
-            halfWidth=halfWidth+totalTurn/2;
-            halfWidth=min(pi,halfWidth);
-            old=track.courseArc;
-            if old(2)>=pi
-                track.courseArc=[course;halfWidth];
-            else
-                offset=atan2(sin(course-old(1)),cos(course-old(1)));
-                % When the intersection crosses the angle cut it can have
-                % two components. Keep an enclosing parent arc in that case.
-                if abs(offset)+old(2)+halfWidth<2*pi
-                    lo=max(-old(2),offset-halfWidth);
-                    hi=min(old(2),offset+halfWidth);
-                    if lo<=hi,track.courseArc=[old(1)+(lo+hi)/2;(hi-lo)/2];end
-                elseif halfWidth<old(2)
-                    track.courseArc=[course;halfWidth];
-                end
+            [track.courseArc,travel]=covariantHighGain.chordBounds(track.courseArc, ...
+                [course;halfWidth],[lower;upper],curvatureBounds,totalTurn);
+            % Only the still-moving clock obeys s = age*V - age^2*A/2.
+            if isfinite(travel(2))
+                arcStrip=travel.'/moment.age;
+                clockNormal=[1,-moment.age/2];
             end
         end
         resolved=norm(velocity)>velocityRadius;
@@ -550,7 +533,7 @@ function [track,motion]=localTargetSample(track,time,reading,egoHeading,~,relati
         track.motionBounds(:,1)=a;
         track.motionBounds(:,2)=jordanMomentConsistency.intersect(track.motionBounds(:,2),beta);
     end
-    if moving && chordHalfWidth<pi
+    if moving && lower>0 && chordHalfWidth<pi
         % On a circular arc, kappa*chordLength equals twice the sine of
         % the signed angle from the chord to the final velocity. The line
         % limit gives zero. Both quantities are expressed in the same axes.

@@ -25,9 +25,11 @@ the controller can certify.
 - Sections II and III derive the nonlinear relative motion model
   and couple the GNSS and inertial observer to the radar observer.
 - Section IV proves joint coverage in Theorem 1. The ego error bound
-  limits the velocity error entering the target observer. The resulting
-  target error restricts the possible initial positions, including
-  for a braking target that has stopped.
+  limits the velocity error entering the target observer. The same
+  matrix maps this error into the observer and determines the disk
+  of possible initial positions. Between radar fixes, the turn
+  identity from Section III bounds both course and distance traveled,
+  including when a braking target has stopped.
 - Section V translates the position bound into a loss of projected
   clearance and constructs the PCBF using signed rectangle distance,
   a common input and an invariant terminal continuation.

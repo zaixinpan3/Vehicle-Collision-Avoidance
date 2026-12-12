@@ -440,25 +440,20 @@ function [posterior,info,observers] = localOfCondition(hypotheses,block,cfg,init
                     % fresh GNSS measurement then bounds range during coasting.
                     track=item.targetObserver;fixes=fixes(:,fixes(4,:)>=track.acquiredAt);
                     if ~isempty(fixes)
-                        % Each pair within this raw block constrains the same
-                        % terminal course. The circular chord direction is
-                        % exactly halfway between its two tangent directions.
+                        % The short chords and the acquisition chord constrain
+                        % the same course with the same signed curvature.
                         d=measuredPosition-fixes(1:2,:);lengths=vecnorm(d);
                         chordError=positionError+fixes(3,:);age=measured.time-fixes(4,:);
                         turn=Inf(size(age));
                         if isfield(cfg.target.observerDomain,'yawRateMaximum')
                             turn=cfg.target.observerDomain.yawRateMaximum*age;
                         end
-                        for k=find(lengths>chordError & age>0 & turn<pi)
-                            center=atan2(d(2,k),d(1,k));
-                            width=asin(chordError(k)/lengths(k))+turn(k)/2+64*eps(pi);
-                            old=track.courseArc;offset=atan2(sin(center-old(1)),cos(center-old(1)));
-                            if old(2)>=pi
-                                track.courseArc=[center;width];
-                            elseif abs(offset)+old(2)+width<2*pi
-                                lo=max(-old(2),offset-width);hi=min(old(2),offset+width);
-                                if lo<=hi,track.courseArc=[old(1)+(lo+hi)/2;(hi-lo)/2];end
-                            end
+                        curvature=sin(track.motionBounds(:,2))/cfg.target.rearAxleDistance;
+                        for k=find(lengths>chordError & age>0 & turn<=pi)
+                            bearing=[atan2(d(2,k),d(1,k));asin(chordError(k)/lengths(k))];
+                            interval=lengths(k)+[-1;1]*chordError(k);
+                            track.courseArc=covariantHighGain.chordBounds( ...
+                                track.courseArc,bearing,interval,curvature,turn(k));
                         end
                         item.targetObserver.courseArc=track.courseArc;
                     end

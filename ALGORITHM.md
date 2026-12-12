@@ -277,13 +277,19 @@ ambiguity persists. Retain the gyro prior.
 
 ### Target motion in a turning frame
 
-Let $d=d_B$ denote the target course unit vector expressed in ego axes. The target has constant tangential acceleration $A$ and curvature $\kappa$ until its absorbing stop. The two relations $\nabla_r d=\kappa VJd$ and $\nabla_r\rho=Vd-v$ give the cancellation
+Let $d_I=e(\gamma)$ and $d=d_B=R_E^\top d_I$. Constant curvature
+gives $\dot d_I=\kappa J\dot p_T$. Hence $d_I-\kappa Jp_T$ is
+constant. For $\kappa\ne0$ it equals $-\kappa J$ times the fixed
+turn center $p_T+Jd_I/\kappa$. For straight motion it is simply
+the course. Express the same identity relative to the moving ego origin,
 
 $$
  f=d-\kappa J\rho,\qquad \nabla_r f=\kappa Jv .
 $$
 
-The identity holds also at $\kappa=0$. Write $\lambda=\lambda_T$, $U=V/\lambda$, $a_*=A/\lambda^2$, $\omega=\kappa U$, $\xi=\kappa a_*$ and $u=v/\lambda$. In this section $u$ denotes scaled body velocity only. The moving state and its equations become
+Indeed $R_E f=d_I-\kappa Jp_T+\kappa Jp_E$. The cancellation
+uses no division by speed or curvature. Section 3 uses its integral
+between radar observations. Write $\lambda=\lambda_T$, $U=V/\lambda$, $a_*=A/\lambda^2$, $\omega=\kappa U$, $\xi=\kappa a_*$ and $u=v/\lambda$. In this section $u$ denotes scaled body velocity only. The moving state and its equations become
 
 $$
  X=\operatorname{col}(\rho,Uf,a_*f),\qquad
@@ -824,13 +830,11 @@ enclosures. The continuous measurement model remains sufficient.
 
 Write $[f]$ for any computable upper bound on a real quantity over
 these incoming enclosures and the interval. Suppress the cell index.
-Take $\bar\omega=[|\kappa|V/\lambda_T]$ and
-$\bar\xi=[|\kappa A|/\lambda_T^2]$ on the moving parts and zero on
-stopped parts. With $t_{nj}=\|T_ne_j\|$ the triangle inequality gives
+Since $\|T_2 L_2\|=\sqrt{5}$ and $\|T_2 e_2\|=1$, the ego forcing satisfies
 
 $$
- \bar d_2=\lambda_E\|T_2 L_2\|\epsilon_p+
- t_{22}\epsilon_a/\lambda_E+\epsilon_r[\|T_2m\|].
+ \|T_2d_2\|\le\bar d_2=\sqrt{5}\lambda_E\epsilon_p+
+ \epsilon_a/\lambda_E+\epsilon_r[\|T_2m\|].
 $$
 
 For constant upper inputs put
@@ -841,24 +845,38 @@ $\zeta_E=[|\hat s-s_E|]\le2$ follows from the predicted heading arc
 and the measured estimate, using 2 if unresolved. Since $\|\hat R_E-R_E\|_2=|\hat s-s_E|$, rotating $e_{E,2}$ to body axes gives
 
 $$
-\begin{aligned}
- E_v &= \lambda_E\big(\|e_2^\top T_2^{-1}\| R_2^{\max}
-                             +[|b_2|]\zeta_E\big),\\
- \bar d_3 &=\lambda_T(\|T_3L_3\|+\bar\omega t_{31})\epsilon_\rho\\
- &\quad +(t_{31}+\bar\omega t_{32}+\bar\xi t_{33})E_v\\
- &\quad +\epsilon_r[\|T_3Z\|].
-\end{aligned}
-\tag{3d}
+ |\hat v-v|\le E_v=\lambda_E\big(\sqrt{2}\,R_2^{\max}+[|b_2|]\zeta_E\big).
 $$
 
-For fixed filter values, $Z$ is affine in $(\omega,\xi)$. Convexity
-of the norm bounds $\|T_3Z\|$ by its largest value at the corners
-of any enclosing parameter rectangle. Bound these corner values over
-the entire incoming interval, including $(0,0)$ on stopped branches.
+The position column $b_\rho$ in (3b) also maps the single ego velocity
+error into all three target rows. Group each input before taking norms,
 
-Indeed $\lambda_T|\delta u|=|\hat v-v|\le E_v$. One may tighten
-$E_v$ by taking the smaller of this bound and $[|\hat v-v|]$
-from the predicted ego box. No bound uses an unknown true error
+$$
+ T_3d_3=\lambda_T A_\rho n_\rho^c-b_\rho(\hat v-v)-\delta r\,JT_3Z,
+ \qquad A_\rho=(T_3L_3)\otimes I_2+\omega(T_3e_1)\otimes J .
+$$
+
+Here $T_3L_3=(3,-3,1)^\top$ and $T_3e_1=(1,-2,1)^\top$.
+The mixed terms in $A_\rho^\top A_\rho$ cancel by skew symmetry.
+Thus $A_\rho^\top A_\rho=(19+6\omega^2)I_2$ and
+$b_\rho^\top b_\rho=m_\rho I_2$. Each channel has the same gain
+in every direction. The triangle inequality between channels gives
+
+$$
+ \|T_3 d_3\|\le\bar d_3=
+ \left[\lambda_T\sqrt{19+6\omega^2}\,\epsilon_\rho+
+ \sqrt{m_\rho}\,E_v+\epsilon_r\|T_3 Z\|\right].
+ \tag{3d}
+$$
+
+For fixed filter values each term is a norm of an affine map of
+$(\omega,\xi)$ times a nonnegative constant. The sum is convex, so
+its maximum on a rectangle occurs at a corner. Enclose these corner
+values over the incoming interval and include $(0,0)$ after absorption.
+For the same parameter bounds, the triangle inequality shows that
+each gain is at most the sum of the gains of its separate terms.
+One may further tighten $E_v$ by taking its minimum with
+$[|\hat v-v|]$ from the predicted ego box. No bound uses an unknown true error
 or the posterior under construction. An unverified lateral cue can
 be omitted. A large heading uncertainty weakens the target test.
 
@@ -878,6 +896,60 @@ post-stop forcing by $A_J\ge1$ gives (3e), which also covers
 nonstopping members. There is at most one jump per physical history.
 Here the superscript on $R_n^-$ means before endpoint conditioning,
 including any jump at the endpoint.
+
+### Two positions constrain one turn
+
+In a common inertial frame take two target positions separated by
+$\tau>0$. Their difference $\Delta p=p_T(t)-p_T(t-\tau)$ cancels the
+admission translation in (2a). Integrating the identity from Section 2
+gives $d_I(t)-d_I(t-\tau)=\kappa J\Delta p$. Let $s$ be the distance
+traveled and $\theta=\kappa s/2$ the signed half-angle. By (1),
+
+$$
+ \Delta p=s\,\operatorname{sinc}(\theta)R(-\theta)d_I(t).
+$$
+
+This also holds after a braking stop with the reached course held
+fixed. Suppose a bound $|\kappa|s\le\bar\phi\le\pi$ covers the whole
+arc. For $l=|\Delta p|>0$ the same angle determines both course and travel,
+
+$$
+ \sin\theta=\kappa l/2,\qquad
+ \gamma(t)=\operatorname{ang}(\Delta p)+\theta\pmod{2\pi},\qquad
+ s=l/\operatorname{sinc}(\theta).
+$$
+
+Enclose the length by $L=[l_-,l_+]$, the bearing by an arc $C$,
+and the curvature by $K_\kappa$. Include the errors in transporting
+both observations to the same axes and origin. Since sine is monotone
+on the half-angle interval, all compatible angles lie in
+
+$$
+ \mathcal H=[-\bar\phi/2,\bar\phi/2]\cap
+ \arcsin\big((K_\kappa L/2)\cap[-1,1]\big).
+$$
+
+For nonempty $\mathcal H$ set $h_-=\min_{\theta\in\mathcal H}|\theta|$,
+$h_+=\max_{\theta\in\mathcal H}|\theta|$.
+The sinc function decreases with $|\theta|$ there, so
+
+$$
+ \gamma(t)\in C+\mathcal H\pmod{2\pi}\quad(l_->0),\qquad
+ s\in\left[\frac{l_-}{\operatorname{sinc}(h_-)},
+           \frac{l_+}{\operatorname{sinc}(h_+)}\right].
+$$
+
+For the same inputs this interval for $\theta$ is contained in the
+one from the yaw rate alone. It can shrink both the course arc and
+the travel interval. On a still-moving history $s/\tau=V(t)-A\tau/2$.
+This gives a linear constraint on speed and acceleration. A stopped history keeps
+its own stopping time and reached pose. A chord compatible with zero
+length supplies no bearing. If a turn beyond $\pi$ remains possible,
+omit this inverse test and keep the forward model. An unresolved
+intersection must retain all alternatives, including both components
+of a disconnected circular intersection. These are consequences of
+the same measurements as (2b) and can recover restrictions lost in
+a finite cover without introducing a new measurement.
 
 ### The first prediction is the next prior
 
@@ -932,6 +1004,8 @@ outer tests below. At admission use the prior cover for both predictions.
    on $m_\rho$. A strictly negative upper bound excludes the branch.
    For correlated errors keep the joint test or use valid marginals.
    The two cuts share data and require no independence assumption.
+   Within the same label the chord constraint above can also restrict
+   the motion variables. Every compatible history obeys it by (1).
    Enclose a union of alternative modes inside its parent or retain
    separate children. Never intersect mutually exclusive alternatives.
 3. On the retained boxes $Y^+,K^+,P^+$ repeat the two initialization
@@ -954,7 +1028,7 @@ by $\Theta_t^{\rm ex}$. Assume covering initial cells and radii, valid
 dynamics and sensor bounds, outward enclosures and the first inclusion
 in (3f). Each compatible history has a retained cell with
 $\|T_2e_E\|\le R_2$, $\|T_3e_T\|\le R_3$. Its velocity error on the
-next interval is bounded by $E_v$ from (3d), and
+next interval is bounded by $E_v$ used in (3d), and
 
 $$
  z_{\rm true}(t+\delta)\in\Theta_{t+\delta}^{\rm ex}\subseteq F^+\subseteq D_1 .

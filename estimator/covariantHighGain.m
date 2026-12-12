@@ -274,6 +274,43 @@ classdef covariantHighGain
             end
         end
 
+        function [course,travel]=chordBounds(prior,bearing,lengths,curvature,maxTurn)
+            % Course and bearing are [center;half-width] in the same axes.
+            % A chord of length L turns through 2*h, with sin(h)=kappa*L/2.
+            % Both the final tangent and the distance use this same h.
+            course=prior;
+            travel=[0;Inf];
+            if maxTurn>pi || lengths(1)>lengths(2),return;end
+            products=curvature*lengths.'/2;
+            pad=64*eps(max(1,max(abs(products(:)))));
+            lower=max(-1,min(products(:))-pad);
+            upper=min( 1,max(products(:))+pad);
+            if lower>upper,return;end
+            angles=[max(-maxTurn/2,asin(lower));min(maxTurn/2,asin(upper))];
+            if angles(1)>angles(2),return;end
+            if nargout>1
+                % sinc decreases with |h| on the principal branch.
+                extreme=[max([0,angles(1),-angles(2)]);max(abs(angles))];
+                factor=ones(2,1);
+                nonzero=extreme>0;
+                factor(nonzero)=sin(extreme(nonzero))./extreme(nonzero);
+                travel=lengths./factor;
+            end
+            if lengths(1)<=0 || bearing(2)>=pi,return;end
+            center=bearing(1)+mean(angles);
+            width=min(pi,bearing(2)+diff(angles)/2+64*eps(pi));
+            delta=center-prior(1);
+            delta=atan2(sin(delta),cos(delta));
+            if abs(delta)+prior(2)+width<2*pi
+                lo=max(-prior(2),delta-width);
+                hi=min( prior(2),delta+width);
+                if lo<=hi,course=[prior(1)+(lo+hi)/2;(hi-lo)/2];end
+            elseif width<prior(2)
+                % The intersection may have two components. Keep both.
+                course=[center;width];
+            end
+        end
+
         function state=initializeTarget(position,radius,d)
             j=(1:d.order).';l=d.bandwidth;
             travel=d.domain.speedMaximum*j/l+d.domain.scalarAccelerationMaximum*j.*(j+1)/(2*l^2);
