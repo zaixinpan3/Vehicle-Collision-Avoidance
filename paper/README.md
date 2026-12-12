@@ -23,18 +23,19 @@ each observation as a constraint on the target position at admission
 for a fixed motion hypothesis. It derives the observer error bounds and
 shows how retaining these constraints gives forecast inclusion.
 
-In Section IV, Proposition 1 evaluates the minimum signed clearance at
-a fixed hypothesis, input and forecast time over a nonempty intersection
-of closed convex position constraints. A pair attains this minimum for
-a finite family. For continuous histories the formula uses a supremum
-over pairs. The determining pair can change, so past observations still
-constrain future updates.
+In Section IV, Proposition 1 gives the exact signed clearance over a
+nonempty intersection of closed convex position constraints. It takes
+the larger of the best bound from one constraint and the best bound
+from a normal shared by all positions in that intersection.
 
-Theorem 1 uses forecast inclusion and invariant terminal continuation
-to prove recursive feasibility and deficit decrease. It also applies to
-nonconvex information sets. Corollary 2 gives a peak shortfall bound
-under a uniform rate assumption. The appendix proves the two moving-target
-identification results.
+Theorem 1 proves recursive feasibility and deficit decrease from
+forecast inclusion and invariant terminal continuation, including for
+nonconvex information sets. Corollary 2 bounds peak shortfall. Theorem 2
+uses a rate bound on every plan within the original budget through
+handoff. Under (13) of [ALGORITHM.md](../ALGORITHM.md), one optimized
+normal per motion and forecast time preserves the primary minimizers
+and the cruise tie-breaker. The appendices cover identification,
+interval bounds and a sufficient neutral coasting certificate.
 
 ## Numerical evidence and implementation scope
 
@@ -45,8 +46,8 @@ completed. Independent plant replay detected no collisions and recorded a
 minimum clearance of 0.292 m. On a Ryzen 7 7800X3D under normal scheduling,
 15,600 complete calls averaged 15.46 ms and peaked at 87.11 ms after 39.32 s
 of separate warm-up. Forty-six calls exceeded the 50 ms control period.
-The continuous-time theorem assumes sound joint predictions and an invariant
-terminal continuation. Numerical replay and desktop timings are empirical.
+These measurements predate the common-normal result. The continuous-time
+theorem assumes sound joint predictions and invariant terminal continuation.
 
 ## Figures and submission fields
 

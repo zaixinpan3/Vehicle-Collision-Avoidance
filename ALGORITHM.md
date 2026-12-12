@@ -524,75 +524,45 @@ four travel supports.
 
 ## 3. From moment uncertainty to joint prediction
 
-For fixed $(b,o)$, stack
-the rows $(1,H_j)$ into $H$ and put $L_h=(1,D_h)$.
-Equation (2c) becomes
+For a moving target at fixed $(b,o)$, (2c) gives $\mathbf T=H\theta$
+with rows $(1,H_j)$ and $\theta=(\rho,W)^\top$. The observer imposes
 
 $$
- \mathbf T=H\theta,\quad p_T^{E_t}(h)=L_h\theta,\qquad
- \theta=(\rho,W)^\top .
-$$
-
-Thus the same two complex coordinates generate both the measured
-moments and the entire future center trajectory. Define
-
-$$
- \mathcal E_t(b,o)=\{\theta:\hat Z-H\theta\in
-                          P^{1/2}\mathbb B_{\mathbb C^4}\}.
+ \hat Z-H\theta\in P^{1/2}\mathbb B_{\mathbb C^4}.
 \tag{3}
 $$
 
-A necessary condition follows immediately from (2d).
-Let the row $l$ act by $l\mathbf T=N(b)-ioK(b)$. Since $l\mathbf T=0$,
+The row $l$ with $l\mathbf T=N(b)-ioK(b)$ annihilates $H$ by (2d).
+Hence $|l\hat Z|^2\le lPl^*$ is a necessary quadratic inequality in $o$.
+
+For $P\succ0$, the polynomial inverse gives $M=H^*P^{-1}H\succ0$.
+Set $\theta_0=(\rho_0,W_0)^\top=M^{-1}H^*P^{-1}\hat Z$,
+$\Delta=1-\|\hat Z-H\theta_0\|_{P^{-1}}^2$ with $\|v\|_A^2=v^*Av$,
+$m=M_{11}$, $k=M_{12}/m$ and $\nu=M_{22}-m|k|^2>0$.
+Since $H^*P^{-1}(\hat Z-H\theta_0)=0$, (3) is equivalent to
 
 $$
- |l\hat Z|^2\le lPl^* .
+ \|\theta-\theta_0\|_M^2=m|u_\rho|^2+\nu|W-W_0|^2\le\Delta,\qquad
+ u_\rho=\rho-\rho_0+k(W-W_0).
 $$
 
-This quadratic inequality in $o$ follows from $lH=0$ and
-Cauchy–Schwarz. The joint restriction is (3).
-
-**Lemma (Conditional prediction).** For $P\succ0$ the polynomial left inverse ensures $H^*P^{-1}H\succ0$. Put
+For $\Delta<0$ the section is empty. Otherwise the future center
+$\rho+D_hW$ ranges over the disk
 
 $$
-\begin{aligned}
- M&=H^*P^{-1}H,\qquad \theta_0=M^{-1}H^*P^{-1}\hat Z,\\
- r_0^2&=\|\hat Z-H\theta_0\|_{P^{-1}}^2 .
-\end{aligned}
-$$
-
-The set in (3) is empty for $r_0^2>1$.
-Otherwise its exact image under $L_h$ is the disk
-
-$$
-\begin{aligned}
- L_h\mathcal E_t(b,o)&=m_h+R_h\mathbb B_2,\qquad m_h=L_h\theta_0,\\
- R_h^2&=(1-r_0^2)L_hM^{-1}L_h^* .
-\end{aligned}
+ m_h+R_h\mathbb B_2,\qquad
+ m_h=\rho_0+D_hW_0,\qquad
+ R_h^2=\Delta\big(1/m+|D_h-k|^2/\nu\big).
 \tag{3a}
 $$
 
-**Proof.** With $\|x\|_A^2=x^*Ax$, the normal equations give
-
-$$
- \|\hat Z-H\theta\|_{P^{-1}}^2
- =r_0^2+\|\theta-\theta_0\|_M^2 .
-$$
-
-Mapping this ball by $L_hM^{-1/2}$ gives the stated radius.
-Equality is attained along $M^{-1}L_h^*$ with arbitrary complex phase. $\square$
-
-Writing $\Sigma=(1-r_0^2)M^{-1}$ exhibits the contribution of
-position–velocity correlation,
-
-$$
- R_h^2=\Sigma_{11}+2\Re(\overline{D_h}\Sigma_{12})+|D_h|^2\Sigma_{22}.
-$$
-
-Physical restrictions can shrink the disk. For singular $P$, (3) requires the residual to lie in
+Indeed, $u_\rho+(D_h-k)(W-W_0)$ attains the Cauchy–Schwarz bound in
+every direction by taking $(u_\rho,W-W_0)$ proportional to
+$(1/m,\overline{D_h-k}/\nu)$. This keeps position–velocity correlation
+in the single coefficient $k$. Physical restrictions can shrink the
+disk. For singular $P$, require the residual in (3) to lie in
 $\operatorname{range}P$ with squared $P^\dagger$-norm at most one.
-Restrict (3)
-to the physical prior before projection. The identifiability domain limits only the uniqueness claim.
+Retain all physically compatible motions even outside the uniqueness domain.
 
 ### Observer constraints and forecast inclusion
 
@@ -662,7 +632,7 @@ including compatible stopped targets.
 
 Let $B_E,B_T$ be the congruent closed body rectangles centered at the
 vehicle reference points. Write $\langle n,x\rangle=\Re(\bar n x)$,
-$h_B(n)=\max_{x\in B}\langle n,x\rangle$ and $s_{ET}=\bar s_E s_T$.
+$h_B(n)=\sup_{x\in B}\langle n,x\rangle$ and $s_{ET}=\bar s_E s_T$.
 The rectangles meet exactly when $\rho$ belongs to
 $Z=B_E\oplus(-s_{ET}B_T)$. The signed clearance is
 
@@ -677,6 +647,356 @@ projection of $\rho$ onto $Z$ supplies a maximizing unit normal.
 Inside, the largest disk centered at $\rho$ contained in $Z$ has radius
 $\min_{|n|=1}(h_Z(n)-\langle n,\rho\rangle)$. Thus $g$ is positive
 outside, zero at contact and negative in overlap.
+
+For a common input $u$, define the worst compatible clearance
+
+$$
+ G_t(h;u)=\inf_{z\in\Theta_t}g(\Phi_h^u(z)).
+\tag{6}
+$$
+
+### One normal for all compatible positions
+
+Fix $\chi$, the common input $u$ and the forecast time $\tau=t+h$.
+By (2a), the rectangles meet when $p_E+s_E e=x+d_\chi(\tau-a)+s_T c$
+for some $e\in B_E$, $c\in B_T$. Equivalently $x$ lies in the polygon
+
+$$
+ Z_\chi=p_E-d_\chi(\tau-a)+\big(s_E B_E\oplus(-s_T B_T)\big)
+$$
+
+with poses evaluated at $\tau$. Put $Z=Z_\chi$ and
+$\ell_n(x)=\langle n,x\rangle-h_Z(n)$. By rigid motion invariance
+of (5), the signed clearance is $\max_{|n|=1}\ell_n(x)$.
+For a nonempty closed position set $A$, compare
+
+$$
+ M_Z(A)=\min_{x\in A}\max_{|n|=1}\ell_n(x),\qquad
+ S_Z(A)=\max_{|n|=1}\inf_{x\in A}\ell_n(x).
+\tag{6a}
+$$
+
+In $M_Z$ the normal may depend on $x$. In $S_Z$ one normal serves
+all of $A$, so $S_Z\le M_Z$. The inner maximum in $M_Z$ is convex,
+$1$-Lipschitz and bounded below by $|x|-\max_{z\in Z}|z|$. Thus its
+minimum exists even on unbounded closed sets. The infimum in $S_Z$
+equals $-h_A(-n)-h_Z(n)$. It is upper semicontinuous on the unit
+circle and may be $-\infty$.
+
+**Proposition (Conditional signed clearance).** Let
+$X=X_t(\chi)=\bigcap_i\mathcal C_i$ be a nonempty intersection of
+closed convex position constraints. Then
+
+$$
+ M_Z(X)=\max\big\{S_Z(X),\ \sup_i M_Z(\mathcal C_i)\big\}.
+\tag{6b}
+$$
+
+If $M_Z(X)>0$, then $S_Z(X)=M_Z(X)$.
+
+**Proof.** Both terms are lower bounds. For $b<M_Z(X)$ the constraints
+$\mathcal C_i$ together with the half-planes $\{\ell_n\le b\}$ for
+all unit $n$ have empty intersection. The four coordinate directions
+bound a compact box, possibly empty. The open complements of the other
+sets cover this box, so a finite subfamily suffices even for continuous
+observation histories.
+
+By [Helly's theorem in the plane](https://homepages.math.uic.edu/~suk/helly.pdf)
+(Matoušek, Theorem 1.3.2), at most three sets already have empty
+intersection. Indeed, in a minimal finite such family choose for each
+member a point common to all the others. Four chosen points would be
+affinely dependent. Splitting the dependence by sign and normalizing
+gives one point as convex combinations of two disjoint groups. For
+each member at least one combination uses only points in that member,
+contradicting emptiness.
+
+At least one of the three or fewer sets is a half-plane since the
+$\mathcal C_i$ share a point. If at most one position constraint occurs,
+then $M_Z(\mathcal C_i)>b$ for that constraint, or for any one if none
+occurs. Otherwise two constraints and one half-plane occur. Every
+$x\in\mathcal C_i\cap\mathcal C_j$ satisfies $\ell_n(x)>b$ for the same
+$n$, so $S_Z(X)\ge S_Z(\mathcal C_i\cap\mathcal C_j)\ge b$.
+Letting $b$ increase to $M_Z(X)$ proves (6b).
+
+For positive clearance take a closest pair $x_*\in X$, $z_*\in Z$
+and set $n=(x_*-z_*)/|x_*-z_*|$. Differentiating squared distance
+along feasible segments from each point gives
+
+$$
+ \langle n,x-x_*\rangle\ge0\ge\langle n,z-z_*\rangle
+ \qquad(x\in X,\ z\in Z).
+$$
+
+Thus $\inf_X\ell_n=|x_*-z_*|=M_Z(X)$. $\square$
+
+The proof allows $S_Z(X)$ in (6b) to be replaced by
+$\sup_{i,j} S_Z(\mathcal C_i\cap\mathcal C_j)$. It also gives
+$M_Z(X)=\sup_{i,j} M_Z(\mathcal C_i\cap\mathcal C_j)$, allowing $i=j$.
+A finite family attains the supremum. The pair can change with
+$\chi,h,u$. Joint consistency and future updates still require the
+full intersection.
+
+The individual term matters in overlap. In meters take
+$Z=[-4,0]\times[-1,1]$ and a single unit disk $X$ centered at $(0,1)$.
+Each projection loses one radius, giving $S_Z(X)=-1$. Depth $d$
+requires moving at least $d$ inward along both axes. The diagonal
+attains this limit, so $M_Z(X)=-1/\sqrt2$.
+
+### Terminal continuation
+
+At handoff both commands are zero, $u_f=0$. Let $\mathcal A_f$ be the
+states admitting that handoff and a unique admissible zero-input
+trajectory for all future times, including actuator constraints.
+For a fixed design clearance $d_*>0$, define
+
+$$
+ K_f=\{z\in\mathcal A_f:g(\Phi_h^0(z))\ge d_*
+                                      \text{ for all }h\ge0\}.
+\tag{7}
+$$
+
+Since $\Phi_h^0\Phi_s^0=\Phi_{h+s}^0$ and admissibility passes to
+suffixes, $\Phi_s^0(K_f)\subseteq K_f$. This
+continuation assumes a realizable zero command and coverage by the
+terminal model, including the target law and absorbing stop.
+If a simpler terminal model is used, we assume its handoff set
+maps into admissible physical states and that its continuation
+preserves this relation and the clearance for every compatible
+state. Section 6 constructs an invariant subset for the stated rolling dynamics.
+
+## 5. The primary value as a control barrier function
+
+Fix $T>0$. Write $\mathcal U_t(T)$ for the common admissible inputs on
+$[0,\infty)$ for which some $H\in[0,T]$ satisfies
+
+$$
+ \mathcal X_t(H;u)\subseteq K_f,\qquad u(h)=0\quad(h\ge H).
+$$
+
+State, tire and actuator constraints include the initial and terminal
+input transitions for every compatible state. By terminal invariance,
+this extension has the same feasible prefixes on $[0,T]$ as the
+condition $\mathcal X_t(T;u)\subseteq K_f$ with admissible
+handoff at $T$.
+Following the predictive control barrier function (PCBF) construction of
+[Huang et al.](https://arxiv.org/abs/2502.08400), minimize the
+accumulated shortfall in design clearance,
+
+$$
+\begin{aligned}
+ c_t(h;u)&=[d_*-G_t(h;u)]_+,\qquad D_t(u)=\int_0^\infty c_t(h;u)\,dh,\\
+ \mathcal V(\Theta_t,T)&=\inf_{u\in\mathcal U_t(T)}D_t(u).
+\end{aligned}
+\tag{8}
+$$
+
+Here $c_t$ is the least nonnegative slack satisfying $G_t+c_t\ge d_*$.
+It vanishes from handoff onward. The empty infimum is $+\infty$.
+For the nominal control Lyapunov function (CLF) command $\bar u_t$
+tracking the prescribed path and fixed cruise speed, solve
+
+$$
+ \underset{u\in\mathcal U_t(T)}{\operatorname{lex\,min}}
+   \ \big(D_t(u),J_{\rm nom}(u)\big),\qquad
+ J_{\rm nom}(u)=\int_0^T\|u(h)-\bar u_t(h)\|_{W_u}^2\,dh,\quad W_u\succ0 .
+\tag{8a}
+$$
+
+The nominal cost breaks ties among primary minimizers.
+
+**Main theorem (Value function barrier).** Under (4), continuous footprint motion,
+admissibility under restriction, invariant continuation
+(7) and attainment of (8),
+$\mathcal V(\cdot,T)$ is a trajectory-wise output-feedback control
+barrier function on its feasible domain. Every primary optimum
+admits a feasible suffix after each prefix, decreases the value
+by at least the integrated prefix deficit and preserves the zero level.
+
+**Proof.** Execute a prefix of duration $\delta$ of any feasible $u$.
+The shift $\mathsf S_\delta u$ is zero from $[H-\delta]_+$ onward.
+By (4) and terminal invariance it is feasible
+for any new horizon $T'\ge[H-\delta]_+$.
+Taking the infimum over the smaller forecast in (4) gives
+
+$$
+ G_{t+\delta}(h;\mathsf S_\delta u)\ge G_t(h+\delta;u).
+$$
+
+Thus $c_{t+\delta}(h;\mathsf S_\delta u)\le c_t(h+\delta;u)$ even
+for nonconvex information sets. Integration yields
+
+$$
+ D_{t+\delta}(\mathsf S_\delta u)+\int_0^\delta c_t(h;u)\,dh\le D_t(u).
+\tag{9}
+$$
+
+This proves recursive feasibility. For a primary minimizer $u^\star$
+and any such $T'$ it gives
+
+$$
+ \mathcal V(\Theta_{t+\delta},T')+\int_0^\delta c_t(h;u^\star)\,dh
+ \le\mathcal V(\Theta_t,T).
+$$
+
+The supremum of continuous individual deficits is lower semicontinuous.
+With $T'=T$, division by $\delta$ and passage to the upper limit as
+$\delta\downarrow0$ give $D^+\mathcal V\le-c_t(0;u^\star)$ at the
+decision time. The derivative comparison restarts at each optimum
+since a suffix can become suboptimal. A strict shortfall on any
+compatible trajectory would persist on an interval. Hence value zero
+implies $g\ge d_*$ and descent preserves that level. $\square$
+
+### One budget for feasible plans
+
+For any feasible plan let $\xi_t\ge c_t$ be integrable and zero
+from handoff onward. Section 6 gives a bound on each interval. Then
+
+$$
+ \mathcal V(\Theta_t,T)\le D_t(u)\le B_t,\qquad
+ B_t=\int_0^\infty\xi_t(h)\,dh .
+$$
+
+Require every feasible replacement to satisfy
+
+$$
+ B_{t+\delta}\le B_t-\int_0^\delta\xi_t(h)\,dh .
+\tag{10}
+$$
+
+The shifted plan and density meet this cap with equality by the
+pointwise comparison preceding (9). Hence every primary minimizer
+with its exact density also meets the cap. A restricted family of
+bounds must admit the shift for feasibility and the minimizing
+densities to retain all optima. For a suboptimal plan the cap
+controls the accepted budget.
+
+**Corollary (Cumulative shortfall).** Assume the containment, continuity and shift conditions of
+the value function theorem, a feasible certificate at admission $a$,
+and locally finite plan changes satisfying (10)
+at the change times. Let $C(t)=\int_a^t[d_*-g(z(s))]_+\,ds$
+and let $B_{\rm rem}(t)$ be the unspent integral of the active density.
+Then every feasible sequence of such plans satisfies
+
+$$
+ C(t)+\mathcal V(\Theta_t,T)\le C(t)+B_{\rm rem}(t)\le B_a .
+\tag{11}
+$$
+
+**Proof.** At any time the remaining plan is feasible for horizon $T$.
+Between changes, $\dot C\le\xi$ and $\dot B_{\rm rem}=-\xi$
+almost everywhere at the elapsed plan time. At a switch $C$ is
+continuous and (10) bounds the jump in
+$B_{\rm rem}$ by zero. Integrating proves (11). $\square$
+
+**Corollary (Peak shortfall).** Under the cumulative shortfall hypotheses, take $\mathcal A_t=\{z(t)\}$
+for the realized motion or $\mathcal A_t=\Theta_t$ for the worst
+compatible motion. For the active suffix $u_t$, define
+
+$$
+ f_t(h)=\sup_{z\in\mathcal A_t}[d_*-g(\Phi_h^{u_t}(z))]_+,\qquad q(t)=f_t(0).
+$$
+
+Assume a common Lipschitz bound $L_g>0$ for $f_t$ on each executed
+prefix and up to its first zero on each recovery suffix. Then
+
+$$
+\begin{aligned}
+ q(t)^2&\le\mathcal W(t)=L_g B_{\rm rem}(t)+q(t)^2/2
+                \le\mathcal W(a),\\
+ \inf_{z\in\mathcal A_t}g(z)&\ge d_*-\sqrt{L_g B_a+q(a)^2/2}.
+\end{aligned}
+\tag{12}
+$$
+
+Thus $\mathcal W(a)<d_*^2$ precludes contact even when the initial
+gap is below the design clearance.
+
+**Proof.** For any nonnegative $L_g$-Lipschitz function $f$ on $[r,s]$,
+integration of $|(f^2)'|\le2L_g f$ gives
+
+$$
+ |f(s)^2-f(r)^2|\le2L_g\int_r^s f(h)\,dh .
+\tag{12a}
+$$
+
+On an executed prefix $f_t\le\xi_t$ and $q(t+\delta)\le f_t(\delta)$
+by (4). Thus (12a) and (10) give $\mathcal W(t+\delta)\le\mathcal W(t)$.
+On the suffix up to the first zero, which exists by terminal continuation,
+(12a) gives $q(t)^2\le2L_g B_{\rm rem}(t)$. Together these prove (12).
+$\square$
+
+For primary minimizers, (9) gives the same result with $\mathcal V$
+in place of $B_{\rm rem}$ at decision times. The peak bound is sharp
+given only the rate, budget and initial shortfall. A rise from $q(a)$
+to $Q\ge q(a)$ at rate $L_g$ followed by a return to zero at rate
+$-L_g$ costs exactly $(Q^2-q(a)^2/2)/L_g$.
+
+### When a common normal preserves the optimum
+
+Suppose the joint information state is represented by (2b) with
+closed convex sections as in (6b). Take both infima only over
+surviving motions $X_t(\chi)\ne\varnothing$. By (6) and (6a),
+
+$$
+\begin{aligned}
+ G_t(h;u)&=\inf_\chi M_{Z_\chi}(X_t(\chi)),\\
+ \widetilde G_t(h;u)&=\inf_\chi S_{Z_\chi}(X_t(\chi))\le G_t(h;u).
+\end{aligned}
+$$
+
+The normal in $\widetilde G_t$ is optimized over the unit circle
+separately for each $\chi,h,u$. Only the positions within one
+section share it. Let $\widetilde D_t$ use $\widetilde G_t$ in (8)
+with the same admissible plans, terminal set and continuation.
+
+**Theorem (Exact clearance within a budget).** Fix a decision time $t$
+and a finite $B$ for which some $u\in\mathcal U_t(T)$ has $D_t(u)\le B$.
+Suppose $f(h)=c_t(h;u)$ is $L_g$-Lipschitz through handoff for every
+such plan with the same $L_g$. The initial shortfall $q_0=f(0)$ is
+independent of $u$. If
+
+$$
+ L_g B+q_0^2/2<d_*^2,
+\tag{13}
+$$
+
+then $\{u:\widetilde D_t(u)\le B\}=\{u:D_t(u)\le B\}$ on
+$\mathcal U_t(T)$ and the costs agree throughout this set. The primary
+value, all primary minimizers and the nominal tie-breaker in (8a) are
+unchanged.
+
+**Proof.** For $D_t(u)\le B$ apply (12a) on $[0,h]$ and $[h,H]$.
+Since $f(H)=0$, addition gives
+
+$$
+ 2f(h)^2-q_0^2\le 2L_gD_t(u)\le 2L_g B .
+$$
+
+Thus $f(h)<d_*$, so every conditional clearance is positive.
+Terminal continuation gives $G_t\ge d_*$ thereafter. By (6b)
+$\widetilde G_t=G_t$ at every time. Outside the sublevel set,
+$\widetilde D_t\ge D_t>B$, so no other plan can enter it. $\square$
+
+One feasible plan supplies $B$ via its integrated upper bound. The
+rate in (13) must cover every plan in the original budget through
+handoff, beyond the executed prefixes and recovery intervals of (12).
+At each new decision use full signed clearance unless exactness holds
+there. The shift proof in (9) requires neither (13) nor convexity.
+The vehicle control problem can remain nonconvex.
+
+Zero initial budget preserves $d_*$ by continuity without a rate
+assumption. A positive budget alone permits contact. The guarantee
+covers the encounter while the model and sensing assumptions hold.
+Confirmed departure ends the encounter. A later encounter requires
+fresh admission.
+
+## 6. Supporting bounds
+
+These calculations give sufficient bounds for (6), (7) and (12)–(13).
+The shift argument uses the joint forecast and terminal invariance
+directly.
+
+### Exact evaluation at one pose
 
 **Lemma (Two segments for congruent rectangles).** Reduce the relative heading modulo $\pi$ to
 $\delta\in[-\pi/2,\pi/2]$. In the axes of the heading bisector put
@@ -709,118 +1029,14 @@ $c\ge s$. The boundary in that quadrant consists of the two stated
 segments with outward normals $(c,s)$ and $(s,c)$. Their half-planes
 determine the sign, including the collinear case $c=s$. $\square$
 
-For a common input $u$, define the worst compatible clearance
+This evaluates the full dual (5). Keeping only the face projections
+can underestimate exterior distance near a corner.
 
-$$
- G_t(h;u)=\inf_{z\in\Theta_t}g(\Phi_h^u(z)).
-\tag{6}
-$$
+### From moment errors to vertex errors
 
-The two-segment formula evaluates the full distance dual for one pose.
-Taking only the two face projections can underestimate exterior distance
-near a corner.
-
-#### Signed clearance over the observation history
-
-Fix $\chi$, the common input $u$ and the forecast time $\tau=t+h$.
-By (2a), contact or overlap occurs when some $e\in B_E$ and $c\in B_T$
-satisfy $p_E+s_E e=x+d_\chi(\tau-a)+s_T c$. Thus the collision polygon
-in the coordinates of the target position at admission is
-
-$$
- Z_\chi=p_E-d_\chi(\tau-a)+\big(s_E B_E\oplus(-s_T B_T)\big),
-$$
-
-with all poses evaluated at $\tau$. Translating and rotating (5) gives
-the signed clearance as a function of $x$. For information states
-represented by the position sets in (2b), (6) becomes
-
-$$
-\begin{aligned}
- g_\chi(x)&=\max_{|n|=1}\{\langle n,x\rangle-h_{Z_\chi}(n)\},\\
- G_t(h;u)&=\inf_{\chi:X_t(\chi)\ne\varnothing}
-              \ \inf_{x\in X_t(\chi)}g_\chi(x).
-\end{aligned}
-\tag{6a}
-$$
-
-The maximizing normal may depend on both $\chi$ and $x$. The same
-input must work for all of them. Convexity in $x$ alone gives no
-convexity guarantee for the coupled control problem.
-
-**Proposition (Conditional signed clearance).** Fix $\chi,h,u$.
-If $\mathcal C_i=\mathcal C_i(\chi)$ are closed convex sets with
-nonempty intersection $X_t(\chi)$, then
-
-$$
- \min_{x\in X_t(\chi)}g_\chi(x)=
- \sup_{i,j\in\mathcal I_t}\ \min_{x\in\mathcal C_i\cap\mathcal C_j}g_\chi(x).
-\tag{6b}
-$$
-
-Repeated indices are allowed. For a finite family the supremum is a maximum.
-
-**Proof.** The maximum in (6a) is over affine functions with unit
-gradients. Thus $g_\chi$ is convex and $1$-Lipschitz even in overlap.
-The bound $g_\chi(x)\ge |x|-\max_{z\in Z_\chi}|z|$ makes every sublevel
-set compact. All the displayed minima exist. Each pairwise intersection
-contains $X_t(\chi)$, so the right side cannot exceed the left side.
-
-We use [Helly's theorem in the plane](https://homepages.math.uic.edu/~suk/helly.pdf)
-(Matoušek, Theorem 1.3.2). Any finite family of convex sets with empty
-intersection has a subfamily of at most three with empty intersection.
-To see this, take a minimal such subfamily and for each member choose
-a point common to all the other members. If there are at least four
-members, four chosen points are affinely dependent in the plane.
-Splitting the dependence into positive and negative coefficients and
-normalizing each side gives the same point as convex combinations of
-two disjoint groups. For every member at least one combination uses
-only points in that member. The common point then lies in every
-member, a contradiction.
-
-For $b$ strictly below the left side of (6b), put
-$K_b=\{x:g_\chi(x)\le b\}$. If $K_b$ is empty, every pair has minimum
-above $b$. Otherwise the open complements of the $\mathcal C_i$ cover
-$K_b$. Compactness gives a finite subcover even for a continuous
-observation history. Apply the planar result to the corresponding
-constraints together with $K_b$. A subfamily of at most three with
-empty intersection must contain $K_b$, since all constraints share a
-point. The remaining one or two constraints give a minimum above $b$.
-Taking $b$ up to the left side proves (6b). $\square$
-
-For example, in meters let $Z_\chi=[-4,0]\times[-1,1]$ and take two
-disks of radius $0.5$ centered at $(0.5,\pm0.3)$. Each alone admits
-contact. Averaging the squared inequalities gives
-$(x_1-0.5)^2+x_2^2\le0.16$, so $x_1\ge0.1$. Both disks contain
-$(0.1,0)$, which attains the joint minimum clearance of $0.1$.
-
-The pair may vary with $\chi,h,u$ and may only approach the supremum
-for an infinite family. For example, with the same polygon the sets
-$[1-1/k,2]\times[-1,1]$, $k=1,2,\ldots$, give a joint minimum of
-$1$ while every pair gives less. Consistency requires a separate check.
-Three unit disks with centers at the vertices of an equilateral
-triangle of side $1.8$ intersect pairwise, yet their common
-intersection is empty since the circumradius is $1.8/\sqrt{3}>1$.
-Thus (6b) applies inside the infimum over surviving hypotheses in (6a).
-The history must still constrain future updates.
-
-#### From moment errors to vertex errors
-
-To bound (6) for a family of motions, group moving hypotheses by
-$(b,o)$ and speed and bound the projections of all compatible corners.
-These bounds also apply when some position constraints are nonconvex.
-Express each trajectory in
-axes fixed at its own initial ego pose. All ego trajectories start at
-the origin with zero heading and each target starts at its own $\rho$.
-Common initial position and yaw errors cancel from clearance.
-
-For fixed $(b,o)$ and $P\succ0$, write $\theta_0=(\rho_0,W_0)^\top$,
-$m=M_{11}$, $k=M_{12}/m$, $\nu=M_{22}-m|k|^2>0$ and
-$\Delta=1-r_0^2$. Completing the square a second time gives
-$$
- m|u_\rho|^2+\nu|W-W_0|^2\le\Delta,\qquad
- u_\rho=\rho-\rho_0+k(W-W_0).
-$$
+Work in axes fixed at each initial ego pose. Common translation and
+yaw errors cancel. At fixed $(b,o)$ with $P\succ0$, use the coordinates
+of (3a) and the square completed above it.
 Fix a moving speed with $r_W=V/\lambda>|l_T o|$. Then
 $\beta=\arcsin(l_T o/r_W)$ on the physical branch. With initial
 relative body heading $s=s_{ET}$ and $a=r_W e^{i\beta}$, we have
@@ -843,7 +1059,7 @@ $$
  \alpha&=\frac{\Delta-\nu(r_W^2+|W_0|^2)}{m},
  \qquad \chi_c=\frac{\nu\overline{W_0}a}{m}.
 \end{aligned}
-\tag{6c}
+\tag{14}
 $$
 Thus it gives the exact support of every affine corner projection.
 
@@ -861,7 +1077,7 @@ $$
  \inf_{\lambda_c>0}\left\{\lambda_c \alpha+\frac{1}{4\lambda_c}
                   +|\bar n C_\ell(h)+2\lambda_c\chi_c|\right\}.
 $$
-Indeed, dualize the quadratic constraint in (6c)
+Indeed, dualize the quadratic constraint in (14)
 with multiplier $\lambda_c$. Maximizing over $u_\rho$ gives
 $1/(4\lambda_c)$ and maximizing over the unit disk gives the modulus.
 If $\alpha+2|\chi_c|>0$, strict feasibility gives equality by convex duality.
@@ -914,76 +1130,97 @@ $$
 \end{aligned}
 $$
 
-#### A continuous interval
+### Clearance over an interval
 
-Let $\mathcal B_E(h),\mathcal B_T(h)$ denote occupied rectangles.
-On $I=[a,b]$ let $Z_m=\widehat{\mathcal B}_T(m)\oplus
-(-\widehat{\mathcal B}_E(m))$ at either endpoint $m$. Each relative
-vertex difference $D_{j\ell}$ has endpoint error at most
-$a_m=\max_j a_j^E(m)+\max_\ell a_\ell^T(m)$. Suppose the relative
-vertex velocities are absolutely continuous with
+In these axes write $D_{j\ell}=p_T+s_Tc_\ell-p_E-s_Ee_j$ for the
+corner differences. Then (5) gives
+$g=\max_{|n|=1}\min_{j,\ell}\langle n,D_{j\ell}\rangle$.
+At both endpoints $m$ of $I=[a,b]$ let $b_m(n)$ be a continuous
+lower bound on these projections for all pairs and motions. One may
+subtract the upper ego projection from the lower target projection.
+
+Assume absolutely continuous vertex velocities with
 $|\ddot D_{j\ell}|\le M_I$ almost everywhere, uniformly over $\Theta_t$.
-One may sum the rigid-body bounds
-$|\ddot p|+|c|(|\dot r|+r^2)$ for the corresponding corners.
-An interval crossing a velocity jump requires separate bounds on
-each smooth piece. Define
+One may sum the rigid-body bounds $|\ddot p|+|c|(|\dot r|+r^2)$ for
+the corresponding corners. Split at velocity jumps. Each projection
+differs from its chord by at most $M_I(h-a)(b-h)/2$ by integration
+of the second derivative bound. Thus throughout $I$,
 
 $$
- P_I=\operatorname{conv}(Z_a\cup Z_b),\qquad
- \varepsilon_I=\max(a_a,a_b)+M_I(b-a)^2/8 .
+ G_t(h;u)\ge\underline G_I=
+ \max_{|n|=1}\min_{m\in\{a,b\}}b_m(n)-M_I(b-a)^2/8 .
+\tag{15}
 $$
 
-Every projection of the deviation from the endpoint chord is bounded
-by $M_I(h-a)(b-h)/2$ by the scalar interpolation remainder.
-Taking the supremum over unit directions gives the same norm bound.
-The nominal chord lies in $P_I$ and the endpoint errors interpolate
-convexly. Taking the convex hull over vertex pairs therefore gives
+This gives $\xi_t=[d_*-\underline G_I]_+$ on each interval before
+handoff. Sharing a direction across different motions or times can
+underestimate clearance even when each motion is safe.
+
+For nominal corner differences $\widehat D_{j\ell}(m)$ with endpoint
+errors $a_m=\max_j a_j^E(m)+\max_\ell a_\ell^T(m)$ one can take
+$b_m(n)=\min_{j,\ell}\langle n,\widehat D_{j\ell}(m)\rangle-a_m$.
+Using the larger error at both endpoints gives the same bound as
+taking the convex hull of the two nominal difference polygons and
+subtracting $\varepsilon_I=\max(a_a,a_b)+M_I(b-a)^2/8$ from its
+least projection before maximizing. The nominal chord has position
+error at most $\varepsilon_I$ since the projection bound holds in
+all directions.
+
+### Clearance rate in relative coordinates
+
+Each unit projection is $1$-Lipschitz in the largest vertex
+displacement. Extrema preserve this bound and a common rotation
+preserves $g$. Thus
 
 $$
- \mathcal B_T(h)\oplus(-\mathcal B_E(h))
-       \subseteq P_I\oplus\varepsilon_I\mathbb B_2 .
+ |g(D')-g(D)|\le\min_{|s|=1}\max_{j,\ell}|D'_{j\ell}-sD_{j\ell}|.
 $$
 
-Applying the distance dual to this inclusion yields, throughout $I$,
-
+Set $D'=D(t+h)$, $D=D(t)$ and $s=e^{i\omega h}$. Divide by
+$|h|$ and pass to the limit for each real $\omega$. Along absolutely
+continuous vertex paths this gives, almost everywhere,
 $$
- G_t(h;u)\ge
- \underbrace{\max_{|n|=1}\min_{x\in P_I}\langle n,x\rangle}_{s(P_I)}
- -\varepsilon_I .
-\tag{6d}
+\begin{aligned}
+ |\dot g|&\le\inf_{\omega\in\mathbb R}\max_{j,\ell}
+      |\dot D_{j\ell}-i\omega D_{j\ell}|\\
+ &\le |\dot p_T-\dot p_E|+a_E|r|+a_T|\Omega|.
+\end{aligned}
 $$
+The second bound uses $\omega=0$, with $a_E,a_T$ the
+maximum corner radii and $\dot p_T=\Omega=0$ at an absorbing stop.
+Any trial rotation gives an upper bound. A common rigid rotation
+contributes zero at its own angular rate.
 
-A direction-dependent bound follows from the same interpolation.
-For each $n$, replace the two nominal endpoint minima minus
-$\max(a_a,a_b)$ by the smaller of the two certified endpoint gaps
-along $n$. Each gap is the lower target projection minus the upper
-ego projection. Subtract $M_I(b-a)^2/8$ before maximizing over $n$.
-Each endpoint polygon has at most eight vertices, so $P_I$ has at most
-sixteen. Convexification can fill space between distinct safe motions.
-Consequently failure of this lower bound to certify separation leaves
-the physical clearance undecided.
-
-### Terminal continuation
-
-At handoff both commands are zero, $u_f=0$. Let $\mathcal A_f$ be the
-states admitting that handoff and a unique admissible zero-input
-trajectory for all future times, including actuator constraints.
-For a fixed design clearance $d_*>0$, define
-
+For an interval of length $\delta$ with the acceleration bound
+$M_I$ in (15), let $\widehat D_m$ denote
+the nominal vertex differences at $m=a,b$. For each pair let $U$ be a
+constant velocity with $|\dot D-U|\le E$ throughout the interval.
+A sufficient rate for each fixed $\omega$ is
 $$
- K_f=\{z\in\mathcal A_f:g(\Phi_h^0(z))\ge d_*
-                                      \text{ for all }h\ge0\}.
-\tag{7}
+ L_I(\omega)=\max_{j,\ell,\,m\in\{a,b\}}|U-i\omega\widehat D_m|
+          +E+|\omega|\varepsilon_I .
 $$
+Here $U,\widehat D_m$ carry the suppressed indices $j,\ell$.
+The nominal chord interpolates the endpoint terms and its position
+error is at most $\varepsilon_I$. Two choices give this bound.
+For $U=(\widehat D_b-\widehat D_a)/\delta$, use
+$E=(a_a+a_b)/\delta+M_I\delta/2$ since the velocity differs from
+its average by at most
+$(M_I/\delta)\int_I|h-s|\,ds\le M_I\delta/2$ for $h\in I$.
+For an initial velocity estimate $U$ with error $e_a$, use
+$E=e_a+M_I\delta$ by integration. The smaller bound remains valid.
 
-Since $\Phi_h^0\Phi_s^0=\Phi_{h+s}^0$ and admissibility passes to
-suffixes, $\Phi_s^0(K_f)\subseteq K_f$. This
-continuation assumes a realizable zero command and coverage by the
-terminal model, including the target law and absorbing stop.
-If a simpler terminal model is used, we assume its handoff set
-maps into admissible physical states and that its continuation
-preserves this relation and the clearance for every compatible
-state. The construction below uses the stated rolling dynamics.
+Taking the positive part preserves a Lipschitz bound, as does a
+supremum over a family with the same bound. On intervals of certified
+zero shortfall use rate zero. Split at velocity jumps and bound all
+other intervals uniformly, including replacement plans through recovery for (12)
+and every plan in the original budget through handoff for (13).
+
+### An invariant neutral continuation
+
+The following sufficient certificate for (7) uses one normal along
+the entire neutral continuation of a state. The optimized normal in
+the budget theorem can change with forecast time.
 
 #### A weighted rolling cone
 
@@ -1074,12 +1311,12 @@ $|v_y|+a_E|r|\le Ky$. Hence
 
 $$
  \langle n,\dot p_e\rangle\le\sigma_n+Ky,\qquad \dot R\le-Ky .
-\tag{7a}
+\tag{16}
 $$
 
-Write $U_E(z,n)$ for the maximum current ego projection. Define
-the least future target projection in a frame moving at speed $\sigma$
-along $n$ by
+Write $U_E(z,n)$ for the maximum current ego projection and
+$\mathcal B_T(s)$ for the target rectangle at elapsed time $s$.
+Its least projection in a frame moving at speed $\sigma$ along $n$ is
 
 $$
  L_T^\sigma(z,n)=\inf_{s\ge0}
@@ -1090,7 +1327,7 @@ The separation surplus is
 
 $$
  F(z,n)=L_T^{\sigma_n(z)}(z,n)-U_E(z,n)-R(z)-d_* .
-\tag{7b}
+\tag{17}
 $$
 
 **Lemma (Fixed normal).** On the invariant rolling domain with admissible neutral continuation,
@@ -1146,265 +1383,3 @@ arc endpoint or where the radius points along $-n$. The travel distance
 of the center is $V^2/(-2A)$ for braking and a full
 revolution suffices otherwise. Taking the minimum over the corners
 completes the construction.
-
-## 5. The primary value as a control barrier function
-
-Fix $T>0$. Write $\mathcal U_t(T)$ for the common admissible inputs on
-$[0,\infty)$ for which some $H\in[0,T]$ satisfies
-
-$$
- \mathcal X_t(H;u)\subseteq K_f,\qquad u(h)=0\quad(h\ge H).
-$$
-
-State, tire and actuator constraints include the initial and terminal
-input transitions for every compatible state. By terminal invariance,
-this extension has the same feasible prefixes on $[0,T]$ as the
-condition $\mathcal X_t(T;u)\subseteq K_f$ with admissible
-handoff at $T$.
-Following the predictive control barrier function (PCBF) construction of
-[Huang et al.](https://arxiv.org/abs/2502.08400), minimize the
-accumulated shortfall in design clearance,
-
-$$
-\begin{aligned}
- c_t(h;u)&=[d_*-G_t(h;u)]_+,\qquad D_t(u)=\int_0^\infty c_t(h;u)\,dh,\\
- \mathcal V(\Theta_t,T)&=\inf_{u\in\mathcal U_t(T)}D_t(u).
-\end{aligned}
-\tag{8}
-$$
-
-The integrand vanishes from handoff onward. The empty infimum is $+\infty$.
-Let $\bar u_t$ be the nominal control Lyapunov function (CLF) command
-forecast for the prescribed path and cruise speed. Define
-
-$$
- J_{\rm nom}(u)=\int_0^T\|u(h)-\bar u_t(h)\|_{W_u}^2\,dh,\qquad W_u\succ0 .
-$$
-
-Associate each admissible plan with its handoff time $H$.
-The PCBF–CLF problem orders the two objectives lexicographically,
-
-$$
-\begin{aligned}
- \underset{u,\,\xi}{\operatorname{lex\,min}}\quad&
- \left(\int_0^\infty \xi(h)\,dh,\ J_{\rm nom}(u)\right)\\
- \text{subject to}\quad&
- u\in\mathcal U_t(T),\quad \xi(h)\ge0,\\
- & G_t(h;u)+\xi(h)\ge d_*,\quad h\ge0,\\
- & \xi(h)=0\quad (h\ge H).
-\end{aligned}
-\tag{8a}
-$$
-
-For fixed $u$ the pointwise least slack is $c_t$. Eliminating it
-recovers (8) as the primary value. The nominal
-criterion breaks ties among primary minimizers.
-
-At each decision time $t$ the trajectory-wise barrier condition asks
-for a common input such that, along every compatible observation
-trajectory, the value at each prefix endpoint plus the accumulated
-predicted deficit is at most its value at $t$. The zero level must
-imply the design clearance and be controlled invariant.
-
-**Main theorem (Value function barrier).** Under (4), continuous footprint motion,
-admissibility under restriction, invariant continuation
-(7) and attainment of (8),
-$\mathcal V(\cdot,T)$ is a trajectory-wise output-feedback control
-barrier function on its feasible domain.
-
-**Proof.** Execute a prefix of duration $\delta$ of any feasible $u$.
-The shift $\mathsf S_\delta u$ is zero from $[H-\delta]_+$ onward.
-By (4) and terminal invariance it is feasible
-for any new horizon $T'\ge[H-\delta]_+$. At physical time $t+\delta+h$
-each surviving hypothesis has the same collision polygon under the
-remaining input. By (2b) the infima in (6a) now range over a subset
-of the original pairs $(\chi,x)$. More generally, applying (4) to
-(6) gives
-
-$$
- G_{t+\delta}(h;\mathsf S_\delta u)\ge G_t(h+\delta;u).
-$$
-
-This step holds without the convexity assumption of (6b). Thus
-$c_{t+\delta}(h;\mathsf S_\delta u)\le c_t(h+\delta;u)$.
-Integrating proves the single shift inequality
-
-$$
- D_{t+\delta}(\mathsf S_\delta u)+\int_0^\delta c_t(h;u)\,dh\le D_t(u).
-\tag{9}
-$$
-
-This proves recursive feasibility. For a primary minimizer $u^\star$
-and any such $T'$ it gives
-
-$$
- \mathcal V(\Theta_{t+\delta},T')+\int_0^\delta c_t(h;u^\star)\,dh
- \le\mathcal V(\Theta_t,T).
-$$
-
-Each individual deficit is continuous, so their supremum $c_t$ is
-lower semicontinuous. Set $T'=T$, divide by $\delta$ and take the
-upper limit as $\delta\downarrow0$. The upper right derivative at
-the decision time satisfies $D^+\mathcal V\le-c_t(0;u^\star)$.
-This comparison restarts at each primary optimum. After an observation, the previous suffix can be suboptimal,
-so the comparison need not hold between arbitrary intermediate times
-without reoptimization. A strict shortfall on any compatible
-trajectory would persist on an interval of positive length. Hence
-value zero ensures $g\ge d_*$, and nonnegativity and descent
-preserve that level. $\square$
-
-### One budget for feasible plans
-
-For a feasible control reaching $K_f$, let $\xi_t(h)$ be
-an integrable upper bound on $c_t(h;u)$, zero from handoff onward.
-For a partition of $[0,H)$ into intervals $I$, (6d) gives
-$\xi_t(h)=[d_*+\varepsilon_I-s(P_I)]_+$ on each $I$, using its closure for the endpoint bound.
-Therefore
-
-$$
- \mathcal V(\Theta_t,T)\le D_t(u)\le B_t,\qquad
- B_t=\int_0^\infty\xi_t(h)\,dh .
-$$
-
-By the pointwise inequality in the proof of the value function theorem,
-$(\mathsf S_\delta u,\mathsf S_\delta\xi_t)$ remains feasible
-after the applied prefix. The same bound holds on every remaining subinterval.
-Replacement plans must satisfy the same physical and terminal conditions
-and the cap
-
-$$
- B_{t+\delta}\le B_t-\int_0^\delta\xi_t(h)\,dh .
-\tag{10}
-$$
-
-The restricted pair meets this cap with equality. Hence it preserves
-every primary minimizer paired with its exact density $c_{t+\delta}$.
-A more restrictive family of upper bounds must admit the shifted
-density for this feasibility argument and the exact minimizing density
-for the same optimality conclusion.
-For an arbitrary feasible pair, the cap controls the accepted budget.
-The optimal-value inequality uses a primary minimizer.
-
-**Corollary (Cumulative shortfall).** Assume the containment, continuity and shift conditions of
-the value function theorem, a feasible certificate at admission $a$,
-and locally finite plan changes satisfying (10)
-at the change times. Let $C(t)=\int_a^t[d_*-g(z(s))]_+\,ds$
-and let $B_{\rm rem}(t)$ be the unspent integral of the active density.
-Then every feasible sequence of such plans satisfies
-
-$$
- C(t)+\mathcal V(\Theta_t,T)\le C(t)+B_{\rm rem}(t)\le B_a .
-\tag{11}
-$$
-
-**Proof.** At any time the remaining plan is feasible for horizon $T$.
-Between changes, $\dot C\le\xi$ and $\dot B_{\rm rem}=-\xi$
-almost everywhere at the elapsed plan time. At a switch $C$ is
-continuous and (10) bounds the jump in
-$B_{\rm rem}$ by zero. Integrating proves (11). $\square$
-
-**Corollary (Peak shortfall).** Under the cumulative shortfall hypotheses, take $\mathcal A_t=\{z(t)\}$
-for the realized motion or $\mathcal A_t=\Theta_t$ for the worst
-compatible motion. For the active suffix $u_t$, define
-
-$$
- f_t(h)=\sup_{z\in\mathcal A_t}[d_*-g(\Phi_h^{u_t}(z))]_+,\qquad q(t)=f_t(0).
-$$
-
-Assume a common Lipschitz bound $L_g>0$ for $f_t$ on each executed
-prefix and up to its first zero on each recovery suffix. Then
-
-$$
-\begin{aligned}
- q(t)^2&\le\mathcal W(t)=L_g B_{\rm rem}(t)+q(t)^2/2
-                \le\mathcal W(a),\\
- \inf_{z\in\mathcal A_t}g(z)&\ge d_*-\sqrt{L_g B_a+q(a)^2/2}.
-\end{aligned}
-\tag{12}
-$$
-
-Thus $\mathcal W(a)<d_*^2$ precludes contact even when the initial
-gap is below the design clearance.
-
-**Proof.**
-The remaining density $\xi_t$ bounds $f_t$ in both cases.
-Since $|(f_t^2)'|\le2L_g f_t$ almost everywhere on either
-interval, integration gives
-
-$$
- |f_t(h)^2-q(t)^2|\le 2L_g\int_0^h\xi_t(s)\,ds .
-$$
-
-At the end of an executed prefix, $q(t+\delta)\le f_t(\delta)$
-by (4). The upper bound with $h=\delta$ and
-(10) give $\mathcal W(t+\delta)\le\mathcal W(t)$.
-Terminal continuation ensures a first zero of $f_t$. At that zero
-the same inequality gives $q(t)^2\le2L_g B_{\rm rem}(t)$.
-Together these prove (12) without differentiating the
-information set. $\square$
-
-For primary minimizers, (9) gives the same result
-with $\mathcal V$ in place of $B_{\rm rem}$ at decision times.
-
-### Clearance rate in relative coordinates
-
-The peak bound in (12) is sharp given only the
-budget, initial shortfall and rate. A rise from $q(a)$ to $Q\ge q(a)$
-at rate $L_g$ followed by a return to zero at rate $-L_g$ uses
-exactly $(Q^2-q(a)^2/2)/L_g$ of the budget.
-
-In fixed inertial axes put
-$D_{j\ell}=p_T+s_T c_\ell-p_E-s_E e_j$.
-Then $g=\max_{|n|=1}\min_{j,\ell}\langle n,D_{j\ell}\rangle$.
-Each unit projection is $1$-Lipschitz in the largest vertex
-displacement. Extrema preserve this bound and a common rotation
-preserves $g$. Thus
-
-$$
- |g(D')-g(D)|\le\min_{|s|=1}\max_{j,\ell}|D'_{j\ell}-sD_{j\ell}|.
-$$
-
-Set $D'=D(t+h)$, $D=D(t)$ and $s=e^{i\omega h}$. Divide by
-$|h|$ and pass to the limit for each real $\omega$. Along absolutely
-continuous vertex paths this gives, almost everywhere,
-$$
-\begin{aligned}
- |\dot g|&\le\inf_{\omega\in\mathbb R}\max_{j,\ell}
-      |\dot D_{j\ell}-i\omega D_{j\ell}|\\
- &\le |\dot p_T-\dot p_E|+a_E|r|+a_T|\Omega|.
-\end{aligned}
-$$
-The second bound uses $\omega=0$, with $a_E,a_T$ the
-maximum corner radii and $\dot p_T=\Omega=0$ at an absorbing stop.
-Any trial rotation gives an upper bound. A common rigid rotation
-contributes zero at its own angular rate.
-
-For an interval of length $\delta$ with the acceleration bound
-$M_I$ in (6d), let $\widehat D_m$ denote
-the nominal vertex differences at $m=a,b$. For each pair let $U$ be a
-constant velocity with $|\dot D-U|\le E$ throughout the interval.
-A sufficient rate for each fixed $\omega$ is
-$$
- L_I(\omega)=\max_{j,\ell,\,m\in\{a,b\}}|U-i\omega\widehat D_m|
-          +E+|\omega|\varepsilon_I .
-$$
-Here $U,\widehat D_m$ carry the suppressed indices $j,\ell$.
-The nominal chord interpolates the endpoint terms and its position
-error is at most $\varepsilon_I$. Two choices give this bound.
-For $U=(\widehat D_b-\widehat D_a)/\delta$, use
-$E=(a_a+a_b)/\delta+M_I\delta/2$ since the velocity differs from
-its average by at most
-$(M_I/\delta)\int_I|h-s|\,ds\le M_I\delta/2$ for $h\in I$.
-For an initial velocity estimate $U$ with error $e_a$, use
-$E=e_a+M_I\delta$ by integration. The smaller bound remains valid.
-
-Taking the positive part preserves a Lipschitz bound, as does a
-supremum over a family with the same bound. On intervals of certified
-zero shortfall use rate zero. Split at velocity jumps and bound all
-other intervals uniformly, including replacement plans through recovery.
-
-Zero initial budget preserves $d_*$ by continuity without a rate
-assumption. A positive budget alone permits contact. The guarantee
-covers the encounter while the model and sensing assumptions hold.
-Confirmed departure ends the encounter. A later encounter requires
-fresh admission.
