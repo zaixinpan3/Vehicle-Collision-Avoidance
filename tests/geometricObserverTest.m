@@ -9,6 +9,24 @@ classdef geometricObserverTest < matlab.unittest.TestCase
     end
 
     methods (Test)
+        function straightCruiseNeedsAHeadingCueAndKeepsTheEgoStageIndependent(test)
+            root = fileparts(fileparts(mfilename('fullpath')));
+            test.applyFixture(matlab.unittest.fixtures.PathFixture(fullfile(root,'scripts')));
+
+            [~,trials] = benchmarkCovariantHighGain("straight");
+            clean = trials(trials.seed==0,:);
+            ego = {'egoVelocityRmse','egoYawRmse'};
+
+            % At constant velocity the accelerometer cannot remove the
+            % scenario's initial 0.03 rad heading offset.
+            test.verifyEqual(clean.egoYawRmse(clean.method=="withoutLateralCue"), ...
+                0.03,AbsTol=1e-12);
+            test.verifyLessThan(clean.egoYawRmse(clean.method=="joint"),0.005);
+            test.verifyEqual(trials{trials.method=="sameMoments",ego}, ...
+                trials{trials.method=="current",ego});
+            test.verifyLessThan(clean.center1sRmse(clean.method=="joint"),0.05);
+        end
+
         function nativeFourMomentDecodePreservesTheEstimateAndUncertainty(test)
             root=fileparts(fileparts(mfilename('fullpath')));
             test.applyFixture(matlab.unittest.fixtures.PathFixture(fullfile(root,'solver','nrmm')));

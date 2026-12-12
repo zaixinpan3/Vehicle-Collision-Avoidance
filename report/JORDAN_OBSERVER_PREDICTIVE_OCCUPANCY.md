@@ -181,3 +181,157 @@ The extra private preparation took 26.228 s followed by 1.676 s in the campaign 
 The independent plant and the original input sequence reconstructed the sensor blocks through call 194. The replay reproduced both ego and target estimates to 1e-9. On 1,000 repetitions of the call-186 conditioning input with outputs checked, median / P99 / maximum elapsed time were 3.634 / 4.426 / 5.467 ms. A separate 32-repeat block ranged from 3.735 to 4.119 ms. The first subsequent execution at a different call site took 33.400 ms in the latter trial. These are conditioning times only. An instrumented 200-call closed-loop repeat followed different controls from call 64 and reached 101.300 ms on call 187. It is a separate diagnostic, excluded from the full-campaign statistics. No per-thread timing was recorded during the original 389.217 ms call.
 
 In standard startup the slowest 57 continuations averaged 3.49 certificate attempts and 14.715 ms in certificate replay, down from 15.663 ms before the change. Target forecasting on those tails fell from 5.242 ms to 3.246 ms. Initial admission still requires live sensor data and may need a nonlinear correction before any active-target plan exists. On continuation the math permits inheriting a covered suffix. The current implementation often evaluates several candidates against that suffix. Sharing computations where the candidate controls, joint conditioning and certificate scope agree is a remaining opportunity. The current search time budget does not preempt observation, forecast or a nonlinear validation already in progress.
+
+## A multistage high-gain alternative for both vehicles
+
+On the 80 Hz maneuver replay, changing only the map from the four stored target vectors to a physical point estimate reduced the one-second center RMSE from 1.476 m to 0.375 m. Replacing the ego stage and the intersample prediction as well gave 0.323 m. During aggressive ego motion the same three errors were 1.627, 0.841 and 0.325 m. This experiment supports further study of the point observer. The active runtime, its joint uncertainty certificate and the controller remain unchanged.
+
+### One construction for both stages
+
+[Sharma, Alai and Rajamani (2026)](https://doi.org/10.1016/j.trc.2025.105411) use GNSS position feedback, yaw reconstruction and relative-position feedback in Sections 3.1 and 3.3, especially (28), (33), (37) and (65). The proposed observer keeps that cascade. The change is to put the unmeasured rotation in the **input of a linear companion chain**. For ego it is the heading multiplying measured acceleration. For the target it is the turn multiplying measured position and estimated ego velocity. This avoids differentiating IMU signals and removes the zero body-acceleration derivative and zero yaw-acceleration assumptions.
+
+Use complex planar vectors and $\nabla_r=\partial_t+ir$. Let $J_n$ have ones just above the diagonal, $e_j$ be the coordinate columns, $F_n=J_n-L_n e_1^\top$, $L_2=(2,1)^\top$, $L_3=(3,3,1)^\top$. Scale velocity by the observer pole $\lambda$ and acceleration by $\lambda^2$ so all rows have units of length. The common high-gain law for a candidate input $u$ and position measurement $y$ is
+
+$$
+ \mathcal D\hat X=J_n\hat X+u+L_n(y-\hat X_1),
+ \qquad \mathcal D=\lambda^{-1}\nabla_{r_m}.
+$$
+
+Use zero frame rate in inertial axes. Undoing the scaling gives the usual powers of the gain. If $u=u_0+G\theta$ and $\dot\theta/\lambda=S\theta$, propagate only
+
+$$
+ \mathcal D B=F_nB+u_0+L_n y,\qquad
+ \mathcal D M=F_nM+G-MS,\qquad
+ \hat X(\theta)=B+M\theta .
+$$
+
+The product rule proves the identity along each candidate trajectory. This is a filtered regressor construction related to [Zhang's adaptive observer](https://doi.org/10.1109/9.989154). The measurement history is shared. Evaluating a different candidate changes the readout without rerunning the observer. Convergence of the error **at the true parameter** and identification of that parameter are separate questions.
+
+### Ego translation and heading
+
+Let $s=e^{i\psi_E}$, $w=sv$, $\dot s=irs$, and $a=\nabla_r v$. In world axes $X_E=(p,w/\lambda_E)^\top$. Since $\dot w=s a$, take $y=p_m$, $u_0=0$, $G=e_2a_m/\lambda_E^2$, $\theta=s$ and $S=ir_m/\lambda_E$. Denote $B,M$ here by $b,m$. Then
+
+$$
+ \dot b=\lambda_E(F_2b+L_2p_m),\qquad
+ \nabla_{r_m}m=\lambda_E F_2m+e_2a_m/\lambda_E,\qquad
+ \hat v=\lambda_E(\overline{\hat s}b_2+m_2).
+$$
+
+There are two vector pairs for the same heading. In the ideal zero-error limit $p_m-b_1=s m_1$ and $b_2=s(v/\lambda_E-m_2)$. The second pair allows a lateral-velocity constraint to supply heading information in straight cruise. The synthetic maneuver uses $v_y=l_E r$. Set $y_b=l_E r_m/\lambda_E-\Im m_2$ and $b_v=\sqrt{[|b_2|^2-y_b^2]_+}+i y_b$ on the assumed forward branch $\Re(v/\lambda_E-m_2)>0$. With $H=\overline{m_1}(p_m-b_1)+\overline{b_v}b_2$ and $I=|m_1|^2+|b_v|^2$, use
+
+$$
+ \dot{\hat s}=i\left(r_m+k_\psi\frac{\Im(\overline{\hat s}H)}{\sigma^2+I}\right)\hat s .
+$$
+
+With exact gyro and $H=Is$, the angle error $\delta=\arg(s\overline{\hat s})$ satisfies $\dot\delta=-k_\psi I\sin\delta/(\sigma^2+I)$. For $0<|\delta(0)|<\pi$, convergence requires $\int_0^\infty I/(\sigma^2+I)\,dt=\infty$. Without a valid lateral cue omit the second pair from both $H$ and $I$. In straight cruise with $a=0$ and $m(0)=0$ the remaining pair contains no heading information. Keep the gyro prior. The nonlinear bicycle would require a force-consistent lateral interval and all compatible signs. Neither the square-root clip nor the kinematic equality certifies that interval.
+
+### A target variable that removes the turn
+
+Let $d$ denote the target course unit vector expressed in ego axes. The target has constant tangential acceleration $A$ and curvature $\kappa$ until its absorbing stop. The two relations $\nabla_r d=i\kappa Vd$ and $\nabla_r\rho=Vd-v$ give the cancellation
+
+$$
+ f=d-i\kappa\rho,\qquad \nabla_r f=i\kappa v .
+$$
+
+This is the vector from the turn center to the ego origin multiplied by $i\kappa$, with a regular straight-line limit. Write $\lambda=\lambda_T$, $U=V/\lambda$, $a_*=A/\lambda^2$, $\omega=\kappa U$, $\chi=\kappa a_*$ and $u=v/\lambda$. The moving state and its equations become
+
+$$
+ X=(\rho,Uf,a_*f)^\top,\qquad
+ \frac{\nabla_r X}{\lambda}=J_3 X-e_1u+
+ i\omega(e_1\rho+e_2u)+i\chi e_3 u,\qquad
+ \frac{\dot\omega}{\lambda}=\chi,\quad\dot\chi=0 .
+$$
+
+The two real parameters $(\omega,\chi)$ are the scaled turn rate and its scaled derivative. Every pair uses the same three-vector $B$ and one extra complex state $Q$. With $y=\rho_m$, $\hat u=\hat v/\lambda$, take
+
+$$
+\begin{aligned}
+ \mathcal D B &= F_3 B+L_3y-e_1\hat u, &
+ \mathcal D Q &= B_2-3B_3-Q,\\
+ C &=(B_3,3B_3-B_1,3B_3-B_2)^\top,\\
+ D &=(C_3+3Q,6Q,-B_1+3B_2-6B_3+3Q)^\top,\\
+ Z &= B+i\omega C+i\chi D .
+\end{aligned}
+$$
+
+Indeed $\mathcal D C=F_3C+e_1 y+e_2\hat u$ and $\mathcal D D=F_3D+e_3\hat u-C$. The last term cancels the derivative of $\omega$ in $Z$. This proves the common observer equation for the whole moving family. No angular rate is supplied by target truth.
+
+The filter memory has an exact relation to the four measured Jordan states $z_j$. For the same continuous inputs, pole and matched initialization,
+
+$$
+ B_1=3z_1-3z_2+z_3,\quad B_2=3z_1-5z_2+2z_3,\quad
+ B_3=z_1-2z_2+z_3,\quad Q=z_3-z_4 .
+$$
+
+This invertible change follows by substitution in the four filter equations. The new derivation needs neither a backward trajectory nor a moment inverse. The same-moments experiment isolates the effect of changing the readout on identical stored data.
+
+### Two real parameters from one complex residual
+
+Write $(U,a_*)=R(g,h)$, with $R>0$, $(g,h)=(\cos\phi,\sin\phi)$ and $g>0$. Let $k=\kappa R$. Then $\omega=kg$, $\chi=kh$, and $X=(\rho,gP,hP)^\top$ with $P=Rf$. The last two entries are parallel. Rotate those two rows by $\phi$ to obtain a physical estimate and a residual,
+
+$$
+ Z=B+ik(gC+hD),\qquad
+ \hat P=gZ_2+hZ_3,\qquad r_T=gZ_3-hZ_2 .
+$$
+
+The vector $W=P+ik\rho=Rd$ gives $q=\lambda g W$ and $s_B=\lambda^2(h+ikg^2)W$. At ideal steady straight cruise $B_2=W\ne0$, $B_3=0$. The differential at $(\phi,k)=(0,0)$ is $dr_T=-B_2(d\phi+i\,dk)$. Thus the two columns are orthogonal and equally long even when the vehicle never turns. This motivates adding $r_T/B_2$ to $\phi+ik$ for a **local point estimate**. It gives a zero iteration derivative at that ideal solution. For a convex parameter box a sufficient contraction test is $\sup\|Dr_T+B_2 I\|_2<|B_2|$, where complex multiplication acts on two real coordinates. Projection onto the box is nonexpansive. If the derivative bound is $\mu<|B_2|$, a candidate error ball of radius $E$ puts any compatible pair in that box within $E/(|B_2|-\mu)$ of the projected fixed point. Indeed the true pair moves by at most $E/|B_2|$ in one iteration and the contraction factor is at most $\mu/|B_2|$. This local argument provides no global root selection rule.
+
+A set estimate avoids division. For any uniform error ball $\|Z-X\|\le E$ the exact constraint is
+
+$$
+ |Z_1-\rho|^2+|\hat P-P|^2\le E^2-|r_T|^2 .
+$$
+
+For each $\phi$, $r_T$ is affine in real $k$. The inequality $|r_T|\le E$ gives an interval, possibly empty, a singleton or the entire line. Intersect with the physical prior. For horizon $t$ put $b=\int_0^{\lambda t}[g+h\tau]_+\,d\tau$ and $D_b=\int_0^b e^{ikx}dx$. The target center in the current frozen axes is
+
+$$
+ \rho+D_bW=e^{ikb}\rho+D_bP .
+$$
+
+Before further physical restrictions the ball projects to a disk with center $e^{ikb}Z_1+D_b\hat P$ and radius $\sqrt{(1+|D_b|^2)(E^2-|r_T|^2)}$. The center freezes when a braking target stops. For each moving hypothesis the future body heading is $\arg W+kb-\arcsin(l_Tk/|W|)$. Keep only admissible physical states and retain **all** compatible headings on an initially absorbed branch.
+
+### Conditional error bound and stopping
+
+At the true parameter, define $e$ as the conditional estimate minus the physical state. For either chain $\dot e=(\lambda F_n-ir I)e+d_n$, taking frame rate zero in the ego chain. With $\delta r=r_m-r$, $\delta a=a_m-a$, $\delta u=\hat u-u$, $n_p=p_m-p$ and $n_\rho=\rho_m-\rho$, direct subtraction yields
+
+$$
+\begin{aligned}
+ d_2&=\lambda_E L_2 n_p+s(e_2\delta a/\lambda_E-i\delta r\,m),\\
+ d_3&=\lambda_T\left[(L_3+i\omega e_1)n_\rho+
+           (-e_1+i\omega e_2+i\chi e_3)\delta u\right]-i\delta r\,Z .
+\end{aligned}
+$$
+
+Let the rows of $T_n$ be $e_1^\top(F_n+I)^j$ for $0\le j<n$. Then $T_n F_n T_n^{-1}=J_n-I$. The common rotation drops out of the norm, and the largest eigenvalue of the symmetric part of $J_n$ is $\cos(\pi/(n+1))$. Therefore
+
+$$
+ D^+\|T_n e\|\le-\lambda(1-\cos(\pi/(n+1)))\|T_n e\|+\|T_n d_n\|.
+$$
+
+This gives a continuous input-to-state bound. Initialize from the prior and upper-bound the forcing over the same family. Multiply the resulting scalar radius by $\|T_n^{-1}\|$ for an ordinary ball. In particular, the velocity error for a selected heading includes the term $\lambda_E |b_2|\,|\hat s-s|$ in addition to $\lambda_E |e_2^\top e|$. The target bound must include both contributions. Increasing gain also increases noise injection.
+
+For the heading bound let $c_v=v/\lambda_E-m_2$, and write $e_{E,j}$ for the ego error components. The identity
+
+$$
+ H-Is=\overline{m_1}(n_p-e_{E,1})+\overline{b_v}\big(e_{E,2}+s(c_v-b_v)\big)
+$$
+
+separates sensor and filter errors from the lateral model. For $|H-Is|\le D_H$ and $|\delta r|\le\epsilon_r$, the upper angular comparison on $[0,\pi]$ is
+$D^+|\delta|\le\epsilon_r+k_\psi(D_H-I\sin|\delta|)/(\sigma^2+I)$.
+A physical bound on $c_v-b_v$ must include clipping, model error and any sign ambiguity.
+
+At a candidate stop, switch that hypothesis to $X^+=(\rho,0,0)^\top$ and zero turn inputs. With $\Pi=\operatorname{diag}(1,0,0)$ the exact error update is $e^+=\Pi e^-+B-\Pi Z^-$. The shared filter stays continuous. Preserve the reached pose and the alternative stop times. The moving point iteration alone cannot resolve an absorbed target. A controller would need the transported joint prior intersected with all valid bounds, including intersample and numerical errors. An independently fitted disk does not ensure forecast inclusion under a horizon shift.
+
+### Paired moving-target replay
+
+Run `addpath('scripts'); [summary,trials]=benchmarkCovariantHighGain()` in MATLAB. The [research driver](../scripts/benchmarkCovariantHighGain.m) reuses the 12 s complex-maneuver scenario. The target starts at 12.5 m/s with $A=0.08$ m/s² and sideslip 0.0064 rad. Only the ego profile changes. For each profile the table pools equal-length runs with bounded-uniform sensor noise and seeds 7, 17 and 23. GNSS and radar vector bounds are 0.12 m each, accelerometer 0.05 m/s² and gyro 0.002 rad/s. State RMSEs cover 2–12 s. The forecast compares the estimated center one second ahead with the later truth sample in the true ego axes frozen at each query from 2–11 s.
+
+The proposed observers use $\lambda_E=2.5\,\mathrm{s}^{-1}$, $\lambda_T=6\,\mathrm{s}^{-1}$, $k_\psi=1\,\mathrm{s}^{-1}$ and $\sigma=0.05$ m. Initialize from the first positions and the scenario ego velocity and yaw guesses with $m=0$, $B=(y,0,0)^\top$ and $Q=0$. For the target point perform five projected iterations from $(0,0)$ with $|\phi|\le\pi/2$ and $|k|$ bounded by the target domain. Suppress division for $|B_2|\le10^{-10}$ m. At 80 Hz reset only the two predicted positions. Between samples use $\dot y_p=\hat w$, $\nabla_{r_m}y_\rho=\hat q-\hat v$, held IMU inputs and joint RK4 steps of 2.5 ms. The current standalone runtime uses its own sampling scheme. The “Same moments” column keeps that entire runtime and changes only the target readout after each step.
+
+| Ego maneuver | Current one-second RMSE (m) | Same moments, new readout (m) | Both proposed stages (m) | Both, lateral cue removed (m) |
+|---|---:|---:|---:|---:|
+| Default | 1.476 | 0.375 | 0.323 | 0.765 |
+| Straight | 1.440 | 0.330 | 0.322 | 0.518 |
+| Aggressive | 1.627 | 0.841 | 0.325 | 0.429 |
+
+On the default maneuver the joint design reduced ego velocity RMSE from 0.171 to 0.016 m/s, yaw RMSE from 0.00299 to 0.00105 rad and target inertial velocity RMSE from 0.789 to 0.150 m/s. Without the lateral cue the proposed yaw RMSE was 0.0606 rad. The scenario generates exactly the lateral relation used by the benchmark before adding sensor noise. In the separate noise-free straight run the current one-second error was smaller, 0.0033 versus 0.0091 m. These comparisons concern point accuracy on one target law. They establish neither a smaller certified footprint nor closed-loop safety. The next design decision depends on whether a force-consistent lateral bound and a sampled joint certificate preserve the gains during braking and steering.
