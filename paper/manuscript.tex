@@ -51,18 +51,26 @@ barrier functions, high-gain observers, set-membership estimation.
 
 \section{Introduction}
 
-\IEEEPARstart{R}{adar} measures the relative position of a target
-in a frame that translates and rotates with the ego vehicle.
-Consequently, uncertainty in ego velocity affects both the
-predicted ego trajectory and the target motion inferred from
-radar. A clearance guarantee must account for this coupling.
+\IEEEPARstart{C}{onsider} the merge at the junction in
+Fig.~\ref{fig:junction}. A vehicle turns onto the road ahead
+of the ego vehicle. Maintaining course and speed would lead to
+a collision, so the ego vehicle begins to steer and brake. When
+the next radar observation arrives, can the controller still
+certify the rest of the maneuver?
 
-We seek a control barrier function that depends only on
-measurements and applied inputs. Its construction requires two
-properties of the observation error bounds. They must cover the
-true joint state, and their evolution must preserve a feasible
-continuation under new observations. Coverage alone permits a
-new enclosure to include motions excluded by earlier data.
+Even if successive estimates enclose the true state, a fresh
+enclosure can admit a motion that earlier observations ruled out.
+If that motion crosses the planned path, the controller can lose
+its clearance guarantee.
+
+We address this problem by asking where the target could have
+been when tracking began. For fixed ego motion and target
+displacement, this one position locates the entire target
+trajectory. Each radar observation restricts the possible starting
+positions. Each proposed maneuver identifies which of those
+positions would lead to contact. The controller can use its
+first prediction as the next prior. If the rest of the plan covers that prediction,
+any observation that restricts it preserves the plan.
 
 Steering and braking together complicate both prediction and
 estimation
@@ -115,11 +123,10 @@ constant yaw rate. Both can change rapidly during avoidance.
 We keep their cascade. One change of variable cancels the
 target turn from the course derivative. We can then use the
 same first-order filter for GNSS, body acceleration and radar.
-The radar observer uses the resulting ego velocity estimate.
-Its error bound must therefore account for the error in that
-estimate, even if several target turns fit the radar data.
+Three differences of the filtered radar positions determine
+both a nominal turn and the range of turns the data allow.
 
-The resulting uncertainty varies with the applied input.
+How can a controller preserve feasibility as these bounds evolve?
 Potential fields \cite{WangGaoLiSunCheng2019} and virtual fluid
 flow \cite{ChengLiLiuLiGuo2021} guide paths around obstacles.
 Control barrier functions give conditions for set invariance
@@ -145,23 +152,25 @@ consistent predictions to establish recursive feasibility.
 Here the same sensor history constrains both vehicles, and one
 input must work for every compatible motion.
 
-Our construction follows the ego velocity error from the radar
-equations to a guarantee on physical clearance.
+We connect estimation and control through three results.
 \begin{enumerate}
-\item Sections~\ref{sec:estimator} and~\ref{sec:errors} couple the
-two observers through the NRMM. Theorem~\ref{thm:coverage} propagates the ego error
-into a bound on target motion and shows how to update a joint
-cover without knowing either vehicle's true state.
-\item Section~\ref{sec:control} uses this cover to bound the worst clearance between
-the two rectangles. The controller minimizes accumulated
-clearance shortfall and certifies a continuation for every
-state in its first prediction. Theorem~\ref{thm:shift} proves
-that the next observer update preserves this continuation.
-\item Section~\ref{sec:proofs} establishes the output-feedback
-PCBF property. Theorem~\ref{thm:barrier} compares the new
-optimum with the cost of the remaining maneuver. The resulting
-decrease inequality establishes forward invariance of the
-zero level and continuous clearance of the two vehicles.
+\item Section~\ref{sec:estimator} derives a common high-gain
+law for both vehicles. We turn its error bound into a disk
+in the same coordinates as the radar constraints. This gives
+a recursive update for a finite cover of the joint state.
+\item For closed convex position constraints, we recover the worst
+signed rectangle clearance from a common normal and the best
+bound from any single constraint (Proposition~\ref{prop:clearance}).
+The normal alone suffices at positive clearance.
+\item Under forecast inclusion and invariant terminal continuation,
+Theorem~\ref{thm:shift} proves recursive feasibility and
+Theorem~\ref{thm:barrier} gives a lower bound on the decrease
+in minimum accumulated shortfall.
+Appendix~\ref{app:budget} connects the finite update to a controller
+that carries the remaining plan and budget. A sharp peak
+bound also covers suboptimal plans within that budget.
+Theorem~\ref{thm:exact} uses this bound to establish when
+a common normal preserves the control optimum.
 \end{enumerate}
 
 \section{Vehicle Dynamics and Control Objective}\label{sec:systemDesign}
