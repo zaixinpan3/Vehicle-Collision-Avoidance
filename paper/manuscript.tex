@@ -120,11 +120,11 @@ for vector nonlinearities using state scaling and linear matrix
 inequalities. The companion chains in \cite{SharmaAlaiRajamani2026}
 assume constant ego acceleration components in body axes and
 constant yaw rate. Both can change rapidly during avoidance.
-We keep their cascade. One change of variable cancels the
-target turn from the course derivative. We can then use the
-same first-order filter for GNSS, body acceleration and radar.
-Three differences of the filtered radar positions determine
-both a nominal turn and the range of turns the data allow.
+We keep their cascade and move the unknown rotations into
+the inputs of two linear chains. The first uses measured body
+acceleration and yaw rate. In the second, one change of variable
+cancels the target's turn from the course derivative. Each chain
+then serves all compatible rotations.
 
 How can a controller preserve feasibility as these bounds evolve?
 Potential fields \cite{WangGaoLiSunCheng2019} and virtual fluid
