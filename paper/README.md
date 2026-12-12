@@ -34,8 +34,13 @@ nonconvex information sets. Corollary 2 bounds peak shortfall. Theorem 2
 uses a rate bound on every plan within the original budget through
 handoff. Under (13) of [ALGORITHM.md](../ALGORITHM.md), one optimized
 normal per motion and forecast time preserves the primary minimizers
-and the cruise tie-breaker. The appendices cover identification,
-interval bounds and a sufficient neutral coasting certificate.
+and the cruise tie-breaker. The appendix proves the moving-target
+identification results.
+
+The manuscript defines the continuous-time optimization problem and
+states the assumptions behind its guarantees. Numerical solution methods,
+enclosure calculations and terminal membership tests belong with the
+implementation.
 
 ## Numerical evidence and implementation scope
 
