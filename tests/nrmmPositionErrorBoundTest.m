@@ -21,7 +21,7 @@ classdef nrmmPositionErrorBoundTest < matlab.unittest.TestCase
                 frame.radarDetectionAvailable = detected;
                 if ~detected,frame.radarRelativePosition(:) = NaN;end
                 frame.yawRateMeasured = 0.03*double(detected);
-                changed = onlineNrmmTrackingRuntime("step",runtime,frame);
+                changed = structuredObserverComparison("step",runtime,frame);
                 record = changed.positionErrorBound.lastComparison;
                 count = numel(record.initial);
                 transition = expm(record.step*[record.matrix,record.input;zeros(1,count+1)]);
@@ -57,7 +57,7 @@ classdef nrmmPositionErrorBoundTest < matlab.unittest.TestCase
 
         function currentBoundUsesThePredictedStateTimestamp(testCase)
             [runtime,frame] = localRuntime(testCase.Config,testCase.Design,struct());
-            [changed,output] = onlineNrmmTrackingRuntime("step",runtime,frame);
+            [changed,output] = structuredObserverComparison("step",runtime,frame);
             testCase.verifyEqual(output.targetEstimate.positionErrorBound.time, ...
                 frame.time+testCase.Config.runtime.samplePeriod,AbsTol=1e-14);
             testCase.verifyEqual(output.lastRadarTime,frame.time,AbsTol=0);
@@ -70,7 +70,7 @@ classdef nrmmPositionErrorBoundTest < matlab.unittest.TestCase
         function aHeldGyroWithoutRateInformationUsesTheWholeDomain(testCase)
             [runtime,frame] = localRuntime(testCase.Config,testCase.Design,struct());
             frame.yawRateMeasured = 0.12;
-            [changed,~] = onlineNrmmTrackingRuntime("step",runtime,frame);
+            [changed,~] = structuredObserverComparison("step",runtime,frame);
             testCase.verifyEqual(changed.positionErrorBound.lastGyroscopeHoldError, ...
                 testCase.Config.ego.domain.yawRateMaximum+abs(frame.yawRateMeasured),AbsTol=1e-14);
             testCase.verifyFalse(changed.positionErrorBound.usesAccelerationEnvelope);
@@ -79,7 +79,7 @@ classdef nrmmPositionErrorBoundTest < matlab.unittest.TestCase
         function finiteInputRatesGiveAnExplicitHoldErrorEnvelope(testCase)
             cfg = localSmoothConfig(testCase.Config);
             [runtime,frame] = localRuntime(cfg,testCase.Design,struct());
-            [changed,~] = onlineNrmmTrackingRuntime("step",runtime,frame);
+            [changed,~] = structuredObserverComparison("step",runtime,frame);
             testCase.verifyEqual(changed.positionErrorBound.lastGyroscopeHoldError, ...
                 cfg.measurement.gyroscope.noiseMaximum ...
                 +cfg.ego.domain.yawAccelerationMaximum*cfg.runtime.samplePeriod,AbsTol=1e-14);
@@ -121,7 +121,7 @@ classdef nrmmPositionErrorBoundTest < matlab.unittest.TestCase
             prior = struct("yaw",0.1,"bodyVelocity",1,"targetComponents",zeros(3,1));
             [runtime,frame] = localRuntime(testCase.Config,testCase.Design,prior);
             frame.radarRelativePosition(1,1) = 40;
-            [~,output] = onlineNrmmTrackingRuntime("step",runtime,frame);
+            [~,output] = structuredObserverComparison("step",runtime,frame);
             testCase.verifyFalse(output.positionErrorBoundAvailable);
             testCase.verifyTrue(isinf(output.relativePositionErrorBound));
         end
@@ -129,17 +129,17 @@ classdef nrmmPositionErrorBoundTest < matlab.unittest.TestCase
         function anInvalidEgoBoundCannotBeRepairedByResettingTheTarget(testCase)
             [runtime,frame] = localRuntime(testCase.Config,testCase.Design,struct());
             frame.yawRateMeasured = 1;
-            [changed,~] = onlineNrmmTrackingRuntime("step",runtime,frame);
-            changed = onlineNrmmTrackingRuntime("resetTarget",changed,changed.targetState);
+            [changed,~] = structuredObserverComparison("step",runtime,frame);
+            changed = structuredObserverComparison("resetTarget",changed,changed.targetState);
             testCase.verifyFalse(changed.positionErrorBound.egoValid);
             testCase.verifyFalse(changed.positionErrorBound.valid);
         end
 
         function reacquisitionRestartsTheTargetEnclosureAndPreservesEgo(testCase)
             [runtime,frame] = localRuntime(testCase.Config,testCase.Design,struct());
-            [changed,~] = onlineNrmmTrackingRuntime("step",runtime,frame);
+            [changed,~] = structuredObserverComparison("step",runtime,frame);
             preserved = changed.positionErrorBound;
-            reset = onlineNrmmTrackingRuntime("resetTarget",changed,[40;3;12;2;0;0]);
+            reset = structuredObserverComparison("resetTarget",changed,[40;3;12;2;0;0]);
             testCase.verifyEqual(reset.targetState,[40;3;12;2;0;0],AbsTol=0);
             testCase.verifyEqual(reset.positionErrorBound.bodyVelocity,preserved.bodyVelocity,AbsTol=0);
             testCase.verifyEqual(reset.positionErrorBound.yaw,preserved.yaw,AbsTol=0);
@@ -173,10 +173,10 @@ classdef nrmmPositionErrorBoundTest < matlab.unittest.TestCase
 
         function aFreshMeasurementTightensThePublishedEgoBound(testCase)
             [runtime, frame] = localRuntime(testCase.Config, testCase.Design,struct());
-            [changed, predicted] = onlineNrmmTrackingRuntime("step", runtime, frame);
+            [changed, predicted] = structuredObserverComparison("step", runtime, frame);
             frame.time = changed.currentTime;
             frame.xGps = 15*frame.time;
-            fresh = onlineNrmmTrackingRuntime("output", changed, frame);
+            fresh = structuredObserverComparison("output", changed, frame);
             testCase.verifyLessThan(fresh.egoPositionErrorBound, predicted.egoPositionErrorBound);
             testCase.verifyLessThan(fresh.egoYawRateErrorBound, predicted.egoYawRateErrorBound);
             testCase.verifyEqual(fresh.controllerErrorBound.time, fresh.stateTime, AbsTol=0.0);
@@ -186,7 +186,7 @@ classdef nrmmPositionErrorBoundTest < matlab.unittest.TestCase
         function invalidEgoCertificatesAreUnavailableForControl(testCase)
             [runtime, frame] = localRuntime(testCase.Config, testCase.Design,struct());
             frame.yawRateMeasured = 1;
-            output = onlineNrmmTrackingRuntime("output", runtime, frame);
+            output = structuredObserverComparison("output", runtime, frame);
             testCase.verifyFalse(output.controllerErrorBound.available);
             testCase.verifyTrue(all(isinf(output.controllerStateErrorBound)));
             testCase.verifyFalse(output.targetEstimate.controllerErrorBound.available);
@@ -194,7 +194,7 @@ classdef nrmmPositionErrorBoundTest < matlab.unittest.TestCase
 
         function controllerBoundsRetainTheObserverStateTimestamp(testCase)
             [runtime, frame] = localRuntime(testCase.Config, testCase.Design,struct());
-            [~, output] = onlineNrmmTrackingRuntime("step", runtime, frame);
+            [~, output] = structuredObserverComparison("step", runtime, frame);
             testCase.verifyEqual(output.controllerErrorBound.time, output.stateTime, AbsTol=0.0);
             testCase.verifyEqual(output.targetEstimate.controllerErrorBound.time, output.stateTime, AbsTol=0.0);
             testCase.verifyFalse(output.controllerErrorBound.futurePredictionIncluded);
@@ -207,7 +207,7 @@ function [slack,available,orientationContained] = localLargeInitialErrors(cfg,de
     options = struct("egoInitialPosition",zeros(2,1),"egoInitialYaw",3.1, ...
         "egoInitialBodyVelocity",[-15;0], ...
         "targetInitialState",[-30;-2;-12;4;10;-8]);
-    runtime = onlineNrmmTrackingRuntime("initialize",cfg,options,design);
+    runtime = structuredObserverComparison("initialize",cfg,options,design);
     [~,frame] = localRuntime(cfg,design,struct());
     frame = rmfield(frame,"radarTargetIdentifier");
     slack = zeros(30,1);
@@ -216,7 +216,7 @@ function [slack,available,orientationContained] = localLargeInitialErrors(cfg,de
     for index = 1:30
         frame.time = (index-1)*cfg.runtime.samplePeriod;
         frame.xGps = 15*frame.time;
-        [runtime,output] = onlineNrmmTrackingRuntime("step",runtime,frame);
+        [runtime,output] = structuredObserverComparison("step",runtime,frame);
         slack(index) = output.relativePositionErrorBound ...
             -norm([30;2]-output.targetEstimate.relativePosition);
         available(index) = output.positionErrorBoundAvailable;
@@ -237,7 +237,7 @@ function output = localExactCase(cfg)
     design = synthesizeNrmmObserverGains(cfg);
     prior = struct("yaw",0,"bodyVelocity",0,"targetComponents",zeros(3,1));
     [runtime,frame] = localRuntime(cfg,design,prior);
-    [~,output] = onlineNrmmTrackingRuntime("step",runtime,frame);
+    [~,output] = structuredObserverComparison("step",runtime,frame);
 end
 
 function [ratios,slack,available,stateSlack,publishedBounds] = localAdapterChecks()
@@ -288,7 +288,7 @@ end
 function result = localScenario(cfg,design,motion,dropouts)
     result = runOnlineNrmmComplexManeuverScenario("Plot",false,"Report",false, ...
         "Duration",5,"Seed",73,"NoiseModel","boundedUniform","Config",cfg, ...
-        "TargetMotion",motion,"DropoutIntervals",dropouts,"DesignFunction",@(~) design);
+        "TargetMotion",motion,"DropoutIntervals",dropouts,"RuntimeFunction",@structuredObserverComparison,"DesignFunction",@(~) design);
 end
 
 function [runtime,frame] = localRuntime(cfg,design,prior)
@@ -296,7 +296,7 @@ function [runtime,frame] = localRuntime(cfg,design,prior)
         "egoInitialBodyVelocity",[15;0],...
         "targetInitialState",[30;2;15;0;0;0], ...
         "targetIdentifier","track","initialErrorBounds",prior);
-    runtime = onlineNrmmTrackingRuntime("initialize",cfg,options,design);
+    runtime = structuredObserverComparison("initialize",cfg,options,design);
     frame = struct("time",0,"xGps",0,"yGps",0,"vxGps",15,"vyGps",0, ...
         "longitudinalAcceleration",0,"lateralAcceleration",0,"yawRateMeasured",0, ...
         "radarRelativePosition",[30;2], ...

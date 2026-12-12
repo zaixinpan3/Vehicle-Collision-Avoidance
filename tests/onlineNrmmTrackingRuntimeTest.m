@@ -1,10 +1,5 @@
 classdef onlineNrmmTrackingRuntimeTest < matlab.unittest.TestCase
-% onlineNrmmTrackingRuntimeTest Tests for the cascaded measured-input observer.
-% The retained cascade is direct kinematic body velocity and the
-% covariant third-order NRMM target observer. Inertial position is an output
-% reconstruction stage. Consistent truth has nonzero ego jerk and angular
-% acceleration; neither input derivative is required by the vector field.
-
+% Raw-sensor conditioning, synchronized output and isolated comparison fixtures.
     methods (TestClassSetup)
         function addProjectPaths(testCase)
             repoRoot = fileparts(fileparts(mfilename("fullpath")));
@@ -571,9 +566,9 @@ classdef onlineNrmmTrackingRuntimeTest < matlab.unittest.TestCase
                 frame = localCruiseFrame(runtime.currentTime);
                 frame.radarDetectionAvailable = detected;
                 if ~detected,frame.radarRelativePosition(:) = NaN;end
-                expectedOutput = onlineNrmmTrackingRuntime("output",runtime,frame);
-                expectedRuntime = onlineNrmmTrackingRuntime("step",runtime,frame);
-                [actualRuntime,actualOutput] = onlineNrmmTrackingRuntime("sample",runtime,frame);
+                expectedOutput = structuredObserverComparison("output",runtime,frame);
+                expectedRuntime = structuredObserverComparison("step",runtime,frame);
+                [actualRuntime,actualOutput] = structuredObserverComparison("sample",runtime,frame);
                 testCase.verifyEqual(actualOutput,expectedOutput);
                 testCase.verifyEqual(actualRuntime,expectedRuntime);
                 runtime = actualRuntime;
@@ -583,8 +578,8 @@ classdef onlineNrmmTrackingRuntimeTest < matlab.unittest.TestCase
         function omittedOutputPreservesEveryObserverAndBoundState(testCase)
             initial = localRuntime();
             frame = localCruiseFrame(0);
-            withoutPublication = onlineNrmmTrackingRuntime("step",initial,frame);
-            [withPublication,~] = onlineNrmmTrackingRuntime("step",initial,frame);
+            withoutPublication = structuredObserverComparison("step",initial,frame);
+            [withPublication,~] = structuredObserverComparison("step",initial,frame);
             testCase.verifyEqual(withoutPublication,withPublication);
         end
 
@@ -592,7 +587,7 @@ classdef onlineNrmmTrackingRuntimeTest < matlab.unittest.TestCase
             runtime = localRuntime();
             samplePeriod = runtime.samplePeriod;
 
-            [runtime, output] = onlineNrmmTrackingRuntime( ...
+            [runtime, output] = structuredObserverComparison( ...
                 "step", runtime, localCruiseFrame(0.0));
 
             testCase.verifyEqual(output.time, samplePeriod, ...
@@ -611,7 +606,7 @@ classdef onlineNrmmTrackingRuntimeTest < matlab.unittest.TestCase
                 output.targetEstimate.estimateTime, samplePeriod, ...
                 AbsTol=1.0e-12);
 
-            [~, secondOutput] = onlineNrmmTrackingRuntime( ...
+            [~, secondOutput] = structuredObserverComparison( ...
                 "step", runtime, localCruiseFrame(samplePeriod));
 
             testCase.verifyEqual(secondOutput.time, 2.0*samplePeriod, ...
@@ -622,13 +617,13 @@ classdef onlineNrmmTrackingRuntimeTest < matlab.unittest.TestCase
 
         function outputActionLeavesRuntimeStateUntouched(testCase)
             runtime = localRuntime();
-            [runtime, stepOutput] = onlineNrmmTrackingRuntime( ...
+            [runtime, stepOutput] = structuredObserverComparison( ...
                 "step", runtime, localCruiseFrame(0.0));
             probeFrame = localCruiseFrame(runtime.samplePeriod);
 
-            firstProbe = onlineNrmmTrackingRuntime( ...
+            firstProbe = structuredObserverComparison( ...
                 "output", runtime, probeFrame);
-            secondProbe = onlineNrmmTrackingRuntime( ...
+            secondProbe = structuredObserverComparison( ...
                 "output", runtime, probeFrame);
 
             testCase.verifyEqual(firstProbe.time, runtime.currentTime, ...
@@ -643,7 +638,7 @@ classdef onlineNrmmTrackingRuntimeTest < matlab.unittest.TestCase
                 stepOutput.targetState, AbsTol=0.0);
             testCase.verifyEqual(secondProbe, firstProbe);
 
-            [~, nextOutput] = onlineNrmmTrackingRuntime( ...
+            [~, nextOutput] = structuredObserverComparison( ...
                 "step", runtime, probeFrame);
 
             testCase.verifyEqual(nextOutput.time, ...
@@ -654,28 +649,28 @@ classdef onlineNrmmTrackingRuntimeTest < matlab.unittest.TestCase
             runtime = localRuntime();
             offGridFrame = localCruiseFrame(0.02);
 
-            testCase.verifyError(@() onlineNrmmTrackingRuntime( ...
+            testCase.verifyError(@() structuredObserverComparison( ...
                 "step", runtime, offGridFrame), ...
                 "onlineNrmmTrackingRuntime:offSampleGrid");
-            testCase.verifyError(@() onlineNrmmTrackingRuntime( ...
+            testCase.verifyError(@() structuredObserverComparison( ...
                 "output", runtime, offGridFrame), ...
                 "onlineNrmmTrackingRuntime:offSampleGrid");
 
-            [runtime, ~] = onlineNrmmTrackingRuntime( ...
+            [runtime, ~] = structuredObserverComparison( ...
                 "step", runtime, localCruiseFrame(0.0));
 
-            testCase.verifyError(@() onlineNrmmTrackingRuntime( ...
+            testCase.verifyError(@() structuredObserverComparison( ...
                 "step", runtime, localCruiseFrame(0.08)), ...
                 "onlineNrmmTrackingRuntime:offSampleGrid");
         end
 
         function freshGyroKeepsItsSensorBoundAcrossTimestampRoundoff(testCase)
             runtime = localRuntime();
-            [runtime, ~] = onlineNrmmTrackingRuntime("step", runtime, localCruiseFrame(0));
+            [runtime, ~] = structuredObserverComparison("step", runtime, localCruiseFrame(0));
             frame = localCruiseFrame(runtime.currentTime);
             runtime.currentTime = runtime.currentTime+8*eps(max(1, runtime.currentTime));
 
-            output = onlineNrmmTrackingRuntime("output", runtime, frame);
+            output = structuredObserverComparison("output", runtime, frame);
 
             testCase.verifyEqual(output.stateTime, frame.time, AbsTol=0);
             testCase.verifyEqual(output.controllerErrorBound.time, frame.time, AbsTol=0);
@@ -685,7 +680,7 @@ classdef onlineNrmmTrackingRuntimeTest < matlab.unittest.TestCase
 
         function anAdvancedStateStillChargesActualGyroAge(testCase)
             runtime = localRuntime();
-            [~, output] = onlineNrmmTrackingRuntime("step", runtime, localCruiseFrame(0));
+            [~, output] = structuredObserverComparison("step", runtime, localCruiseFrame(0));
             testCase.verifyGreaterThan(output.stateTime-output.lastGyroscopeTime, 0);
             testCase.verifyGreaterThan(output.egoYawRateErrorBound, ...
                 runtime.observerDesign.sensors.gyroscopeNoiseMaximum);
@@ -700,7 +695,7 @@ classdef onlineNrmmTrackingRuntimeTest < matlab.unittest.TestCase
 
             for optionName = requiredOptionNames
                 options = rmfield(localOptions(), optionName);
-                testCase.verifyError(@() onlineNrmmTrackingRuntime( ...
+                testCase.verifyError(@() structuredObserverComparison( ...
                     "initialize", cfg, options, design), ...
                     "onlineNrmmTrackingRuntime:missingInitialState", ...
                     "Missing " + optionName + " must be rejected.");
@@ -720,7 +715,7 @@ classdef onlineNrmmTrackingRuntimeTest < matlab.unittest.TestCase
                 options = localOptions();
                 options.(invalidCases{caseIdx, 1}) = ...
                     invalidCases{caseIdx, 2};
-                testCase.verifyError(@() onlineNrmmTrackingRuntime( ...
+                testCase.verifyError(@() structuredObserverComparison( ...
                     "initialize", cfg, options, design), ...
                     "onlineNrmmTrackingRuntime:invalidInitialState", ...
                     "Wrong-sized " + invalidCases{caseIdx, 1} ...
@@ -735,9 +730,9 @@ classdef onlineNrmmTrackingRuntimeTest < matlab.unittest.TestCase
             cfg = nrmmTrackingConfig();
             design = synthesizeNrmmObserverGains(rmfield(cfg, "runtime"));
             cfg.runtime.samplePeriod = 2.0*cfg.runtime.samplePeriod;
-            runtime = onlineNrmmTrackingRuntime( ...
+            runtime = structuredObserverComparison( ...
                 "initialize", cfg, localOptions(), design);
-            [runtime, output] = onlineNrmmTrackingRuntime( ...
+            [runtime, output] = structuredObserverComparison( ...
                 "step", runtime, localCruiseFrame(0.0));
 
             testCase.verifyEqual(runtime.observerDesign, design, AbsTol=1.0e-12);
@@ -751,7 +746,7 @@ classdef onlineNrmmTrackingRuntimeTest < matlab.unittest.TestCase
             cfg = nrmmTrackingConfig();
             design = synthesizeNrmmObserverGains(rmfield(cfg, "runtime"));
             cfg.runtime.integrationStepMaximum = 0.002;
-            runtime = onlineNrmmTrackingRuntime( ...
+            runtime = structuredObserverComparison( ...
                 "initialize", cfg, localOptions(), design);
 
             testCase.verifyEqual(runtime.observerDesign, design, AbsTol=1.0e-12);
@@ -761,21 +756,19 @@ classdef onlineNrmmTrackingRuntimeTest < matlab.unittest.TestCase
 
         function runtimeRejectsInvalidSamplePeriod(testCase)
             cfg = nrmmTrackingConfig();
-            design = synthesizeNrmmObserverGains(rmfield(cfg, "runtime"));
             cfg.runtime.samplePeriod = 0.0;
 
             testCase.verifyError(@() onlineNrmmTrackingRuntime( ...
-                "initialize", cfg, localOptions(), design), ...
+                "initialize", cfg, localOptions()), ...
                 "MATLAB:onlineNrmmTrackingRuntime:expectedPositive");
         end
 
         function runtimeRejectsInvalidIntegrationStep(testCase)
             cfg = nrmmTrackingConfig();
-            design = synthesizeNrmmObserverGains(rmfield(cfg, "runtime"));
             cfg.runtime.integrationStepMaximum = Inf;
 
             testCase.verifyError(@() onlineNrmmTrackingRuntime( ...
-                "initialize", cfg, localOptions(), design), ...
+                "initialize", cfg, localOptions()), ...
                 "MATLAB:onlineNrmmTrackingRuntime:expectedFinite");
         end
 
@@ -784,7 +777,7 @@ classdef onlineNrmmTrackingRuntimeTest < matlab.unittest.TestCase
             frame = rmfield(localCruiseFrame(0.0), ...
                 "radarRelativePosition");
 
-            testCase.verifyError(@() onlineNrmmTrackingRuntime( ...
+            testCase.verifyError(@() structuredObserverComparison( ...
                 "step", runtime, frame), ...
                 "onlineNrmmTrackingRuntime:missingSynchronizedRadar");
         end
@@ -792,7 +785,7 @@ classdef onlineNrmmTrackingRuntimeTest < matlab.unittest.TestCase
         function everyFrameNeedsOnlyGnssPosition(testCase)
             runtime = localRuntime();
             frame = rmfield(localCruiseFrame(0.0), ["vxGps","vyGps"]);
-            output=onlineNrmmTrackingRuntime("output",runtime,frame);
+            output=structuredObserverComparison("output",runtime,frame);
             testCase.verifyEqual(output.velocitySource,"position-observer-and-imu");
         end
 
@@ -802,10 +795,10 @@ classdef onlineNrmmTrackingRuntimeTest < matlab.unittest.TestCase
             unavailableWithFinite = localCruiseFrame(0.0);
             unavailableWithFinite.radarDetectionAvailable = false;
 
-            testCase.verifyError(@() onlineNrmmTrackingRuntime( ...
+            testCase.verifyError(@() structuredObserverComparison( ...
                 "step", localRuntime(), availableWithNaN), ...
                 "onlineNrmmTrackingRuntime:invalidSynchronizedRadar");
-            testCase.verifyError(@() onlineNrmmTrackingRuntime( ...
+            testCase.verifyError(@() structuredObserverComparison( ...
                 "step", localRuntime(), unavailableWithFinite), ...
                 "onlineNrmmTrackingRuntime:invalidSynchronizedRadar");
         end
@@ -816,12 +809,12 @@ classdef onlineNrmmTrackingRuntimeTest < matlab.unittest.TestCase
             runtime = localRuntime();
             frame = localCruiseFrame(0);
             frame.radarTargetIdentifier = "test-target";
-            [~, output] = onlineNrmmTrackingRuntime("step",runtime,frame);
+            [~, output] = structuredObserverComparison("step",runtime,frame);
             testCase.verifyEqual(output.targetEstimate.trackId,"test-target");
             testCase.verifySize(output.targetState,[6,1]);
             testCase.verifyTrue(isscalar(output.targetEstimate));
             frame.radarTargetIdentifier = "different-target";
-            testCase.verifyError(@() onlineNrmmTrackingRuntime("step",runtime,frame), ...
+            testCase.verifyError(@() structuredObserverComparison("step",runtime,frame), ...
                 "onlineNrmmTrackingRuntime:unknownRadarTargetIdentifier");
         end
 
@@ -850,12 +843,12 @@ classdef onlineNrmmTrackingRuntimeTest < matlab.unittest.TestCase
                     scenario.targetRho(:, 1)+[1.0; 0.5]; ...
                     scenario.targetQ(:, 1)+[2.0; -1.0]; ...
                     scenario.targetS(:, 1)]);
-            runtime = onlineNrmmTrackingRuntime( ...
+            runtime = structuredObserverComparison( ...
                 "initialize", cfg, options, design);
 
             output = struct();
             for frameIdx = 1:frameCount
-                [runtime, output] = onlineNrmmTrackingRuntime( ...
+                [runtime, output] = structuredObserverComparison( ...
                     "step", runtime, scenario.frames(frameIdx));
             end
 
@@ -889,7 +882,7 @@ classdef onlineNrmmTrackingRuntimeTest < matlab.unittest.TestCase
         function runtimeCarriesNoEgoJerkState(testCase)
             runtime = localRuntime();
 
-            [runtime, output] = onlineNrmmTrackingRuntime( ...
+            [runtime, output] = structuredObserverComparison( ...
                 "step", runtime, localCruiseFrame(0.0));
 
             % The design records an ego jerk *bound* as a disturbance
@@ -910,14 +903,14 @@ classdef onlineNrmmTrackingRuntimeTest < matlab.unittest.TestCase
 
         function radarDropoutAdvancesPurePrediction(testCase)
             runtime = localRuntime();
-            [runtime, firstOutput] = onlineNrmmTrackingRuntime( ...
+            [runtime, firstOutput] = structuredObserverComparison( ...
                 "step", runtime, localCruiseFrame(0.0));
             priorTargetState = firstOutput.targetState;
             dropoutFrame = localFrame( ...
                 runtime.samplePeriod, [10*runtime.samplePeriod; 0.0], [NaN, NaN]);
             dropoutFrame.radarDetectionAvailable = false;
 
-            [~, output] = onlineNrmmTrackingRuntime( ...
+            [~, output] = structuredObserverComparison( ...
                 "step", runtime, dropoutFrame);
 
             % The default cruise frames hold every ego observer state at
@@ -957,7 +950,7 @@ classdef onlineNrmmTrackingRuntimeTest < matlab.unittest.TestCase
             % certified minimum and the high-gain observer peaks.
             options.targetInitialState = ...
                 [100.0; 2.0; 1.0; 0.0; 0.0; 0.0];
-            runtime = onlineNrmmTrackingRuntime( ...
+            runtime = structuredObserverComparison( ...
                 "initialize", cfg, options, design);
             samplePeriod = cfg.runtime.samplePeriod;
             % Fixed simulated duration: the sample period is an
@@ -967,7 +960,7 @@ classdef onlineNrmmTrackingRuntimeTest < matlab.unittest.TestCase
             frameTime = 0.0;
             output = struct();
             for frameIdx = 1:frameCount
-                [runtime, output] = onlineNrmmTrackingRuntime( ...
+                [runtime, output] = structuredObserverComparison( ...
                     "step", runtime, localCruiseFrame(frameTime));
                 frameTime = frameTime+samplePeriod;
             end
@@ -993,7 +986,7 @@ classdef onlineNrmmTrackingRuntimeTest < matlab.unittest.TestCase
             trueHeading = pi-0.3;
             speed = 12.0;
             options = localHeadingOptions(-pi+0.3, speed);
-            runtime = onlineNrmmTrackingRuntime( ...
+            runtime = structuredObserverComparison( ...
                 "initialize", cfg, options, design);
             initialError = abs(localWrapToPi( ...
                 options.egoInitialYaw-trueHeading));
@@ -1004,7 +997,7 @@ classdef onlineNrmmTrackingRuntimeTest < matlab.unittest.TestCase
             frameTime = 0.0;
             output = struct();
             for frameIdx = 1:frameCount
-                [runtime, output] = onlineNrmmTrackingRuntime("step", ...
+                [runtime, output] = structuredObserverComparison("step", ...
                     runtime, localConstantHeadingFrame( ...
                         frameTime, trueHeading, speed));
                 frameTime = frameTime+samplePeriod;
@@ -1024,7 +1017,7 @@ classdef onlineNrmmTrackingRuntimeTest < matlab.unittest.TestCase
             trueHeading = 0.4;
             speed = 15.0;
             options = localHeadingOptions(0.0, speed);
-            runtime = onlineNrmmTrackingRuntime( ...
+            runtime = structuredObserverComparison( ...
                 "initialize", cfg, options, design);
             samplePeriod = cfg.runtime.samplePeriod;
             % Fixed simulated duration; see above.
@@ -1033,7 +1026,7 @@ classdef onlineNrmmTrackingRuntimeTest < matlab.unittest.TestCase
             frameTime = 0.0;
             output = struct();
             for frameIdx = 1:frameCount
-                [runtime, output] = onlineNrmmTrackingRuntime("step", ...
+                [runtime, output] = structuredObserverComparison("step", ...
                     runtime, localConstantHeadingFrame( ...
                         frameTime, trueHeading, speed));
                 frameTime = frameTime+samplePeriod;
@@ -1054,8 +1047,8 @@ classdef onlineNrmmTrackingRuntimeTest < matlab.unittest.TestCase
             runtime=localRuntime();baseline=runtime;
             runtime.positionErrorBound.orientationSet=nrmmSet.yaw("initialize",pi,.01);
             frame=localCruiseFrame(0);
-            [changed,output]=onlineNrmmTrackingRuntime("step",runtime,frame);
-            [reference,~]=onlineNrmmTrackingRuntime("step",baseline,frame);
+            [changed,output]=structuredObserverComparison("step",runtime,frame);
+            [reference,~]=structuredObserverComparison("step",baseline,frame);
             testCase.verifyFalse(output.orientationCertificateAvailable);
             testCase.verifyEmpty(output.orientationSet.intervals);
             testCase.verifyFalse(output.controllerErrorBound.available);
@@ -1066,20 +1059,20 @@ classdef onlineNrmmTrackingRuntimeTest < matlab.unittest.TestCase
         function obsoleteVelocityFieldsDoNotChangeThePublication(testCase)
             runtime=localRuntime();firstFrame=localCruiseFrame(0);
             secondFrame=firstFrame;secondFrame.vxGps=-500;secondFrame.vyGps=800;
-            first=onlineNrmmTrackingRuntime("output",runtime,firstFrame);
-            second=onlineNrmmTrackingRuntime("output",runtime,secondFrame);
+            first=structuredObserverComparison("output",runtime,firstFrame);
+            second=structuredObserverComparison("output",runtime,secondFrame);
             testCase.verifyEqual(first,second);
             testCase.verifyEqual(first.egoYaw,runtime.yawEstimate);
         end
 
         function uninformativeCourseLeavesTheObserverDefined(testCase)
             runtime = localRuntime();
-            [runtime,~] = onlineNrmmTrackingRuntime("step",runtime,localCruiseFrame(0));
+            [runtime,~] = structuredObserverComparison("step",runtime,localCruiseFrame(0));
             frame = localCruiseFrame(runtime.currentTime);
             runtime.positionVelocity.point(3:4)=0;
             frame.vxGps = 0;
             frame.vyGps = 0;
-            [changed,output] = onlineNrmmTrackingRuntime("step",runtime,frame);
+            [changed,output] = structuredObserverComparison("step",runtime,frame);
             testCase.verifyTrue(all(isfinite(changed.bodyVelocityEstimate)));
             testCase.verifyTrue(all(isfinite(changed.targetState)));
             testCase.verifyFalse(output.yawCourseChannelValid);
@@ -1093,10 +1086,10 @@ classdef onlineNrmmTrackingRuntimeTest < matlab.unittest.TestCase
             frame.vxGps = 0.0;
             frame.vyGps = 0.0;
 
-            testCase.verifyError(@() onlineNrmmTrackingRuntime( ...
+            testCase.verifyError(@() structuredObserverComparison( ...
                 "step", runtime, frame), ...
                 "onlineNrmmTrackingRuntime:offSampleGrid");
-            testCase.verifyError(@() onlineNrmmTrackingRuntime( ...
+            testCase.verifyError(@() structuredObserverComparison( ...
                 "output", runtime, frame), ...
                 "onlineNrmmTrackingRuntime:offSampleGrid");
         end
@@ -1104,7 +1097,7 @@ classdef onlineNrmmTrackingRuntimeTest < matlab.unittest.TestCase
         function courseChannelPublishesCertifiedGeometry(testCase)
             runtime = localRuntime();
 
-            [~, output] = onlineNrmmTrackingRuntime( ...
+            [~, output] = structuredObserverComparison( ...
                 "step", runtime, localCruiseFrame(0.0));
 
             course = nrmmEgoCourseGeometry("kinematicCourse", ...
@@ -1155,7 +1148,7 @@ classdef onlineNrmmTrackingRuntimeTest < matlab.unittest.TestCase
                 "targetInitialState", ...
                     [50.0; 0.0; speed; 0.0; 0.0; 0.0], ...
                 "inertialVelocityInitialization",struct("value",speed*[cos(courseAngle);sin(courseAngle)],"radius",0));
-            runtime = onlineNrmmTrackingRuntime( ...
+            runtime = structuredObserverComparison( ...
                 "initialize", cfg, options, design);
             frame = struct( ...
                 "time", 0.0, ...
@@ -1169,7 +1162,7 @@ classdef onlineNrmmTrackingRuntimeTest < matlab.unittest.TestCase
                     speed*sin(trueSideslip)/rearAxleDistance, ...
                 "radarRelativePosition", [50.0, 0.0]);
 
-            output = onlineNrmmTrackingRuntime("output", runtime, frame);
+            output = structuredObserverComparison("output", runtime, frame);
 
             testCase.verifyTrue(output.yawCourseChannelValid);
             testCase.verifyEqual(output.yawCourseEstimatedSideslip, ...
@@ -1206,7 +1199,7 @@ end
 
 function runtime = localRuntime()
     cfg = nrmmTrackingConfig();
-    runtime = onlineNrmmTrackingRuntime( ...
+    runtime = structuredObserverComparison( ...
         "initialize", cfg, localOptions(), ...
         synthesizeNrmmObserverGains(cfg));
 end

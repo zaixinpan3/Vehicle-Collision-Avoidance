@@ -16,12 +16,10 @@ classdef jordanMomentConsistency
                     Q(i+j-1,1)=Q(i+j-1,1)+real(K(i)*conj(K(j)))-real(k(i,:)*gram*k(j,:).');
                 end
             end
-            cubic=zeros(4,1);
             for i=1:2
                 for j=1:3
                     pair=N(i)*conj(K(j));
                     Q(i+j-1,2)=Q(i+j-1,2)-2*imag(pair-n(i,:)*gram*k(j,:).');
-                    cubic(i+j-1)=cubic(i+j-1)+real(pair);
                 end
                 for j=1:2
                     Q(i+j-1,3)=Q(i+j-1,3)+real(N(i)*conj(N(j)))-real(n(i,:)*gram*n(j,:).');
@@ -32,55 +30,7 @@ classdef jordanMomentConsistency
             envelope=abs(inc)*abs(inc).'+abs(delta)*abs(P(1:4,1:4))*abs(delta).';
             sn=sum(abs(n),1);sk=sum(abs(k),1);
             pad=128*eps*[sk*envelope*sk.',2*sn*envelope*sk.',sn*envelope*sn.'];
-            data=struct('N',N,'K',K,'quadratic',Q,'cubic',cubic,'allowance',pad);
-        end
-
-        function [w,a,omega,position]=representative(data,D,l,limits,w,a,omega,fix,radius,P,moments)
-            % Rank admissible roots using the independent position observation.
-            % A more precise external fix can supply the radar-aided representative.
-            position=fix;
-            if ~any(data.cubic~=0),return;end
-            candidates=roots(flipud(data.cubic));
-            j=(1:numel(D)-1).';increments=[D(1);diff(D(1:end-1))];
-            best=Inf;
-            for k=1:numel(candidates)
-                x=real(candidates(k));
-                if ~isfinite(x) || abs(imag(candidates(k)))>1e-8*(1+abs(x)),continue;end
-                K=polyval(flipud(data.K),x);
-                if abs(K)<=eps*sum(abs(data.K).*[1;abs(x);x^2]),continue;end
-                o=imag(polyval(flipud(data.N),x)/K);
-                rows=increments+1i*o*D(1:end-1)-1i*x*o*j.*D(2:end);
-                [decoder,normal]=jordanMomentConsistency.affineRows(x,o,0,0);
-                relative=moments-moments(1);
-                decoded=decoder*relative;
-                shape=decoder*P*decoder';
-                normalPad=128*eps*(abs(normal)*abs(P)*abs(normal).');
-                if real(normal*P*normal')>normalPad
-                    [updated,section,~,ok]=jordanMomentConsistency.sectionImage( ...
-                        relative,P,decoder,normal,0,normalPad);
-                    if ok,decoded=updated;shape=section;end
-                end
-                predicted=moments(1)+decoded(1);
-                positionSupport=sqrt(max(0,real(shape(1,1))));
-                tolerance=128*eps*(1+norm(moments));
-                if positionSupport<=radius+tolerance && abs(predicted-fix)<=radius+tolerance
-                    velocity=l*decoded(2);along=l*x*abs(velocity);
-                else
-                    predicted=fix;velocity=l*(rows(2)-2*rows(1));
-                    along=real(l^2*(rows(2)-rows(1))*exp(-1i*angle(velocity)));
-                end
-                speed=abs(velocity);
-                if speed<=0 || speed<limits(1,1)-1e-8 || speed>limits(2,1)+1e-8,continue;end
-                rate=l*o;direction=velocity/speed;
-                if min(along,l*x*speed)<limits(1,2)-1e-8 || max(along,l*x*speed)>limits(2,2)+1e-8 ...
-                        || rate/speed<limits(1,3)-1e-8 || rate/speed>limits(2,3)+1e-8,continue;end
-                % Check the original equations after physical collinearity.
-                bFit=along/(l*speed);
-                score=norm(increments+(1-j*bFit)*velocity/l+1i*o*D(1:end-1)-1i*bFit*o*j.*D(2:end));
-                if score<best
-                    best=score;w=velocity;a=along*direction;omega=rate;position=predicted;
-                end
-            end
+            data=struct('N',N,'K',K,'quadratic',Q,'allowance',pad);
         end
 
         function [L,c,dL,dc]=affineRows(b,o,db,do,z,P)

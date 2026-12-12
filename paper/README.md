@@ -20,8 +20,11 @@ intermediates with `latexmk -c manuscript.tex`.
 The continuous-time derivation is maintained in
 [ALGORITHM.md](../ALGORITHM.md). Section III of the manuscript expresses
 each observation as a constraint on the target position at admission
-for a fixed motion hypothesis. It derives the observer error bounds and
-shows how retaining these constraints gives forecast inclusion.
+for a fixed motion hypothesis. A single conditional high-gain law
+uses a second-order ego chain and a third-order target chain.
+One complex residual yields both a local estimate and a disk of possible
+future centers. The section derives the common input-to-state bound
+and shows how retaining earlier constraints gives forecast inclusion.
 
 In Section IV, Proposition 1 gives the exact signed clearance over a
 nonempty intersection of closed convex position constraints. It takes
@@ -34,8 +37,8 @@ nonconvex information sets. Corollary 2 bounds peak shortfall. Theorem 2
 uses a rate bound on every plan within the original budget through
 handoff. Under (13) of [ALGORITHM.md](../ALGORITHM.md), one optimized
 normal per motion and forecast time preserves the primary minimizers
-and the cruise tie-breaker. The appendix proves the moving-target
-identification results.
+and the cruise tie-breaker. The appendix gives a local contraction condition
+for estimating acceleration and turn near straight cruise.
 
 The manuscript defines the continuous-time optimization problem and
 states the assumptions behind its guarantees. Numerical solution methods,
@@ -44,14 +47,14 @@ implementation.
 
 ## Numerical evidence and implementation scope
 
-The current compact MATLAB controller was evaluated at commit
+An earlier compact MATLAB controller was evaluated at commit
 `2412aa951dd2a7132bf1a9f8746734d0ebffd074` with 13 encounters at 8, 15
 and 20 m/s, 400 holds per run and sensor seed 20261107. All 39 runs
 completed. Independent plant replay detected no collisions and recorded a
 minimum clearance of 0.292 m. On a Ryzen 7 7800X3D under normal scheduling,
 15,600 complete calls averaged 15.46 ms and peaked at 87.11 ms after 39.32 s
 of separate warm-up. Forty-six calls exceeded the 50 ms control period.
-These measurements predate the common-normal result. The continuous-time
+These measurements predate the unified observer and the common-normal result. The continuous-time
 theorem assumes sound joint predictions and invariant terminal continuation.
 
 ## Figures and submission fields

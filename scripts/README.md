@@ -3,9 +3,10 @@
 The controller and observer share one continuous-time derivation in
 [ALGORITHM.md](../ALGORITHM.md). Fiala forces belong to
 `nonlinearBicycleModel` and lane charts to `predictiveSafetyGeometry`.
-The observer’s target equations, Jacobian enclosure and position/IMU filter are actions
-of `nrmmObserverVectorField`. Orientation sets use `nrmmSet.yaw`, and
-`nrmmMotionImage` propagates a current target parameter set forward.
+`onlineNrmmTrackingRuntime` uses the same covariant high-gain law for
+ego and target motion. The synchronized experiment integrates both
+chains together. The controller transports the radar chain across
+completed holds and retains the compatible target motions for planning.
 
 ## Primary raw-sensor predictive controller
 
@@ -48,11 +49,12 @@ The returned table links to each raw-sensor scenario trace.
   detections, publishes it only while detected, and passes the controller's
   held input to the estimator.
 - `runObserverComparisonScenario` and `runObserverComparisonCampaign`
-  compare the estimator with the reproduced
-  Sharma et al. (2026) observer on prescribed kinematic motions (no vehicle
-  dynamics, no controller).
+  run matched kinematic replays. Select `Estimators=["covariant","sharmaMatchedPredictor"]`
+  for the adopted observer and the Sharma et al. (2026) reproduction.
+  The structured-gain comparator is a separate research entry point.
 - `runOnlineNrmmComplexManeuverScenario` and `runOnlineNrmmTrackingErrorBenchmark`
-  are estimator research drivers.
+  use the adopted observer by default. `benchmarkCovariantHighGain`
+  measures one-second forecast error with and without a lateral cue.
 - `buildNrmmObserverKernel` and `auditNrmmTruthEnclosure` support the estimator's
   independent native kernel and bound audits.
 - `fitPerceivedRoadBoundaries`, `evaluatePerceivedRoadBoundarySafety` and

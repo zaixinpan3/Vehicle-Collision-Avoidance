@@ -20,8 +20,14 @@ function exportArm64Sources(directory,configuration,device)
     build.HardwareImplementation.ProdHWDeviceType=char(device);
 
     localFlows(fullfile(directory,'generated'),cfg);
-    codegen('-config',build,fullfile(native,'nrmmObserverInterval.m'), ...
-        '-args',nrmmObserverIntervalTypes(),'-d',fullfile(directory,'nrmm'));
+    sensor=estimatorConfigurationFromController(estimatorControllerIntegrationConfig(),cfg);
+    sensor.observer.runtime.samplePeriod=cfg.outputFeedback.sensorPeriod;
+    observer=covariantHighGain.parameters(sensor.observer);
+    h=sensor.observer.runtime.samplePeriod;
+    count=ceil(h/sensor.observer.runtime.integrationStepMaximum);
+    codegen('-config',build,fullfile(native,'nrmmHighGainInterval.m'), ...
+        '-args',{complex(zeros(11,1)),zeros(2,1),0,0,false,coder.Constant(observer.highGain), ...
+        coder.Constant(h),coder.Constant(count)},'-d',fullfile(directory,'nrmm'));
     localTarget(native,fullfile(directory,'target'),cfg,build);
     localGeometry(native,fullfile(directory,'geometry'),cfg,build);
 end
@@ -55,6 +61,12 @@ function localTarget(native,outputDirectory,cfg,build)
         'observer',struct('runtime',settings.observer.runtime)),'bound',bound);
     track=onlineNrmmTrackingRuntime('targetPoint',[],0,[0;0],0,cfg);
     t=coder.typeof(track);
+    % At the first fix both Hermitian shapes have zero imaginary part.
+    % Preserve their complex type for subsequent transport and updates.
+    chain=t.Fields.targetChain;
+    chain.Fields.P=coder.typeof(1i*ones(design.order));
+    chain.Fields.transportYaw=chain.Fields.P;
+    t.Fields.targetChain=chain;
     positionType=coder.typeof(0,[2,1],[true,true]);
     codegen('-config',build,fullfile(native,'nrmmTargetSample.m'),'-args', ...
         {t,0,positionType,0,0,0,coder.Constant(parameters)},'-d',outputDirectory);
@@ -62,7 +74,10 @@ end
 
 function localGeometry(native,outputDirectory,cfg,build)
     fullConfiguration=cfg;
-    curve=struct('origin',zeros(2,1),'heading',0,'curvature',0,'length',1);
+    % Pin the curve type consumed by the native application and parity test.
+    % Otherwise Coder renumbers it when the observer domain is empty.
+    curve=coder.typeof(struct('origin',zeros(2,1),'heading',0,'curvature',0,'length',1));
+    curve.TypeName='struct7_T';
     cfg=struct('collision',cfg.collision,'outputFeedback',struct('clearanceMeters',cfg.outputFeedback.clearanceMeters, ...
         'nlpTolerance',cfg.outputFeedback.nlpTolerance),'vehicle',cfg.vehicle,'controller',struct('sampleTime',cfg.controller.sampleTime), ...
         'target',cfg.target);

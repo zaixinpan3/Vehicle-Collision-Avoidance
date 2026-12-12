@@ -5,8 +5,8 @@ function result = runObserverComparisonScenario(options)
 % oncoming, circular centerline with a tangent straight target, circular
 % following, avoidance swerve, near-zero relative velocity, aggressive ego
 % weaving) without the controller in the loop, synthesizes the synchronized
-% sensor frames of the estimator contract, and runs the cascaded measured-input
-% NRMM observer and the Sharma et al. (2026) multistage high-gain observer
+% sensor frames of the estimator contract, and runs the covariant high-gain
+% observer and the Sharma et al. (2026) multistage high-gain observer
 % variants on identical truth, noise draws and initial estimates.
 %
 % Scenario geometries (ego starts at the origin with zero heading):
@@ -27,7 +27,7 @@ function result = runObserverComparisonScenario(options)
 %   aggressiveEgo       the benchmark's weaving ego (12 +/- 3 m/s, two yaw-rate
 %                       sinusoids) with the retained Sharma-model target.
 %
-% Options: Scenario, Estimators ("structured" and the Sharma variant names
+% Options: Scenario, Estimators ("covariant", "structured" and the Sharma variant names
 % decoded by prepareObserverComparisonEstimators, or a prepared struct array), Seed,
 % NoiseModel ("boundedUniform"|"none"), NoiseScale, SamplePeriod,
 % IntegrationStepMaximum, Duration (scenario default when NaN),
@@ -44,7 +44,7 @@ function result = runObserverComparisonScenario(options)
         options.Scenario (1, 1) string {mustBeMember(options.Scenario, ["straightOncoming", ...
             "circularCrossing", "circularFollowing", "avoidanceSwerve", ...
             "lowRelativeVelocity", "aggressiveEgo"])} = "straightOncoming"
-        options.Estimators = ["structured", "sharmaCertifiedHold", "sharmaCertifiedPredictor", ...
+        options.Estimators = ["covariant", "sharmaCertifiedHold", "sharmaCertifiedPredictor", ...
             "sharmaMatchedHold", "sharmaMatchedPredictor", "sharmaCorrectedMatchedHold", ...
             "sharmaCorrectedMatchedPredictor"]
         options.Seed (1, 1) double {mustBeInteger, mustBeNonnegative} = 7

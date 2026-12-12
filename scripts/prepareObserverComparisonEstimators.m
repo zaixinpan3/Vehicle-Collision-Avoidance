@@ -1,11 +1,11 @@
 function estimators = prepareObserverComparisonEstimators(names, cfg)
 % prepareObserverComparisonEstimators Build the paired estimator table for one configuration.
 %
-% names is a string array containing "structured" (this work) and Sharma
+% names selects "covariant", the optional "structured" comparator and Sharma
 % variants named sharma[Corrected](Certified|Matched)(Hold|Predictor):
 %   Corrected  restores the ego-velocity term omitted from eqs. (62)-(63);
 %   Certified  theta above the Theorem 1 threshold, Matched scales theta so the
-%              slowest Sharma pole equals this work's slowest physical pole;
+%              slowest Sharma pole matches the reference position-feedback chain;
 %   Hold       zero-order-held GPS/radar samples, Predictor the output-predictor
 %              sampled realization the comparator uses.
 % cfg is the nrmmTrackingConfig-style configuration of the scenario. Every entry
@@ -17,16 +17,23 @@ function estimators = prepareObserverComparisonEstimators(names, cfg)
         cfg (1, 1) struct
     end
 
-    structuredDesign = synthesizeNrmmObserverGains(cfg);
+    reference = covariantHighGain.parameters(cfg);
+    if any(names=="structured")
+        structuredDesign = synthesizeNrmmObserverGains(cfg);
+        if ~any(names=="covariant"),reference=structuredDesign;end
+    end
     estimators = struct([]);
     for name = names
         switch name
+            case "covariant"
+                estimator = struct("name",name,"runtime",@onlineNrmmTrackingRuntime, ...
+                    "design",reference,"description","Covariant high-gain observer");
             case "structured"
-                estimator = struct("name", name, "runtime", @onlineNrmmTrackingRuntime, ...
+                estimator = struct("name", name, "runtime", @structuredObserverComparison, ...
                     "design", structuredDesign, ...
-                    "description", "cascaded measured-input NRMM observer (this work)");
+                    "description", "structured NRMM research comparator");
             otherwise
-                estimator = localSharmaEstimator(name, cfg, structuredDesign);
+                estimator = localSharmaEstimator(name, cfg, reference);
         end
         if isempty(estimators)
             estimators = estimator;
@@ -36,7 +43,7 @@ function estimators = prepareObserverComparisonEstimators(names, cfg)
     end
 end
 
-function estimator = localSharmaEstimator(name, cfg, structuredDesign)
+function estimator = localSharmaEstimator(name, cfg, reference)
 % localSharmaEstimator Decode sharma<Corrected><Certified|Matched><Hold|Predictor>.
     label = string(name);
     if ~startsWith(label, "sharma")
@@ -57,7 +64,7 @@ function estimator = localSharmaEstimator(name, cfg, structuredDesign)
         remainder = extractAfter(remainder, "Certified");
     elseif startsWith(remainder, "Matched")
         theta = "matched";
-        thetaText = "theta matched to this work's slowest pole";
+        thetaText = "theta matched to the reference observer";
         remainder = extractAfter(remainder, "Matched");
     else
         error("prepareObserverComparisonEstimators:unknownEstimator", ...
@@ -75,7 +82,7 @@ function estimator = localSharmaEstimator(name, cfg, structuredDesign)
                 "Unknown estimator %s.", label);
     end
     design = sharmaMultistageObserver("design",cfg, Variant=variant, Theta=theta, ...
-        ReferenceDesign=structuredDesign, SampledRealization=realization);
+        ReferenceDesign=reference, SampledRealization=realization);
     estimator = struct("name", label, "runtime", @sharmaMultistageObserver, ...
         "design", design, "description", sprintf("Sharma 2026 %s, %s, %s", ...
             variantText, thetaText, realizationText));

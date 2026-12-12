@@ -29,7 +29,7 @@ function cfg = estimatorControllerIntegrationConfig()
     % The low-speed heading channel in the reference synthetic perception model.
     cfg.sensor.radar.perceivedHeadingSpeedMaximum = 0.08/0.2375; % m/s
     observer = nrmmTrackingConfig();
-    % The adapter advances the matched displacements and Jordan moments at
+    % The adapter advances the two conditional high-gain chains at
     % 80 Hz between the separately configured controller instants.
     observer.runtime.samplePeriod = 0.0125;           % s
     observer.runtime.integrationStepMaximum = 0.0025; % s
@@ -50,7 +50,7 @@ function cfg = estimatorControllerIntegrationConfig()
 
     % Standalone target operating domain. The closed-loop drivers replace
     % it by the hull of the scenario targets (scripts/collisionThreatContract).
-    % The KKL physical domain includes moving targets and absorbing rest.
+    % The high-gain physical domain includes moving targets and absorbing rest.
     observer.target.domain.speedMinimum = 0.0;        % m/s
 
     observer.measurement.gps.positionNoiseMaximum = ...

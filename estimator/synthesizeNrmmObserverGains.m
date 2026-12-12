@@ -1,7 +1,7 @@
 function design = synthesizeNrmmObserverGains(cfg)
-% synthesizeNrmmObserverGains Construct the cascaded observer certificates.
+% synthesizeNrmmObserverGains Construct certificates for the structured comparator.
 %
-% The core is direct kinematic body velocity followed by the retained NRMM
+% This comparison uses direct kinematic body velocity followed by the NRMM
 % target chain. The common gyro error is combined before its norm is bounded.
 % A parallel yaw observer supplies orientation outputs. Its continuous vector
 % correction uses position/IMU motion; a separate circle set certifies error.

@@ -1,5 +1,5 @@
 function [inputs,domain] = nrmmObserverIntervalTypes()
-%nrmmObserverIntervalTypes Input shapes for code generation. Values are supplied at run time.
+%nrmmObserverIntervalTypes Input shapes for the optional structured comparator.
     domain = struct("speedMinimum",5,"speedMaximum",20,"scalarAccelerationMaximum",2, ...
         "yawRateMaximum",0.1,"accelerationNormBound",3,"sideslipMaximum",0.1, ...
         "rearAxleDistance",1.6,"relativePositionMaximum",50);

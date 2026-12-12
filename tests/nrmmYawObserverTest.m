@@ -36,7 +36,7 @@ classdef nrmmYawObserverTest < matlab.unittest.TestCase
 
         function runtimeIntegratesHeadingConvergenceWithoutSnappingToTheSet(testCase)
             runtime = localRuntime(testCase.Config,testCase.Design,0.4,[15;0]);
-            [changed,output] = onlineNrmmTrackingRuntime("step",runtime,localFrame(0,[15;0],0));
+            [changed,output] = structuredObserverComparison("step",runtime,localFrame(0,[15;0],0));
             expected = 2*atan(tan(.4/2)*exp(-testCase.Design.yaw.correctionBandwidth*runtime.samplePeriod ...
                 *225/(225+(testCase.Design.positionVelocity.bandwidth*testCase.Design.sensors.positionNoiseMaximum)^2)));
             testCase.verifyEqual(output.egoYaw,expected,AbsTol=1e-10);
@@ -52,7 +52,7 @@ classdef nrmmYawObserverTest < matlab.unittest.TestCase
 
         function outputInspectionPreservesTheIntegratedYawEstimate(testCase)
             runtime = localRuntime(testCase.Config,testCase.Design,0.4,[15;0]);
-            output = onlineNrmmTrackingRuntime("output",runtime,localFrame(0,[15;0],0));
+            output = structuredObserverComparison("output",runtime,localFrame(0,[15;0],0));
             testCase.verifyEqual(output.egoYaw,0.4,AbsTol=1e-14);
             testCase.verifyEqual(runtime.yawEstimate,0.4,AbsTol=1e-14);
             testCase.verifyLessThanOrEqual(abs(output.egoYaw),output.egoYawErrorBound);
@@ -64,8 +64,8 @@ classdef nrmmYawObserverTest < matlab.unittest.TestCase
             design = testCase.Design;
             design.yaw.correctionBandwidth = 3*design.yaw.correctionBandwidth;
             second = localRuntime(testCase.Config,design,-0.7,[15;0]);
-            [~,a] = onlineNrmmTrackingRuntime("step",first,localFrame(0,[15;0],0));
-            [~,b] = onlineNrmmTrackingRuntime("step",second,localFrame(0,[15;0],0));
+            [~,a] = structuredObserverComparison("step",first,localFrame(0,[15;0],0));
+            [~,b] = structuredObserverComparison("step",second,localFrame(0,[15;0],0));
             testCase.verifyEqual(a.egoBodyVelocity,b.egoBodyVelocity,AbsTol=0);
             testCase.verifyEqual(a.targetState,b.targetState,AbsTol=0);
             testCase.verifyEqual(a.relativePositionErrorBound,b.relativePositionErrorBound,AbsTol=0);
@@ -79,7 +79,7 @@ classdef nrmmYawObserverTest < matlab.unittest.TestCase
             cfg.ego.yaw.singleTrackYawRateMismatchMaximum = 0.2;
             design = synthesizeNrmmObserverGains(cfg);
             runtime = localRuntime(cfg,design,1.2,[0;0]);
-            [~,output] = onlineNrmmTrackingRuntime("step",runtime,localFrame(0,[0;0],0.1));
+            [~,output] = structuredObserverComparison("step",runtime,localFrame(0,[0;0],0.1));
             testCase.verifyEqual(output.egoYaw,1.2+0.1*cfg.runtime.samplePeriod,AbsTol=1e-13);
             testCase.verifyFalse(output.yawObserverCorrectionAvailable);
             testCase.verifyEqual(output.egoYawErrorBound,pi,AbsTol=0);
@@ -90,7 +90,7 @@ classdef nrmmYawObserverTest < matlab.unittest.TestCase
         function inconsistentYawSetNeverResetsTheContinuousObserver(testCase)
             runtime = localRuntime(testCase.Config,testCase.Design,0.4,[15;0]);
             runtime.positionErrorBound.orientationSet = nrmmSet.yaw("initialize",pi,0.01);
-            [~,output] = onlineNrmmTrackingRuntime("step",runtime,localFrame(0,[15;0],0));
+            [~,output] = structuredObserverComparison("step",runtime,localFrame(0,[15;0],0));
             expected = 2*atan(tan(.4/2)*exp(-testCase.Design.yaw.correctionBandwidth*runtime.samplePeriod ...
                 *225/(225+(testCase.Design.positionVelocity.bandwidth*testCase.Design.sensors.positionNoiseMaximum)^2)));
             testCase.verifyEqual(output.egoYaw,expected,AbsTol=1e-10);
@@ -105,7 +105,7 @@ classdef nrmmYawObserverTest < matlab.unittest.TestCase
             cfg.ego.yaw.singleTrackYawRateMismatchMaximum = 0.2;
             design = synthesizeNrmmObserverGains(cfg);
             runtime = localRuntime(cfg,design,pi-0.001,[0;0]);
-            [~,output] = onlineNrmmTrackingRuntime("step",runtime,localFrame(0,[0;0],0.1));
+            [~,output] = structuredObserverComparison("step",runtime,localFrame(0,[0;0],0.1));
             testCase.verifyEqual(output.egoYaw,-pi+0.001,AbsTol=1e-12);
             testCase.verifyEqual(output.egoYawErrorBound,pi,AbsTol=0);
             testCase.verifyTrue(output.orientationCertificateAvailable);
@@ -117,7 +117,7 @@ function runtime = localRuntime(cfg,design,yaw,velocity)
     options = struct("egoInitialPosition",[0;0],"egoInitialYaw",yaw, ...
         "egoInitialBodyVelocity",velocity,"targetInitialState",[30;2;12;0;0;0], ...
         "inertialVelocityInitialization",struct("value",velocity,"radius",.05));
-    runtime = onlineNrmmTrackingRuntime("initialize",cfg,options,design);
+    runtime = structuredObserverComparison("initialize",cfg,options,design);
 end
 
 function frame = localFrame(time,velocity,rate)

@@ -1,23 +1,22 @@
 function cfg = nrmmTrackingConfig()
 % nrmmTrackingConfig Physical bounds and sampled NRMM estimator settings.
 %
-% Geometric gains set the displacement filter and repeated Jordan pole.
+% A conditional high-gain chain serves each vehicle.
 % The physical and sensor domains are shared with the Sharma comparator.
 
     cfg.runtime.samplePeriod = 0.02;                 % s
     cfg.runtime.integrationStepMaximum = 0.005;      % s, RK4 step limit
     % Zero retains constant scalar acceleration and constant curvature.
-    % Nonzero rates are model-mismatch experiments for the chirp decoder.
-    % The high-gain comparator can accept a separate jerk disturbance.
+    % Nonzero rates are model-mismatch experiments for the target model.
+    % The structured research comparator allows a separate jerk disturbance.
     cfg.target.model.scalarAccelerationRateMaximum = 0.0; % m/s^3
     cfg.target.model.curvatureRateMaximum = 0.0;      % 1/(m s)
 
-    cfg.geometric.filterPole = 0.7;              % 1/s, displacement memory
-    cfg.geometric.headingGain = 1.0;             % 1/s
-    cfg.geometric.displacementScale = 0.5;       % m
-    cfg.geometric.velocityGain = 2;              % 1/s
-    cfg.geometric.targetBandwidth = 6;           % 1/s, repeated Jordan pole
-    cfg.geometric.targetOrder = 4;               % number of two-vector moments
+    cfg.highGain.egoPole = 2.5;                 % 1/s
+    cfg.highGain.targetPole = 6;                % 1/s
+    cfg.highGain.headingGain = 1;               % 1/s
+    cfg.highGain.alignmentScale = 0.05;         % m
+    cfg.highGain.pointIterations = 10;          % local residual corrections
 
     %% Ego operating domain (Assumption 1)
     % The body-frame core permits a zero lower speed. A positive value here
@@ -32,20 +31,14 @@ function cfg = nrmmTrackingConfig()
     cfg.ego.domain.bodyAccelerationRateMaximum = Inf; % m/s^3
     cfg.ego.domain.yawAccelerationMaximum = Inf;    % rad/s^2
 
-    %% Forward kinematics for velocity and the parallel yaw observer
-    % The course channel estimates side slip pointwise from the measured
-    % yaw rate and reconstructed inertial speed using the kinematic single-track relation.
-    % sideslipDomainMaximum only selects the invertible principal branch;
-    % it is not added as a fixed course-yaw disturbance. The declared
-    % yaw-rate mismatch bounds unmodeled rear-tire slip and other departures
-    % from omegaE = VE*sin(betaE)/lrE.
-    % The ego is the MnCAV test vehicle at its stock curb-weight geometry.
+    %% Lateral cue for the synthetic single-track maneuver
+    % On the declared forward branch the lateral proxy is lrE times
+    % the measured yaw rate. Infinite mismatch disables this cue.
+    % The raw-sensor controller uses the rolling bicycle enclosure.
     vehicle = mncavVehicleConfig();
     cfg.ego.yaw.rearAxleDistance = vehicle.rearAxleDistance; % m l_{r,E}
     cfg.ego.yaw.sideslipDomainMaximum = 0.05;        % rad betaDomain_E
     cfg.ego.yaw.singleTrackYawRateMismatchMaximum = 0.02; % rad/s dbar_st
-    % The direction certificate uses the position/IMU velocity estimate and its error ball; no
-    % reliability score or fixed validity threshold is configured.
 
     %% Target operating domain
     cfg.target.domain.speedMinimum = 10.0;           % m/s V_{C,min}
@@ -65,10 +58,10 @@ function cfg = nrmmTrackingConfig()
     % compensated. Synchronization to one common sample period happens
     % upstream of the observer.
     cfg.measurement.gps.positionNoiseMaximum = 0.12; % m nbar_p
-    cfg.ego.positionVelocity.bandwidth = 8.0;       % 1/s, position/IMU fusion
+    cfg.ego.positionVelocity.bandwidth = 8.0;       % 1/s, structured comparator only
     % Include residual compensation, calibration and bias errors in these
-    % deterministic bounds. Neither observer carries a bias state. Acceleration
-    % means R(psiE)'*pE_ddot, not the derivative of body-frame velocity.
+    % deterministic bounds. The two stages use bias-compensated samples.
+    % Acceleration means inertial acceleration resolved in body axes.
     cfg.measurement.imu.noiseMaximum = 0.05;         % m/s^2 nbar_a
     cfg.measurement.gyroscope.noiseMaximum = 0.002;  % rad/s nbar_g
     cfg.measurement.radar.noiseMaximum = 0.12;       % m nbar_R

@@ -13,7 +13,6 @@ classdef nrmmNativeKernelTest < matlab.unittest.TestCase
     end
     methods (Test)
         function blockMatchesConsecutiveRawReadings(testCase)
-            testCase.assumeEqual(exist('nrmmEgoSensorBlockMex','file'),3);
             cfg=collisionAvoidanceControllerConfig();dt=cfg.outputFeedback.sensorPeriod;
             item=struct('ego',[0;0;0;8;0;0],'sensorBias',zeros(7,1));
             x=item.ego;u=zeros(2,1);time=0;
@@ -73,7 +72,7 @@ classdef nrmmNativeKernelTest < matlab.unittest.TestCase
 
         function nativeIntegrationPreservesEveryAcceptedSubstep(testCase,informative)
             testCase.assumeEqual(exist("nrmmObserverIntegrationKernelV2Mex","file"),3, ...
-                "Rebuild the optional observer kernel for the continuous vector yaw law.");
+                "Build the research kernels with buildNrmmObserverKernel(IncludeComparators=true).");
             domain = struct("speedMinimum",5,"speedMaximum",20,"scalarAccelerationMaximum",2, ...
                 "yawRateMaximum",0.1,"accelerationNormBound",3,"sideslipMaximum",0.1, ...
                 "rearAxleDistance",1.6,"relativePositionMaximum",50);

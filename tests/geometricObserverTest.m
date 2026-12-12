@@ -9,33 +9,31 @@ classdef geometricObserverTest < matlab.unittest.TestCase
     end
 
     methods (Test)
-        function straightCruiseNeedsAHeadingCueAndKeepsTheEgoStageIndependent(test)
+        function straightCruiseNeedsAHeadingCue(test)
             root = fileparts(fileparts(mfilename('fullpath')));
             test.applyFixture(matlab.unittest.fixtures.PathFixture(fullfile(root,'scripts')));
 
             [~,trials] = benchmarkCovariantHighGain("straight");
             clean = trials(trials.seed==0,:);
-            ego = {'egoVelocityRmse','egoYawRmse'};
 
             % At constant velocity the accelerometer cannot remove the
             % scenario's initial 0.03 rad heading offset.
             test.verifyEqual(clean.egoYawRmse(clean.method=="withoutLateralCue"), ...
                 0.03,AbsTol=1e-12);
             test.verifyLessThan(clean.egoYawRmse(clean.method=="joint"),0.005);
-            test.verifyEqual(trials{trials.method=="sameMoments",ego}, ...
-                trials{trials.method=="current",ego});
+            test.verifyEqual(height(trials),8);
             test.verifyLessThan(clean.center1sRmse(clean.method=="joint"),0.05);
         end
 
-        function nativeFourMomentDecodePreservesTheEstimateAndUncertainty(test)
+        function nativeHighGainReadoutPreservesTheEstimateAndUncertainty(test)
             root=fileparts(fileparts(mfilename('fullpath')));
             test.applyFixture(matlab.unittest.fixtures.PathFixture(fullfile(root,'solver','nrmm')));
-            test.assumeEqual(exist('nrmmFourMomentDecodeV2Mex','file'),3);
+            test.assumeEqual(exist('nrmmHighGainDecodeMex','file'),3);
             [s,d,limits]=localArc(12,-.6,.008,.3);
             z=complex(s.z(1,:),s.z(2,:)).';s.P=.0001*(eye(4)+z*z');
             for rest=[true,false]
-                [p,fit,c]=kklTargetObserver.decode(s,d,limits,rest);
-                [expected,parameters,bounds]=kklTargetObserver.decodeMoments(s,d,limits,rest);
+                [p,fit,c]=covariantHighGain.decode(s,d,limits,rest);
+                [expected,parameters,bounds]=covariantHighGain.decodeMoments(s,d,limits,rest);
                 test.verifyEqual(p,expected,AbsTol=1e-11);
                 test.verifyEqual(fit,parameters,AbsTol=1e-11);
                 test.verifyEqual(c,bounds,AbsTol=1e-10);
@@ -71,13 +69,13 @@ classdef geometricObserverTest < matlab.unittest.TestCase
 
         function complexYawSupportPreservesPhaseAndOrdersBothShapes(test)
             [s,d]=localArc(11,1,.03,.6);
-            s.P=eye(4);R=invariantEgoObserver.rotate(.4,eye(2));origin=[-3;4];
-            moved=kklTargetObserver.transport(s,R,[1;2],origin,.04,.1);
+            s.P=eye(4);R=covariantHighGain.rotate(.4,eye(2));origin=[-3;4];
+            moved=covariantHighGain.transport(s,R,[1;2],origin,.04,.1);
             v=s.z-origin;v=complex(v(1,:),v(2,:)).';
             test.verifyEqual(moved.transportYaw,.01*(v*v'),AbsTol=1e-12);
             old=.02*real(v*v');
             test.verifyEqual(old-moved.transportYaw,.01*(conj(v)*v.'),AbsTol=1e-12);
-            s=kklTargetObserver.advance(moved,moved.fix,.04,.05,d);
+            s=covariantHighGain.advanceTarget(moved,moved.fix,.04,.05,d);
             test.verifyEqual(s.P,s.P',AbsTol=1e-13);
             test.verifyGreaterThan(norm(imag(s.P)),1e-4);
             data=jordanMomentConsistency.coefficients(s.z,s.P);
@@ -156,10 +154,10 @@ classdef geometricObserverTest < matlab.unittest.TestCase
                 truth=predictiveSafetyGeometry.predictTarget(root,time);
                 corners=root(10:11)+root(8:9).*[-1,1,1,-1;-1,-1,1,1];
                 for j=1:numel(time)
-                    world=truth(1:2,j)+invariantEgoObserver.rotate(truth(3,j),corners);
-                    local=invariantEgoObserver.rotate(-bounded(3,j),world-bounded(1:2,j));
+                    world=truth(1:2,j)+covariantHighGain.rotate(truth(3,j),corners);
+                    local=covariantHighGain.rotate(-bounded(3,j),world-bounded(1:2,j));
                     test.verifyLessThanOrEqual(max(abs(local-bounded(10:11,j)),[],2),bounded(8:9,j)+1e-10);
-                    local=invariantEgoObserver.rotate(-joint(3,j),world-joint(1:2,j));
+                    local=covariantHighGain.rotate(-joint(3,j),world-joint(1:2,j));
                     test.verifyLessThanOrEqual(max(abs(local-joint(10:11,j)),[],2),joint(8:9,j)+1e-10);
                 end
             end
@@ -223,74 +221,60 @@ classdef geometricObserverTest < matlab.unittest.TestCase
             test.verifyGreaterThanOrEqual(combined(8,:),abs(real(center)-combined(10,:))+extent-1e-11);
         end
 
-        function fourChirpMomentsRecoverAnAcceleratingTurn(test)
+        function conditionalChainRecoversAnAcceleratingTurn(test)
             [s,d,limits,truth]=localArc(15,1.5,.008,.3);
-            [point,fit,cert]=kklTargetObserver.decode(s,d,limits,false);
+            [point,fit,cert]=covariantHighGain.decode(s,d,limits,false);
             test.verifyTrue(cert.usedMomentIdentity);
             test.verifyEqual(point,truth,AbsTol=1e-8);
             test.verifyEqual(fit,[15,1.5,.008],AbsTol=1e-8);
         end
 
-        function fifthMomentResolvesTheConstantTurnRankResonance(test)
-            lambda=1;speed=3;course=exp(.42i);orders=1:5;
-            for omega=[-sqrt(2),-1,-sqrt(.5),-sqrt(.4),.4,sqrt(1/3),1,sqrt(2)]
-                offsets=complex(zeros(1,5));
-                for j=orders
-                    kernel=@(x) exp(-x).*x.^(j-1)/factorial(j-1);
-                    offsets(j)=-course*integral(@(x) kernel(x).* ...
-                        localChord(x,speed,0,omega/speed),0,80,AbsTol=1e-13,RelTol=1e-13);
-                end
-                p=lambda/(lambda+1i*omega);
-                test.verifyEqual(offsets,speed*course*(p.^orders-1)/(1i*omega),AbsTol=2e-12);
-                rows=(1:4).'/lambda;
-                angular=[-1i*offsets(1:4).',1i*rows.*offsets(2:5).'];
-                reduced=diff(angular,2,1);
-                test.verifyEqual(imag(reduced(:,2)./reduced(:,1)), ...
-                    ((1:2).'*omega^2-2*lambda^2)/(omega*(lambda^2+omega^2)),AbsTol=2e-11);
-                inc=diff([0,offsets]);indices=2:3;
-                left=inc(indices)./inc(indices+1)-1;
-                right=inc(indices+2)./inc(indices+1)-1;
-                slopes=real(-1-(indices+1).*left-left.*(indices+1).*conj(2+right));
-                test.verifyEqual(slopes,(indices*omega^2-1)/(1+omega^2),AbsTol=2e-11);
-                test.verifyGreaterThanOrEqual(max(abs(slopes)),1/7-2e-11);
-                realRows=[-ones(4,1),-1i*ones(4,1),rows,1i*rows,angular];
-                four=realRows(1:3,:);
-                test.verifyEqual(rank([real(four);imag(four)],1e-10),6-(abs(omega)==sqrt(2)));
-                test.verifyEqual(rank([real(realRows);imag(realRows)],1e-10),6);
-            end
+        function theOnlineObserverRejectsAnUnrelatedDesign(test)
+            cfg=nrmmTrackingConfig();
+            test.verifyError(@()onlineNrmmTrackingRuntime("initialize",cfg,struct(), ...
+                struct('target',struct('order',2))),"onlineNrmmTrackingRuntime:incompatibleDesign");
         end
 
-        function fourMomentsAloneRecoverMotionOnThePhysicalChart(test)
-            lambda=6;bound=1/30;
-            for b=bound*[-1,-.4,0,.4,1]
-                for o=bound*[-1,-.5,0,.5,1]
-                    speed=15;acceleration=lambda*b*speed;curvature=lambda*o/speed;
-                    s=localArc(speed,acceleration,curvature,.8);
-                    shift=13-7i;moments=complex(s.z(1,:),s.z(2,:))+shift;
-                    inc=diff(moments);
-                    left=inc(1)/inc(2)-1;right=inc(3)/inc(2)-1;
-                    n=[-1-3*left,left];k=[6+6*right,-6-3*right,1];
-                    cubic=real(conv(n,conj(k)));
-                    candidates=roots(cubic);
-                    candidates=real(candidates(abs(imag(candidates))<1e-9 & ...
-                        abs(real(candidates))<=bound+1e-10));
-                    test.assertNumElements(candidates,1);
-                    x=candidates(1);rate=imag(polyval(n,x)/polyval(k,x));
-                    centered=moments-moments(1);
-                    H=(inc(1)-1i*rate*(2*x*centered(3)-centered(2)))/(2*x-1);
-                    D1=(x-1)*H+1i*rate*x*centered(2);
-                    W=H-1i*rate*D1;
-                    test.verifyEqual([x,rate,moments(1)-D1,lambda*W], ...
-                        [b,o,6-3i+shift,speed*exp(.8i)],AbsTol=1e-9);
-                    % The secant from the physical root is quadratic.
-                    % Evaluate its maximum over the entire admissible interval.
-                    [secant,remainder]=deconv(cubic,[1,-b]);
-                    test.verifyLessThan(norm(remainder),1e-10);
-                    vertex=-secant(2)/(2*secant(1));
-                    points=[-bound,bound,max(-bound,min(bound,vertex))];
-                    test.verifyLessThan(max(polyval(secant,points)),-1/3);
-                end
+        function targetDetectionsCannotSteerTheEgoEstimate(test)
+            cfg=nrmmTrackingConfig();
+            options=struct('egoInitialPosition',[0;0],'egoInitialBodyVelocity',[10;0], ...
+                'targetInitialState',[30;1;-5;0;0;0]);
+            first=onlineNrmmTrackingRuntime("initialize",cfg,options);
+            second=first;
+            for j=1:20
+                t=first.currentTime;
+                frame=struct('time',t,'xGps',10*t,'yGps',0,'longitudinalAcceleration',0, ...
+                    'lateralAcceleration',0,'yawRateMeasured',0,'radarRelativePosition',[30-15*t;1]);
+                first=onlineNrmmTrackingRuntime("step",first,frame);
+                frame.radarRelativePosition=[20+t;-3];
+                frame.radarDetectionAvailable=j<5 || j>13;
+                if ~frame.radarDetectionAvailable,frame.radarRelativePosition=nan(2,1);end
+                second=onlineNrmmTrackingRuntime("step",second,frame);
+                test.verifyEqual(first.ego,second.ego);
             end
+            test.verifyGreaterThan(norm(first.targetState-second.targetState),5);
+            test.verifyEqual(first.lastRadarTime,second.lastRadarTime);
+        end
+
+        function continuingTrackCannotSilentlyDiscardItsJointShape(test)
+            cfg=collisionAvoidanceControllerConfig();
+            track=onlineNrmmTrackingRuntime("targetPoint",[],0,[12;1],0,cfg);
+            track.targetChain=rmfield(track.targetChain,"P");
+            test.verifyError(@() onlineNrmmTrackingRuntime("targetPoint",track, ...
+                cfg.outputFeedback.sensorPeriod,[12.1;1],0,cfg), ...
+                "onlineNrmmTrackingRuntime:incompatibleTrack");
+        end
+
+        function companionCoordinatesCommuteWithRigidTransport(test)
+            [s,d]=localArc(13,-.4,.005,-.1);
+            z=complex(s.z(1,:),s.z(2,:)).';
+            rotation=exp(.7i); shift=-3+2i;
+            x=covariantHighGain.companion(z);
+            y=covariantHighGain.companion(rotation*z+shift);
+            test.verifyEqual(y,rotation*x+[shift;0;0;0],AbsTol=1e-13);
+            [p,v,a]=covariantHighGain.point(x,d.bandwidth,d.turnLimit,d.iterations);
+            [pr,vr,ar]=covariantHighGain.point(y,d.bandwidth,d.turnLimit,d.iterations);
+            test.verifyEqual([pr;vr;ar],rotation*[p;v;a]+[shift;0;0],AbsTol=1e-10);
         end
 
         function twoRowDecoderCoversBothIndividualRowSingularities(test)
@@ -306,7 +290,7 @@ classdef geometricObserverTest < matlab.unittest.TestCase
             [s,d,limits,truth]=localArc(15,-.6,.008,heading);
             s.fix=s.fix+[1;-2];s.fixRadius=3;
             limits(:,:)=repmat([15,-.6,.008],2,1);
-            [point,~,cert]=kklTargetObserver.decode(s,d,limits,false);
+            [point,~,cert]=covariantHighGain.decode(s,d,limits,false);
             test.verifyEqual(point,truth,AbsTol=1e-8);
             test.verifyLessThan(cert.radii(1),3);
         end
@@ -366,7 +350,7 @@ classdef geometricObserverTest < matlab.unittest.TestCase
                         [br,orr]=jordanMomentConsistency.project(data,bp,op);
                         test.verifyLessThanOrEqual([br(1),orr(1)],[b,o]);
                         test.verifyGreaterThanOrEqual([br(2),orr(2)],[b,o]);
-                        [~,~,cert]=kklTargetObserver.decode(s,d,limits,false);
+                        [~,~,cert]=covariantHighGain.decode(s,d,limits,false);
                         test.verifyLessThanOrEqual(cert.movingBounds(1,:),[v,a,k]+1e-10);
                         test.verifyGreaterThanOrEqual(cert.movingBounds(2,:),[v,a,k]-1e-10);
                     end
@@ -416,64 +400,86 @@ classdef geometricObserverTest < matlab.unittest.TestCase
             test.verifyGreaterThanOrEqual(orr(2),o);
             test.verifyLessThan(diff(orr),1e-4);
             limits(:,1)=12;limits(:,2)=0;
-            [~,~,cert]=kklTargetObserver.decode(s,d,limits,false);
+            [~,~,cert]=covariantHighGain.decode(s,d,limits,false);
             test.verifyLessThan(diff(cert.movingBounds(:,3)),diff(limits(:,3)));
         end
 
-        function aConstantStraightAccelerationGivesTheExactNominalSpeed(test)
-            cfg=nrmmTrackingConfig();alpha=cfg.geometric.filterPole;t=1.2;
-            v=[9;.3];acc=-.8*v/norm(v);yaw=.7;
-            s=invariantEgoObserver.initialize([0;0],yaw,v,0,0,0,cfg);
-            s.mass=-expm1(-alpha*t);c=s.mass/alpha;
-            firstMoment=(c-t*exp(-alpha*t))/alpha;
-            s.b=c*v-firstMoment*acc;s.speedDefect=firstMoment*norm(acc);
-            fix=invariantEgoObserver.rotate(yaw,s.b);
-            [interval,nominal]=invariantEgoObserver.speedInterval(s,fix,0,cfg,acc);
-            test.verifyEqual(nominal,norm(v),AbsTol=1e-12);
-            test.verifyLessThanOrEqual(interval(1),nominal);
-            test.verifyGreaterThanOrEqual(interval(2),nominal);
+        function affineGnssChordPreservesConstantVelocity(test)
+            cfg=nrmmTrackingConfig();
+            p=[4;-1];v=[9;.3];yaw=.7;h=.05;
+            s=covariantHighGain.initializeEgo(p,yaw,v,0,0,0,cfg);
+            limits=struct('acceleration',0,'bodyAccelerationRate',0);
+            next=covariantHighGain.advanceEgo(s,p+h*s.w,[0;0],h,0,0,limits,cfg);
+            test.verifyEqual(next.p,p+h*s.w,AbsTol=1e-12);
+            test.verifyEqual(next.v,v,AbsTol=1e-12);
+            test.verifyEqual(next.yaw,yaw,AbsTol=1e-12);
         end
 
-        function displacementSpeedIntervalCoversMeasuredInitializationAndAcceleration(test)
-            cfg=nrmmTrackingConfig();alpha=cfg.geometric.filterPole;ep=.15;v0=12;
-            cfg.measurement.gps.positionNoiseMaximum=ep;
-            cfg.measurement.imu.noiseMaximum=0;
-            h=.05;hold=struct('acceleration',1.2,'bodyAccelerationRate',0);
-            for e0=[0,ep]
-                s=invariantEgoObserver.initialize([e0;0],0,[v0;0],e0,0,0,cfg);
-                s.previousFix=[ep;0];s.previousFixRadius=ep;
-                test.verifyEqual(invariantEgoObserver.speedInterval(s,s.previousFix,ep,cfg),[0;cfg.ego.domain.speedMaximum]);
-                for j=1:50
-                    t=j*h;v=v0+hold.acceleration*t;
-                    fix=[v0*t+hold.acceleration*t^2/2+(-1)^j*ep;0];
-                    s=invariantEgoObserver.advance(s,fix,[hold.acceleration;0],h,0,0,hold,cfg);
-                    interval=invariantEgoObserver.speedInterval(s,fix,ep,cfg);
-                    expected=hold.acceleration*((1-exp(-alpha*t))/alpha^2-t*exp(-alpha*t)/alpha);
-                    test.verifyEqual(s.speedDefect,expected,AbsTol=1e-12);
-                    test.verifyLessThanOrEqual(interval(1),v);
-                    test.verifyGreaterThanOrEqual(interval(2),v);
-                end
+        function aOneSidedSpeedBoundDoesNotPullThePointTowardItsMidpoint(test)
+            cfg=nrmmTrackingConfig();
+            cfg.ego.domain.speedMinimum=0;
+            p=[0;0];v=[.8;0];h=.0125;
+            s=covariantHighGain.initializeEgo(p,0,v,0,0,9,cfg);
+            limits=struct('acceleration',0,'bodyAccelerationRate',0);
+            % The longitudinal interval [0,8] covers the measured motion.
+            % Its midpoint is unrelated to the true speed.
+            next=covariantHighGain.advanceEgo(s,h*v,[0;0],h,0,0,limits,cfg,[4;0],4);
+            test.verifyEqual(next.v,v,AbsTol=1e-12);
+            test.verifyLessThanOrEqual(norm(next.v-next.reachableVelocity),next.reachableRadius);
+            % If the estimate lies below [1,1.2], only the nearest endpoint
+            % is needed to restore consistency with the speed constraint.
+            truth=[1.05;0];
+            next=covariantHighGain.advanceEgo(s,h*truth,[0;0],h,0,0,limits,cfg,[1.1;0],.1);
+            test.verifyEqual(next.v,[1;0],AbsTol=1e-12);
+            test.verifyLessThanOrEqual(norm(next.v-truth),next.velocityRadius);
+        end
+
+        function conditionalEgoChainPreservesTheVelocityDiskAcrossATurn(test)
+            cfg=nrmmTrackingConfig();
+            p=[4;-1];v=[9;.3];yaw=.7;h=.05;
+            s=covariantHighGain.initializeEgo(p,yaw,v,0,.04,.1,cfg);
+            limits=struct('acceleration',1,'bodyAccelerationRate',.1);
+            next=covariantHighGain.advanceEgo(s,p+h*s.w,[.01;0],h,.02,.001,limits,cfg);
+            trueVelocity=covariantHighGain.rotate(-.0205,v+[.05;.02]);
+            test.verifyLessThanOrEqual(norm(next.v-trueVelocity),next.velocityRadius);
+            test.verifyLessThanOrEqual(abs(next.yaw-(yaw+.0205)),next.angleRadius);
+        end
+
+        function noisyHoldsEncloseBothTransformedEgoErrorsDuringVariableYaw(test)
+            cfg=nrmmTrackingConfig();h=.0125;pole=cfg.highGain.egoPole;
+            v=10;p=complex(0);heading=@(t).4+.1*t+.05*(1-cos(t));
+            s=covariantHighGain.initializeEgo([0;0],.4,[v;0],0,0,0,cfg);
+            bounds=struct('acceleration',1.5,'bodyAccelerationRate',.5,'yawAcceleration',.05);
+            excess=zeros(4,320);
+            for j=1:size(excess,2)
+                t=j*h;psi=heading(t);
+                p=p+v*h*sum(exp(1i*heading([t-h,t-h/2,t])).*[1,4,1])/6;
+                turn=psi-heading(t-h)+.001*h*cos(j);
+                fix=[real(p);imag(p)]+.08*[cos(2*j);sin(2*j)];
+                a=[.02*sin(j);v*(.1+.05*sin(t))];
+                s=covariantHighGain.advanceEgo(s,fix,a,h,turn,.001*h,bounds,cfg);
+                e=s.b+exp(1i*psi)*s.m-[p;v*exp(1i*psi)/pole];
+                excess(:,j)=[abs([e(1);e(2)-e(1)])-s.chainRadius; ...
+                    norm(s.p-[real(p);imag(p)])-s.positionRadius;norm(s.v-[v;0])-s.velocityRadius];
             end
+            test.verifyLessThanOrEqual(max(excess,[],'all'),1e-10);
         end
 
-        function ratioDecodesBothTurningDirectionsAndStraightCruise(test)
+        function conditionalResidualResolvesBothTurningDirectionsAndStraightCruise(test)
             for curvature=[-.008,0,.008]
                 [s,d,limits,truth]=localArc(15,0,curvature,-.4);
                 limits(:,2)=0;
-                [point,fit,cert]=kklTargetObserver.decode(s,d,limits,false);
+                [point,fit,cert]=covariantHighGain.decode(s,d,limits,false);
                 test.verifyEqual(point,truth,AbsTol=1e-9);
                 test.verifyEqual(fit,[15,0,curvature],AbsTol=1e-9);
                 test.verifyLessThan(cert.radii(2),1e-8);
             end
         end
 
-        function declaredConstantSpeedRunsWithTwoComplexStates(test)
-            [s,~,limits,truth]=localArc(15,0,-.008,-.4);
-            cfg=nrmmTrackingConfig();cfg.target.domain.scalarAccelerationMaximum=0;
-            cfg.geometric.targetOrder=2;d=geometricObserverDesign(cfg).target;
-            state=kklTargetObserver.initialize(s.fix,0,d);
-            state.z=s.z(:,1:2);state.P(:)=0;limits(:,2)=0;
-            [point,~,cert]=kklTargetObserver.decode(state,d,limits,false);
+        function constantSpeedUsesTheSameConditionalChain(test)
+            [s,d,limits,truth]=localArc(15,0,-.008,-.4);
+            limits(:,2)=0;
+            [point,~,cert]=covariantHighGain.decode(s,d,limits,false);
             test.verifyEqual(point,truth,AbsTol=1e-9);
             test.verifyLessThan(cert.radii(2),1e-9);
         end
@@ -481,7 +487,7 @@ classdef geometricObserverTest < matlab.unittest.TestCase
         function straightMotionCanLoseRankWhileThePointRemainsFinite(test)
             [s,d,limits,truth]=localArc(12,0,0,0);
             s.z(1,:)=s.fix(1)-12*(1:d.order)/d.bandwidth;
-            [point,~,cert]=kklTargetObserver.decode(s,d,limits,false);
+            [point,~,cert]=covariantHighGain.decode(s,d,limits,false);
             test.verifyTrue(cert.usedMomentIdentity);
             test.verifyEqual(point,truth,AbsTol=1e-10);
             test.verifyTrue(all(isfinite(cert.radii)));
@@ -492,7 +498,7 @@ classdef geometricObserverTest < matlab.unittest.TestCase
             e=[.013,-.009,.011,-.004;-.007,.005,.002,.003];
             s.z=s.z+e;s.P=2*(e.'*e)+eye(4)*1e-9;
             s.fix=s.fix+[.01;-.02];s.fixRadius=.023;
-            [point,~,cert]=kklTargetObserver.decode(s,d,limits,true);
+            [point,~,cert]=covariantHighGain.decode(s,d,limits,true);
             test.verifyLessThanOrEqual(vecnorm(reshape(point-truth,2,3)).',cert.radii+1e-12);
             test.verifyGreaterThanOrEqual(cert.radii(2),norm(point(3:4)));
             test.verifyGreaterThanOrEqual(cert.radii(3),norm(point(5:6)));
@@ -503,25 +509,25 @@ classdef geometricObserverTest < matlab.unittest.TestCase
             h=d.samplePeriod;radius=.04;
             d.domain.accelerationNormBound=0;
             s.fixRadius=radius;s.channelRadius(:)=radius;
-            steady=kklTargetObserver.advance(s,s.fix,radius,h,d);
+            steady=covariantHighGain.advanceTarget(s,s.fix,radius,h,d);
             test.verifyEqual(steady.channelRadius,radius*ones(d.order,1),AbsTol=1e-14);
             s.channelRadius(:)=0;
-            step=kklTargetObserver.advance(s,s.fix,radius,h,d);
+            step=covariantHighGain.advanceTarget(s,s.fix,radius,h,d);
             test.verifyEqual(step.channelRadius,radius*gammainc(h*d.bandwidth,(1:d.order).'),AbsTol=1e-14);
         end
 
         function rotatingGaugeAndCommonRadarRemainInTheJointEllipsoid(test)
             [s,d,~,~]=localArc(12,0,0,0);h=.02;
             s.P=eye(d.order)*1e-6;
-            exact=s.z;p=s.fix;v=[12;0];R=invariantEgoObserver.rotate(-.012,eye(2));
+            exact=s.z;p=s.fix;v=[12;0];R=covariantHighGain.rotate(-.012,eye(2));
             for i=1:100
                 sensor=.04*[cos(2*i);sin(2*i)];
-                shift=[-.18;.02];rot=invariantEgoObserver.rotate(.001,eye(2))*R;
+                shift=[-.18;.02];rot=covariantHighGain.rotate(.001,eye(2))*R;
                 base=rot*exact+shift+[.0001;0];p=rot*p+shift+[.0001;0];v=rot*v;
-                s=kklTargetObserver.transport(s,R,shift,zeros(2,1),.0001,2*sin(.001/2));
+                s=covariantHighGain.transport(s,R,shift,zeros(2,1),.0001,2*sin(.001/2));
                 mass=1-d.F*ones(d.order,1);
                 exact=base*d.F.'+p*(mass-d.right).'+(p+h*v)*d.right.';
-                p=p+h*v;s=kklTargetObserver.advance(s,p+sensor,.04,h,d);
+                p=p+h*v;s=covariantHighGain.advanceTarget(s,p+sensor,.04,h,d);
                 error=s.z-exact;
                 error=complex(error(1,:),error(2,:)).';
                 test.verifyLessThanOrEqual(abs(error),s.channelRadius+1e-12);
@@ -541,11 +547,11 @@ classdef geometricObserverTest < matlab.unittest.TestCase
         end
 
         function brakingHistoryContinuesAcrossAnAbsorbingStop(test)
-            cfg=nrmmTrackingConfig();d=geometricObserverDesign(cfg).target;
+            cfg=nrmmTrackingConfig();d=covariantHighGain.parameters(cfg).target;
             rho=[8;-1];accel=-2;h=.4;l=d.bandwidth;j=1:d.order;
-            state=kklTargetObserver.initialize(rho,0,d);
+            state=covariantHighGain.initializeTarget(rho,0,d);
             state.z(1,:)=rho(1)+accel*j.*(j+1)/(2*l^2);
-            next=kklTargetObserver.advance(state,rho,0,h,d);
+            next=covariantHighGain.advanceTarget(state,rho,0,h,d);
             expected=zeros(1,d.order);
             for k=1:d.order
                 kernel=@(t) l*exp(-l*t).*(l*t).^(k-1)/factorial(k-1);
@@ -555,14 +561,14 @@ classdef geometricObserverTest < matlab.unittest.TestCase
         end
 
         function sampledEgoCommutesWithAChangeOfWorldFrame(test)
-            c=nrmmTrackingConfig();R=invariantEgoObserver.rotate(.9,eye(2));shift=[450;-31];
+            c=nrmmTrackingConfig();R=covariantHighGain.rotate(.9,eye(2));shift=[450;-31];
             p=[2;-4];v=[12;.3];yaw=.21;a=[-.8;.35];h=.05;
-            one=invariantEgoObserver.initialize(p,yaw,v,0,0,0,c);
-            two=invariantEgoObserver.initialize(R*p+shift,yaw+.9,v,0,0,0,c);
+            one=covariantHighGain.initializeEgo(p,yaw,v,0,0,0,c);
+            two=covariantHighGain.initializeEgo(R*p+shift,yaw+.9,v,0,0,0,c);
             hold=struct('acceleration',3,'bodyAccelerationRate',2);
-            fix=p+h*one.w+invariantEgoObserver.rotate(yaw,a)*h^2/2;
-            one=invariantEgoObserver.advance(one,fix,a,h,.01,.002,hold,c);
-            two=invariantEgoObserver.advance(two,R*fix+shift,a,h,.01,.002,hold,c);
+            fix=p+h*one.w+covariantHighGain.rotate(yaw,a)*h^2/2;
+            one=covariantHighGain.advanceEgo(one,fix,a,h,.01,.002,hold,c);
+            two=covariantHighGain.advanceEgo(two,R*fix+shift,a,h,.01,.002,hold,c);
             test.verifyEqual(two.w,R*one.w,AbsTol=1e-10);
             test.verifyEqual(two.p,R*one.p+shift,AbsTol=1e-10);
             test.verifyEqual(two.yaw,one.yaw+.9,AbsTol=1e-10);
@@ -581,12 +587,12 @@ classdef geometricObserverTest < matlab.unittest.TestCase
             test.verifyEqual(radius,.6*ones(size(radius)),AbsTol=1e-12);
         end
 
-        function cruisingDisplacementCorrectsYawWithoutAcceleration(test)
-            c=nrmmTrackingConfig();s=invariantEgoObserver.initialize([0;0],0,[12;0],0,.6,0,c);
+        function lateralCueCorrectsYawWithoutAcceleration(test)
+            c=nrmmTrackingConfig();s=covariantHighGain.initializeEgo([0;0],0,[12;0],0,.6,0,c);
             hold=struct('acceleration',0,'bodyAccelerationRate',0);h=.02;
             for j=1:400
-                p=invariantEgoObserver.rotate(.6,[12*h*j;0]);
-                s=invariantEgoObserver.advance(s,p,[0;0],h,0,0,hold,c,[12;0],0);
+                p=covariantHighGain.rotate(.6,[12*h*j;0]);
+                s=covariantHighGain.advanceEgo(s,p,[0;0],h,0,0,hold,c,[12;0],0);
             end
             test.verifyLessThan(abs(s.yaw-.6),.003);
             test.verifyEqual(s.v,[12;0],AbsTol=1e-12);
@@ -599,20 +605,20 @@ function [error,radius]=localHeadingTrace(acceleration)
     cfg.measurement.gps.positionNoiseMaximum=0;
     cfg.measurement.imu.noiseMaximum=0;
     yaw=.6;h=.02;times=h*(1:400);
-    ego=invariantEgoObserver.initialize([0;0],0,[0;0],0,yaw,0,cfg);
+    ego=covariantHighGain.initializeEgo([0;0],0,[0;0],0,yaw,0,cfg);
     hold=struct('acceleration',norm(acceleration),'bodyAccelerationRate',0);
-    world=invariantEgoObserver.rotate(yaw,acceleration);
+    world=covariantHighGain.rotate(yaw,acceleration);
     error=zeros(size(times));radius=error;
     for j=1:numel(times)
-        ego=invariantEgoObserver.advance(ego,world*times(j)^2/2,acceleration,h,0,0,hold,cfg);
+        ego=covariantHighGain.advanceEgo(ego,world*times(j)^2/2,acceleration,h,0,0,hold,cfg);
         error(j)=yaw-ego.yaw;radius(j)=ego.angleRadius;
     end
 end
 
 
 function [s,d,limits,truth]=localArc(v,a,k,heading)
-    cfg=nrmmTrackingConfig();design=geometricObserverDesign(cfg);d=design.target;
-    rho=[6;-3];s=kklTargetObserver.initialize(rho,0,d);s.P(:)=0;
+    cfg=nrmmTrackingConfig();design=covariantHighGain.parameters(cfg);d=design.target;
+    rho=[6;-3];s=covariantHighGain.initializeTarget(rho,0,d);s.P(:)=0;
     course=exp(1i*heading);
     for j=1:d.order
         fun=@(t) localChord(t,v,a,k).*d.bandwidth.*exp(-d.bandwidth*t) ...

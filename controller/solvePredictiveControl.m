@@ -588,8 +588,8 @@ function [track,gauge,fixes]=localTransportTarget(track,gauge,old,errors,current
         gauge.image=R*gauge.image+shift;
         gauge.angle=gauge.angle+angle;gauge.angleError=gauge.angleError+yawRadius;
     end
-    if isfield(track,'kkl') && isfield(track.kkl,'P')
-        track.kkl=kklTargetObserver.transport(track.kkl,R,shift,origin,travel,chord);
+    if isfield(track,'targetChain') && isfield(track.targetChain,'P')
+        track.targetChain=covariantHighGain.transport(track.targetChain,R,shift,origin,travel,chord);
     end
     noise=chord*vecnorm([track.center(:,1)-origin,track.center(:,2:3)]).';
     noise(1)=noise(1)+travel;
@@ -945,16 +945,16 @@ function [members,consistent]=localCompactPlanningMembers(members,cfg,count,prio
             if ~isempty(obs.current),radius=min(radius,norm(physical(1:2)-obs.current)+obs.radius);end
             initialMotion.positionRadius=radius;
             coverRoot=physical;coverRoot(8:9)=physicalHalfSize+radius;
-            if isfield(track,'kkl') && ~track.kkl.fresh && size(track.kkl.z,2)>=4 && initialMotion.speed(2)>0
+            if isfield(track,'targetChain') && ~track.targetChain.fresh && size(track.targetChain.z,2)>=4 && initialMotion.speed(2)>0
                 design=onlineNrmmTrackingRuntime("prepareTarget",cfg);
                 limits=[initialMotion.speed,bounds(:,1),sin(bounds(:,2))/physical(7)];
                 if exist('nrmmForecastModelMex','file')==3
-                    joint=track.kkl;
+                    joint=track.targetChain;
                     initialMotion.moments=nrmmForecastModelMex(joint.z(:,1:4),complex(joint.P(1:4,1:4)), ...
                         joint.fix,joint.fixRadius,design.bandwidth,limits,design.domain.yawRateMaximum,track.restCompatible);
                     initialMotion.nativeMoments=true;
                 else
-                    initialMotion.moments=jordanMomentConsistency.predictionModel(track.kkl,design.bandwidth, ...
+                    initialMotion.moments=jordanMomentConsistency.predictionModel(track.targetChain,design.bandwidth, ...
                         limits,design.domain.yawRateMaximum,track.restCompatible);
                 end
                 initialMotion.physicalHalfSize=physicalHalfSize;

@@ -1,5 +1,5 @@
 function benchmark = runOnlineNrmmTrackingErrorBenchmark(varargin)
-% runOnlineNrmmTrackingErrorBenchmark Compare multistage high-gain designs.
+% runOnlineNrmmTrackingErrorBenchmark Score the covariant high-gain runtime.
 % Paired trials use identical truth, sensor draws, and initial conditions.
 % Cases include bounded noise, 25 Hz sensing, model variation, and dropout,
 % plus campaign cases: aggressive ego weaving, a straight-road oncoming target
@@ -31,7 +31,7 @@ function benchmark = runOnlineNrmmTrackingErrorBenchmark(varargin)
             "Supply both baseline runtime and design functions.");
     end
     cases = options.Cases(:).';
-    labels = "structured-high-gain";
+    labels = "covariant-high-gain";
     if ~isempty(options.BaselineRuntime)
         labels = ["baseline-high-gain",labels];
     end
@@ -84,7 +84,7 @@ function benchmark = runOnlineNrmmTrackingErrorBenchmark(varargin)
         end
         for label = labels
             runtimeFunction = @onlineNrmmTrackingRuntime;
-            designFunction = @synthesizeNrmmObserverGains;
+            designFunction = @covariantHighGain.parameters;
             if label == "baseline-high-gain"
                 runtimeFunction = options.BaselineRuntime;
                 designFunction = options.BaselineDesign;
@@ -142,7 +142,7 @@ function benchmark = runOnlineNrmmTrackingErrorBenchmark(varargin)
         "InitialPeakAccelerationErrorMps2","MaximumPositionErrorM","DomainValidFraction","MeanStepMs"]);
     benchmark = struct("options",options,"trials",trials,"table",table,"summary",summary, ...
         "burnInSeconds",2,"timingContract","assimilate-at-t-predict-to-t-plus-sample", ...
-        "certificateQualification","continuous Lyapunov/Lipschitz ISS; sampled implementation and dropouts are not certified");
+        "certificateQualification","Conditional continuous-time decay. NaN denotes an unavailable physical point bound. Sampled convergence and dropouts remain uncertified.");
     if options.Report
         disp(summary);
     end

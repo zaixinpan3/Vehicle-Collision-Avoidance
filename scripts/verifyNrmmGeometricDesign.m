@@ -1,7 +1,7 @@
 function comparison = verifyNrmmGeometricDesign(baselineDesign)
 % verifyNrmmGeometricDesign Audit certificates and paired synthetic trajectories.
 % An optional previously synthesized design enables a gain-only comparison.
-% Both designs run through the current sampled runtime with identical truth
+% Both designs use the structured comparison runtime with identical truth
 % and random draws. Continuous certificates are those stored in each design.
 % No files or figures are generated; callers choose the report destination.
 
@@ -13,7 +13,7 @@ function comparison = verifyNrmmGeometricDesign(baselineDesign)
     cfg = nrmmTrackingConfig();
     design = synthesizeNrmmObserverGains(cfg);
     comparison = struct("configuration",cfg, ...
-        "method","paired gains in the same current runtime; deterministic bounded uniform noise", ...
+        "method","paired gains in the structured comparison runtime with deterministic bounded uniform noise", ...
         "geometric",localDesignSummary(design),"baseline",struct(), ...
         "scenarios",struct([]));
     designs = {design};
@@ -40,7 +40,7 @@ function comparison = verifyNrmmGeometricDesign(baselineDesign)
             selected = designs{index};
             result = runOnlineNrmmComplexManeuverScenario("Plot",false,"Report",false, ...
                 "Config",current,"Seed",seeds(scenario),"NoiseModel","boundedUniform", ...
-                "DropoutIntervals",dropout,"DesignFunction",@(~) selected);
+                "DropoutIntervals",dropout,"RuntimeFunction",@structuredObserverComparison,"DesignFunction",@(~) selected);
             entry.(labels(index)) = result.metrics;
             assert(result.metrics.allSamplesFinite && result.metrics.truthOperatingDomainValid, ...
                 "verifyNrmmGeometricDesign:invalidScenario","A comparison trajectory left its declared domain.");

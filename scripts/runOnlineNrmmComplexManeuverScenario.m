@@ -14,7 +14,7 @@ function result = runOnlineNrmmComplexManeuverScenario(varargin)
 % value above 1 exceeds the declared sensor bounds) and InitialOffsetScale
 % (multiplies the documented initial estimate offsets).
 % Error metrics use simulated truth. Varying target acceleration or curvature
-% exercises the estimator outside the constant-parameter KKL contract.
+% exercises the estimator outside the constant-parameter high-gain contract.
 
     options = localOptions(varargin{:});
     localAddProjectPaths();
@@ -35,8 +35,13 @@ function result = runOnlineNrmmComplexManeuverScenario(varargin)
     if isfield(design,'ultimateBounds')
         metrics.continuousUltimateBounds = [design.ultimateBounds.relativePosition, ...
             design.ultimateBounds.targetVelocity,design.ultimateBounds.targetAcceleration];
+        metrics.continuousTargetDecayRate = design.target.lambda;
+    else
+        % The ISS estimate covers the chain at the true parameters. A
+        % uniform physical point bound also requires identifiability.
+        metrics.continuousUltimateBounds = nan(1,3);
+        metrics.continuousTargetDecayRate = design.target.lambda*(1-cos(pi/4));
     end
-    metrics.continuousTargetDecayRate = design.target.lambda;
     metrics.targetBandwidth = design.target.bandwidth;
     requiredModelJerk = hypot(cfg.target.model.scalarAccelerationRateMaximum, ...
         cfg.target.domain.speedMaximum^2*cfg.target.model.curvatureRateMaximum);
@@ -573,7 +578,7 @@ function localReport(metrics,design,samplePeriod)
     fprintf("  position / velocity / acceleration RMSE: %.6g m / %.6g m/s / %.6g m/s^2\n", ...
         metrics.relativePositionRmse,metrics.targetVelocityRmse,metrics.targetAccelerationRmse);
     if isfield(design.target,'order')
-        fprintf("  repeated Jordan pole: %.4g /s (order %d)\n",design.target.lambda,design.target.order);
+        fprintf("  target high-gain pole: %.4g /s (%d stored vectors)\n",design.target.lambda,design.target.order);
     else
         fprintf("  certified high-gain decay: %.4g /s\n",design.target.lambda);
     end
@@ -659,7 +664,7 @@ function options = localOptions(varargin)
     addParameter(parser,"InitialOffsetScale",1.0, ...
         @(x) isnumeric(x) && isscalar(x) && isfinite(x) && x >= 0);
     addParameter(parser,"RuntimeFunction",@onlineNrmmTrackingRuntime,@(x) isa(x,"function_handle"));
-    addParameter(parser,"DesignFunction",@geometricObserverDesign,@(x) isa(x,"function_handle"));
+    addParameter(parser,"DesignFunction",@covariantHighGain.parameters,@(x) isa(x,"function_handle"));
     parse(parser, varargin{:});
     options = struct( ...
         "runtimeFunction", parser.Results.RuntimeFunction, "designFunction", parser.Results.DesignFunction, ...

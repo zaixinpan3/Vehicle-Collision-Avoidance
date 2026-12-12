@@ -91,7 +91,7 @@ classdef sharmaBaselineObserverTest < matlab.unittest.TestCase
 
         function noiseFreeStraightRoadConverges(testCase)
             result = runObserverComparisonScenario(Scenario="straightOncoming", NoiseModel="none", ...
-                Duration=4.0, Estimators=["structured", "sharmaMatchedPredictor"], Report=false);
+                Duration=4.0, Estimators=["covariant", "structured", "sharmaMatchedPredictor"], Report=false);
             testCase.verifyTrue(result.truthDomainValid);
             for run = result.runs
                 finalError = norm(run.estimate.targetState(end, 1:2) ...

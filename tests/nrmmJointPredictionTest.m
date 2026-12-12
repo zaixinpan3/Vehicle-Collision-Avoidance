@@ -20,18 +20,18 @@ classdef nrmmJointPredictionTest < matlab.unittest.TestCase
         function predictionExecutesTheSameEgoObserverAsTheRuntime(testCase,modelAided)
             f=testCase.fixture;frame=f.frame;
             frame=localHeldInput(frame,f.input,modelAided);
-            output=onlineNrmmTrackingRuntime('output',f.runtime,frame);
+            output=structuredObserverComparison('output',f.runtime,frame);
             testCase.assertTrue(output.controllerErrorBound.available);
             contract=output.controllerErrorBound.jointPrediction;
             predicted=nrmmJointPrediction('observerStep',contract.point,contract.currentMeasurement,contract);
-            actual=onlineNrmmTrackingRuntime('sample',f.runtime,frame);
+            actual=structuredObserverComparison('sample',f.runtime,frame);
             point=[actual.positionEstimate;actual.yawEstimate;actual.bodyVelocityEstimate];
             testCase.verifyEqual(predicted,point,AbsTol=1e-12);
         end
         function futurePositionSamplesExecuteTheActualVelocityFilter(testCase)
             f=testCase.fixture;runtime=f.runtime;x=f.state;u=[.02;-.1];
             frame=localHeldInput(f.frame,f.input,true);
-            output=onlineNrmmTrackingRuntime('output',runtime,frame);
+            output=structuredObserverComparison('output',runtime,frame);
             contract=output.controllerErrorBound.jointPrediction;
             testCase.verifyEqual(contract.noiseRadius(3:4),zeros(2,1));
             context=struct('cfg',f.cfg,'contract',contract,'reference',f.state, ...
@@ -47,7 +47,7 @@ classdef nrmmJointPredictionTest < matlab.unittest.TestCase
                     frame.lateralAcceleration=derivative(5)+x(6)*x(4);
                     frame.yawRateMeasured=x(6);frame=localHeldInput(frame,u,true);
                 end
-                runtime=onlineNrmmTrackingRuntime('sample',runtime,frame);
+                runtime=structuredObserverComparison('sample',runtime,frame);
                 dt=contract.samplePeriod;flow=@(state)nonlinearBicycleModel.derivative(state,u,f.cfg);
                 a=flow(x);b=flow(x+dt*a/2);c=flow(x+dt*b/2);d=flow(x+dt*c);
                 x=x+dt*(a+2*b+2*c+d)/6;
@@ -73,7 +73,7 @@ classdef nrmmJointPredictionTest < matlab.unittest.TestCase
             testCase.verifyNotEqual(tube.observerErrorRadius(:,end),tube.observerErrorRadius(:,1));
         end
         function aKnownShootingDefectDoesNotBecomeRandomPhysicalError(testCase)
-            f=testCase.fixture;output=onlineNrmmTrackingRuntime('output',f.runtime,f.frame);
+            f=testCase.fixture;output=structuredObserverComparison('output',f.runtime,f.frame);
             contract=output.controllerErrorBound.jointPrediction;
             contract.noiseRadius(:)=0;contract.parameterRadius(:)=0;
             anchor=struct('states',repmat(f.state,1,5),'inputs',repmat(f.input,1,4));
@@ -85,7 +85,7 @@ classdef nrmmJointPredictionTest < matlab.unittest.TestCase
         end
         function affineImuUpdateContainsAConsistentSharedFrictionRealization(testCase)
             f=testCase.fixture;frame=localHeldInput(f.frame,f.input,true);
-            output=onlineNrmmTrackingRuntime('output',f.runtime,frame);
+            output=structuredObserverComparison('output',f.runtime,frame);
             contract=output.controllerErrorBound.jointPrediction;
             u=[0;-.3];contract.currentMeasurement.heldInput=u;
             root=nrmmJointPrediction('rootSet',f.state,zeros(6,0),contract);
@@ -108,7 +108,7 @@ classdef nrmmJointPredictionTest < matlab.unittest.TestCase
         end
         function chainedDerivativesAgreeWithIndependentWholeHoldDifferences(testCase,modelAided)
             f=testCase.fixture;frame=localHeldInput(f.frame,f.input,modelAided);
-            output=onlineNrmmTrackingRuntime('output',f.runtime,frame);
+            output=structuredObserverComparison('output',f.runtime,frame);
             contract=output.controllerErrorBound.jointPrediction;
             context=struct('cfg',f.cfg,'contract',contract,'reference',f.state, ...
                 'input',f.input,'gain',[0,-.01,-.1,0,-.02,-.05;-.02,0,0,-.2,0,0], ...
@@ -178,14 +178,14 @@ classdef nrmmJointPredictionTest < matlab.unittest.TestCase
             end
         end
         function staleObserverSnapshotsCannotSilentlyReplaceTheCurrentInformation(testCase)
-            f=testCase.fixture;output=onlineNrmmTrackingRuntime('output',f.runtime,f.frame);
+            f=testCase.fixture;output=structuredObserverComparison('output',f.runtime,f.frame);
             f.cfg.controller.jointAffinePrediction=true;
             output.controllerErrorBound.jointPrediction.time=-f.runtime.samplePeriod;
             testCase.verifyError(@()readControllerInputs(output,[],[],f.cfg), ...
                 'collisionAvoidanceController:invalidJointPrediction');
         end
         function boundaryImuUsesThePreviousInputWhileThePlantUsesTheNewCommand(testCase)
-            f=testCase.fixture;output=onlineNrmmTrackingRuntime('output',f.runtime,f.frame);
+            f=testCase.fixture;output=structuredObserverComparison('output',f.runtime,f.frame);
             contract=output.controllerErrorBound.jointPrediction;
             context=struct('cfg',f.cfg,'contract',contract,'reference',f.state, ...
                 'input',f.input,'gain',zeros(2,6),'duration',f.cfg.controller.sampleTime,'first',false);
@@ -215,7 +215,7 @@ function f=localFixture()
         'egoInitialYaw',x(3),'egoInitialBodyVelocity',x(4:5), ...
         'targetInitialState',[20;0;8;0;0;0], ...
         'inertialVelocityInitialization',struct('value',x(4:5),'radius',.05));
-    runtime=onlineNrmmTrackingRuntime('initialize',estimator.observer,options,design);
+    runtime=structuredObserverComparison('initialize',estimator.observer,options,design);
     frame=struct('time',0,'xGps',x(1),'yGps',x(2),'vxGps',x(4),'vyGps',x(5), ...
         'longitudinalAcceleration',0,'lateralAcceleration',0,'yawRateMeasured',0, ...
         'radarDetectionAvailable',false,'radarRelativePosition',[NaN;NaN]);
@@ -223,7 +223,7 @@ function f=localFixture()
 end
 
 function [tube,contract]=localTube(f,count,feedback)
-    output=onlineNrmmTrackingRuntime('output',f.runtime,f.frame);
+    output=structuredObserverComparison('output',f.runtime,f.frame);
     contract=output.controllerErrorBound.jointPrediction;
     anchor=struct('states',repmat(f.state,1,count+1),'inputs',repmat(f.input,1,count));
     for k=1:count

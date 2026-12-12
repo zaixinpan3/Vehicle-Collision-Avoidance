@@ -16,51 +16,60 @@ numerical integration and sampled checks are deployment approximations. The
 implementation does not claim universal uncertainty coverage, continuous-time
 certification, a complete physical-feasibility test, or guaranteed deadlines.
 
-## Geometric observer
+## One covariant high-gain observer
 
-The raw-sensor controller matches inertial and body displacements to correct
-ego heading on SO(2). The body velocity integrates IMU acceleration and the
-physical gyro, constrained by the held-input force and momentum bounds.
-A filtered GNSS displacement and an acceleration allowance bound speed magnitude.
-Straight cruise supplies a heading reference when velocity is informative.
+The same position-feedback law estimates both vehicles. The GNSS and IMU
+stage filters position in world axes and acceleration in body axes. For
+each ego heading the two filtered vectors give a position and a velocity.
+A heading correction aligns the two vector pairs when the lateral
+velocity is informative. Without excitation or a valid lateral cue,
+straight cruise preserves the heading ambiguity. Radar never feeds back
+into the ego stage.
 
-The target observer propagates four planar gamma moments in a Jordan chain at
-one repeated pole (6 per second) and a joint deterministic shape matrix. The
-quadratic phase of constant-curvature, constant-tangential-acceleration motion
-gives a division-free complex identity for two dimensionless motion parameters.
-Its real cubic supplies nominal candidates. For a fixed parameter pair the
-adjusted rows give a polynomial inverse even when either row loses its
-velocity coefficient. The radar chord contributes only the Jordan mass
-missing from each propagated channel. Signed row bounds use the smaller
-of the joint shape support and the sum of channel radii weighted by
-absolute coefficients. Projecting the joint ellipsoid
-onto the same identity gives a quadratic inequality in the normalized turn
-rate at each normalized acceleration. The decoder encloses complete parameter
-intervals, including unresolved branches. The PCBF uses physical speed,
-tangential acceleration, curvature and course to predict footprint motion.
-A declared constant-speed domain also supports the two-moment ratio.
-The footprint recheck projects position and each rotating corner together
-on tiles of the velocity disk. It keeps the independent heading bound near
-zero speed. Stopped headings remain in the physical prior.
+The radar stage removes the target turn from the course derivative
+by subtracting $i\kappa\rho$ from the course vector. A third-order
+chain and one extra complex state then serve every possible turn and
+tangential acceleration. One complex residual estimates both parameters
+locally. The controller retains a physical trajectory whenever
+its bounds allow it, even if the iteration fails to converge. This includes
+ambiguous courses and absorbing stops. It intersects the forecast with
+measurements and preserves the accepted control tail.
 
-After changing observer sources, run `addpath('scripts'); buildNrmmObserverKernel`
-to refresh the optional MEX kernels. The four-moment decoder uses the V2
-interface with channel radii. Without that binary it uses MATLAB.
+`config/nrmmTrackingConfig.m` sets the ego and target poles to 2.5 and
+6 per second in both sampled interfaces. `estimator/covariantHighGain.m` defines both stages and their
+common parameters. `estimator/onlineNrmmTrackingRuntime.m` provides both
+sampled interfaces. The synchronized standalone experiment uses joint
+RK4 with intersample position prediction. The controller processes
+completed sensor holds. It propagates the two transformed ego errors
+through each GNSS chord and the measured yaw increment. It projects
+the velocity estimate first onto the IMU reachability disk and then
+onto the box allowed by the tire forces. Both projections preserve an
+estimate that already satisfies the constraints. The controller
+transports the four target vectors in a basis with unit translation
+mass. The shape matrix and channel radii retain joint information
+for footprint prediction. They remain available even when the nominal
+point iteration is ambiguous. The standalone experiment uses broader
+physical bounds. Its point errors do not measure controller coverage.
 
-The static decoder uses the current moments and radar fix. The target filter
-has no measurement window, periodic reset or online trajectory inversion.
-The PCBF also retains its physical measurement constraints, forecast
-intersection and accepted control tail. The continuous derivation and
-conditions for the exact information update are in [ALGORITHM.md](ALGORITHM.md).
+The [closed-loop checks](report/JORDAN_OBSERVER_PREDICTIVE_OCCUPANCY.md#validation-after-adopting-the-joint-observer)
+found a road departure and failed cruise recovery in the 8 m/s stopped-lead
+encounter despite positive sampled clearance. A separate braking-lead test
+also failed its check of which plan supplied the renewed horizon.
+
+Run `addpath('scripts'); buildNrmmObserverKernel` after changing kernel
+sources. `nrmmHighGainDecodeMex` and its MATLAB implementation evaluate
+the same readout. The online runtime rejects other observer designs.
+The structured-gain and reproduced Sharma studies have isolated comparison
+entry points. To include their optional native kernels, run
+`buildNrmmObserverKernel(IncludeComparators=true)`.
 
 ## Run an experiment
 
 The tested environment is MATLAB R2026a with external CasADi 3.8.2 and IPOPT.
 The default generated-C compiler is Clang at `-O0`; GCC and `cc` are also
 selectable. Solver distributions and compiled kernels stay outside the
-repository. The geometric observer uses a single repeated KKL pole. The explicit
-high-gain comparison design uses YALMIP and SeDuMi. The scenario driver
-prepares its shared target design before timing controller calls. Load the
+repository. Only the structured research comparison needs YALMIP and SeDuMi.
+The scenario driver prepares its shared target design before timing controller calls. Load the
 external CasADi installation once per MATLAB session:
 
 ```matlab
@@ -71,16 +80,15 @@ result = runJointOutputFeedbackScenario( ...
     OutputDirectory=string(tempname));
 ```
 
-For a paired open-loop observer comparison, use the same bounded sensor draws.
-The returned estimate includes component radii, update times and the indicator
-for use of the four-moment identity.
+The 80 Hz replay uses the same bounded sensor draws with and without
+the lateral heading cue. It reports one-second target center error in
+the frozen ego frame. The regular scenario uses the same observer.
 
 ```matlab
 addpath('scripts','estimator');
-for design = {@synthesizeNrmmObserverGains, @geometricObserverDesign}
-    runOnlineNrmmComplexManeuverScenario('Plot',false, ...
-        'NoiseModel','boundedUniform','Seed',7,'DesignFunction',design{1});
-end
+runOnlineNrmmComplexManeuverScenario('Plot',false, ...
+    'NoiseModel','boundedUniform','Seed',7);
+[summary,trials] = benchmarkCovariantHighGain();
 ```
 
 For the complete encounter suite:

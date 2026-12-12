@@ -42,9 +42,9 @@ function result=benchmarkObserverOccupancy()
                     observation.clock=track.clock(:,1:track.clockSize);
                     if track.restCompatible,observation.clock(:,end+1)=[0;0];end
                 end
-                if isfield(track,'kkl') && ~track.kkl.fresh && size(track.kkl.z,2)>=4 && observation.speed(2)>0
+                if isfield(track,'targetChain') && ~track.targetChain.fresh && size(track.targetChain.z,2)>=4 && observation.speed(2)>0
                     motionLimits=[observation.speed,limits(:,1),sin(limits(:,2))/root(7)];
-                    observation.moments=jordanMomentConsistency.predictionModel(track.kkl,design.bandwidth, ...
+                    observation.moments=jordanMomentConsistency.predictionModel(track.targetChain,design.bandwidth, ...
                         motionLimits,design.domain.yawRateMaximum,track.restCompatible);
                     observation.physicalHalfSize=root(8:9);
                 end

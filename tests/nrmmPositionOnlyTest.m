@@ -22,15 +22,15 @@ classdef nrmmPositionOnlyTest < matlab.unittest.TestCase
         end
         function runtimeAcceptsPositionOnlyAndIgnoresFictitiousVelocityChannels(testCase)
             [runtime,frame]=localFixture();
-            first=onlineNrmmTrackingRuntime('sample',runtime,frame);
+            first=structuredObserverComparison('sample',runtime,frame);
             frame.vxGps=-1e5;frame.vyGps=1e5;
-            second=onlineNrmmTrackingRuntime('sample',runtime,frame);
+            second=structuredObserverComparison('sample',runtime,frame);
             testCase.verifyEqual(first,second);
         end
         function firstPositionDoesNotTurnAnArbitraryPositionGuessIntoVelocity(testCase)
             [runtime,frame]=localFixture();
             runtime.positionVelocity.point(1:2)=[500;-200];
-            output=onlineNrmmTrackingRuntime('output',runtime,frame);
+            output=structuredObserverComparison('output',runtime,frame);
             testCase.verifyEqual(output.inertialVelocityEstimate,[8;0]);
             testCase.verifyEqual(output.inertialVelocityEstimateErrorBound,.2);
         end
@@ -40,7 +40,7 @@ classdef nrmmPositionOnlyTest < matlab.unittest.TestCase
             runtime.positionVelocity.generator=diag([.04,2]);
             for k=0:159
                 frame.time=runtime.currentTime;frame.xGps=8*frame.time;
-                [runtime,output]=onlineNrmmTrackingRuntime('sample',runtime,frame);
+                [runtime,output]=structuredObserverComparison('sample',runtime,frame);
             end
             testCase.verifyEqual(output.inertialVelocityEstimate,[8;0],AbsTol=.001);
             testCase.verifyEqual(output.velocitySource,"position-observer-and-imu");
@@ -108,7 +108,7 @@ function [runtime,frame]=localFixture()
     options=struct('egoInitialPosition',[0;0],'egoInitialYaw',0, ...
         'egoInitialBodyVelocity',[8;0],'targetInitialState',[20;0;15;0;0;0], ...
         'inertialVelocityInitialization',struct('value',[8;0],'radius',.2));
-    runtime=onlineNrmmTrackingRuntime('initialize',cfg,options,design);
+    runtime=structuredObserverComparison('initialize',cfg,options,design);
     frame=struct('time',0,'xGps',0,'yGps',0,'longitudinalAcceleration',0, ...
         'lateralAcceleration',0,'yawRateMeasured',0,'radarRelativePosition',[NaN;NaN], ...
         'radarDetectionAvailable',false);

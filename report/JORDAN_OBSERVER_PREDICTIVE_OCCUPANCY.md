@@ -1,5 +1,10 @@
 # Predictive occupancy with four conditioned Jordan moments
 
+This report records the experiments that led to the [unified covariant
+high-gain observer](../ALGORITHM.md#one-high-gain-law-for-both-vehicles).
+The earlier campaigns below used the observer versions available at the
+time. The last section identifies the change to the current runtime.
+
 The four-moment observer produced strictly nested one-second forecast rectangles inside the high-gain observer (HGO) rectangles on 258 of 953 matched forecasts. All 258 occurred on the two faster moving targets, starting more than a second after acquisition. Holding the affine decoder and parameter cells fixed and disabling the cell's hyperplane projection changed none of these final rectangles. These observations distinguish the performance of the complete observer from the effect attributable to exact conditioning.
 
 ## Matched target replay
@@ -182,13 +187,13 @@ The independent plant and the original input sequence reconstructed the sensor b
 
 In standard startup the slowest 57 continuations averaged 3.49 certificate attempts and 14.715 ms in certificate replay, down from 15.663 ms before the change. Target forecasting on those tails fell from 5.242 ms to 3.246 ms. Initial admission still requires live sensor data and may need a nonlinear correction before any active-target plan exists. On continuation the math permits inheriting a covered suffix. The current implementation often evaluates several candidates against that suffix. Sharing computations where the candidate controls, joint conditioning and certificate scope agree is a remaining opportunity. The current search time budget does not preempt observation, forecast or a nonlinear validation already in progress.
 
-## A multistage high-gain alternative for both vehicles
+## One multistage high-gain observer for both vehicles
 
-On the 80 Hz maneuver replay, changing only the map from the four stored target vectors to a physical point estimate reduced the one-second center RMSE from 1.476 m to 0.375 m. Replacing the ego stage and the intersample prediction as well gave 0.323 m. During aggressive ego motion the same three errors were 1.627, 0.841 and 0.325 m. This experiment supports further study of the point observer. The active runtime, its joint uncertainty certificate and the controller remain unchanged.
+On the 80 Hz maneuver replay, changing only the map from the four stored target vectors to a physical point estimate reduced the one-second center RMSE from 1.476 m to 0.375 m. Replacing the ego stage and the intersample prediction as well gave 0.323 m. During aggressive ego motion the same three errors were 1.627, 0.841 and 0.325 m. Revision `f6009bd7` recorded this comparison before adoption. The online runtime now uses the two high-gain stages throughout. The controller stores the target chain in the equivalent unit-mass basis derived below to retain its existing joint uncertainty calculation.
 
 ### One construction for both stages
 
-[Sharma, Alai and Rajamani (2026)](https://doi.org/10.1016/j.trc.2025.105411) use GNSS position feedback, yaw reconstruction and relative-position feedback in Sections 3.1 and 3.3, especially (28), (33), (37) and (65). The proposed observer keeps that cascade. The change is to put the unmeasured rotation in the **input of a linear companion chain**. For ego it is the heading multiplying measured acceleration. For the target it is the turn multiplying measured position and estimated ego velocity. This avoids differentiating IMU signals and removes the zero body-acceleration derivative and zero yaw-acceleration assumptions.
+[Sharma, Alai and Rajamani (2026)](https://doi.org/10.1016/j.trc.2025.105411) use GNSS position feedback, yaw reconstruction and relative-position feedback in Sections 3.1 and 3.3, especially (28), (33), (37) and (65). The observer keeps that cascade. The change is to put the unmeasured rotation in the **input of a linear companion chain**. For ego it is the heading multiplying measured acceleration. For the target it is the turn multiplying measured position and estimated ego velocity. This avoids differentiating IMU signals and removes the zero body-acceleration derivative and zero yaw-acceleration assumptions.
 
 Use complex planar vectors and $\nabla_r=\partial_t+ir$. Let $J_n$ have ones just above the diagonal, $e_j$ be the coordinate columns, $F_n=J_n-L_n e_1^\top$, $L_2=(2,1)^\top$, $L_3=(3,3,1)^\top$. Scale velocity by the observer pole $\lambda$ and acceleration by $\lambda^2$ so all rows have units of length. The common high-gain law for a candidate input $u$ and position measurement $y$ is
 
@@ -223,7 +228,7 @@ $$
  \dot{\hat s}=i\left(r_m+k_\psi\frac{\Im(\overline{\hat s}H)}{\sigma^2+I}\right)\hat s .
 $$
 
-With exact gyro and $H=Is$, the angle error $\delta=\arg(s\overline{\hat s})$ satisfies $\dot\delta=-k_\psi I\sin\delta/(\sigma^2+I)$. For $0<|\delta(0)|<\pi$, convergence requires $\int_0^\infty I/(\sigma^2+I)\,dt=\infty$. Without a valid lateral cue omit the second pair from both $H$ and $I$. In straight cruise with $a=0$ and $m(0)=0$ the remaining pair contains no heading information. Keep the gyro prior. The nonlinear bicycle would require a force-consistent lateral interval and all compatible signs. Neither the square-root clip nor the kinematic equality certifies that interval.
+With exact gyro and $H=Is$, the angle error $\delta=\arg(s\overline{\hat s})$ satisfies $\dot\delta=-k_\psi I\sin\delta/(\sigma^2+I)$. For $0<|\delta(0)|<\pi$, convergence requires $\int_0^\infty I/(\sigma^2+I)\,dt=\infty$. Without a valid lateral cue omit the second pair from both $H$ and $I$. In straight cruise with $a=0$ and $m(0)=0$ the remaining pair contains no heading information. Keep the gyro prior. For the nonlinear bicycle the controller propagates a body-velocity enclosure and uses the cue only on a resolved forward branch. Neither the square-root clip nor the kinematic equality certifies that interval.
 
 ### A target variable that removes the turn
 
@@ -320,18 +325,43 @@ separates sensor and filter errors from the lateral model. For $|H-Is|\le D_H$ a
 $D^+|\delta|\le\epsilon_r+k_\psi(D_H-I\sin|\delta|)/(\sigma^2+I)$.
 A physical bound on $c_v-b_v$ must include clipping, model error and any sign ambiguity.
 
-At a candidate stop, switch that hypothesis to $X^+=(\rho,0,0)^\top$ and zero turn inputs. With $\Pi=\operatorname{diag}(1,0,0)$ the exact error update is $e^+=\Pi e^-+B-\Pi Z^-$. The shared filter stays continuous. Preserve the reached pose and the alternative stop times. The moving point iteration alone cannot resolve an absorbed target. A controller would need the transported joint prior intersected with all valid bounds, including intersample and numerical errors. An independently fitted disk does not ensure forecast inclusion under a horizon shift.
+At a candidate stop, switch that hypothesis to $X^+=(\rho,0,0)^\top$ and zero turn inputs. With $\Pi=\operatorname{diag}(1,0,0)$ the exact error update is $e^+=\Pi e^-+B-\Pi Z^-$. The shared filter stays continuous. Preserve the reached pose and the alternative stop times. The moving point iteration alone cannot resolve an absorbed target. The forecast inclusion theorem requires the transported joint prior intersected with valid bounds, including intersample and numerical errors for a sampled implementation. An independently fitted disk does not ensure forecast inclusion under a horizon shift.
 
 ### Paired moving-target replay
 
-Run `addpath('scripts'); [summary,trials]=benchmarkCovariantHighGain()` in MATLAB. The [research driver](../scripts/benchmarkCovariantHighGain.m) reuses the 12 s complex-maneuver scenario. The target starts at 12.5 m/s with $A=0.08$ m/s² and sideslip 0.0064 rad. Only the ego profile changes. For each profile the table pools equal-length runs with bounded-uniform sensor noise and seeds 7, 17 and 23. GNSS and radar vector bounds are 0.12 m each, accelerometer 0.05 m/s² and gyro 0.002 rad/s. State RMSEs cover 2–12 s. The forecast compares the estimated center one second ahead with the later truth sample in the true ego axes frozen at each query from 2–11 s.
+For the four-column comparison below, use `benchmarkCovariantHighGain` at revision `f6009bd7`. The current driver compares the adopted runtime with the same runtime deprived of the lateral cue. The [research driver](../scripts/benchmarkCovariantHighGain.m) reuses the 12 s complex-maneuver scenario. The target starts at 12.5 m/s with $A=0.08$ m/s² and sideslip 0.0064 rad. Only the ego profile changes. For each profile the table pools equal-length runs with bounded-uniform sensor noise and seeds 7, 17 and 23. GNSS and radar vector bounds are 0.12 m each, accelerometer 0.05 m/s² and gyro 0.002 rad/s. State RMSEs cover 2–12 s. The forecast compares the estimated center one second ahead with the later truth sample in the true ego axes frozen at each query from 2–11 s.
 
-The proposed observers use $\lambda_E=2.5\,\mathrm{s}^{-1}$, $\lambda_T=6\,\mathrm{s}^{-1}$, $k_\psi=1\,\mathrm{s}^{-1}$ and $\sigma=0.05$ m. Initialize from the first positions and the scenario ego velocity and yaw guesses with $m=0$, $B=(y,0,0)^\top$ and $Q=0$. For the target point perform five projected iterations from $(0,0)$ with $|\phi|\le\pi/2$ and $|k|$ bounded by the target domain. Suppress division for $|B_2|\le10^{-10}$ m. At 80 Hz reset only the two predicted positions. Between samples use $\dot y_p=\hat w$, $\nabla_{r_m}y_\rho=\hat q-\hat v$, held IMU inputs and joint RK4 steps of 2.5 ms. The current standalone runtime uses its own sampling scheme. The “Same moments” column keeps that entire runtime and changes only the target readout after each step.
+The original paired replay used $\lambda_E=2.5\,\mathrm{s}^{-1}$, $\lambda_T=6\,\mathrm{s}^{-1}$, $k_\psi=1\,\mathrm{s}^{-1}$ and $\sigma=0.05$ m. Initialize from the first positions and the scenario ego velocity and yaw guesses with $m=0$, $B=(y,0,0)^\top$ and $Q=0$. For the target point perform five projected iterations from $(0,0)$ with $|\phi|\le\pi/2$ and $|k|$ bounded by the target domain. Suppress division for $|B_2|\le10^{-10}$ m. At 80 Hz reset only the two predicted positions. Between samples use $\dot y_p=\hat w$, $\nabla_{r_m}y_\rho=\hat q-\hat v$, held IMU inputs and joint RK4 steps of 2.5 ms. The earlier standalone runtime used its own sampling scheme. The “Same moments” column keeps that entire runtime and changes only the target readout after each step.
 
-| Ego maneuver | Current one-second RMSE (m) | Same moments, new readout (m) | Both proposed stages (m) | Both, lateral cue removed (m) |
+| Ego maneuver | Earlier runtime (m) | Same moments, new readout (m) | Joint HGO (m) | Both, lateral cue removed (m) |
 |---|---:|---:|---:|---:|
 | Default | 1.476 | 0.375 | 0.323 | 0.765 |
 | Straight | 1.440 | 0.330 | 0.322 | 0.518 |
 | Aggressive | 1.627 | 0.841 | 0.325 | 0.429 |
 
-On the default maneuver the joint design reduced ego velocity RMSE from 0.171 to 0.016 m/s, yaw RMSE from 0.00299 to 0.00105 rad and target inertial velocity RMSE from 0.789 to 0.150 m/s. Without the lateral cue the proposed yaw RMSE was 0.0606 rad. The scenario generates exactly the lateral relation used by the benchmark before adding sensor noise. In the separate noise-free straight run the current one-second error was smaller, 0.0033 versus 0.0091 m. These comparisons concern point accuracy on one target law. They establish neither a smaller certified footprint nor closed-loop safety. The next design decision depends on whether a force-consistent lateral bound and a sampled joint certificate preserve the gains during braking and steering.
+On the default maneuver the joint design reduced ego velocity RMSE from 0.171 to 0.016 m/s, yaw RMSE from 0.00299 to 0.00105 rad and target inertial velocity RMSE from 0.789 to 0.150 m/s. Without the lateral cue the joint yaw RMSE was 0.0606 rad. The scenario generates exactly the lateral relation used by the benchmark before adding sensor noise. In the separate noise-free straight run the earlier one-second error was smaller, 0.0033 versus 0.0091 m. These comparisons concern point accuracy on one target law. They establish neither a smaller certified footprint nor closed-loop safety. The adopted runtime uses ten projected iterations for point accuracy on ideal accelerating turns. The controller retains the measured-motion constraints and the common error shape across all four coordinates. Its completed-hold realization uses the force and momentum bounds, while the synthetic replay uses the scenario's lateral relation. The replay alone cannot establish tighter closed-loop bounds during braking or steering.
+
+### Validation after adopting the joint observer
+
+With ten iterations, the one-second center RMSEs on the same three noisy profiles were 0.323, 0.322 and 0.325 m. Removing the lateral cue raised them to 0.765, 0.518 and 0.429 m. These results use the synchronized observer. The following tests use completed sensor holds and the raw-sensor controller.
+
+To isolate the ego estimate, we replayed identical raw measurements and applied commands through two readouts of the same chain. The first averaged the high-gain point and the center of a reachable disk with weights based on their error radii. At low speed, the midpoint of a one-sided velocity interval can pull that average above the measured speed. The adopted readout projects the high-gain point onto the reachable disk, then onto the box allowed by tire forces. A projection onto a closed convex set cannot increase the distance to any true velocity in that set.
+
+| Fixed 8 m/s input trace, 160 holds each | Body velocity RMSE with weighting (m/s) | Body velocity RMSE with projection (m/s) |
+|---|---:|---:|
+| Stopped lead | 0.1078 | 0.0133 |
+| Head-on | 0.0130 | 0.0105 |
+| Intersection crossing | 0.0245 | 0.0115 |
+| Hard-braking lead | 0.0019 | 0.0053 |
+
+The stopped-lead peak longitudinal error fell from 0.758 to 0.010 m/s. The hard-braking trace shows the tradeoff when the disk center itself is accurate. All six ego components stayed within their reported bounds at the 640 sampled hold ends for both readouts. These fixed inputs isolate the readout change. The closed-loop runs below allow the commands and measurements to change together.
+
+In MATLAB R2026a, `runJointOutputFeedbackScenario` ran the CasADi/IPOPT controller at 8 m/s with seed 20261107. The head-on, intersection-crossing and hard-braking-lead encounters each completed 160 holds. Independent plant replay gave minimum sampled clearances of 1.267, 0.307 and 0.129 m, respectively. Four calls exceeded the 50 ms deadline, one in the head-on encounter and three in the braking encounter. The longest took 66.0 ms. Other tests ran concurrently, so these times are specific to that run.
+
+**The stopped-lead encounter failed the road and cruise checks.** With the target domain for 8, 15 and 20 m/s over 20 s, `aSlowTerminalHandoffCanPassTheLeadAndRecoverCruise` completed 400 holds at 8 m/s with positive sampled separation. Each decision passed the terminal membership and deficit checks. Yet the minimum signed road margin of the full footprint was −4.11 m. In the final second the maximum lateral displacement was 11.28 m and the maximum speed error was 7.47 m/s. A second 400-hold replay with the same settings reached a minimum road margin of −9.20 m and left the road at 331 hold ends. Its minimum sampled separation was 9.95 m. Across the 399 decisions after initialization, the maximum longitudinal velocity error was 0.010 m/s. The vehicle left the road despite accurate speed estimates.
+
+Before the projection change, separate 160-hold runs with the ego pole set to 2.5, 4, 6 or 8 per second all reached roughly 10 m of lateral displacement at 8 s. The preceding revision (1d9435a) recovered cruise in one replay and left the road in another. These runs leave the cause of the change unresolved.
+
+In the 18-hold hard-braking-lead test, `theTerminalCruiseInputRenewsTheRequestedHorizon`, decision 17 restored the requested horizon with zero deficit and no new nonlinear solve. The terminal check passed. With the one-second solve budget used in the test, a trace replay identified `interpolatedCruiseWithCertifiedContinuation` as the source. The test expected a retained fine plan or a guide with a driving suffix. The 160-hold run with the usual budget did use the guide at decision 17. Positive sampled clearances in these runs cannot establish road containment, recovery of cruise or recursive feasibility.
+
+MATLAB Coder generated the joint interval and target update for ARM64 with both the default and the explicit target domains. Compiling the generated sources on x86-64 and running `arm64_parity.c` against `arm64ParityFixtures` gave a maximum absolute difference of 5.12 × 10⁻¹³ over 15,351 scalar comparisons per configuration across target tracking, prediction and geometry. A separate check of one synchronized hold compared all eleven complex entries with MATLAB to within 5 × 10⁻¹⁴. These tests establish numerical agreement on the host for those inputs. They leave target-board timing unmeasured.

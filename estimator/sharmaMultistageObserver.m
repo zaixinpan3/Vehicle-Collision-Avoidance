@@ -42,7 +42,7 @@ function varargout = sharmaMultistageObserver(action, varargin)
 %                   prescribes) or "matched" (theta scales the slowest normalized
 %                   pole to the slowest physical pole of ReferenceDesign, so both
 %                   designs share a convergence rate).
-%     ReferenceDesign  synthesizeNrmmObserverGains output, required for "matched".
+%     ReferenceDesign  Pole reference for the matched comparison.
 %     ThetaMargin   multiplicative margin above theta0 (default 1.1).
 %     YawRateThreshold, AccelerationThreshold  switching thresholds u_th, a_th of
 %                   eq. (37) (the paper gives no values; defaults 0.05 rad/s and
@@ -160,9 +160,14 @@ function design = localDesign(cfg, options)
                     "Theta=""matched"" requires ReferenceDesign.");
             end
             reference = options.ReferenceDesign;
-            referenceRates.ego = reference.velocity.gain;
-            referenceRates.target = reference.target.bandwidth ...
-                *min(abs(real(reference.target.closedLoopPoles)));
+            if isfield(reference,"highGain")
+                referenceRates.ego = reference.highGain.egoPole;
+                referenceRates.target = reference.highGain.targetPole;
+            else
+                referenceRates.ego = reference.velocity.gain;
+                referenceRates.target = reference.target.bandwidth ...
+                    *min(abs(real(reference.target.closedLoopPoles)));
+            end
             egoTheta = referenceRates.ego/slowestNormalizedRate;
             targetTheta = referenceRates.target/slowestNormalizedRate;
         otherwise

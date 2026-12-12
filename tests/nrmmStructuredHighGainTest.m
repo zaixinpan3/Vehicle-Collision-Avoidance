@@ -93,7 +93,7 @@ classdef nrmmStructuredHighGainTest < matlab.unittest.TestCase
             frame.yawRateMeasured = 0.12;
             initialResidual = [0.1;-0.08];
             frame.radarRelativePosition = (runtime.targetState(1:2)+initialResidual).';
-            [runtime,~] = onlineNrmmTrackingRuntime("step",runtime,frame);
+            [runtime,~] = structuredObserverComparison("step",runtime,frame);
             actual = runtime.targetOutputPredictor-runtime.targetState(1:2,:);
             generator = -testCase.Design.target.innovationGains(1)*eye(2) ...
                 -frame.yawRateMeasured*[0,-1;1,0];
@@ -105,7 +105,7 @@ classdef nrmmStructuredHighGainTest < matlab.unittest.TestCase
             runtime = localRuntime(testCase.Config,testCase.Design);
             runtime.lastRadarTime = 0;
             replacement = [40;3;12;2;0.1;0.4];
-            changed = onlineNrmmTrackingRuntime("resetTarget",runtime,replacement.');
+            changed = structuredObserverComparison("resetTarget",runtime,replacement.');
             testCase.verifyEqual(changed.targetState,replacement,AbsTol=0);
             testCase.verifyEqual(changed.targetOutputPredictor,replacement(1:2),AbsTol=0);
             testCase.verifyEqual(changed.bodyVelocityEstimate,runtime.bodyVelocityEstimate,AbsTol=0);
@@ -117,7 +117,7 @@ classdef nrmmStructuredHighGainTest < matlab.unittest.TestCase
         function outputUsesOrientationSetsWithoutAChartCondition(testCase)
             runtime = localRuntime(testCase.Config,testCase.Design);
             runtime.yawEstimate = pi-1e-4;
-            output = onlineNrmmTrackingRuntime("output",runtime,localFrame);
+            output = structuredObserverComparison("output",runtime,localFrame);
             testCase.verifyTrue(output.orientationCertificateAvailable);
             testCase.verifyFalse(isfield(output,"yawInnovationChartCompatible"));
             testCase.verifyFalse(output.certificateScope.sampledImplementationCertified);
@@ -127,7 +127,7 @@ classdef nrmmStructuredHighGainTest < matlab.unittest.TestCase
         function heldOutNoisyScenarioRetainsUsefulAccelerationEstimation(testCase)
             design = testCase.Design;
             result = runOnlineNrmmComplexManeuverScenario("Plot",false,"Report",false, ...
-                "Seed",17,"NoiseModel","boundedUniform","DesignFunction",@(~) design);
+                "Seed",17,"NoiseModel","boundedUniform","RuntimeFunction",@structuredObserverComparison,"DesignFunction",@(~) design);
             testCase.verifyTrue(result.metrics.allSamplesFinite);
             testCase.verifyTrue(result.metrics.truthOperatingDomainValid);
             testCase.verifyLessThan(result.metrics.relativePositionRmse,0.05);
@@ -141,7 +141,7 @@ classdef nrmmStructuredHighGainTest < matlab.unittest.TestCase
             cfg = testCase.Config;
             cfg.runtime.samplePeriod = 0.04;
             result = runOnlineNrmmComplexManeuverScenario("Plot",false,"Report",false, ...
-                "Seed",23,"NoiseModel","boundedUniform","DesignFunction",@synthesizeNrmmObserverGains,"Config",cfg);
+                "Seed",23,"NoiseModel","boundedUniform","RuntimeFunction",@structuredObserverComparison,"DesignFunction",@synthesizeNrmmObserverGains,"Config",cfg);
 
             testCase.verifyTrue(result.metrics.allSamplesFinite);
             testCase.verifyTrue(result.metrics.truthOperatingDomainValid);
@@ -156,7 +156,7 @@ classdef nrmmStructuredHighGainTest < matlab.unittest.TestCase
             cfg.target.model.scalarAccelerationRateMaximum = 1.5;
             cfg.target.model.curvatureRateMaximum = 0.0175;
             result = runOnlineNrmmComplexManeuverScenario("Plot",false,"Report",false, ...
-                "Seed",23,"NoiseModel","boundedUniform","DesignFunction",@synthesizeNrmmObserverGains,"Config",cfg, ...
+                "Seed",23,"NoiseModel","boundedUniform","RuntimeFunction",@structuredObserverComparison,"DesignFunction",@synthesizeNrmmObserverGains,"Config",cfg, ...
                 "TargetMotion","varying");
 
             testCase.verifyTrue(result.metrics.allSamplesFinite);
@@ -179,7 +179,7 @@ end
 function runtime = localRuntime(cfg,design)
     options = struct("egoInitialPosition",zeros(2,1),"egoInitialYaw",0, ...
         "egoInitialBodyVelocity",[15;0],"targetInitialState",[30;2;15;0;0;0]);
-    runtime = onlineNrmmTrackingRuntime("initialize",cfg,options,design);
+    runtime = structuredObserverComparison("initialize",cfg,options,design);
 end
 
 function frame = localFrame()
