@@ -403,11 +403,11 @@ function metrics=localForecastMetrics(state,target,cfg)
         if ~isempty(ratios) && all(isfinite(ratios)),metrics.oneSecondTargetAreaRatio=max(ratios);end
     end
     if isfield(state,'deficitCertificate') && isfield(state.deficitCertificate,'density')
-        % Stage means charge the PCBF budget. Only the pointwise caps
-        % bound the shortfall throughout every represented hold.
+        % Use the peak of the same density used in the acceptance check.
         density=state.deficitCertificate.density;
         if ~isempty(density)
-            metrics.representedGapLowerMeters=cfg.outputFeedback.clearanceMeters-max(density(:,4,:),[],'all');
+            metrics.representedGapLowerMeters=cfg.outputFeedback.clearanceMeters- ...
+                predictiveSafetyGeometry.peakDeficit(density);
         end
     end
 end

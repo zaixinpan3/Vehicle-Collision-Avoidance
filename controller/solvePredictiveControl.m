@@ -3,9 +3,10 @@ function [result,diagnostics,problem] = solvePredictiveControl(interface,request
 % validateInputSequence replays request.inputs (2-by-N holds) from the
 % supplied hypotheses and previous request.input. Optional request.budget
 % supplies labelIds and spentMeterSeconds in hypothesis order, together
-% with commonCapMeterSeconds and pairedCapMeterSeconds. accepted requires
-% physical and terminal checks and both caps. The returned certificate
-% describes the represented numerical trajectories.
+% with commonCapMeterSeconds and pairedCapMeterSeconds. Set the optional
+% budget.requirePositiveGap to replay the inherited separation requirement.
+% Acceptance requires physical and terminal checks and all budget tests.
+% The certificate describes the represented numerical trajectories.
 % Pass the controller state's coastProof flag to replay its choice of
 % terminal witness. An independent replay enables the coast check by default.
     assert(nargin==2 && (ischar(interface) || isstring(interface)) && isequal(string(interface),"outputFeedback"), ...
@@ -71,19 +72,24 @@ function [result,diagnostics,problem] = solvePredictiveControl(interface,request
             coastProof=true;
             if isfield(request,'coastProof'),coastProof=request.coastProof;end
             anchor={};
-            limits=struct('spent',zeros(1,numel(hypotheses)),'limit',Inf);
+            limits=struct('spent',zeros(1,numel(hypotheses)),'limit',Inf,'requirePositiveGap',false);
             if isfield(request,'referenceInputs')
                 validateattributes(request.referenceInputs,{'double'},{'size',size(request.inputs),'finite','real'});
                 [referenceAccepted,reference]=localCompactValidate(request.referenceInputs,hypotheses, ...
                     request.input,kernel,cfg,true,[],[],[],coastProof,limits,{});
                 if referenceAccepted,anchor=reference;end
             end
+            if isfield(request,'budget') && isfield(request.budget,'requirePositiveGap')
+                validateattributes(request.budget.requirePositiveGap,{'logical'},{'scalar'});
+                limits.requirePositiveGap=request.budget.requirePositiveGap;
+            end
             [valid,traces,violation,~,slacks,transferred,prefixHolds]=localCompactValidate(request.inputs,hypotheses, ...
                 request.input,kernel,cfg,true,[],[],[],coastProof,limits,anchor);
             traces=localPublishObserverMotion(traces,hypotheses);
             result=struct('accepted',false,'maximumViolation',violation,'transferredClearanceHolds',transferred,'commonPrefixHolds',prefixHolds,'trajectories',{traces}, ...
                 'stageDeficits',slacks,'pcbfDeficit',sum(slacks), ...
-                'commonMeterSeconds',Inf,'pairedMeterSeconds',Inf,'certificate',[]);
+                'commonMeterSeconds',Inf,'pairedMeterSeconds',Inf,'peakDeficitMeters',Inf, ...
+                'positiveGapRequired',limits.requirePositiveGap,'certificate',[]);
             % Each stage is the mean of the common density on its hold.
             labels=1:numel(hypotheses);
             spent=zeros(size(labels));
@@ -107,6 +113,7 @@ function [result,diagnostics,problem] = solvePredictiveControl(interface,request
                 h=cfg.controller.sampleTime;
                 result.commonMeterSeconds=h*sum(slacks);
                 result.pairedMeterSeconds=max(spent+h*sum(stages,1));
+                result.peakDeficitMeters=max(cellfun(@(t)t.peakDeficitMeters,traces));
                 result.accepted=valid && isfinite(result.commonMeterSeconds) && isfinite(result.pairedMeterSeconds) ...
                     && result.commonMeterSeconds<=commonCap && result.pairedMeterSeconds<=pairedCap;
                 if result.accepted
@@ -1272,6 +1279,7 @@ function [result,info] = localCondensedSolve(request,cfg,hypotheses,conditioning
     budgetStart=request.block.time;
     conditionedCap=Inf;
     inheritedLabelTotal=Inf;
+    inheritedPeak=NaN;
     if sameEncounter
         priorCap=sum(prior.stageDeficits(2:end));
         conditionedCap=priorCap;
@@ -1282,6 +1290,11 @@ function [result,info] = localCondensedSolve(request,cfg,hypotheses,conditioning
             labelIds=certificate.labelIds(survivors);
             spent=certificate.spentMeterSeconds(survivors)+h*certificate.stageMeters(1,survivors);
             budgetStart=certificate.startTime;
+            % The executed hold and eliminated members no longer constrain
+            % the peak. Legacy stage means alone cannot certify separation.
+            if ~isempty(item.target) && isfield(certificate,'density') && ~isempty(certificate.density)
+                inheritedPeak=predictiveSafetyGeometry.peakDeficit(certificate.density(2:end,:,survivors));
+            end
             if numel(survivors)<numel(certificate.labelIds)
                 if isfield(certificate,'density')
                     conditionedCap=sum(predictiveSafetyGeometry.commonDensity(certificate.density(2:end,:,survivors)));
@@ -1291,7 +1304,8 @@ function [result,info] = localCondensedSolve(request,cfg,hypotheses,conditioning
             end
         end
     end
-    labelBudget=struct('spent',spent,'limit',inheritedLabelTotal+h*slackRoundoff);
+    labelBudget=struct('spent',spent,'limit',inheritedLabelTotal+h*slackRoundoff, ...
+        'requirePositiveGap',inheritedPeak<cfg.outputFeedback.clearanceMeters);
     labelCaps=max(0,(inheritedLabelTotal-spent)/h);
     pairedRows=[];
     lossFloor=0;
@@ -1493,7 +1507,7 @@ function [result,info] = localCondensedSolve(request,cfg,hypotheses,conditioning
                 % The accepted nonlinear plan already separates the footprints
                 % throughout the checked nodes and satisfies both inherited caps.
                 separatedAfterSolve=~preparing && attempts>0 && ~isempty(best) && ...
-                    all(cellfun(@(trace)all(trace.density(:,4)<cfg.outputFeedback.clearanceMeters),traces));
+                    all(cellfun(@(trace)trace.peakDeficitMeters<cfg.outputFeedback.clearanceMeters,traces));
                 timeForImprovement=~separatedAfterSolve && (isempty(best) || toc(timer)+ipoptSeconds/max(1,attempts)<deadline);
                 if (bestLoss>lossFloor+slackRoundoff && timeForImprovement) || (preparing && seekZero)
                     % A restoration merit can stall where the primary PCBF
@@ -1730,12 +1744,13 @@ function [result,info] = localCondensedSolve(request,cfg,hypotheses,conditioning
         'pcbfDeficit',bestLoss,'stageDeficits',bestSlacks, ...
         'retainedTrajectories',{retainedTrajectories});
     state.deficitCertificate=[];
-    labelTotal=max(spent);rootDeficit=NaN;rateLimit=NaN;
+    labelTotal=max(spent);rootDeficit=NaN;rateLimit=NaN;acceptedPeak=NaN;
     if ~isempty(item.target)
         stageMeters=cellfun(@(trace)trace.stageMeters,traces,'UniformOutput',false);
         stageMeters=[stageMeters{:}];
         labelTotal=max(spent+h*sum(stageMeters,1));
         densities=cellfun(@(trace)trace.density,traces,'UniformOutput',false);
+        acceptedPeak=max(cellfun(@(trace)trace.peakDeficitMeters,traces));
         state.deficitCertificate=struct('density',cat(3,densities{:}),'startTime',budgetStart, ...
             'densityEpoch',request.block.time,'holdSeconds',h,'labelIds',labelIds, ...
             'spentMeterSeconds',spent,'stageMeters',stageMeters);
@@ -1768,6 +1783,8 @@ function [result,info] = localCondensedSolve(request,cfg,hypotheses,conditioning
         'inheritedLabelTotalMeterSeconds',inheritedLabelTotal, ...
         'inheritedSlackHolds',sum(cellfun(@(t)t.inheritedSlackHolds,traces)), ...
         'rootDeficitBoundMeters',rootDeficit,'conditionalClearanceRateLimitMetersPerSecond',rateLimit, ...
+        'peakDeficitMeters',acceptedPeak,'inheritedPeakDeficitMeters',inheritedPeak, ...
+        'positiveGapRequired',labelBudget.requirePositiveGap, ...
         'remainingDeficitMeterSeconds',h*bestLoss,'totalDeficitMeterSeconds',max(spent)+h*bestLoss, ...
         'informationUpdateSeconds',inferenceSeconds,'nonlinearValidationSeconds',validationSeconds, ...
         'inheritedReusedHolds',sum(inheritedReusedHolds), ...
@@ -1970,7 +1987,7 @@ function [result,info] = localCondensedSolve(request,cfg,hypotheses,conditioning
         anchor={};
         if ~isempty(best) && ~usedPriorJoint && isempty(flows)
             if bestLoss==0 && isequal(inputs,best)
-                selected=false;peak=max(cellfun(@(t)max(t.density(:,4)),traces));
+                selected=false;peak=max(cellfun(@(t)t.peakDeficitMeters,traces));
                 duplicateComparisons=duplicateComparisons+1;return
             end
             anchor=traces;
@@ -1987,7 +2004,7 @@ function [result,info] = localCondensedSolve(request,cfg,hypotheses,conditioning
             terminalOnly=checked{nominal}.ego(4,end)<cfg.model.kinematicSpeedRange(1) && ...
                 any(cellfun(@(t)~t.terminal.member,checked));
         end
-        if valid,peak=max(cellfun(@(trace)max(trace.density(:,4)),checked));end
+        if valid,peak=max(cellfun(@(trace)trace.peakDeficitMeters,checked));end
         loss=sum(slacks);
         if ~valid || loss>bestLoss || loss>priorCap+slackRoundoff || optionalExpired(),return;end
         if ~isempty(best) && loss==bestLoss
@@ -4067,11 +4084,19 @@ function [valid,traces,violation,nodeStates,slacks,transferred,prefixHolds] = lo
         end
         parameters=[];if ~isempty(item.target),parameters=item.target(5:6);end
         traces{s}=struct('ego',[item.ego,states],'inputs',inputs,'denseEgo',dense,'collisionEgo',collisionStates,'collisionTimes',times, ...
+            'peakDeficitMeters',predictiveSafetyGeometry.peakDeficit(density), ...
             'egoTube',item.egoTube,'stateJacobians',matrices,'targets',q,'inheritedSlackHolds',inheritedSlackHolds,'density',density,'stageMeters',stageMeters,'remainingParameterCells',remaining,'targetMotionParameters',parameters,'validationSubsteps',kernel.validationSubsteps);
     end
     densities=cellfun(@(trace)trace.density,traces,'UniformOutput',false);
     slacks=predictiveSafetyGeometry.commonDensity(cat(3,densities{:}));
     valid=isfinite(violation) && violation<=cfg.outputFeedback.nlpTolerance;
+    % Every dispatch path uses this replay, including shifted and repaired
+    % plans. Preserve strict separation even if the candidate costs less.
+    if nargin>=11 && labelBudget.requirePositiveGap && ...
+            ~all(cellfun(@(trace)trace.peakDeficitMeters<cfg.outputFeedback.clearanceMeters,traces))
+        valid=false;
+        return
+    end
     % Admission callers need no terminal rollout after the driving prefix
     % already fails a hard constraint or exceeds the remaining PCBF budget.
     if nargin>=9 && ~isempty(admissibleLoss) && (~valid || sum(slacks)>admissibleLoss)

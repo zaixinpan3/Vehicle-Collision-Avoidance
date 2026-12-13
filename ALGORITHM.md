@@ -1450,16 +1450,59 @@ area. Thus the zero level implies physical clearance, and (9a) preserves
 the clearance between decisions and the zero level at updates. This argument supplies no derivative
 of the finite value inside a segment.
 
-For a finite search keep the remaining
-chain as a candidate and accept only new certified chains within
-$B^-$. Minimize area first and use the fixed cruise objective only
-for ties. Apply the next segment and repeat. The accepted area $B^+$
+### Preserving positive separation across updates
+
+The integral in (8) can favor a brief overlap over a longer loss of
+margin without contact. A certificate already contains the information
+needed to distinguish a guarantee of separation from a bound on area.
+For the same density in (10b) define
+
+$$
+ B=\sum_i\int_0^{\delta_i}\xi_i(h)\,dh,\qquad
+ Q=\max_i\sup_{0\le h\le\delta_i}\xi_i(h).
+$$
+
+Area $B$ has units of meter-seconds and peak $Q$ has units of meters.
+The invariant continuation contributes zero to both, including when
+no driving segments remain. Delete the executed segment to obtain
+$B^-$ in (10d) and $Q^-\le Q$. The removed segment may have
+contained the only peak at or above $d_*$. If conditioning excludes
+labels, one may take the pointwise maximum over the survivors when
+their restricted chain still satisfies (10b) and the handoff condition.
+
+At admission there is no inherited restriction. At each certified
+update keep the suffix as a candidate and require replacements to satisfy
+
+$$
+ B^+\le B^-,\qquad Q^-<d_*\ \Longrightarrow\ Q^+<d_* . \tag{10e}
+$$
+
+**Proposition (Preservation of positive separation).** Under the
+certificate shift hypotheses, (10e) admits the suffix. From the first
+accepted plan or remaining suffix with peak below $d_*$, the physical
+gap stays positive throughout the encounter.
+
+**Proof.** The suffix realizes $(B^-,Q^-)$ and retains its admissible
+handoff. For a chain with $Q<d_*$, (10b) gives $g\ge d_*-Q>0$
+throughout the executed segment. Deleting it and appending the zero
+continuation cannot increase the peak. Thus $Q^-\le Q<d_*$ implies
+$Q^+<d_*$ by (10e). Induction at locally finite decision times and
+invariance after handoff give the claim. $\square$
+
+The implication preserves strict separation without requiring a
+nonincreasing peak or a uniform positive gap across all replans.
+$Q\ge d_*$ leaves contact undecided. The test needs no rate bound,
+but can exclude a lower-area plan. The unrestricted optimum in (8)
+and its attainment assumptions remain unchanged.
+
+Among admitted candidates minimize area first and use the fixed cruise
+objective only for ties. Apply the next segment and repeat. The accepted area $B^+$
 satisfies the closed-loop comparison
 
 $$
  \mathcal V(\Theta_{t+\delta_0}^{\rm ex},T')
  \le \mathcal V_{\rm cert}(F^+,T')\le B^+\le B^- .
-\tag{10e}
+\tag{10f}
 $$
 
 Thus (10) holds even without an optimum, giving (11) for the exact family.
@@ -1494,6 +1537,9 @@ Between changes, $\dot C\le\xi$ and $\dot B_{\rm rem}=-\xi$
 almost everywhere at the elapsed plan time. At a switch $C$ is
 continuous and (10) bounds the jump in
 $B_{\rm rem}$ by zero. Integrating proves (11). $\square$
+
+When only the area is available, a rate bound gives a separate test for
+positive separation.
 
 **Corollary (Peak shortfall).** Under the cumulative shortfall hypotheses, take $\mathcal A_t=\{z(t)\}$
 for the realized motion or $\mathcal A_t=\Theta_t$ for the worst

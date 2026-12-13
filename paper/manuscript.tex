@@ -40,8 +40,11 @@ certified. When a minimum exists, the optimal value decreases by at
 least the accumulated shortfall of the executed segment and
 its zero level is forward invariant. The comparison holds after
 any prefix for the exact information state and at certified
-segment boundaries for a finite cover. The same argument
-bounds the remaining shortfall budget for suboptimal plans.
+segment boundaries for a finite cover. For suboptimal plans,
+the integral of the shortfall bound gives a budget and its peak
+can certify a positive gap. Once the remaining plan certifies
+separation, every accepted replacement preserves that guarantee
+even with a positive budget.
 \end{abstract}
 
 \begin{IEEEkeywords}
@@ -193,8 +196,9 @@ enclosure lies within the prediction covered by the remaining plan
 (Theorem~\ref{thm:shift}). Under attainment, the minimum accumulated
 clearance deficit is a trajectory-wise output-feedback control barrier
 function on the joint information state (Theorem~\ref{thm:barrier}).
-Corollaries~\ref{cor:accepted} and~\ref{cor:noContact} bound the
-cumulative and peak deficits for accepted plans.
+For accepted plans, we show how to preserve a positive gap under
+replanning even when the design clearance cannot be maintained
+(Proposition~\ref{prop:separation}).
 \end{enumerate}
 
 The remainder of this paper is organized as follows.
@@ -403,8 +407,9 @@ retaining a safe, admissible continuation. Proximity to nominal
 cruise along the prescribed path breaks ties.
 
 A positive gap below $d_*$ incurs a shortfall even though the
-vehicles remain separate. Corollary~\ref{cor:noContact} tells us
-when a bound on accumulated shortfall excludes contact.
+vehicles remain separate. A brief overlap can therefore cost less
+than a prolonged loss of margin without contact. We distinguish
+minimizing this cost from preserving a guarantee of separation.
 
 \section{Coupled Ego and Target Observers}\label{sec:estimator}
 The first equation of \eqref{eq:nrmm} contains the difference
@@ -1276,6 +1281,45 @@ A decision inside a certified segment requires a certificate
 for the remainder from a cover at the cut. We assume locally
 finite decisions at certified boundaries for the finite controller.
 
+\subsection{Preserving Separation Under Replanning}
+The integral of $\xi_i$ in \eqref{eq:edge} bounds the accumulated
+shortfall. Its peak bounds the worst loss of clearance. For a
+chain ending in the invariant continuation, write
+\begin{equation}\label{eq:areaPeak}
+ B=\sum_i\int_0^{\delta_i}\xi_i(h)\,dh,\qquad
+ Q=\max_i\sup_{0\le h\le\delta_i}\xi_i(h).
+\end{equation}
+The continuation contributes zero to both quantities. Deleting
+the first segment leaves $B^-$ in \eqref{eq:reuse} and a peak
+$Q^-\le Q$. The deleted segment may have contained the only
+peak at or above $d_*$. At a certified update, admit a replacement with
+area $B^+$ and peak $Q^+$ only if
+\begin{equation}\label{eq:preserve}
+ B^+\le B^-,\qquad Q^-<d_*\ \Longrightarrow\ Q^+<d_* .
+\end{equation}
+Among admitted candidates minimize area, then use
+$J_{\rm nom}$ to break ties. At admission there is no inherited
+restriction. The peak may increase while remaining below $d_*$.
+
+\begin{proposition}[Preservation of positive separation]\label{prop:separation}
+Under Theorem~\ref{thm:shift}, the rule \eqref{eq:preserve}
+always admits the certified suffix. Once an accepted plan or its
+remaining suffix has peak below $d_*$, the vehicles remain
+strictly separated for the rest of the encounter.
+\end{proposition}
+\begin{proof}
+The suffix itself satisfies both tests with $(B^-,Q^-)$. For any accepted
+chain with $Q<d_*$, \eqref{eq:edge} gives
+$g\ge d_*-Q>0$ throughout the first segment. At the next
+boundary $Q^-\le Q<d_*$, so \eqref{eq:preserve} gives
+$Q^+<d_*$. Induction and terminal invariance prove the claim.
+\end{proof}
+
+The test needs no clearance rate. A peak at or above $d_*$
+leaves contact undecided. The rule can exclude an area minimizer,
+so we distinguish the accepted budget from the unrestricted
+optimal value studied next.
+
 \subsection{From Feasibility to a Control Barrier Function}
 \begin{definition}[Trajectory-wise output-feedback barrier]\label{def:barrier}
 On a feasible domain of information states $I$, a nonnegative
@@ -1361,8 +1405,9 @@ The updated cover lies inside the prediction for which the
 remaining maneuver was certified. With invariant terminal
 continuation, this inclusion preserves feasibility. Comparing
 the new optimum with the suffix cost proves the PCBF property.
-Appendix~\ref{app:budget} extends the integral bound to
-suboptimal plans. For a minimizing plan, the zero level of
+For suboptimal plans, retaining the suffix preserves the
+remaining budget and, once certified, positive separation.
+For a minimizing plan, the zero level of
 the PCBF is forward invariant and guarantees the prescribed
 clearance along the physical trajectory.
 
@@ -1480,7 +1525,7 @@ follows from Theorem~\ref{thm:barrier}.
 
 For a certified chain, the suffix itself attains the upper
 limit $B^-$ in \eqref{eq:reuse}. Thus the set of certified
-replacements with area at most $B^-$ is nonempty. Minimizing
+replacements satisfying \eqref{eq:preserve} is nonempty. Minimizing
 area over any finite subset containing the suffix, with the
 same cruise objective for ties, gives an accepted area $B^+$
 satisfying
@@ -1513,9 +1558,9 @@ At a switch, $C$ is continuous and \eqref{eq:budgetUpdate} prevents
 an increase in $B_{\rm rem}$. Integration gives \eqref{eq:dissipation}.
 \end{proof}
 
-A small integral alone can hide a brief, deep loss of clearance.
-A rate limit rules out such a peak because the shortfall takes
-time both to grow and to return to zero.
+When only an integral budget is available, a clearance rate
+bound supplies a second test for separation. The shortfall
+takes time both to grow and to return to zero.
 
 In inertial axes, any unit projection of relative position changes
 at a rate bounded by $|\dot p_C-\dot p_E|$. Rotation at rate

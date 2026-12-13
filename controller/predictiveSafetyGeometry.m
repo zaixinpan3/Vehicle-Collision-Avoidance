@@ -1376,6 +1376,41 @@ classdef predictiveSafetyGeometry
             area=min(cap*width,max(0,area)+256*eps*width*max(abs(rows),[],'all'));
         end
 
+        function peak=peakDeficit(density)
+            % Maximize the same clipped density that commonDensity integrates.
+            % Max over holds and labels commutes with max over local time.
+            % An empty driving suffix has just the zero-deficit continuation.
+            peak=0;
+            if isempty(density),return;end
+            caps=density(:,4,:);
+            if any(~isfinite(caps) | caps<0,'all'),peak=Inf;return;end
+            if ~any(caps,'all'),return;end
+            rows=reshape(permute(density,[1,3,2]),[],size(density,2));
+            for j=find(caps(:)>0).'
+                row=rows(j,:);
+                if row(4)<=peak,continue;end
+                if any(~isfinite(row)),peak=Inf;return;end
+                % Witnesses share one curvature. On each piece the maximum
+                % is at an endpoint, a crossing or a quadratic vertex.
+                a=[0,row(5:2:end)];
+                b=[0,row(6:2:end)];
+                c=row(3);
+                t=[0,1];
+                if c<0,t=[t,-(row(2)+b)/(2*c)];end
+                for k=2:numel(a)
+                    slope=b(k)-b(1:k-1);
+                    offset=a(1:k-1)-a(k);
+                    t=[t,offset(slope~=0)./slope(slope~=0)]; %#ok<AGROW>
+                end
+                t=t(t>=0 & t<=1);
+                value=max(row(1)+t.*(row(2)+c*t)+min(a(:)+b(:)*t,[],1));
+                % Keep the original pointwise cap and round the polynomial
+                % bound upward. Equality at the contact threshold must fail.
+                upper=value+256*eps*sum(abs(row));
+                peak=max(peak,min(row(4),upper));
+            end
+        end
+
         function [root,rateLimit]=deficitRateLimit(density,remaining,margin)
             % Evaluate each clipped density at the start of the first hold.
             % The peak bound excludes contact if a uniform clearance rate L

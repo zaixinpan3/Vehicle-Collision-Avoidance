@@ -37,8 +37,11 @@ the controller can certify.
   trajectory-wise output-feedback barrier property in Theorem 3.
   The exact family admits a shift after any prefix. The finite cover
   admits a shift at certified boundaries because every remaining
-  segment covers its full entry set. Optimal value decrease assumes
-  attainment. The zero level guarantees continuous physical clearance.
+  segment covers its full entry set. Proposition 1 uses the peak of
+  the same shortfall bound to preserve positive separation once the
+  remaining plan certifies it. This rule can exclude a cheaper plan.
+  Theorem 3 concerns the unrestricted optimum and assumes attainment.
+  Its zero level guarantees continuous physical clearance.
 
 Appendices A and B cover the minimum dimension of the conditional
 filters and local recovery near straight cruise. Appendix C gives
@@ -48,6 +51,24 @@ clearance formula and the conditions under which a common normal
 preserves the primary minimizers and cruise tie-breaker.
 
 ## Numerical evidence and implementation scope
+
+The [replacement test](../tests/compactPredictiveControlTest.m)
+`aSmallerAreaCannotDisplaceASeparatingSuffixWithOverlap` compares three
+input sequences from the same 8 m/s state beside a parked vehicle.
+The straight sequence sets the remaining budget. All three pass the
+terminal check and both area limits. The design clearance is 0.10 m.
+
+| Maneuver | Area (m·s) | Peak bound (m) | Minimum signed gap at hold boundaries (m) | Accepted with inherited separation |
+| --- | ---: | ---: | ---: | --- |
+| Straight | 0.059447 | 0.060000 | 0.040000 | Yes |
+| Initial steering of 0.06 rad | 0.058898 | 0.113522 | −0.003060 | No |
+| Initial steering of 0.01 rad | 0.041691 | 0.094001 | 0.022634 | Yes |
+
+The second maneuver costs less than the straight sequence and overlaps
+the target at a hold boundary. The third has a higher peak than the
+straight sequence yet retains a positive gap bound. The peak covers
+the represented motion within holds. The signed gaps in the table
+use only the boundary poses from the numerical replay.
 
 An earlier compact MATLAB controller was evaluated at commit
 `2412aa951dd2a7132bf1a9f8746734d0ebffd074` with 13 encounters at 8, 15

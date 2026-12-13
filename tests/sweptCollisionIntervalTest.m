@@ -39,6 +39,28 @@ classdef sweptCollisionIntervalTest < matlab.unittest.TestCase
             testCase.verifyEqual(cost(first,[0,1]),2/3,AbsTol=1e-12);
         end
 
+        function aPeakCanOccurAtAnInteriorVertexOrWitnessChange(testCase)
+            % First hold peaks at t=.25. The second is min(2t,1-t),
+            % which peaks at t=1/3 even though both endpoints vanish.
+            vertex=[0,2,-4,1,0,0,0,0];
+            crossing=[1,0,0,1,-1,2,0,-1];
+            clipped=[0,4,-4,.5,0,0,0,0];
+            peak=@predictiveSafetyGeometry.peakDeficit;
+            testCase.verifyEqual(peak(vertex(:,1:4)),.25,AbsTol=1e-12);
+            testCase.verifyEqual(peak(crossing),2/3,AbsTol=1e-12);
+            testCase.verifyEqual(peak(clipped),.5,AbsTol=1e-12);
+            testCase.verifyEqual(peak([vertex;crossing;clipped]),2/3,AbsTol=1e-12);
+        end
+
+        function onlySurvivingLabelsAndUnspentHoldsSetThePeak(testCase)
+            density=cat(3,[1,0,0,1;.5,0,0,.5],[.7,0,0,.7;.9,0,0,.9]);
+            peak=@predictiveSafetyGeometry.peakDeficit;
+            testCase.verifyEqual(peak(density),1,AbsTol=1e-12);
+            testCase.verifyEqual(peak(density(2:end,:,:)),.9,AbsTol=1e-12);
+            testCase.verifyEqual(peak(density(2:end,:,1)),.5,AbsTol=1e-12);
+            testCase.verifyEqual(peak(density(3:end,:,:)),0,AbsTol=1e-12);
+        end
+
         function peakBoundUsesCurrentWitnessesAndTheCommonRemainingArea(testCase)
             density=permute([1,0,0,1,-1,2,1,-2;.9,0,0,.5,0,0,0,0],[3,2,1]);
             [root,limit]=predictiveSafetyGeometry.deficitRateLimit(density,5/8,1);

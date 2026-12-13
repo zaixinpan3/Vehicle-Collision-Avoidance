@@ -195,7 +195,27 @@ commands. Constraints apply to those actual inputs and their increments.
 Collision checks use the rectangle distance dual at the control boundaries.
 A candidate must pass nonlinear replay for every retained member, including
 terminal membership and its continuation. CasADi/IPOPT minimizes the
-sum of stage deficits under the inherited cap. A shifted plan must pass the same checks on the updated information.
+sum of stage deficits under the inherited cap. A shifted plan must pass
+the same checks on the updated information.
+
+The same shortfall density supplies both the integrated cost and the
+peak used to [preserve positive separation](ALGORITHM.md#preserving-positive-separation-across-updates).
+After removing the executed hold and any excluded hypotheses, a peak
+strictly below the design clearance gives a positive lower bound on the
+represented gap. Every replacement must then retain a positive bound,
+even if it reduces the cost. The bound may shrink. First admission, a
+changed clearance and legacy plans with no density carry no such test.
+If replay cannot validate any candidate the controller reports failure.
+
+The diagnostic fields are `inheritedPeakDeficitMeters`, `positiveGapRequired`
+and `peakDeficitMeters`. Independent `validateInputSequence` replay takes
+the same requirement in `budget.requirePositiveGap`. In each hold the
+dual witnesses share a quadratic term. The maximum of their clipped
+minimum occurs at an endpoint, a witness switch or a quadratic vertex.
+The scenario trace subtracts this peak over all holds and members from
+the design clearance to give `representedGapLowerMeters`. A nonpositive
+bound leaves contact undecided. Numerical replay alone does not verify
+the continuous coverage or terminal handoff assumed in the proof.
 
 The neutral terminal check can also accept small lateral motion at cruise.
 For each physical member it tests the eight slope and speed vertices with a
@@ -218,9 +238,7 @@ A uniform clearance rate strictly below this limit excludes contact under
 the coverage, recovery and budget assumptions in [ALGORITHM.md](ALGORITHM.md).
 The controller recomputes the threshold after conditioning. It never infers
 a rate from sampled gaps or uses the diagnostic to accept a plan.
-The scenario trace reports `representedGapLowerMeters` using the largest
-pointwise cap over all member holds. A nonpositive forecast bound leaves
-contact undecided. Plant replay reports measured gaps separately.
+Plant replay reports measured gaps separately.
 
 ## Tests and comparisons
 

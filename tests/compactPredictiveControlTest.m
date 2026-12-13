@@ -880,6 +880,10 @@ classdef compactPredictiveControlTest < matlab.unittest.TestCase
             % sum of the hold means understates that pointwise peak.
             forecasts=[data.trace([frames.collisionTargetActive]).forecast];
             margin=cfg.outputFeedback.clearanceMeters;
+            testCase.verifyFalse(active(1).positiveGapRequired);
+            testCase.verifyTrue(all([active(2:end).positiveGapRequired]));
+            testCase.verifyEqual([forecasts.representedGapLowerMeters], ...
+                margin-[active.peakDeficitMeters],AbsTol=1e-12);
             testCase.verifyLessThan(forecasts(1).representedGapLowerMeters,margin-active(1).pcbfValue);
             testCase.verifyLessThanOrEqual(forecasts(end).representedGapLowerMeters,margin);
             testCase.verifyEqual(active(end).pcbfValue,0);
@@ -1522,6 +1526,60 @@ classdef compactPredictiveControlTest < matlab.unittest.TestCase
             rejected=solvePredictiveControl("outputFeedback",req);
             testCase.verifyFalse(rejected.accepted);
             testCase.verifyEmpty(rejected.certificate);
+        end
+
+        function aSmallerAreaCannotDisplaceASeparatingSuffixWithOverlap(testCase)
+            % At 8 m/s the straight plan passes a parked target with 4 cm
+            % clearance. Steering toward it briefly can reduce total area.
+            cfg=testCase.cfg;cfg.vehicle.width=2;
+            item=testCase.block.initialHypotheses;
+            item.target=[3;2.04;0;0;0;0;1.6;2.4;1;0;0];
+            req=struct('operation',"validateInputSequence",'cfg',cfg, ...
+                'hypotheses',item,'input',zeros(2,1),'inputs',zeros(2,60));
+            suffix=solvePredictiveControl("outputFeedback",req);
+            testCase.assertTrue(suffix.accepted);
+            testCase.assertLessThan(suffix.peakDeficitMeters,cfg.outputFeedback.clearanceMeters);
+            req.budget=struct('labelIds',1,'spentMeterSeconds',0, ...
+                'commonCapMeterSeconds',suffix.commonMeterSeconds,'pairedCapMeterSeconds',suffix.pairedMeterSeconds);
+            req.inputs(1,1:2)=.06;
+            req.inputs(1,3:8)=-.07;
+            areaOnly=solvePredictiveControl("outputFeedback",req);
+            testCase.assertTrue(areaOnly.accepted);
+            shape=[cfg.vehicle.length/2;1;cfg.vehicle.rectangleOffset];
+            trace=areaOnly.trajectories{1};
+            gaps=predictiveSafetyGeometry.rectangleClearance(trace.collisionEgo,trace.targets,shape);
+            testCase.verifyLessThan(min(gaps),0);
+            testCase.verifyLessThan(areaOnly.commonMeterSeconds,suffix.commonMeterSeconds);
+
+            req.budget.requirePositiveGap=true;
+            rejected=solvePredictiveControl("outputFeedback",req);
+            testCase.verifyFalse(rejected.accepted);
+            testCase.verifyEmpty(rejected.certificate);
+            testCase.verifyGreaterThan(rejected.peakDeficitMeters,cfg.outputFeedback.clearanceMeters);
+            % A smaller steering correction still worsens the peak, but
+            % preserves separation and improves on the original area.
+            req.inputs(1,1:2)=.01;
+            improved=solvePredictiveControl("outputFeedback",req);
+            testCase.verifyTrue(improved.accepted);
+            testCase.verifyGreaterThan(improved.peakDeficitMeters,suffix.peakDeficitMeters);
+            testCase.verifyLessThan(improved.peakDeficitMeters,cfg.outputFeedback.clearanceMeters);
+            testCase.verifyLessThan(improved.commonMeterSeconds,suffix.commonMeterSeconds);
+            req.inputs=suffix.certificate.inputs;
+            retained=solvePredictiveControl("outputFeedback",req);
+            testCase.verifyTrue(retained.accepted);
+        end
+
+        function touchingDoesNotPreserveAPositiveGap(testCase)
+            cfg=testCase.cfg;cfg.vehicle.width=2;
+            item=testCase.block.initialHypotheses;
+            item.target=[-4.75;2;0;0;0;0;1.6;2.4;1;0;0];
+            budget=struct('labelIds',1,'spentMeterSeconds',0,'commonCapMeterSeconds',Inf, ...
+                'pairedCapMeterSeconds',Inf,'requirePositiveGap',true);
+            req=struct('operation',"validateInputSequence",'cfg',cfg,'budget',budget, ...
+                'hypotheses',item,'input',zeros(2,1),'inputs',zeros(2,1));
+            plan=solvePredictiveControl("outputFeedback",req);
+            testCase.verifyEqual(plan.peakDeficitMeters,cfg.outputFeedback.clearanceMeters,AbsTol=1e-12);
+            testCase.verifyFalse(plan.accepted);
         end
 
         function freshPositiveDeficitMustFitTheCommonCap(testCase)
@@ -2479,6 +2537,10 @@ classdef compactPredictiveControlTest < matlab.unittest.TestCase
             testCase.verifyEqual(prediction.metadata.pcbfValue,sum(state.stageDeficits));
             testCase.verifyFalse(prediction.metadata.primaryOptimumComputed);
             [~,~,next]=collisionAvoidanceController(localNextBlock(state,cfg),[],[],cfg,state);
+            % Even an overlapping root leaves a separating suffix here.
+            testCase.verifyFalse(prediction.metadata.positiveGapRequired);
+            testCase.verifyTrue(next.metadata.positiveGapRequired);
+            testCase.verifyLessThan(next.metadata.peakDeficitMeters,cfg.outputFeedback.clearanceMeters);
             testCase.verifyEqual(next.metadata.inheritedDeficitCap,sum(state.stageDeficits(2:end)));
             testCase.verifyLessThanOrEqual(next.metadata.pcbfValue,next.metadata.inheritedDeficitCap+1e-12);
             % Replay a pre-endpoint-witness certificate with its original
@@ -2496,6 +2558,7 @@ classdef compactPredictiveControlTest < matlab.unittest.TestCase
             legacy=rmfield(state,'deficitCertificate');
             block=localNextBlock(legacy,cfg);
             [~,~,resumed]=collisionAvoidanceController(block,[],[],cfg,legacy);
+            testCase.verifyFalse(resumed.metadata.positiveGapRequired);
             testCase.verifyEqual(resumed.metadata.deficitBudgetStartTime,block.time);
             testCase.verifyEqual(resumed.metadata.spentDeficitMeterSeconds,0);
             testCase.verifyEqual(resumed.metadata.inheritedDeficitCap,sum(state.stageDeficits(2:end)));
@@ -2544,6 +2607,9 @@ classdef compactPredictiveControlTest < matlab.unittest.TestCase
             [~,~,next,successor]=collisionAvoidanceController(localNextBlock(state,cfg,2),[],[],cfg,state);
             m=next.metadata;
             testCase.verifyEqual(successor.deficitCertificate.labelIds,2);
+            expectedPeak=predictiveSafetyGeometry.peakDeficit(certificate.density(2:end,:,2));
+            testCase.verifyEqual(m.inheritedPeakDeficitMeters,expectedPeak,AbsTol=1e-12);
+            testCase.verifyEqual(m.positiveGapRequired,expectedPeak<cfg.outputFeedback.clearanceMeters);
             testCase.verifyEqual(m.spentDeficitMeterSeconds,h*certificate.stageMeters(1,2));
             testCase.verifyEqual(m.conditionedSuffixCapMeterSeconds,h*tightCap);
             testCase.verifyEqual(m.remainingDeficitMeterSeconds,h*successor.pcbfDeficit);
@@ -2618,6 +2684,7 @@ classdef compactPredictiveControlTest < matlab.unittest.TestCase
             testCase.verifyTrue(withCache.scenarios{1}.terminal.member);
             cfg.outputFeedback.clearanceMeters=2*cfg.outputFeedback.clearanceMeters;
             [~,~,changed]=collisionAvoidanceController(block,[],[],cfg,state);
+            testCase.verifyFalse(changed.metadata.positiveGapRequired);
             testCase.verifyEqual(changed.metadata.inheritedSlackHolds,0);
             testCase.verifyEqual(changed.metadata.inheritedLabelTotalMeterSeconds,Inf);
         end
