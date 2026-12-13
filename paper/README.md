@@ -42,6 +42,13 @@ the controller can certify.
   remaining plan certifies it. This rule can exclude a cheaper plan.
   Theorem 3 concerns the unrestricted optimum and assumes attainment.
   Its zero level guarantees continuous physical clearance.
+- Section VII derives the projection in the held-input tracking
+  metric. The active rows determine an exact solution to the local
+  quadratic problem. Their span restricts the optional nonlinear
+  search. The controller retains the complete sequence of commands
+  for replay and shifting.
+- Section VIII reports first-detection ranks, simulated clearances
+  and complete controller call times in four encounters (Table I).
 
 Appendices A and B cover the minimum dimension of the conditional
 filters and local recovery near straight cruise. Appendix C gives
@@ -51,6 +58,38 @@ clearance formula and the conditions under which a common normal
 preserves the primary minimizers and cruise tie-breaker.
 
 ## Numerical evidence and implementation scope
+
+### First detection and timing in Section VIII
+
+The measurements use controller revision `8c7f596`. To repeat the
+four runs, start MATLAB in the repository root with CasADi available.
+
+```matlab
+addpath('scripts')
+setupJointNlpSolver
+campaign = runJointOutputFeedbackScenario( ...
+    Scenarios=["headOn","intersectionCrossing","hardBrakingLead","turningCrossing"], ...
+    Speeds=8, Frames=160, RandomSeed=20261107, OutputDirectory=string(tempname));
+callMs = [];
+for i = 1:numel(campaign.results)
+    data = jsondecode(fileread(campaign.results(i).source));
+    callMs = [callMs, 1000 * [data.trace.controllerCallSeconds]];
+end
+ordered = sort(callMs);
+assert(numel(ordered) == 640)
+percentilesMs = ordered(ceil(numel(ordered) * [0.50 0.95 0.99]))
+misses = nnz(callMs > 50)
+```
+
+The pooled order statistics were 11.255, 24.417 and 35.420 ms.
+One call took 52.114 ms. The call times exclude startup and independent
+plant integration. Machine load can change which proposals fit
+within the time budget. The ranks 5, 4 and 1 describe the accumulated
+projection directions. Only the turning crossing used the optional
+IPOPT refinement, with one decision variable. The hard-braking lead
+used the arc proposal.
+
+### Peak preservation and earlier experiments
 
 The [replacement test](../tests/compactPredictiveControlTest.m)
 `aSmallerAreaCannotDisplaceASeparatingSuffixWithOverlap` compares three

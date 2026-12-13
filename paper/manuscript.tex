@@ -44,7 +44,11 @@ segment boundaries for a finite cover. For suboptimal plans,
 the integral of the shortfall bound gives a budget and its peak
 can certify a positive gap. Once the remaining plan certifies
 separation, every accepted replacement preserves that guarantee
-even with a positive budget.
+even with a positive budget. To compute a maneuver, we use
+the active constraints of a local projection to select control
+directions. In three simulated encounters, these directions
+spanned one to five dimensions out of 38. Across four encounters,
+639 of 640 controller calls finished within the 50~ms period.
 \end{abstract}
 
 \begin{IEEEkeywords}
@@ -199,6 +203,11 @@ function on the joint information state (Theorem~\ref{thm:barrier}).
 For accepted plans, we show how to preserve a positive gap under
 replanning even when the design clearance cannot be maintained
 (Proposition~\ref{prop:separation}).
+\item We use the same input metric for tracking and for selecting
+directions in which to correct a maneuver. The supporting constraints
+of a linearized projection determine a small Gram system. We
+accumulate their directions as the trajectory changes and test
+the resulting commands on the full nonlinear prediction.
 \end{enumerate}
 
 The remainder of this paper is organized as follows.
@@ -209,6 +218,9 @@ establishes joint information consistency. Section~\ref{sec:control}
 derives the robust rectangle-clearance bounds, terminal continuation
 conditions, and output-feedback PCBF. Section~\ref{sec:proofs} proves
 recursive feasibility and the control barrier property.
+Section~\ref{sec:reduction} derives the numerical reduction.
+Section~\ref{sec:experiments} reports its dimension, clearance,
+and computation time in closed-loop simulations.
 
 \section{Vehicle Dynamics and Control Objective}\label{sec:systemDesign}
 Figure~\ref{fig:junction} shows the two vehicles and the sensing
@@ -1395,6 +1407,243 @@ If $W(I_0)=0$, both terms vanish for every $N$. Since
 the physical clearance is continuous, $g(z(s))\ge d_*$
 throughout every executed interval.
 
+\section{Control Directions From Active Constraints}\label{sec:reduction}
+The cost in \eqref{eq:barrier} is nonnegative. A feasible plan
+with zero shortfall therefore reaches the primary lower bound.
+We use this observation twice. First, we project a guide toward
+the linearized zero-shortfall constraints. Then we use the
+directions revealed by this projection to search for a better
+plan with the nonlinear constraints in place.
+
+\subsection{Projection in the Tracking Metric}
+Stack $N$ pairs of held commands in $U\in\mathbb R^{2N}$
+with hold duration $\Delta$. A single velocity-obstacle rollout
+supplies the guide $U_g$. Let $w_g\in\mathbb R^{2K}$ collect its
+commands at $K$ knots and let $M\in\mathbb R^{N\times K}$ interpolate
+knot corrections linearly between successive endpoints, starting
+from zero correction at the previous input. Write
+\begin{equation}\label{eq:guideCorrection}
+ U(w)=U_g+E(w-w_g),\qquad E=M\otimes I_2 .
+\end{equation}
+Thus $w=w_g$ reproduces the guide even where the held commands
+between knots vary nonlinearly. Bounds on commands and their
+increments apply to $U(w)$.
+
+Let $\bar U$ stack the fixed-cruise CLF commands of
+\eqref{eq:pcbf}. With $W_u=\operatorname{diag}(\delta_{\max}^{-2},1)$,
+where $\delta_{\max}$ is the steering limit, define
+\begin{equation}\label{eq:heldMetric}
+\begin{aligned}
+ J_\Delta(w)&=\tfrac{\Delta}{2}\|U(w)-\bar U\|^2_{I_N\otimes W_u},\\
+ L^\top L&=\nabla^2 J_\Delta
+       =\Delta(M^\top M)\otimes W_u .
+\end{aligned}
+\end{equation}
+The distinct knot endpoints give $M$ full column rank, so the
+upper triangular Cholesky factor $L$ is invertible.
+
+At the current $w$, form $Ap\le b$ from the actuator limits
+and the linearized signed shortfalls of the swept rectangles,
+physical operating limits, and terminal membership test.
+For example, a differentiable clearance bound $g_i(w)$
+on hold $i$ contributes the row
+\[
+ -\nabla g_i(w)^\top p\le g_i(w)-d_* .
+\]
+Its gradient includes the effect of earlier commands on the
+two endpoint poses. The least change in held commands solves
+\begin{equation}\label{eq:localProjection}
+ \min_{p\in\mathbb R^{2K}}\tfrac12\|Lp\|^2
+ \quad\text{subject to}\quad Ap\le b .
+\end{equation}
+Set $y=Lp$ and normalize each nonzero row of $AL^{-1}$ and
+its right-hand side by the row norm. Denote the resulting
+system by $Cy\le d$. A violated constant row precludes a
+feasible projection.
+
+\begin{lemma}[Support of the projection]\label{lem:projection}
+If \eqref{eq:localProjection} is feasible, its unique solution
+has the form $p=-L^{-1}C_S^\top\lambda$ for an independent
+subset $S$ of active rows with
+\begin{equation}\label{eq:controlGram}
+ (C_SC_S^\top)\lambda=-d_S,\qquad \lambda\ge0 .
+\end{equation}
+Conversely, any such solution satisfying all original rows
+solves \eqref{eq:localProjection}.
+\end{lemma}
+\begin{proof}
+In $y$ coordinates the objective is $\|y\|^2/2$. At the
+projection of zero onto the polyhedron, $-y$ belongs to the
+cone generated by its active outward normals. Choose a conic
+representation with the fewest positive coefficients. If the
+generators were dependent, one could vary the coefficients
+along a dependence until one vanished while keeping all
+nonnegative. Hence the generators are independent. Substituting
+$y=-C_S^\top\lambda$ into $C_Sy=d_S$ gives
+\eqref{eq:controlGram}. Conversely, every feasible $\tilde y$
+satisfies
+\[
+ y^\top(\tilde y-y)=\lambda^\top(d_S-C_S\tilde y)\ge0 .
+\]
+Expanding $\|\tilde y\|^2$ about $y$ proves optimality and
+uniqueness. The empty support gives zero when zero is feasible.
+\end{proof}
+
+The multipliers in \eqref{eq:controlGram} select control
+directions. The normals in \eqref{eq:certificate} act in the
+physical plane and supply the clearance bounds.
+For $m$ supporting rows the Gram
+system has size $m\times m$ regardless of the number of
+holds. Finding the support still requires checking
+the other rows. We use a dual active-set search in the
+spirit of~\cite{GoldfarbIdnani1983}.
+Starting at zero, we add the most violated normalized row.
+If a Gram solve gives a negative multiplier, we move from
+the current multipliers toward the solution until a multiplier
+first reaches zero, drop that row, and solve again. We check
+the step against every original inequality. Poor conditioning,
+an inconsistent tangent model, or an exhausted exchange limit
+can end this search without a step. The controller can then
+use its other proposals and full knot search within the budget.
+
+\subsection{Nonlinear Search and Retention of the Suffix}
+The active rows can change after a steering correction. The
+controller tries $w+1.5p$ if it respects the actuator bounds
+and rates, and $w+p$ otherwise. It recomputes the nonlinear
+trajectory after each step, with at most three projections.
+For the $j$th projection let $C_{j,S_j}$ collect its supporting
+rows. After $k$ steps, form
+\[
+ \mathcal C=[C_{1,S_1}^\top\ \cdots\ C_{k,S_k}^\top],\qquad
+ r_c=\operatorname{rank}\mathcal C .
+\]
+Let the columns of $Z$ be an orthonormal basis of
+$\operatorname{range}\mathcal C$. Then $P=L^{-1}Z$ satisfies
+\begin{equation}\label{eq:metricBasis}
+ P^\top L^\top LP=I_{r_c} .
+\end{equation}
+Every displacement made during the projections lies in
+$\operatorname{range}P$. Each direction can change both inputs
+over many holds, even if a single clearance row selected it.
+
+We submit a projected candidate to replay when the physical
+and terminal tests pass and every predicted hold shortfall
+is strictly below $d_*$. Denote an accepted point by $w_c$.
+Let $f(w)\le0$ collect the nonlinear tests for zero
+swept shortfall, physical admissibility, terminal membership,
+and the input constraints. When time permits, we take one
+IPOPT iteration through CasADi~\cite{AnderssonEtAl2019Casadi,WachterBiegler2006}
+from $\alpha=0$ on the restricted problem
+\begin{equation}\label{eq:reducedCruise}
+\begin{aligned}
+ \min_{\alpha\in\mathbb R^{r_c}}\quad
+   &\tfrac12\|\alpha+P^\top\nabla J_\Delta(w_c)\|^2\\
+ \text{subject to}\quad &f(w_c+P\alpha)\le0 .
+\end{aligned}
+\end{equation}
+By \eqref{eq:metricBasis}, completing the square in
+$J_\Delta(w_c+P\alpha)$ gives this objective up to a constant.
+Only the $r_c$ columns of $EP$ enter the sensitivity propagation
+in this step. The forward prediction still uses all $N$ commands.
+We exit the reduction if the span reaches dimension $2K$.
+Lemma~\ref{lem:projection} proves exactness only for the convex
+tangent problem.
+
+The starting point can have positive shortfall and hence be
+infeasible for \eqref{eq:reducedCruise}. We keep it available
+while testing new iterates. Replay checks every retained
+hypothesis, the terminal continuation, and any inherited
+common and individual shortfall budgets. Within one hold,
+the hull and endpoint witnesses for a label share a quadratic
+term in normalized time. Their differences are affine. We split
+at witness crossings and at the roots where the least shortfall
+meets zero or its cap. An unclipped quadratic piece of width
+$a$ and quadratic coefficient $c$ has mean equal to its
+midpoint value plus $ca^2/12$. With several labels we integrate
+their pointwise maximum.
+
+Replay ranks admissible candidates by integrated common shortfall and uses
+$J_\Delta$ for ties. A positive value gives no certificate
+of optimality. When the remaining peak certifies separation,
+\eqref{eq:preserve} also applies.
+
+The reduction is used on first detection. Later updates retain
+the full sequence of held commands, remove the executed prefix,
+and extend the suffix with the terminal law as needed. No new
+basis has to reproduce the suffix. This preserves its numerical
+representation. The inclusion and invariance hypotheses of
+Theorem~\ref{thm:shift} still require separate justification.
+
+\section{Closed-Loop Numerical Evaluation}\label{sec:experiments}
+\subsection{Setup and Measurements}
+We simulated four encounters at a cruise reference of
+8~m/s with $d_*=0.10$~m. Each run used 160 holds of
+50~ms, a sensor period of 12.5~ms, and sensor seed 20261107.
+At first detection each prediction contained 120 holds and
+19 pairs of control knots. Thus 38 knot coordinates governed
+240 held input values before projection. Independent plant integration
+used MATLAB's \texttt{ode45}. We evaluated signed rectangle
+clearance at 41 equally spaced times per hold, including
+both endpoints.
+
+\begin{table}[t]
+\centering
+\caption{First detection and full-run measurements at 8~m/s}
+\label{tab:reduction}
+\footnotesize
+\setlength{\tabcolsep}{3pt}
+\begin{tabular}{lrrrr}
+\hline
+Encounter & Steps & Rank $r_c$ & Min. gap (m) & Max. call (ms)\\
+\hline
+Head-on             & 3 & 5 & 1.254 & 52.114\\
+Intersection crossing & 1 & 4 & 0.291 & 49.622\\
+Turning crossing      & 1 & 1 & 0.475 & 48.891\\
+Hard-braking lead     & --- & --- & 0.143 & 45.941\\
+\hline
+\end{tabular}
+\end{table}
+
+\subsection{Where the Reduction Was Used}
+Table~\ref{tab:reduction} reports the number of projections
+and accumulated rank at first detection. The last two columns
+give extrema over the entire run. In the head-on and
+intersection encounters, the controller retained the replayed
+projection and skipped the optional iteration because its
+estimated cost exceeded the remaining time. The estimate
+allows twice the mean time per projection plus one replay.
+In the turning crossing, one IPOPT iteration in a single coordinate improved
+the cruise objective at zero deficit. For a longitudinally
+moving lead with a clear driving prefix and a terminal
+violation, the controller first tries a constant-curvature
+arc. That proposal passed replay in the hard-braking case.
+
+The head-on encounter illustrates the difference between
+area and peak. At first detection, the projected plan had
+area $0.001004$~m\,s and peak $0.05120$~m. Its represented
+gap was thus at least $0.04880$~m. The next accepted plan
+had zero area. Across the four runs, all 543 updates
+subject to the inherited peak condition preserved a positive
+gap bound. Independent replay detected no sampled collision.
+
+\subsection{Timing and Scope}
+We used MATLAB R2026a, CasADi 3.8.2, and IPOPT on an AMD
+Ryzen 7 7800X3D with Clang just-in-time compilation. Timing
+includes inference, prediction, search, and acceptance. It
+excludes 13.94~s of private startup and the independent
+plant simulation. Among 640 calls, the median was 11.255~ms,
+the 95th percentile was 24.417~ms, and the 99th percentile
+was 35.420~ms, taking order statistic $\lceil 640p\rceil$
+at fraction $p$. One call exceeded the 50~ms control period
+by 2.114~ms. Computation delay was not injected into the plant.
+
+These measurements describe four simulations with a single
+seed. The rank counts do not quantify a speedup over an
+otherwise identical full-dimensional solver. The numerical
+controller uses sampled dynamics and first-order uncertainty
+propagation. Full coverage between measurements and physical
+closure under the terminal law remain assumptions.
+
 \section{Conclusion}
 The NRMM couples the two observer errors through ego velocity.
 The resulting target error bound restricts the initial target
@@ -1410,6 +1659,12 @@ remaining budget and, once certified, positive separation.
 For a minimizing plan, the zero level of
 the PCBF is forward invariant and guarantees the prescribed
 clearance along the physical trajectory.
+
+For numerical control, the supporting constraints of a
+projection supply directions for changing the entire maneuver.
+Three simulated encounters used between one and five such
+directions. The observed deadline miss leaves worst-case
+execution time open.
 
 \appendices
 \section{Minimum Dimension of the Conditional Filters}\label{app:memory}
