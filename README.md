@@ -127,14 +127,20 @@ preview length permits. Preview duration follows the current retained speed,
 a configured minimum duration, and inherited coverage. Physical commands
 still update every 50 ms, with dynamics and collision checks between knots.
 The allocated graph supports preview growth without online recompilation.
-With 24 knots, CasADi/IPOPT optimizes 48 actuator variables. Each stage
-slack equals its positive clearance deficit after algebraic elimination.
+With 24 knots the full search has 48 actuator variables. The
+[reduced admission solve](#choosing-control-directions-at-admission)
+can use fewer. Each stage slack equals its positive clearance deficit
+after algebraic elimination.
 
 `outputFeedback.nlpCompiler` selects `"clang"`, `"gcc"`, or `"cc"`;
 `nlpCompilerOptimization` selects levels 0--3. `nlpJit=false` permits execution
 without a C compiler. Record these choices when comparing timings.
 Compilation and virtual startup warmup are reported separately. The driver
-warms initialization and continuation using private stopped and moving targets
+warms initialization and continuation using private stopped and receding
+targets. Additional ordinary calls with approaching and laterally offset
+targets exercise changes of the active constraints. These extra probes
+use at most two periods of initialization search budget, even in offline
+tests with longer allowances. All private trajectories are discarded
 before initializing the recorded plant.
 
 `solverTiming` measures accepted NLP solves, including all solve attempts in
@@ -198,6 +204,73 @@ terminal membership and its continuation. CasADi/IPOPT minimizes the
 sum of stage deficits under the inherited cap. A shifted plan must pass
 the same checks on the updated information.
 
+### Choosing control directions at admission
+
+The full sequence of held commands is $u=u_g+(M\otimes I_2)(z-z_g)$.
+Here $u_g$ is the single planner rollout, $z_g$ its knot values and $M$
+the interpolation matrix. This preserves every command between knots at
+zero correction. The following reduction applies at first detection when
+the guide needs a clearance or terminal correction. The existing arc
+proposal still goes first for a moving lead with a clear driving prefix.
+
+The integrated PCBF cost is nonnegative. Start by seeking a plan with
+zero deficit. At the current knots linearize the signed swept-clearance,
+physical-domain and terminal inequalities and include the actuator and
+rate limits. Write these rows as $A p\le b$. The smallest change in the
+held-input tracking metric solves
+
+$$
+\min_p \tfrac12\|Rp\|^2 \quad\text{subject to } Ap\le b,\qquad
+R^\top R=h(M^\top M)\otimes\mathrm{diag}(\delta_{\max}^{-2},1).
+$$
+
+Normalize each nonconstant row of $AR^{-1}$ and its right-hand side by
+the row norm to obtain $D y\le d$ with $y=Rp$. For supporting rows $S$,
+stationarity and complementary slackness give
+
+$$
+(D_S D_S^\top)\lambda=-d_S,\qquad
+y=-D_S^\top\lambda,\qquad \lambda\ge0.
+$$
+
+Adding the most violated row and dropping multipliers that reach zero
+keeps the linear solve small. The controller checks the result against
+every original row. This characterizes the feasible tangent projection
+only. The nonlinear problem can need other directions. A singular system,
+failed check or exhausted exchange limit leaves the other proposals
+available within the call budget.
+
+The controller tries the projection plus half the same displacement
+when the actuator limits permit it, otherwise the projection alone.
+It refreshes the tangents up to three times. Let $Q$ span the accumulated
+supporting normals in whitened coordinates with orthonormal columns.
+After validating a promising point $z_c$, the controller can spend one
+IPOPT iteration on
+
+$$
+z=z_c+P v,\qquad P=R^{-1}Q,\qquad
+\min_v \tfrac12\|v+P^\top\nabla J_{\rm nom}(z_c)\|^2
+$$
+
+with the nonlinear zero-deficit, domain, terminal and actuator inequalities.
+The objective is the fixed-cruise cost up to a constant in the implementation's
+half-squared norm convention, since $P^\top R^\top RP=I$. Only the columns
+of $(M\otimes I_2)P$ need sensitivity propagation. The forward rollout
+still uses the complete input sequence. A zero-deficit replay attains the
+primary lower bound. A positive-deficit iterate can only improve the incumbent
+under the usual integral-first comparison and provides no optimality claim.
+The controller retains the replayed point if the iteration is too costly
+or fails to improve it. Continuation still stores and shifts the full fine
+sequence independently of this basis.
+
+The trace reports the full knot dimension in `nlpVariables`,
+the accumulated rank in `normalCorrectionRank` and the dimension actually
+passed to the reduced IPOPT call in `normalCorrectionVariables` (zero if
+skipped). `normalCorrectionAccepted` records a replayed projection and
+`normalCorrectionImproved` records a better incumbent from that solve.
+
+### Replay and deficit accounting
+
 The same shortfall density supplies both the integrated cost and the
 peak used to [preserve positive separation](ALGORITHM.md#preserving-positive-separation-across-updates).
 After removing the executed hold and any excluded hypotheses, a peak
@@ -212,6 +285,11 @@ and `peakDeficitMeters`. Independent `validateInputSequence` replay takes
 the same requirement in `budget.requirePositiveGap`. In each hold the
 dual witnesses share a quadratic term. The maximum of their clipped
 minimum occurs at an endpoint, a witness switch or a quadratic vertex.
+For one surviving label, the controller integrates all holds in a batch.
+It splits at affine witness crossings, then at the roots of the winning
+quadratic against zero and the cap. The mean of an unclipped piece of
+width $w$ is its midpoint value plus $c w^2/12$ for quadratic coefficient
+$c$. Multiple labels still use the full pointwise maximum.
 The scenario trace subtracts this peak over all holds and members from
 the design clearance to give `representedGapLowerMeters`. A nonpositive
 bound leaves contact undecided. Numerical replay alone does not verify

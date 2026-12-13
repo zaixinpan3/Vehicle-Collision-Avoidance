@@ -250,23 +250,41 @@ function startup=localWarmup(cfg,enabled,targetSpeedMaximum)
     initial=localPlant([0;0;0;cfg.referenceSpeed;0;0]);
     privateTarget=[cfg.collision.encounterRangeMeters/2;cfg.vehicle.width+cfg.target.defaultWidth; ...
         0;0;0;0;cfg.target.rearAxleDistance;cfg.target.defaultLength/2;cfg.target.defaultWidth/2;0;0];
-    probeSpeeds=unique([0,min(cfg.referenceSpeed,targetSpeedMaximum)]);
-    % Exercise one stopped and one moving private input before recording.
+    maximum=min(cfg.referenceSpeed,targetSpeedMaximum);
+    probes="stopped";
+    if maximum>0,probes=[probes,"receding","approaching","offset"];end
+    % The stopped and receding probes must also exercise continuation.
     % This limit applies only to the disposable warm-up, never to admission.
     count=2+ceil(cfg.collision.encounterRangeMeters/(cfg.referenceSpeed*cfg.controller.sampleTime));
-    for targetSpeed=probeSpeeds
+    for probe=probes
         state=[];input=zeros(2,1);truth=initial;truth.target=privateTarget;
-        truth.target(4)=targetSpeed;
-        if targetSpeed>0
-            % A receding track exercises moving-target inference and prediction.
-            truth.target(1)=-truth.target(1);
-            truth.target(3)=pi;
+        ordinaryOnly=probe=="approaching" || probe=="offset";
+        switch probe
+            case "stopped"
+                % Leave enough preview to exercise the constrained
+                % correction even with a one-iteration solver.
+                truth.target(1:2)=[.75*cfg.collision.encounterRangeMeters;0];
+            case "receding"
+                truth.target([1,3,4])=[-truth.target(1);pi;maximum];
+            case "approaching"
+                % Exercise changing clearance witnesses on a closing track.
+                truth.target(1:4)=[.55*cfg.collision.encounterRangeMeters;0;pi;maximum];
         end
+        targetSpeed=truth.target(4);
         stream=RandStream('mt19937ar','Seed',0);
         sample=localSensor(truth,input,cfg,0,stream,false);
         block=localSensorBlock(0,input,sample);block.initialEgoState=initial.ego;
         prepared=false;continued=false;
         for k=1:count
+            if ordinaryOnly && k==2
+                % These probes exercise the fast path only. A long offline
+                % search allowance would repeatedly run the full fallback.
+                privateCfg=cfg;
+                privateCfg.outputFeedback.initializationSolveSeconds=min( ...
+                    cfg.outputFeedback.initializationSolveSeconds,2*cfg.controller.sampleTime);
+                startup=localWarmAdmission(startup,block,reference,privateCfg,state,4);
+                break
+            end
             if ~prepared
                 request=struct('operation',"prepareStep",'cfg',cfg,'reference',reference, ...
                     'block',block,'previousState',state);
@@ -277,19 +295,7 @@ function startup=localWarmup(cfg,enabled,targetSpeedMaximum)
                     % Repeat this disposable call to warm the ordinary MATLAB
                     % and IPOPT paths. Each repetition starts from the same
                     % private prior and consumes no recorded sensor data.
-                    for repeat=1:8
-                        try
-                            [~,~,ordinary]=collisionAvoidanceController(block,[],reference,cfg,state);
-                            startup.ipoptCalls=startup.ipoptCalls+ordinary.metadata.nlpAttempts;
-                            startup.ipoptIterations=startup.ipoptIterations+ordinary.metadata.nlpIterations;
-                        catch exception
-                            % A short online deadline may expire in this discarded call.
-                            % The preparation above already supplied the private command.
-                            if ~strcmp(exception.identifier,'collisionAvoidanceController:compactNoFeasiblePlan')
-                                rethrow(exception);
-                            end
-                        end
-                    end
+                    startup=localWarmAdmission(startup,block,reference,cfg,state,8);
                 end
                 command=result.command;prediction=result.prediction;state=result.state;
             else
@@ -309,12 +315,29 @@ function startup=localWarmup(cfg,enabled,targetSpeedMaximum)
                 block=localSensorBlock(block.time+cfg.controller.sampleTime,input,samples);
             end
         end
+        if ordinaryOnly,continue;end
         assert(prepared && continued,'runJointOutputFeedbackScenario:incompleteWarmup', ...
             'Private startup at ego/target speeds %g/%g m/s did not exercise IPOPT, derivatives and active continuation.', ...
             cfg.referenceSpeed,targetSpeed);
     end
     startup.solversReady=true;startup.avoidanceContinuation=true;
     startup.seconds=toc(timer);
+end
+
+function startup=localWarmAdmission(startup,block,reference,cfg,state,repetitions)
+    for repeat=1:repetitions
+        try
+            [~,~,ordinary]=collisionAvoidanceController(block,[],reference,cfg,state);
+            startup.ipoptCalls=startup.ipoptCalls+ordinary.metadata.nlpAttempts;
+            startup.ipoptIterations=startup.ipoptIterations+ordinary.metadata.nlpIterations;
+        catch exception
+            % A discarded ordinary probe can run out of time. The forced
+            % startup and continuation checks still have to succeed.
+            if ~strcmp(exception.identifier,'collisionAvoidanceController:compactNoFeasiblePlan')
+                rethrow(exception);
+            end
+        end
+    end
 end
 
 function timing=localTiming(seconds,deadline)

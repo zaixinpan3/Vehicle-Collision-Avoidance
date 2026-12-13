@@ -39,6 +39,20 @@ classdef sweptCollisionIntervalTest < matlab.unittest.TestCase
             testCase.verifyEqual(cost(first,[0,1]),2/3,AbsTol=1e-12);
         end
 
+        function oneLabelIntegratesAllHoldsWithTheSameWitnessSwitches(testCase)
+            % Include simultaneous switches, a repeated root, a linear
+            % crossing and a constant clipped interval in the same batch.
+            rows=[1,0,0,1,-1,2,1,-2; ...
+                  1,1,-1,2,-1,2,1,-2; ...
+                  0,4,-4,.75,0,0,0,0; ...
+                  -.25,1,-1,2,0,0,0,0; ...
+                  1,-2,0,1,0,0,0,0; ...
+                  2,0,0,.6,0,0,0,0];
+            actual=predictiveSafetyGeometry.commonDensity(rows);
+            testCase.verifyEqual(actual,[.5;2/3;7/12;0;.25;.6],AbsTol=1e-12);
+            testCase.verifyEqual(predictiveSafetyGeometry.commonDensity(rows(1,:)),.5,AbsTol=1e-12);
+        end
+
         function aPeakCanOccurAtAnInteriorVertexOrWitnessChange(testCase)
             % First hold peaks at t=.25. The second is min(2t,1-t),
             % which peaks at t=1/3 even though both endpoints vanish.

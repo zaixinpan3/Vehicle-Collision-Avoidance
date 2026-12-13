@@ -1259,6 +1259,8 @@ function [result,info] = localCondensedSolve(request,cfg,hypotheses,conditioning
     cacheU=[];cache=[];rollouts=[];knotOrigin=[];scaledOrigin=[];initialDeficit=NaN;initialTerminal=NaN;initialPeakDeficit=NaN;
     preferenceSteps=0;preferenceChange=0;cruiseForecast=[];terminalArcFirst=false;deferredGeometry=[];
     reducedSearch=false;reducedPoint=[];reducedCalls=0;reducedAccepted=false;
+    normalBasis=[];normalSteps=0;normalRank=0;normalVariables=0;
+    normalAccepted=false;normalImproved=false;
     domainKnots=[];midpointReplays=0;meritTransition=0;
     bestPoint=[];bestResidual=Inf;trialInputs=[];
     rebalance=false;monitorProgress=false;restartPending=false;
@@ -1460,7 +1462,12 @@ function [result,info] = localCondensedSolve(request,cfg,hypotheses,conditioning
                     angle=item.target(3)+item.target(6)-item.ego(3);
                     terminalArcFirst=cos(angle)>abs(sin(angle));
                 end
-                if seekZero && (preparing || (bestLoss>lossFloor+slackRoundoff && (any(e.stage>0) || terminalArcFirst))) && count>1
+                if firstEncounter && ~terminalArcFirst && seekZero && bestLoss>lossFloor+slackRoundoff && ...
+                        count>1 && (initialPeakDeficit>0 || initialTerminal>tolerance)
+                    tryNormalCorrection();
+                end
+                if seekZero && (preparing || (~normalAccepted && bestLoss>lossFloor+slackRoundoff && ...
+                        (any(e.stage>0) || terminalArcFirst))) && count>1
                     projectedFlow=rollouts.trajectories{nominal}.oracle;
                     heading=[cos(item.ego(3));sin(item.ego(3))];
                     targetAhead=dot(item.target(1:2)-item.ego(1:2),heading)>0 && ...
@@ -1506,7 +1513,7 @@ function [result,info] = localCondensedSolve(request,cfg,hypotheses,conditioning
                 % Its derivative callbacks cannot be preempted inside IPOPT.
                 % The accepted nonlinear plan already separates the footprints
                 % throughout the checked nodes and satisfies both inherited caps.
-                separatedAfterSolve=~preparing && attempts>0 && ~isempty(best) && ...
+                separatedAfterSolve=~preparing && (attempts>0 || normalAccepted) && ~isempty(best) && ...
                     all(cellfun(@(trace)trace.peakDeficitMeters<cfg.outputFeedback.clearanceMeters,traces));
                 timeForImprovement=~separatedAfterSolve && (isempty(best) || toc(timer)+ipoptSeconds/max(1,attempts)<deadline);
                 if (bestLoss>lossFloor+slackRoundoff && timeForImprovement) || (preparing && seekZero)
@@ -1778,6 +1785,9 @@ function [result,info] = localCondensedSolve(request,cfg,hypotheses,conditioning
         'nlpConverged',converged,'nlpIterations',iterationCount,'nlpSeconds',solveSeconds, ...
         'nlpAttempts',attempts,'nlpBuildSeconds',buildSeconds,'nlpCacheHit',cacheHit, ...
         'nlpVariables',nu,'nlpConstraints',constraintCount, ...
+        'normalCorrectionSteps',normalSteps,'normalCorrectionRank',normalRank, ...
+        'normalCorrectionVariables',normalVariables, ...
+        'normalCorrectionAccepted',normalAccepted,'normalCorrectionImproved',normalImproved, ...
         'conditionedSuffixCapMeterSeconds',h*conditionedCap,'deficitBudgetStartTime',budgetStart, ...
         'spentDeficitMeterSeconds',max(spent),'labelTotalDeficitMeterSeconds',labelTotal, ...
         'inheritedLabelTotalMeterSeconds',inheritedLabelTotal, ...
@@ -2015,7 +2025,11 @@ function [result,info] = localCondensedSolve(request,cfg,hypotheses,conditioning
         selected=true;usedPriorJoint=false;
         if loss<=conditionedCap+slackRoundoff,priorCap=min(priorCap,conditionedCap);end
         best=inputs;traces=checked;violation=maximum;bestLoss=loss;bestSlacks=slacks;
-        if ~initial && ~preparing && (sameEncounter || (loss>lossFloor+slackRoundoff && isempty(deferredGeometry)))
+        % On admission keep the configured initialization budget while
+        % the incumbent still permits contact. A separated witness can
+        % end the search at the control period as on continuation.
+        if ~initial && ~preparing && (sameEncounter || (loss>lossFloor+slackRoundoff && ...
+                isempty(deferredGeometry) && (~firstEncounter || peak<cfg.outputFeedback.clearanceMeters)))
             % During online operation a feasible incumbent can be dispatched
             % this period. Cold initialization may use its preparation budget.
             deadline=min(deadline,h);
@@ -2111,10 +2125,65 @@ function [result,info] = localCondensedSolve(request,cfg,hypotheses,conditioning
         delta=h/2*sum(weights.*(inputs(:,changed)-incumbent(:,changed)).*(inputs(:,changed)+incumbent(:,changed)-2*u0),'all');
     end
 
-    function solveIpopt(start)
+    function tryNormalCorrection()
+        % Generate a basis from active inequalities in the metric of the
+        % held commands. Every displacement stays in the accumulated span.
+        projectionClock=tic;
+        weights=diag([1/cfg.outputFeedback.steeringMaximum^2,1]);
+        metric=chol(h*kron(model.map.'*model.map,weights));
+        inputMatrix=[a;eye(nu);-eye(nu)];limits=[b;upper;-lower];
+        point=start;flowCache=rollouts;span=zeros(nu,0);
+        for pass=1:3
+            [linearization,flowCache]=localCondensedOracle(point,model,true,flowCache,@checkClock,false);
+            gradientCalls=gradientCalls+1;
+            rows=[linearization.stageGradient,linearization.forwardGradient,linearization.terminalGradient].';
+            rhs=-[linearization.stage;linearization.forward;linearization.terminal];
+            [step,directions]=localMetricProjection([rows;inputMatrix],[rhs;limits-inputMatrix*point],metric,tolerance);
+            if isempty(step),return;end
+            span=orth([span,directions]);
+            if size(span,2)>=nu,return;end
+            normalRank=size(span,2);
+            normalSteps=normalSteps+1;
+            % Relax toward the reflection only when the actual held-input
+            % limits permit it. A nonlinear evaluation decides what survives.
+            trial=point+1.5*step;
+            if any(inputMatrix*trial>limits+tolerance),trial=point+step;end
+            try
+                [candidate,flowCache]=localCondensedOracle(trial,model,false,[],@checkClock,false);
+            catch exception
+                if any(strcmp(exception.identifier,{'collisionAvoidanceController:invalidTireOperatingPoint', ...
+                        'collisionAvoidanceController:nonlinearDomain'})),return;end
+                rethrow(exception);
+            end
+            calls=calls+1;point=trial;
+            promising=all([candidate.forward;candidate.terminal]<=tolerance) && ...
+                all(candidate.stage<cfg.outputFeedback.clearanceMeters);
+            if promising,break;end
+        end
+        if ~promising || ~validatePlan(flowCache.inputs,flowCache),return;end
+        normalAccepted=true;
+        % One IPOPT step can need two Jacobians and a fresh replay. Keep
+        % the verified plan when the estimated work exceeds the budget.
+        costEstimate=2*toc(projectionClock)/normalSteps+replaySeconds;
+        if ~preparing && toc(timer)+costEstimate>=min(h,deadline),return;end
+        % In the orthonormal coordinates the exact fixed-cruise objective
+        % has identity Hessian. Project the sensitivity map once, keeping
+        % the original interpolation and offset for every forward rollout.
+        normalBasis=metric\span;
+        gradient=h*weights*(flowCache.inputs-nominalForecast(count))*model.map;
+        savedCache=cache;savedRollouts=rollouts;fullMap=model.controlMap;
+        model.controlMap=fullMap*normalBasis;
+        cacheU=point;cache=candidate;rollouts=flowCache;
+        solveIpopt(point,-normalBasis.'*gradient(:));
+        normalImproved=~isequal(best,flowCache.inputs);
+        normalBasis=[];model.controlMap=fullMap;
+        cache=savedCache;rollouts=savedRollouts;cacheU=start;
+    end
+
+    function solveIpopt(start,normalTarget)
         import casadi.*
-        % IPOPT owns all search directions, restoration and step lengths.
-        % Scale knots before exposing the exact nonlinear values to CasADi.
+        % Expose the same nonlinear values in either the active subspace
+        % or the original scaled actuator coordinates.
         checkClock();
         domainKnots=[];
         if exist('casadiFunctionCallback','file')~=2
@@ -2136,14 +2205,15 @@ function [result,info] = localCondensedSolve(request,cfg,hypotheses,conditioning
                 end
             end
         end
-        if seekZero,outputCount=1;else,outputCount=residualCount+numel(pairedRows);end
+        restricted=~isempty(normalBasis);
+        if seekZero && ~restricted,outputCount=1;else,outputCount=residualCount+numel(pairedRows);end
         % In a clearance-only restoration, equilibrate each actuator knot
         % by the diagonal of the regularized local least-squares model of
         % the pseudo-Huber merit. A unit scaled step then accounts for its
         % effect on every violated clearance. All bounds use the same map.
         controlScale=physicalScale;
         meritTransition=0;
-        if seekZero || commonCap==0
+        if ~restricted && (seekZero || commonCap==0)
             seed=evaluate(start,false);
             terminalRow=seed.terminal>tolerance;
             violated=seed.stage>0;
@@ -2194,7 +2264,7 @@ function [result,info] = localCondensedSolve(request,cfg,hypotheses,conditioning
                 end
             end
         end
-        if seekZero
+        if seekZero && ~restricted
             active=seed.stage>0;
             monitorProgress=~preparing && ~reducedSearch && ~rebalance && any(active) && ...
                 (firstEncounter || any(seed.terminal>tolerance) || (inheritedContact && ~fieldTried));
@@ -2225,18 +2295,36 @@ function [result,info] = localCondensedSolve(request,cfg,hypotheses,conditioning
         % The first IPOPT evaluation must map exactly to the cached seed,
         % including when division followed by multiplication rounds a knot.
         knotOrigin=start;
-        scaledOrigin=start./controlScale;
-        oracle=casadiFunctionCallback('pcbf_rollout',[nu,1],[outputCount,1], ...
+        if restricted
+            dimension=size(normalBasis,2);
+            scaledOrigin=zeros(dimension,1);
+            lb=-inf(dimension,1);ub=-lb;
+        else
+            dimension=nu;
+            scaledOrigin=start./controlScale;
+            lb=lower./controlScale;ub=upper./controlScale;
+        end
+        oracle=casadiFunctionCallback('pcbf_rollout',[dimension,1],[outputCount,1], ...
             @ipoptValues,@ipoptJacobian);
         oracleLifetime=onCleanup(@()oracle.release());
-        v=MX.sym('knots',nu);value=oracle.call({v});value=value{1};
-        inputRows=sparse(a.*controlScale.');
-        constraints=inputRows*v-b;
-        if seekZero
+        v=MX.sym('knots',dimension);value=oracle.call({v});value=value{1};
+        if restricted
+            % Zero is the lower bound of the integrated PCBF loss. Solve
+            % its zero level first, with every physical inequality present.
+            inputRows=[a*normalBasis;normalBasis;-normalBasis];
+            room=[b-a*start;upper-start;start-lower];
+            varying=any(inputRows,2) | room<0;
+            constraints=[value;inputRows(varying,:)*v-room(varying)];
+            objective=.5*sumsqr(v-normalTarget);
+        else
+            inputRows=sparse(a.*controlScale.');
+            constraints=inputRows*v-b;
+        end
+        if ~restricted && seekZero
             % The scalar merit proposes a zero-deficit trajectory. Only a
             % full nonlinear replay can authorize dispatch.
             objective=value;
-        else
+        elseif ~restricted
             stage=value(1:count);
             objective=sum(fmax(stage,0));
             hard=[value(count+1:residualCount);constraints];
@@ -2254,7 +2342,7 @@ function [result,info] = localCondensedSolve(request,cfg,hypotheses,conditioning
         end
         ng=size(constraints,1);constraintCount=ng;
         % nlpsol outputs x, f, g, lam_x, lam_g, lam_p.
-        stop=casadiFunctionCallback('pcbf_stop',[[nu;1;ng;nu;ng;0],ones(6,1)],[1,1], ...
+        stop=casadiFunctionCallback('pcbf_stop',[[dimension;1;ng;dimension;ng;0],ones(6,1)],[1,1], ...
             @stopIpopt);
         stopLifetime=onCleanup(@()stop.release());
         options=struct('print_time',false,'error_on_fail',false,'calc_lam_p',false, ...
@@ -2263,7 +2351,9 @@ function [result,info] = localCondensedSolve(request,cfg,hypotheses,conditioning
             'hessian_approximation','limited-memory','bound_relax_factor',0, ...
             'mu_strategy','monotone','mu_init',1e-6,'bound_push',1e-6,'bound_frac',1e-6, ...
             'tol',tolerance,'constr_viol_tol',tolerance));
-        if seekZero
+        if restricted
+            options.ipopt.max_iter=1;
+        elseif seekZero
             options.ipopt.max_iter=proposalIterations;
             if any(seed.terminal>tolerance) || any(seed.forward>tolerance)
                 % In scaled knot coordinates a log-barrier row contributes
@@ -2286,8 +2376,9 @@ function [result,info] = localCondensedSolve(request,cfg,hypotheses,conditioning
         nlp=nlpsol('compact_pcbf','ipopt',struct('x',v,'f',objective,'g',constraints),options);
         solverLifetime=onCleanup(@()delete(nlp));
         attempts=attempts+1;
+        if restricted,normalVariables=dimension;end
         ipoptClock=tic;
-        answer=nlp('x0',scaledOrigin,'lbx',lower./controlScale,'ubx',upper./controlScale,'lbg',-inf(ng,1),'ubg',zeros(ng,1));
+        answer=nlp('x0',scaledOrigin,'lbx',lb,'ubx',ub,'lbg',-inf(ng,1),'ubg',zeros(ng,1));
         ipoptSeconds=ipoptSeconds+toc(ipoptClock);
         stats=nlp.stats();solverStatus=string(stats.return_status);
         iterationCount=iterationCount+stats.iter_count;
@@ -2302,7 +2393,15 @@ function [result,info] = localCondensedSolve(request,cfg,hypotheses,conditioning
         clear solverLifetime options objective constraints hard stage value
         clear stopLifetime oracleLifetime
         if bestLoss>lossFloor+slackRoundoff && all(isfinite(point)) && toc(timer)<deadline
-            evaluate(knotOrigin+(point(1:nu)-scaledOrigin).*controlScale,false);
+            evaluate(decodeKnots(point),false);
+        end
+    end
+
+    function knots=decodeKnots(point)
+        if isempty(normalBasis)
+            knots=knotOrigin+(point-scaledOrigin).*controlScale;
+        else
+            knots=knotOrigin+normalBasis*point;
         end
     end
 
@@ -2312,6 +2411,10 @@ function [result,info] = localCondensedSolve(request,cfg,hypotheses,conditioning
         stop=double(toc(timer)>=min(deadline,proposalDeadline) || (reducedSearch && ~isempty(reducedPoint)) || bestLoss<=lossFloor+slackRoundoff);
         % Let IPOPT exercise its linear solver on the discarded startup call.
         if preparing && bestLoss<=lossFloor+slackRoundoff,stop=0;return;end
+        if ~isempty(normalBasis)
+            stop=double(toc(timer)>=deadline);
+            return
+        end
         if stop || ~seekZero || reducedSearch,return;end
         if monitorProgress
             % Two consecutive accepted steps with little reduction suggest
@@ -2327,7 +2430,7 @@ function [result,info] = localCondensedSolve(request,cfg,hypotheses,conditioning
                 stop=1;return
             end
         end
-        knots=knotOrigin+(full(args{1})-scaledOrigin).*controlScale;
+        knots=decodeKnots(full(args{1}));
         if ~isequal(knots,cacheU)
             domainKnots=[];
             return
@@ -2356,21 +2459,26 @@ function [result,info] = localCondensedSolve(request,cfg,hypotheses,conditioning
     end
 
     function output=ipoptValues(args)
-        e=evaluate(knotOrigin+(full(args{1})-scaledOrigin).*controlScale,false);
+        e=evaluate(decodeKnots(full(args{1})),false);
         stage=e.stage;label=[];
         if ~seekZero
             [stage,label]=localDensityRows(rollouts,model,stage);
         end
         output=[stage;e.forward;e.terminal];
         if ~isempty(pairedRows),output=[output;label(pairedRows)];end
-        if seekZero
+        if seekZero && isempty(normalBasis)
             residual=max(output,0);
             output=localFeasibilityMerit(residual,meritTransition,tolerance);
         end
     end
 
     function output=ipoptJacobian(args)
-        u=knotOrigin+(full(args{1})-scaledOrigin).*controlScale;
+        u=decodeKnots(full(args{1}));
+        if ~isempty(normalBasis)
+            e=evaluate(u,true);
+            output=[e.stageGradient,e.forwardGradient,e.terminalGradient].';
+            return
+        end
         if seekZero
             e=evaluate(u,false);
             residual=max([e.stage;e.forward;e.terminal],0);
@@ -2431,7 +2539,9 @@ function [result,info] = localCondensedSolve(request,cfg,hypotheses,conditioning
             if restoration,considerSolution(u);end
         elseif derivatives && ~cache.derivatives
             flow=rollouts.trajectories{1}.oracle;
-            if seekZero && numel(model.hypotheses)==1 && all(cache.forward<=0) && all(cache.stage<=0) ...
+            if ~isempty(normalBasis)
+                [cache,rollouts]=localCondensedOracle(u,model,true,rollouts,[],false);
+            elseif seekZero && numel(model.hypotheses)==1 && all(cache.forward<=0) && all(cache.stage<=0) ...
                     && cache.terminal>0 && cache.terminal==flow.terminal
                 cache=localTerminalMeritDerivatives(cache,flow,model);
             elseif seekZero && numel(model.hypotheses)==1 && all(cache.forward<=0) && all(cache.terminal<=0)
@@ -2464,6 +2574,44 @@ function [result,info] = localCondensedSolve(request,cfg,hypotheses,conditioning
         else
             validatePlan(inputs,rollouts);reuseCount=reuseCount+1;
         end
+    end
+end
+
+function [step,directions]=localMetricProjection(rows,room,metric,tolerance)
+    % min ||y||^2 / 2 with D y <= d, y = metric * step.
+    % The dual stationarity equation y = -D(active,:)' * lambda
+    % reduces each solve to the Gram matrix of the current support.
+    step=[];directions=[];
+    if any(~isfinite(rows),'all') || any(isnan(room) | room==-Inf),return;end
+    scaled=rows/metric;
+    lengths=vecnorm(scaled,2,2);use=lengths>1e-11 & isfinite(room);
+    if any(room(~use)<0),return;end
+    D=scaled(use,:)./lengths(use);d=room(use)./lengths(use);
+    y=zeros(size(rows,2),1);active=zeros(0,1);lambda=zeros(0,1);
+    for exchange=1:2*numel(y)
+        [violation,index]=max(D*y-d);
+        if isempty(index) || violation<=1e-10
+            if isempty(active),return;end
+            candidate=metric\y;
+            if any(~isfinite(candidate)) || any(rows*candidate-room>tolerance),return;end
+            step=candidate;directions=D(active,:).';
+            return
+        end
+        if any(active==index),return;end
+        active(end+1,1)=index;lambda(end+1,1)=0;
+        while ~isempty(active)
+            support=D(active,:);gram=support*support.';
+            if rcond(gram)<1e-12,return;end
+            target=-(gram\d(active));
+            if any(~isfinite(target)),return;end
+            negative=find(target<0);
+            if isempty(negative),lambda=target;break;end
+            % Follow the dual segment to the first zero multiplier.
+            [fraction,which]=min(lambda(negative)./(lambda(negative)-target(negative)));
+            lambda=lambda+fraction*(target-lambda);
+            drop=negative(which);active(drop)=[];lambda(drop)=[];
+        end
+        y=-D(active,:).'*lambda;
     end
 end
 
@@ -2876,7 +3024,9 @@ function [e,rollouts]=localCondensedOracle(u,model,derivatives,rollouts,checkBud
     if nargin<6,performance=true;end
     if nargin<3,derivatives=true;end
     if nargin<5,checkBudget=[];end
-    cfg=model.cfg;kernel=model.kernel;N=sum(kernel.holds);n=numel(kernel.holds);nu=numel(u);K=kernel.validationSubsteps;h=cfg.controller.sampleTime;
+    cfg=model.cfg;kernel=model.kernel;N=sum(kernel.holds);n=numel(kernel.holds);K=kernel.validationSubsteps;h=cfg.controller.sampleTime;
+    % Propagate only the actuator directions exposed to the optimizer.
+    nu=size(model.controlMap,2);
     controls=reshape(u,2,n);inputs=controls*model.map.'+model.offset;
     if nargin<4,rollouts=[];end
     if ~localCompactCacheMatches(rollouts,inputs,model.hypotheses,model.previous,kernel,cfg)
@@ -3058,8 +3208,7 @@ function [e,rollouts]=localCondensedOracle(u,model,derivatives,rollouts,checkBud
         end
         if slew>e.terminal(s)
             e.terminal(s)=slew;
-            e.terminalGradient(:,s)=0;
-            e.terminalGradient(nu-2+channel,s)=sign(inputs(channel,end)-trim(channel));
+            e.terminalGradient(:,s)=sign(inputs(channel,end)-trim(channel))*model.controlMap(2*N-2+channel,:).';
         end
     end
 end
@@ -4087,8 +4236,12 @@ function [valid,traces,violation,nodeStates,slacks,transferred,prefixHolds] = lo
             'peakDeficitMeters',predictiveSafetyGeometry.peakDeficit(density), ...
             'egoTube',item.egoTube,'stateJacobians',matrices,'targets',q,'inheritedSlackHolds',inheritedSlackHolds,'density',density,'stageMeters',stageMeters,'remainingParameterCells',remaining,'targetMotionParameters',parameters,'validationSubsteps',kernel.validationSubsteps);
     end
-    densities=cellfun(@(trace)trace.density,traces,'UniformOutput',false);
-    slacks=predictiveSafetyGeometry.commonDensity(cat(3,densities{:}));
+    if isscalar(traces)
+        slacks=traces{1}.stageMeters;
+    else
+        densities=cellfun(@(trace)trace.density,traces,'UniformOutput',false);
+        slacks=predictiveSafetyGeometry.commonDensity(cat(3,densities{:}));
+    end
     valid=isfinite(violation) && violation<=cfg.outputFeedback.nlpTolerance;
     % Every dispatch path uses this replay, including shifted and repaired
     % plans. Preserve strict separation even if the candidate costs less.

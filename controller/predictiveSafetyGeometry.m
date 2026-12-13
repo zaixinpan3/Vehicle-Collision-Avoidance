@@ -1432,6 +1432,11 @@ classdef predictiveSafetyGeometry
             caps=density(:,4,:);constant(varying)=caps(varying);
             result=max(constant,[],3);
             changing=find(result>0 & any(varying,3));
+            if isempty(changing),return;end
+            if size(density,3)==1 && size(density,2)==8
+                result(changing)=localSingleLabelIntegral(density(changing,:));
+                return
+            end
             for j=changing.'
                 rows=reshape(permute(density(j,:,:),[3,2,1]),[],size(density,2));
                 result(j)=predictiveSafetyGeometry.densityIntegral(rows);
@@ -1663,6 +1668,47 @@ function [lo,hi]=localCosRange(a,b)
     lo=min(cos(a),cos(b));hi=max(cos(a),cos(b));
     hi(ceil(a/(2*pi))<=floor(b/(2*pi)))=1;
     lo(ceil((a-pi)/(2*pi))<=floor((b-pi)/(2*pi)))=-1;
+end
+
+function area=localSingleLabelIntegral(rows)
+    % The hull and the two endpoint witnesses share one quadratic term.
+    % Their lower envelope changes only at the three affine crossings.
+    n=size(rows,1);
+    offset=[zeros(n,1),rows(:,[5,7])];slope=[zeros(n,1),rows(:,[6,8])];
+    pairs=[1,1,2];other=[2,3,3];
+    cuts=(offset(:,pairs)-offset(:,other))./(slope(:,other)-slope(:,pairs));
+    cuts(~(cuts>0 & cuts<1))=1;
+    edges=[zeros(n,1),sort(cuts,2),ones(n,1)];
+    left=edges(:,1:end-1);right=edges(:,2:end);
+    mid=(left+right)/2;
+    [~,winner]=min(reshape(offset,n,1,3)+mid.*reshape(slope,n,1,3),[],3);
+    index=(1:n).'+(winner-1)*n;
+    constant=rows(:,1)+offset(index);linear=rows(:,2)+slope(index);
+    quadratic=rows(:,3);cap=rows(:,4);
+    % Split each winning piece at its crossings with zero and the cap.
+    % Use the stable quadratic formula, including linear and double roots.
+    c=cat(3,constant,constant-cap);
+    scale=max(max(abs(linear),abs(quadratic)),abs(c));
+    scale(scale==0)=1;
+    a=quadratic./scale;b=linear./scale;c=c./scale;
+    discriminant=b.^2-4*a.*c;
+    signB=ones(size(b));signB(b<0)=-1;
+    q=-(b+signB.*sqrt(max(0,discriminant)))/2;
+    first=q./a;second=c./q;
+    second(q==0)=0;
+    roots=cat(3,first,second);
+    realRoots=discriminant>=0;
+    roots(~(cat(3,realRoots,realRoots) & roots>left & roots<right))=Inf;
+    edges=cat(3,left,sort(min(roots,right),3),right);
+    dt=diff(edges,1,3);mid=edges(:,:,1:end-1)+dt/2;
+    value=constant+mid.*(linear+mid.*quadratic);
+    % The exact quadratic mean on a piece is its midpoint value plus
+    % curvature * width^2 / 12. Constant clipped pieces need no correction.
+    meanValue=min(cap,max(0,value))+(value>0 & value<cap).*quadratic.*dt.^2/12;
+    guard=256*eps*max(max(abs(constant),abs(linear)),max(abs(quadratic),cap));
+    guard(linear==0 & quadratic==0)=0;
+    pieces=max(0,sum(meanValue.*dt,3))+guard.*(right-left);
+    area=sum(min(cap.*(right-left),pieces),2);
 end
 
 function interval=localIntervalIntersection(first,second)

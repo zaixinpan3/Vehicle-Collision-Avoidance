@@ -23,7 +23,7 @@ classdef compactPredictiveControlTest < matlab.unittest.TestCase
         leadEncounter={"stoppedLead","hardBrakingLead"}
         acquisitionEncounter={"brakingLead","acceleratingHeadOn"}
         jointDeficitCase=struct( ...
-            'interiorCrossing',struct('name',"curvedCrossing",'speed',8,'seed',20261108,'iterations',8), ...
+            'interiorCrossing',struct('name',"curvedCrossing",'speed',12,'seed',20261104,'iterations',8), ...
             'nearFullBraking',struct('name',"hardBrakingLead",'speed',20,'seed',20261107,'iterations',3))
         uncertainEncounter={"brakingLead","trafficBrakingLead","curvedCrossing", ...
             "headOn","trafficHeadOn","curvedHeadOn","acceleratingHeadOn"}
@@ -820,6 +820,28 @@ classdef compactPredictiveControlTest < matlab.unittest.TestCase
             testCase.verifyTrue(all([metadata(first+1:end).deficitDescentMet]));
             testCase.verifyFalse(data.nodeCollisionDetected || data.sampledCollisionDetected);
         end
+        function aSeparatedCrossingUsesFewDirectionsToRecoverTerminalMembership(testCase)
+            folder=testCase.applyFixture(matlab.unittest.fixtures.TemporaryFolderFixture());
+            cfg=collisionAvoidanceControllerConfig();
+            cfg.target.observerDomain=collisionThreatContract(strings(1,0),[8,15,20], ...
+                WindowSeconds=20,ControllerConfiguration=cfg);
+            cfg.outputFeedback.nlpMaximumIterations=8;
+            run=runJointOutputFeedbackScenario(Scenarios="curvedCrossing",Speeds=8,Frames=3, ...
+                RandomSeed=20261108,ControllerConfiguration=cfg,OutputDirectory=string(folder.Folder));
+            testCase.assertEqual(run.results.outcome,"completed");
+            data=jsondecode(fileread(run.results.source));
+            info=data.trace(2).metadata;
+            testCase.verifyEqual(info.initialPeakClearanceDeficitMeters,0);
+            testCase.verifyGreaterThan(info.initialNlpViolation,cfg.outputFeedback.nlpTolerance);
+            testCase.verifyEqual(info.initializationTrajectoryCount,1);
+            testCase.verifyTrue(info.normalCorrectionAccepted && info.nonlinearValidationPerformed);
+            testCase.verifyGreaterThan(info.normalCorrectionVariables,0);
+            testCase.verifyLessThan(info.normalCorrectionVariables,info.nlpVariables);
+            testCase.verifyEqual(info.pcbfValue,0);
+            testCase.verifyLessThanOrEqual(info.terminalValue,cfg.outputFeedback.nlpTolerance);
+            testCase.verifyEqual(data.trace(3).metadata.inheritedDeficitCap,0);
+            testCase.verifyTrue(data.trace(3).metadata.deficitDescentMet);
+        end
         function aJointClearanceAndTerminalDeficitFitsAShortIpoptSolve(testCase,jointDeficitCase)
             folder=testCase.applyFixture(matlab.unittest.fixtures.TemporaryFolderFixture());
             cfg=collisionAvoidanceControllerConfig();
@@ -878,6 +900,9 @@ classdef compactPredictiveControlTest < matlab.unittest.TestCase
             testCase.verifyLessThanOrEqual(max([active.terminalValue]),cfg.outputFeedback.nlpTolerance);
             % The first correction has a brief interior deficit. Even the
             % sum of the hold means understates that pointwise peak.
+            testCase.verifyTrue(active(1).normalCorrectionAccepted);
+            testCase.verifyGreaterThan(active(1).normalCorrectionSteps,1);
+            testCase.verifyLessThan(active(1).normalCorrectionRank,active(1).nlpVariables);
             forecasts=[data.trace([frames.collisionTargetActive]).forecast];
             margin=cfg.outputFeedback.clearanceMeters;
             testCase.verifyFalse(active(1).positiveGapRequired);
