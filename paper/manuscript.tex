@@ -47,8 +47,10 @@ separation, every accepted replacement preserves that guarantee
 even with a positive budget. To compute a maneuver, we use
 the active constraints of a local projection to select control
 directions. In three simulated encounters, these directions
-spanned one to five dimensions out of 38. Across four encounters,
-639 of 640 controller calls finished within the 50~ms period.
+spanned one to five dimensions out of 38. In a separate
+experiment requiring steering, a checked earlier handoff
+reduced the number of planned holds by 60\% over active
+calls at 8~m/s. Some calls exceeded the 50~ms period.
 \end{abstract}
 
 \begin{IEEEkeywords}
@@ -1574,6 +1576,26 @@ basis has to reproduce the suffix. This preserves its numerical
 representation. The inclusion and invariance hypotheses of
 Theorem~\ref{thm:shift} still require separate justification.
 
+\subsection{Testing an Earlier Terminal Handoff}
+The limit on prediction length and the time of handoff serve
+different purposes. Once the terminal law applies, every added
+hold contributes zero shortfall. Theorem~\ref{thm:shift}
+allows us to keep the remaining plan whenever the new horizon
+contains its suffix. A shorter replacement needs a fresh check.
+
+We test an optional policy that stops refining a zero-loss
+plan at acquisition and resumes cruise tracking on subsequent
+updates. After a zero-loss plan, if every retained target
+estimate lies behind the ego vehicle, we try two nominal cruise
+commands followed by the terminal law. The two holds are the
+minimum planning window in this implementation. The terminal
+test can propagate motion beyond them. Relative position only
+triggers the test. Acceptance requires zero loss, all retained
+labels, admissible input transitions, the inherited budgets and
+terminal membership. If the test fails, the ordinary search
+still has the full suffix. This procedure tests a particular
+handoff time without minimizing the time to handoff.
+
 \section{Closed-Loop Numerical Evaluation}\label{sec:experiments}
 \subsection{Setup and Measurements}
 We simulated four encounters at a cruise reference of
@@ -1644,6 +1666,46 @@ controller uses sampled dynamics and first-order uncertainty
 propagation. Full coverage between measurements and physical
 closure under the terminal law remain assumptions.
 
+\subsection{Encounters Requiring Steering}
+We screened six encounters at 8~m/s. Each needed an independent
+in-road bypass and contact under immediate maximum braking.
+We also required longitudinal order in the nominal model.
+For collinear motion the maximum brake minimizes forward
+travel. If the target ahead reaches that trajectory, continuity
+forces contact under any weaker longitudinal braking policy
+with zero steering. The braking audit follows the target
+after the ego stops. The two crossings and the hard-braking
+lead in Table~\ref{tab:reduction} did not produce contact
+under this audit. The head-on encounter and two further
+oncoming targets, one accelerating and one approaching at
+60~km/h, qualified.
+
+We ran the ordinary policy and then the earlier handoff
+policy with the same sensor seed, 160 calls per encounter
+and a capacity of 240 holds. The first active windows had
+120 holds. Each policy had 256 calls with an active target
+across the three encounters. The total number of planned
+holds in these calls fell from
+30\,720 to 12\,430. The short plan passed 155 times.
+The mean over all 480 calls per policy fell from 8.38 to
+7.24~ms. Deadline misses rose from one to two. The minimum
+sampled gap was 0.997~m for both policies to three decimals.
+
+We also ran the earlier handoff policy on the three oncoming
+encounters at 15 and 20~m/s and a stationary lead at 25~m/s.
+Across all ten qualifying runs including those at 8~m/s,
+the independent replay found no sampled contact or ego
+road departure. The minimum gap was 0.154~m at the stationary
+lead. Of 1600 calls, 36 exceeded 50~ms. The 20~m/s encounter
+with the 60~km/h target accounted for 34 misses and a maximum
+of 183.47~ms. A separate repeat had three misses. In the
+first run, the predicted peak reached 1.94~m, so the
+positive-separation condition did not hold throughout.
+All 405 accepted short plans had zero loss. The timing
+comparison includes both the change at acquisition and
+the later changes in horizon. It does not isolate their
+individual effects.
+
 \section{Conclusion}
 The NRMM couples the two observer errors through ego velocity.
 The resulting target error bound restricts the initial target
@@ -1663,8 +1725,9 @@ clearance along the physical trajectory.
 For numerical control, the supporting constraints of a
 projection supply directions for changing the entire maneuver.
 Three simulated encounters used between one and five such
-directions. The observed deadline miss leaves worst-case
-execution time open.
+directions. Testing an earlier handoff reduced the number
+of planned holds after passing the target. The observed
+deadline misses leave worst-case execution time open.
 
 \appendices
 \section{Minimum Dimension of the Conditional Filters}\label{app:memory}

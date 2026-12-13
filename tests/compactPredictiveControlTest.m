@@ -19,6 +19,7 @@ classdef compactPredictiveControlTest < matlab.unittest.TestCase
         crossingEncounter={"intersectionCrossing","trafficCrossing"}
         integrationMesh={4,64}
         movingTarget={false,true}
+        earlyHandoff={false,true}
         admissionMeasurements={"boundedRadar","exactRadar","exactRadarWithDropout"}
         leadEncounter={"stoppedLead","hardBrakingLead"}
         acquisitionEncounter={"brakingLead","acceleratingHeadOn"}
@@ -303,6 +304,35 @@ classdef compactPredictiveControlTest < matlab.unittest.TestCase
             testCase.verifyEqual(p.metadata.callBudgetSeconds,2);
             testCase.verifyEqual(state.pcbfDeficit,0);
             testCase.verifyTrue(p.scenarios{1}.terminal.member);
+        end
+
+        function aDepartingTargetAllowsAnEarlierCheckedHandoff(testCase)
+            cfg=testCase.cfg;cfg.outputFeedback.earlyHandoff=true;
+            cfg.controller.maximumHorizonSteps=240;
+            prior=localHandoffPlan(cfg,[-12;0;pi;8;0;0;1.6;2.4;.95;0;0]);
+            [~,~,p,state]=collisionAvoidanceController(localNextBlock(prior,cfg),[],[],cfg,prior);
+            testCase.assertTrue(p.metadata.collisionTargetActive);
+            testCase.verifyLessThan(state.horizonSteps,prior.horizonSteps-1);
+            testCase.verifyTrue(state.terminal.member && p.metadata.deficitDescentMet);
+            testCase.verifyEqual(state.pcbfDeficit,0);
+            testCase.verifyTrue(p.metadata.positiveGapRequired);
+            testCase.verifyEqual(size(state.deficitCertificate.density,1),state.horizonSteps);
+            next=localNextPrediction(state,cfg);
+            testCase.verifyTrue(next.scenarios{1}.terminal.member && next.metadata.deficitDescentMet);
+            testCase.verifyEqual(next.metadata.pcbfValue,0);
+        end
+
+        function aFollowingTargetCanRequireTheLongerPlan(testCase)
+            % A follower can catch a coasting ego. The longer cruise prefix
+            % opens enough distance for an admissible continuation.
+            cfg=testCase.cfg;cfg.outputFeedback.earlyHandoff=true;
+            cfg.controller.maximumHorizonSteps=240;
+            prior=localHandoffPlan(cfg,[-26;0;0;7;0;0;1.6;2.4;.95;0;0]);
+            [~,~,p,state]=collisionAvoidanceController(localNextBlock(prior,cfg),[],[],cfg,prior);
+            testCase.assertTrue(p.metadata.earlyHandoffAttempted);
+            testCase.verifyGreaterThanOrEqual(state.horizonSteps,prior.horizonSteps-1);
+            testCase.verifyTrue(state.terminal.member && p.metadata.deficitDescentMet);
+            testCase.verifyEqual(state.pcbfDeficit,0);
         end
 
         function confirmedExitReleasesOnlyTheCollisionObligation(testCase)
@@ -820,11 +850,13 @@ classdef compactPredictiveControlTest < matlab.unittest.TestCase
             testCase.verifyTrue(all([metadata(first+1:end).deficitDescentMet]));
             testCase.verifyFalse(data.nodeCollisionDetected || data.sampledCollisionDetected);
         end
-        function aSeparatedCrossingUsesFewDirectionsToRecoverTerminalMembership(testCase)
+        function aSeparatedCrossingUsesFewDirectionsToRecoverTerminalMembership(testCase,earlyHandoff)
             folder=testCase.applyFixture(matlab.unittest.fixtures.TemporaryFolderFixture());
             cfg=collisionAvoidanceControllerConfig();
             cfg.target.observerDomain=collisionThreatContract(strings(1,0),[8,15,20], ...
                 WindowSeconds=20,ControllerConfiguration=cfg);
+            cfg.outputFeedback.earlyHandoff=earlyHandoff;
+            cfg.controller.maximumHorizonSteps=240;
             cfg.outputFeedback.nlpMaximumIterations=8;
             run=runJointOutputFeedbackScenario(Scenarios="curvedCrossing",Speeds=8,Frames=3, ...
                 RandomSeed=20261108,ControllerConfiguration=cfg,OutputDirectory=string(folder.Folder));
@@ -835,8 +867,13 @@ classdef compactPredictiveControlTest < matlab.unittest.TestCase
             testCase.verifyGreaterThan(info.initialNlpViolation,cfg.outputFeedback.nlpTolerance);
             testCase.verifyEqual(info.initializationTrajectoryCount,1);
             testCase.verifyTrue(info.normalCorrectionAccepted && info.nonlinearValidationPerformed);
-            testCase.verifyGreaterThan(info.normalCorrectionVariables,0);
-            testCase.verifyLessThan(info.normalCorrectionVariables,info.nlpVariables);
+            % The projection supplies directions even when the optional
+            % IPOPT call cannot fit the period. A zero-loss acquisition in
+            % early handoff mode must skip that call regardless of timing.
+            testCase.verifyGreaterThan(info.normalCorrectionRank,0);
+            testCase.verifyLessThan(info.normalCorrectionRank,info.nlpVariables);
+            testCase.verifyTrue(info.normalCorrectionVariables==0 || ...
+                (~earlyHandoff && info.normalCorrectionVariables==info.normalCorrectionRank));
             testCase.verifyEqual(info.pcbfValue,0);
             testCase.verifyLessThanOrEqual(info.terminalValue,cfg.outputFeedback.nlpTolerance);
             testCase.verifyEqual(data.trace(3).metadata.inheritedDeficitCap,0);
@@ -2941,6 +2978,16 @@ classdef compactPredictiveControlTest < matlab.unittest.TestCase
             testCase.verifyEqual(next.target(5:6),item.target(5:6),AbsTol=0);
         end
     end
+end
+
+function prior=localHandoffPlan(cfg,target)
+    block=localBlock(cfg,8);item=block.initialHypotheses;
+    item.target=target;
+    block.initialEgoState=item.ego;
+    block.initialHypotheses=item;
+    block.samples=solvePredictiveControl('outputFeedback',struct('operation',"sensor", ...
+        'cfg',cfg,'hypothesis',item,'input',block.heldInput,'time',0));
+    [~,~,~,prior]=collisionAvoidanceController(block,[],[],cfg,[]);
 end
 
 function [cfg,prior]=localRetainedPlan(cfg,speed)

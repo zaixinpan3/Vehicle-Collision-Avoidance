@@ -111,7 +111,42 @@ runOnlineNrmmComplexManeuverScenario('Plot',false, ...
 [summary,trials] = benchmarkCovariantHighGain();
 ```
 
-For the complete encounter suite:
+For the steering challenge, run the stricter qualification separately.
+
+```matlab
+addpath('scripts')
+setupJointNlpSolver
+challenge = runCollisionThreatValidation(Speeds=[8 15 20], ...
+    Frames=160, RandomSeed=20261107, OutputDirectory=string(tempname));
+```
+
+The challenge requires a replayed in-road bypass and an independent
+[maximum braking audit](scripts/maximumBrakingCollisionBaseline.m).
+The latter must detect contact and satisfy the nominal longitudinal
+order argument for a straight target ahead with overlapping lateral
+projections. A collision under one braking policy alone leaves crossing
+traffic unqualified. These offline checks cannot supply online controls.
+The challenge also checks the ego footprint against the road at all 41
+plant replay samples per hold. A departure fails the experiment even
+with positive vehicle clearance.
+
+The challenge enables `outputFeedback.earlyHandoff` and sets a capacity
+of 240 holds (12 s at 50 ms) unless configured otherwise. A preview
+exceeding capacity raises an error. The regular scenario driver keeps
+the original mode for comparison. At acquisition the new mode skips
+optional tracking work once replay verifies zero loss. During subsequent
+updates the controller keeps its fixed-cruise reference. If all target
+estimates are behind the ego and the previous accepted plan has zero
+loss, it tries two nominal commands followed by the existing terminal
+law. Only a fresh check of all labels, terminal membership, actuator
+limits and inherited budgets can replace the longer plan. A failed
+attempt returns to the ordinary window with the entire suffix available.
+The short prefix limits the number of freely chosen commands. The terminal
+test can still predict beyond it. The trace records `earlyHandoffAttempted`
+and identifies accepted short plans by `predictionWindow.source` equal
+to `"earlyHandoff"`. The nominal handoff remains a model assumption.
+
+The complete encounter suite also includes cases where braking can suffice.
 
 ```matlab
 names = ["stoppedLead","hardBrakingLead","brakingLead","headOn", ...

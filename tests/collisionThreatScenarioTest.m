@@ -252,6 +252,23 @@ classdef collisionThreatScenarioTest < matlab.unittest.TestCase
             margin=scenarioRoadFootprintMargin(pose,shape,curve,9);
             testCase.verifyEqual(margin,-.005,AbsTol=1e-10);
         end
+        function aBypassAloneDoesNotQualifyASteeringChallenge(testCase)
+            folder=testCase.applyFixture(matlab.unittest.fixtures.TemporaryFolderFixture());
+            run=runJointOutputFeedbackScenario(Scenarios="hardBrakingLead",Speeds=8,Frames=1, ...
+                RequireSteering=true,Warmup=false,OutputDirectory=string(folder.Folder));
+            result=run.results;
+            testCase.verifyTrue(result.bypassQualified);
+            testCase.verifyFalse(result.maximumBraking.collisionDetected);
+            testCase.verifyEqual(result.outcome,"unqualifiedScenario");
+            testCase.verifyEqual(result.failure,"noMaximumBrakingCollision");
+            testCase.verifyEqual(result.timing.calls,0);
+        end
+
+        function steeringChallengeRequiresAnIndependentBypass(testCase)
+            testCase.verifyError(@()runJointOutputFeedbackScenario(RequireSteering=true, ...
+                RequirePhysicalWitness=false),'runJointOutputFeedbackScenario:missingBypass');
+        end
+
         function fastStoppedLeadRequiresMoreThanStraightMaximumBraking(testCase)
             [x,q,~,cfg]=collisionThreatScenario("stoppedLead", ...
                 struct('referenceSpeed',25,'model',struct('speedMaximum',30)));

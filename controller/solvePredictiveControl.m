@@ -798,28 +798,51 @@ function [result,info] = localCompactStep(request,cfg)
     % Acquisition adds collision obligations absent from a cruise-only suffix.
     if active && ~initial && ~prior.collisionTargetActive,inherited=0;end
     window=localOfWindow(planning,inherited,cfg);
-    holds=diff(localCompactBoundaries(window.horizonSteps,cfg,window.avoidanceSteps));
-    forecastClock=tic;
-    [planning,consistent]=localCompactPlanningMembers(planning,cfg,sum(holds),prior,conditioning.retainedIndices);
-    planning=localCacheTargetGrid(planning,sum(holds),cfg.controller.sampleTime);
-    forecastSeconds=toc(forecastClock);
-    assert(any(consistent),'collisionAvoidanceController:emptyJointInformation', ...
-        'No current target enclosure meets its inherited motion and footprint bounds.');
-    conditioning.maximumNoiseExcess(conditioning.retainedIndices(~consistent))=Inf;
-    conditioning.retainedIndices=conditioning.retainedIndices(consistent);
-    conditioning.posteriorCount=nnz(consistent);
-    planning=planning(consistent);hypotheses=hypotheses(consistent);
-    % A representative retained member supplies the nominal dynamics. All
-    % retained members are replayed before accepting a control sequence.
-    values=[hypotheses.ego];[~,nominal]=min(sum((values-mean(values,2)).^2,1));item=hypotheses(nominal);
-    x=item.ego;
-    stub=struct('position',x(1:2),'yaw',x(3),'speed',x(4),'lateralVelocity',x(5),'yawRate',x(6));
-    if ~initial && isfield(prior,'referenceLane')
-        lane=prior.referenceLane;
-    else
-        [~,lane]=readControllerInputs(stub,[],request.reference,cfg);
+    % Once a target falls behind, try a short nominal prefix with the
+    % actual terminal continuation. Relative position only schedules the
+    % test. A failed test leaves the complete inherited plan available.
+    probe=cfg.outputFeedback.earlyHandoff && active && ~initial && prior.collisionTargetActive && ...
+        prior.pcbfDeficit==0 && prior.terminal.member && window.horizonSteps>2 && ...
+        cfg.outputFeedback.clearanceMeters==prior.configuration.outputFeedback.clearanceMeters && ...
+        ~strcmp(request.operation,"prepareStep") && all(arrayfun(@localBehind,planning));
+    forecastSeconds=0;
+    for short=double(probe):-1:0
+        candidate=window;
+        if short
+            candidate.source="earlyHandoff";
+            candidate.horizonSteps=2;
+            candidate.allocatedSeconds=2*cfg.controller.sampleTime;
+            candidate.avoidanceSteps=2;
+            candidate.connectionSteps=0;
+        end
+        holds=diff(localCompactBoundaries(candidate.horizonSteps,cfg,candidate.avoidanceSteps));
+        forecastClock=tic;
+        [members,consistent]=localCompactPlanningMembers(planning,cfg,sum(holds),prior,conditioning.retainedIndices);
+        members=localCacheTargetGrid(members,sum(holds),cfg.controller.sampleTime);
+        forecastSeconds=forecastSeconds+toc(forecastClock);
+        if short && ~all(consistent),continue;end
+        assert(any(consistent),'collisionAvoidanceController:emptyJointInformation', ...
+            'No current target enclosure meets its inherited motion and footprint bounds.');
+        filtered=conditioning;
+        filtered.maximumNoiseExcess(conditioning.retainedIndices(~consistent))=Inf;
+        filtered.retainedIndices=conditioning.retainedIndices(consistent);
+        filtered.posteriorCount=nnz(consistent);
+        % A representative supplies the nominal dynamics. All surviving
+        % members are replayed before accepting a control sequence.
+        survivors=hypotheses(consistent);
+        values=[survivors.ego];[~,nominal]=min(sum((values-mean(values,2)).^2,1));item=survivors(nominal);
+        x=item.ego;
+        stub=struct('position',x(1:2),'yaw',x(3),'speed',x(4),'lateralVelocity',x(5),'yawRate',x(6));
+        if ~initial && isfield(prior,'referenceLane')
+            lane=prior.referenceLane;
+        else
+            [~,lane]=readControllerInputs(stub,[],request.reference,cfg);
+        end
+        [result,info]=localCondensedSolve(request,cfg,members(consistent),filtered,candidate,holds,lane,nominal,timer,inferenceSeconds);
+        if ~isempty(result),break;end
     end
-    [result,info]=localCondensedSolve(request,cfg,planning,conditioning,window,holds,lane,nominal,timer,inferenceSeconds);
+    info.earlyHandoffAttempted=probe;
+    hypotheses=survivors;conditioning=filtered;
     % Only explicit paths are pose-independent. An empty road description
     % can request a new straight reference through the current ego pose.
     ref=request.reference;
@@ -844,6 +867,11 @@ function [result,info] = localCompactStep(request,cfg)
     result.state.firstRadarTime=firstRadarTime;
     result.state.targetEnteredRange=~isempty(firstRadarTime);
     result.state.collisionTargetActive=active;
+end
+
+function behind=localBehind(member)
+    behind=~isempty(member.target) && predictiveSafetyGeometry.direction(member.ego(3)).' * ...
+        (member.target(1:2)-member.ego(1:2))<0;
 end
 
 function [members,consistent]=localCompactPlanningMembers(members,cfg,count,prior,indices)
@@ -1251,6 +1279,9 @@ function [result,info] = localCondensedSolve(request,cfg,hypotheses,conditioning
         if ~cacheHit,startupBuildSeconds=buildSeconds;end
     end
     preparing=strcmp(request.operation,"prepareStep");
+    % Skip optional tie-breaking at acquisition once replay reaches zero.
+    % Keep cruise recovery on later cycles, even for a zero-loss suffix.
+    stopAtZero=cfg.outputFeedback.earlyHandoff && ~preparing && firstEncounter;
     coastProof=~initial && isfield(prior,'coastProof') && prior.coastProof && ~firstEncounter;
     if preparing,budget=realmax;end
     inherit=~initial;
@@ -1317,7 +1348,17 @@ function [result,info] = localCondensedSolve(request,cfg,hypotheses,conditioning
     inheritedContact=false;fieldPending=false;fieldTried=false;
     repairTerminal=false;
     nominalOptimal=false;
-    if inherit && ~firstEncounter
+    if window.source=="earlyHandoff"
+        result=[];info=[];
+        try
+            if ~validatePlan(nominalForecast(count),[]) || bestLoss~=0,return;end
+        catch exception
+            if any(strcmp(exception.identifier,{'collisionAvoidanceController:invalidTireOperatingPoint', ...
+                    'collisionAvoidanceController:nonlinearDomain'})),return;end
+            rethrow(exception);
+        end
+        nominalOptimal=true;initializationSource="nominalCruiseWithCertifiedContinuation";
+    elseif inherit && ~firstEncounter
         suffix=prior.fineControls(:,2:end);
         extra=count-size(suffix,2);
         cruise=terminalSafeSet.continuationControl(cfg,~isempty(item.target));
@@ -1620,7 +1661,7 @@ function [result,info] = localCondensedSolve(request,cfg,hypotheses,conditioning
             'No validated PCBF plan within the %s search (initial peak deficit %.3g m, terminal residual %.3g, best residual %.3g).', ...
             budgetPhase,initialPeakDeficit,initialTerminal,bestResidual);
     end
-    if firstEncounter && gradientCalls==0 && ~terminalArcFirst && bestLoss==0 && initialPeakDeficit==0 && initialTerminal>2*max(shape(1:2)) && toc(timer)<h
+    if ~stopAtZero && firstEncounter && gradientCalls==0 && ~terminalArcFirst && bestLoss==0 && initialPeakDeficit==0 && initialTerminal>2*max(shape(1:2)) && toc(timer)<h
         % With a separated driving prefix, a remote terminal constraint may
         % bend the whole maneuver. Compare the lower-order IPOPT correction
         % against the incumbent using the same primary and secondary costs.
@@ -1641,7 +1682,7 @@ function [result,info] = localCondensedSolve(request,cfg,hypotheses,conditioning
     % starting optional tracking work in an already feasible control period.
     trackingLimit=min(h,deadline);
     comparisonSeconds=max(validationSeconds,ipoptSeconds/max(1,attempts));
-    if firstEncounter && bestLoss==0 && initialPeakDeficit==0 && toc(timer)+comparisonSeconds<trackingLimit
+    if ~stopAtZero && firstEncounter && bestLoss==0 && initialPeakDeficit==0 && toc(timer)+comparisonSeconds<trackingLimit
         originalProof=coastProof;
         try
             trial=routeCorrection(false);
@@ -1698,7 +1739,7 @@ function [result,info] = localCondensedSolve(request,cfg,hypotheses,conditioning
         initializationSource=="recheckedSeparationWitness");
     trackingSeconds=replaySeconds;
     if firstEncounter,trackingSeconds=max(trackingSeconds,ipoptSeconds/max(1,attempts));end
-    if bestLoss<=lossFloor+slackRoundoff && ~nominalOptimal && ~isempty(item.target) && ~recoveredContinuation && ~preparing && toc(timer)+trackingSeconds<trackingLimit
+    if ~(stopAtZero && bestLoss==0) && bestLoss<=lossFloor+slackRoundoff && ~nominalOptimal && ~isempty(item.target) && ~recoveredContinuation && ~preparing && toc(timer)+trackingSeconds<trackingLimit
         try
             improveCruise();
         catch exception
@@ -2162,6 +2203,7 @@ function [result,info] = localCondensedSolve(request,cfg,hypotheses,conditioning
         end
         if ~promising || ~validatePlan(flowCache.inputs,flowCache),return;end
         normalAccepted=true;
+        if stopAtZero && bestLoss==0,return;end
         % One IPOPT step can need two Jacobians and a fresh replay. Keep
         % the verified plan when the estimated work exceeds the budget.
         costEstimate=2*toc(projectionClock)/normalSteps+replaySeconds;

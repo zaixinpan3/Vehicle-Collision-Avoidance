@@ -49,6 +49,8 @@ the controller can certify.
   for replay and shifting.
 - Section VIII reports first-detection ranks, simulated clearances
   and complete controller call times in four encounters (Table I).
+  Section VIII-D separately tests early terminal handoff in
+  encounters requiring steering.
 
 Appendices A and B cover the minimum dimension of the conditional
 filters and local recovery near straight cruise. Appendix C gives
@@ -88,6 +90,35 @@ within the time budget. The ranks 5, 4 and 1 describe the accumulated
 projection directions. Only the turning crossing used the optional
 IPOPT refinement, with one decision variable. The hard-braking lead
 used the arc proposal.
+
+### Steering challenge in Section VIII-D
+
+Use the same MATLAB setup. The validation driver sets a 240-hold
+capacity and requires an independent bypass and a longitudinal
+infeasibility check. The ordinary mode runs first.
+
+```matlab
+names = ["headOn","intersectionCrossing","hardBrakingLead", ...
+    "turningCrossing","acceleratingHeadOn","trafficHeadOn"];
+for mode = [false,true]
+    cfg = struct('outputFeedback',struct('earlyHandoff',mode));
+    paired{1+double(mode)} = runCollisionThreatValidation(Scenarios=names, ...
+        ControllerConfiguration=cfg, OutputDirectory=string(tempname));
+end
+fast = runCollisionThreatValidation(Speeds=[15 20], ...
+    Scenarios=["headOn","acceleratingHeadOn","trafficHeadOn","stoppedLead"]);
+stationary = runCollisionThreatValidation(Speeds=25,Scenarios="stoppedLead");
+```
+
+The default seed is 20261107 and each admitted run has 160 holds.
+Exclude `unqualifiedScenario` from controller outcomes. The ten
+qualifying runs comprise the three oncoming cases at 8, 15 and
+20 m/s and the stationary lead at 25 m/s. A separate repeat of
+`trafficHeadOn` at 20 m/s is excluded from the pooled counts.
+For each completed run, sum `metadata.horizonSteps` only where
+`metadata.collisionTargetActive` is true. Count accepted short
+plans using `metadata.predictionWindow.source == "earlyHandoff"`.
+Timing includes all calls, including those before detection.
 
 ### Peak preservation and earlier experiments
 

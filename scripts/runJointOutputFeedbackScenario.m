@@ -7,6 +7,8 @@ function campaign = runJointOutputFeedbackScenario(options)
 % Physical qualification replays a separate truth-based maneuver before the
 % benchmark. RandomSeed governs sensor noise. Only diagnostic fixtures that
 % intentionally exercise invalid scenes should disable RequirePhysicalWitness.
+% RequireSteering also requires the nominal longitudinal-order argument
+% and checks the ego footprint on the replay grid outside the timed call.
 % The numerical first variation of the estimated ego state omits nonlinear
 % remainders. Reported checks are empirical, with no deterministic guarantee.
     arguments
@@ -18,12 +20,15 @@ function campaign = runJointOutputFeedbackScenario(options)
         options.OutputDirectory (1,1) string = string(tempname)
         options.RandomSeed (1,1) double {mustBeInteger,mustBeNonnegative} = 20261104
         options.RequirePhysicalWitness (1,1) logical = true
+        options.RequireSteering (1,1) logical = false
         options.Warmup (1,1) logical = true
         options.DropoutHolds (1,:) double {mustBeInteger,mustBeNonnegative} = []
         options.EgoPositionOffsetMeters (2,1) double {mustBeFinite} = [0;0]
         options.EgoYawOffsetRadians (1,1) double {mustBeFinite} = 0
         options.TargetPositionOffsetMeters (2,1) double {mustBeFinite} = [0;0]
     end
+    assert(~options.RequireSteering || options.RequirePhysicalWitness, ...
+        'runJointOutputFeedbackScenario:missingBypass','Steering qualification requires an independent bypass.');
     root=fileparts(fileparts(mfilename('fullpath')));
     addpath(fullfile(root,'controller'),fullfile(root,'config'),fullfile(root,'estimator'));
     if ~isfolder(options.OutputDirectory),mkdir(options.OutputDirectory);end
@@ -83,6 +88,11 @@ function campaign = runJointOutputFeedbackScenario(options)
                 qualification=bypassFeasibilityBaseline(x,q,road,cfg,HalfWidthMeters=road.scenarioHalfWidthMeters);
             end
             admitted=isempty(qualification) || qualification.qualified;
+            braking=[];minimumRoadMargin=NaN;
+            if options.RequireSteering
+                braking=maximumBrakingCollisionBaseline(x,q,cfg);
+                admitted=admitted && braking.allLongitudinalPoliciesCertified;
+            end
 
             stream=RandStream('mt19937ar','Seed',options.RandomSeed);
             sample=localSensor(truth,input,cfg,time,stream,false);
@@ -91,6 +101,13 @@ function campaign = runJointOutputFeedbackScenario(options)
             callSeconds=zeros(1,options.Frames);callCount=0;
             if ~admitted
                 failurePhase="scenarioQualification";failure=qualification.reason;
+                if options.RequireSteering && qualification.qualified
+                    if braking.collisionDetected
+                        failure="longitudinalOrderUnverified";
+                    else
+                        failure="noMaximumBrakingCollision";
+                    end
+                end
                 minimumNodeClearance=initialClearance;
             end
             for frame=1:options.Frames
@@ -139,7 +156,7 @@ function campaign = runJointOutputFeedbackScenario(options)
                 % Read accepted forecast diagnostics outside the timed call.
                 forecast=localForecastMetrics(state,q,cfg);
                 try
-                    [truth,samples,clearance,nodeClearance]=localReplay(truth,input,cfg,time,stream, ...
+                    [truth,samples,clearance,nodeClearance,replayStates]=localReplay(truth,input,cfg,time,stream, ...
                         ismember(frame,options.DropoutHolds));
                 catch exception
                     failurePhase="plantReplay";
@@ -160,6 +177,14 @@ function campaign = runJointOutputFeedbackScenario(options)
                 if clearance<=0
                     failurePhase="replaySafety";
                     failure="The independent plant replay detected footprint contact during the hold.";break;
+                end
+                if options.RequireSteering
+                    margin=localRoadMargin(replayStates,road,cfg);
+                    minimumRoadMargin=min([minimumRoadMargin,margin],[],'omitnan');
+                    if margin<0
+                        failurePhase="replayRoad";
+                        failure="The independent replay detected an ego footprint outside the road.";break;
+                    end
                 end
                 block=nextBlock;
             end
@@ -191,6 +216,7 @@ function campaign = runJointOutputFeedbackScenario(options)
                 'failureCallSeconds',failureCallSeconds, ...
                 'initialSensorSample',sample,'initialInformationContract',struct('source',"exact ego initial condition",'initialEgoState',x), ...
                 'initialPlantState',struct('ego',x,'target',q), ...
+                'maximumBraking',braking,'minimumEgoRoadMarginMeters',minimumRoadMargin, ...
                 'physicalWitness',qualification,'physicalWitnessAtRefusal',refusalWitness, ...
                 'initialContractScope',"exactInitialEgo;radarAcquisition;nrmmPointMotion", ...
                 'actualInitialMemberIncluded',false, ...
@@ -475,7 +501,23 @@ function noise=localNoise(stream,radius)
     angle=2*pi*rand(stream);noise=radius*sqrt(rand(stream))*[cos(angle);sin(angle)];
 end
 
-function [truth,samples,clearance,nodeClearance]=localReplay(truth,input,cfg,time,stream,dropout)
+function margin=localRoadMargin(states,road,cfg)
+    shape=[cfg.vehicle.length/2;cfg.vehicle.width/2;cfg.vehicle.rectangleOffset];
+    if isfield(road,'drivablePolygons')
+        curve=road;
+    elseif isfield(road,'referenceCurve')
+        curve=road.referenceCurve;
+    else
+        d=road.centerline(end,:)-road.centerline(1,:);
+        curve=struct('origin',road.centerline(1,:).','heading',atan2(d(2),d(1)),'curvature',0);
+    end
+    margin=Inf;
+    for k=1:size(states,2)
+        margin=min(margin,scenarioRoadFootprintMargin(states(1:3,k),shape,curve,road.scenarioHalfWidthMeters));
+    end
+end
+
+function [truth,samples,clearance,nodeClearance,states]=localReplay(truth,input,cfg,time,stream,dropout)
     h=cfg.controller.sampleTime;dt=cfg.outputFeedback.sensorPeriod;count=round(h/dt);
     start=truth;ode=ode45(@(~,x)nonlinearBicycleModel.derivative(x,input,cfg),[0,h],truth.ego, ...
         odeset('RelTol',1e-10,'AbsTol',1e-12));
