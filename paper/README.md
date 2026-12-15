@@ -48,7 +48,7 @@ the numerical moment forecast to the weighted observer bound.
 Run the independent projection checks from the repository root.
 
 ```matlab
-results = runtests('tests/weightedObserverTest.m');
+results = runtests({'tests/weightedObserverTest.m','tests/geometricObserverTest.m'});
 assertSuccess(results)
 ```
 
@@ -69,7 +69,45 @@ constrained least-squares comparisons, including equality at the
 minimum cost. A separate case has a constant residual and a moving
 position center.
 
+### Direct projection in Section VII and Appendix G
+
+The four-filter shape in `covariantHighGain.initializeTarget`,
+`transport`, `stepMatrices` and `advanceTarget` bounds history errors.
+A stop changes the readout while the history continues. The tests cover
+a stop inside a sample, the diagonal straight-motion example, curved
+braking, a singular shape, multiple cells and 10,000 projections with
+an eccentric radar disk (seed 20261215). The random test varies time,
+normal and compatible states for one Hermitian shape.
+
+`jordanMomentConsistency.forecastLower` uses complex unit normals and
+absolute times from the forecast root. `momentFootprintLower` adds the
+least rotated physical corner. On positive-cap holds, `localHoldDensity`
+compares this gap, including ego uncertainty, with the box gap at both
+endpoints for each of the three existing witnesses. The dual points
+toward ego, so the target takes the opposite normal. The eight density
+columns, shifted certificate, terminal decisions and solver dimension
+are unchanged. This query runs in MATLAB outside the forecast MEX kernels.
+
+To repeat the paired diagnostic, use the setup below. Run `headOn`,
+`acceleratingHeadOn` and `trafficHeadOn` with `RequireSteering=true`,
+then `intersectionCrossing`, `turningCrossing` and `hardBrakingLead`
+with `RequireSteering=false`. Each group uses 8 m/s, 160 frames per
+scene, seed 20261107, default warm-up and the joint metric. For every
+evaluation of `localHoldDensity`, count finite direct endpoint gaps and
+those exceeding the unmodified support by more than 1e-8 m. Recompute
+the density on identical arguments with the direct maximum omitted.
+Compare `predictiveSafetyGeometry.commonDensity` per label and hold
+at the same tolerance. These are normalized integrals in meters.
+Multiply by the 0.05 s hold duration to obtain meter-seconds.
+Count all calls, including warm-up and rejected or repeated proposals.
+The solver time budget affects counts. The separate road-departure
+observation occurred while other MATLAB workloads ran. The isolated
+repeat used the same three oncoming cases and seed.
+
 ### Forecast comparison in Section VIII-C
+
+Both manuscript tables predate directional projection. Use revision
+`43fa5da` for the three-arm comparison below.
 
 The live forecast uses the four-moment shape directly. Its radius can
 vary with turn. `jordanMomentConsistency.predictionModel` excludes

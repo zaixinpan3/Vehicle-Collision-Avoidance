@@ -842,6 +842,24 @@ classdef predictiveSafetyGeometry
             end
         end
 
+        function lower=momentFootprintLower(root,limits,motion,time,normal)
+            % Project the center and the physical corners separately in
+            % the forecast frame, without rotating either into a box.
+            lower=jordanMomentConsistency.forecastLower(motion.moments,time,normal);
+            if ~any(isfinite(lower)),return;end
+            [near,far]=predictiveSafetyGeometry.clockBounds(root,limits,motion,time);
+            curvature=sin(limits(:,2))/root(7);
+            if motion.moments.rest,near(:)=0;end
+            turn=[curvature.*near;curvature.*far];
+            body=root(10:11)+motion.physicalHalfSize.*[-1,1,1,-1;-1,-1,1,1];
+            phase=root(3)+atan2(body(2,:),body(1,:)).'-angle(normal);
+            lo=phase+min(turn,[],1)-motion.headingRadius;
+            hi=phase+max(turn,[],1)+motion.headingRadius;
+            corner=min(vecnorm(body).'.*localCosRange(lo,hi),[],1);
+            lower=lower+corner-256*eps*(1+abs(lower)+max(vecnorm(body)).*(1+max(abs(turn),[],1)));
+            lower(~isfinite(lower))=-Inf;
+        end
+
         function [boxes,evaluated]=restrictToMomentFootprint(boxes,root,limits,motion,time)
             % Directional Schur sections, queried only on a witness recheck.
             % Each square covers part of the normalized complex velocity disk.

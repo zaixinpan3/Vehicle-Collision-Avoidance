@@ -461,7 +461,8 @@ $0.1+\sqrt{\|T_3^{-1}\|_2^2-0.01}\approx2.904$.
 The weighted constraint
 $1.5|x'|^2+2|v'-1.5x'|^2\le1$ gives
 $0.25+\sqrt{0.985/2}\approx0.952$. Both maxima occur with
-aligned vectors at $|x'|=0.1$.
+aligned vectors at $|x'|=0.1$. On a diagonal, boxing the last
+disk gives radius $0.952\sqrt2$ instead of $0.952$.
 
 \subsection{The First Prediction Is the Next Prior}\label{sec:cuts}
 Let $\Phi_h^u$ denote joint flow, retaining the admission
@@ -724,6 +725,12 @@ edges finds the nearest boundary point, including a vertex.
 At contact use an inward supporting normal. Collect maximizers
 for $\mathcal P,P_0,P_1$ in $\mathcal N_{ij}$.
 
+On these same normals, strengthen each endpoint bound $b_m$
+by taking its maximum with the direct center projection
+\eqref{eq:normalRadar} plus the least rotated target corner
+projection minus ego support, including uncertainty. This
+retains the hull witness and adds no decision variables.
+
 Assume each corner difference has absolutely continuous velocity
 and acceleration bounded by $A_{ij}$ almost everywhere over
 the full entry cell. Split at velocity jumps. At normalized
@@ -937,7 +944,8 @@ seed 20261107. All arms retained the same observer and
 marginal motion bounds. The first propagated these bounds
 from the radar prior. The second added the moment forecast
 with $P_z$ enlarged to $\|P_z\|_2 I_4$. The third used $P_z$
-itself. Both moment forecasts used the radar tests in Appendix~\ref{sec:moment}.
+itself. The latter two used radar disk tests. Both tables
+predate the directional refinement \eqref{eq:normalRadar}.
 Here $P_z$ is the joint shape of the four filter errors.
 
 \begin{table}[t]
@@ -970,6 +978,19 @@ tightened 207 moment disks and enlarged none at one second
 (tolerance $10^{-8}$~m). The median radius fell from 3.857 to
 3.411~m. Existing marginal bounds were tighter on both axes,
 so all final center boxes were unchanged.
+
+We then paired endpoint bounds on the same candidate holds
+with and without \eqref{eq:normalRadar}. At 8~m/s the two
+crossings and braking lead gave 514 improvements in 8592
+resolved projections. The mean shortfall fell on 24 hold
+evaluations and rose on none (tolerance $10^{-8}$~m).
+None of 2544 resolved projections improved in the three
+oncoming cases. These counts include repeated solver trials.
+
+In a separate oncoming replay with concurrent tests, the ego
+left the road after 30 holds with 22 late calls. Repeating
+the three cases in isolation completed all 480 holds with
+one late call and minimum sampled gap 0.985~m.
 
 \section{Conclusion}
 The controller can reuse a plan because the next estimate
@@ -1447,55 +1468,114 @@ the finite cover encloses that set.
 
 
 \section{The Numerical Moment Forecast}\label{sec:moment}
-Identify planar vectors with complex numbers. Let $z$ stack
-the four target filters and $\mathcal Z$ their ideal values
-on the hypothesized history. The implementation propagates
-a Hermitian shape $P_z$ for the joint error,
+\subsection{A Shape for the Shared History}
+Identify planar vectors with complex numbers. For the four
+filters $z$ and their ideal histories $\mathcal Z$, write
+$e=z-\mathcal Z$. The invariant to propagate is
+$ee^*\preceq P_z$, equivalently $|qe|^2\le qP_zq^*$ for every
+row $q$. Each $\mathcal Z_j$ averages the signed backward
+extension of the target center in frozen axes with
+$k_j(s)=\lambda^js^{j-1}e^{-\lambda s}/(j-1)!$ for $s\ge0$.
+Integration by parts gives \eqref{eq:cascade} in ideal coordinates.
+
+Initialize all channels at the fix of radius $\epsilon_0$.
+For speed and tangential acceleration bounds $V_m,A_m$
+let $t_j=V_m j/\lambda+A_m j(j+1)/(2\lambda^2)$ and take
 \[
- z-\mathcal Z\in P_z^{1/2}\mathbb B_{\mathbb C^4}.
+ P_z=2(\epsilon_0^2\mathbf1\mathbf1^*+4\operatorname{diag}(t_j^2)).
 \]
-A row $q$ thus has error at most $\sqrt{qP_zq^*}$.
-A common translation cancels in moment differences.
-For a moving history, $\mathcal Z_j$ averages the signed
-backward extension of the target center in frozen axes with
-kernel $\lambda^j t^{j-1}e^{-\lambda t}/(j-1)!$, $t\ge0$.
-The filters obey \eqref{eq:cascade} by integration by parts.
-The ideal readout $A_{\phi,k}\mathcal Z$ in \eqref{eq:targetFilter}
-equals $X$ since a nonzero homogeneous error would grow
-exponentially backward along this polynomially bounded
-extension. Thus $T_3e_T=T_3A_{\phi,k}(z-\mathcal Z)$ and
-$\|T_3 A_{\phi,k} P_z^{1/2}\|_2$ is a sufficient radius.
-The forecast retains the directional shape.
+Indeed $t_j$ integrates the backward travel bound against
+$k_j$. The four travel disks lie in the indicated diagonal
+ellipsoid. Young's inequality adds the common fix error.
+For a first-chord shift $d$ of the filter stack use
+$2(P_z+dd^*)$.
 
-In particular, the residual row $c$ with $cz=r_T$ requires
-$|cz|^2\le cP_zc^*$. At fixed motion parameters, the ideal
-moments have the form $\mathcal Z=\mathbf 1\rho+aw_s$,
-where $w_s=gW$ and $a$ integrates the backward displacement
-per unit $w_s$ against the same kernels. For nonsingular
-shapes the code whitens these two columns with $P_z^{-1/2}$
-and uses QR to enclose $(\rho,w_s)$ by a joint ellipsoid
-with center $m$ and shape $S$. Each parameter cell includes
-an allowance for column variation. Its position disk must
-meet the fix disk, as in \eqref{eq:radarTurn}. This supplies
-a necessary cut in \eqref{eq:boxCut}. The shape can vary with
-turn, so the code retains a union of cells.
-
-For a resolved joint ellipsoid with $S_{11}>0$, write
-$G=S_{21}/S_{11}$ and $\sigma^2=S_{22}-|S_{21}|^2/S_{11}$.
-The row $[-G,1]$ gives
-$|w_s-m_2-G(\rho-m_1)|\le\sigma$. With $D=D_h/g$, a second
-disk for $\rho+Dw_s$ has center and radius
-\begin{equation}\label{eq:radarForecast}
-\begin{aligned}
- p_r&=\rho_m+D\{m_2+G(\rho_m-m_1)\},\\
- r_r&=|1+DG|\epsilon_\rho+|D|\sigma .
-\end{aligned}
+For a step $h>0$ put $F(s)=\exp(\lambda(N_4^\top-I)s)$,
+$k(s)=\lambda F(s)e_1$, $\mu=\lambda/2$ and $\alpha=e^{\mu h}$.
+A common rotation preserves the complex shape. If the
+translation error is at most $u$ and the rotation chord
+error at most $v$ on the lever stack $l$, use
+\[
+ P_{\rm tr}=\alpha P_z+
+ \frac{2(u^2\mathbf1\mathbf1^*+v^2ll^*)}{1-\alpha^{-1}} .
+\]
+With exact transport take $P_{\rm tr}=P_z$. This follows by
+splitting the squared row support with weights $\alpha^{-1}$
+and $1-\alpha^{-1}$. The same split for the sample gives
+\begin{equation}\label{eq:shapeStep}
+ P_z^+=\alpha F(h)P_{\rm tr}F(h)^*
+ +\frac{E^2}{\mu}\int_0^h e^{\mu s}k(s)k(s)^*\,ds .
 \end{equation}
-The forecast translates the direct image and \eqref{eq:radarForecast}
-to a common center, takes the smaller radius and allows for
-variation in $D$. Unresolved divisions retain the original
-bound. The resulting disks restrict center and footprint
-projections. Coverage still requires valid outer enclosures.
+Here $E$ is the larger endpoint fix radius in the new frame
+plus $A_{\rm xy}h^2/8$ for an acceleration norm bound
+$A_{\rm xy}$. Linear interpolation then bounds the entire
+input error by $E$. Cauchy--Schwarz bounds the squared error
+of its convolution along $q$ by $1-\alpha^{-1}$ times the
+quadratic form of the integral term, using weight
+$\mu e^{-\mu s}$. This proves \eqref{eq:shapeStep} for every row.
+
+At a braking stop join the incoming arc to a constant pose.
+Neither history stack jumps. The chord bound still holds
+because velocity is continuous with bounded acceleration
+almost everywhere. Keep $P_z$ through the stop, apply the
+readout jump of Section~\ref{sec:errors} to the three-row
+error, and retain the stopped branch at the fix with zero
+future travel. A constant prehistory would erase the braking arc.
+
+\subsection{From the Shape to a Separation Normal}
+On a moving arc the ideal readout $A_{\phi,k}\mathcal Z$ in
+\eqref{eq:targetFilter} equals $X$. A nonzero homogeneous
+error would grow exponentially backward along a polynomially
+bounded extension. Thus $\|T_3 A_{\phi,k}P_z^{1/2}\|_2$ suffices
+for $R_3$, and the row $cz=r_T$ requires $|cz|^2\le cP_zc^*$.
+
+Use $\tilde w=w/\lambda=gW$ and $D=D_h/g$, so the future
+center is $\rho+D\tilde w$. At fixed motion parameters
+$\mathcal Z=\mathbf1\rho+f\tilde w$, where $f$ integrates
+backward displacement per unit $\tilde w$. For nonsingular
+$P_z$, whitening these columns and applying QR gives a joint
+ellipsoid of center $m$ and shape $S$ for $(\rho,\tilde w)$,
+allowing for column variation over the cell. Its position
+disk must meet the fix disk, as in \eqref{eq:radarTurn}.
+
+Set $r=\sqrt{S_{11}}>0$, $G=S_{21}/r^2$,
+$\sigma^2=S_{22}-r^2|G|^2$. Factor the ellipsoid as
+\[
+ \rho=m_1+ru,\quad \tilde w=m_2+rGu+\sigma v,\quad
+ |u|^2+|v|^2\le1 .
+\]
+Write $p=m_1+Dm_2$, $c_D=1+DG$, $a=r|c_D|$, $b=|D|\sigma$.
+The direct image disk has center $p$ and radius $\sqrt{a^2+b^2}$.
+Using the fix separately gives
+\begin{equation}\label{eq:radarForecast}
+ p_r=p+c_D(\rho_m-m_1),\quad r_r=|c_D|\epsilon_\rho+b .
+\end{equation}
+For a unit normal $n$, let $d=\langle n,p_r-p\rangle$ with
+$\langle n,p\rangle=\Re(\bar n p)$.
+The radar projection restricts $x=\langle n,c_Dru\rangle/a$ to
+\[
+ I=[-1,1]\cap [d-|c_D|\epsilon_\rho,d+|c_D|\epsilon_\rho]/a .
+\]
+Since $|u|\ge|x|$, minimizing the remaining scalar bound gives
+\begin{equation}\label{eq:normalRadar}
+\boxed{\begin{aligned}
+ x_\star&=\Pi_I\big(-a/\sqrt{a^2+b^2}\big),\\
+ L(n)&=\langle n,p\rangle+ax_\star-b\sqrt{1-x_\star^2}.
+\end{aligned}}
+\end{equation}
+Use the formula for $a>0$ and nonempty $I$. For $a=0$
+take $x_\star=0$ without forming $I$. Without the cut the minimum is
+the direct disk projection. On $I$, $ax\ge d-|c_D|\epsilon_\rho$
+and the last term is at least $-b$, proving dominance over
+both disks. For $\rho_m=m_1$ the minimizing $u$ along the
+pulled-back normal and the opposing residual attain the bound.
+An eccentric fix can also constrain the transverse component.
+
+For each cell subtract $\sup|\Delta D|\sup|\tilde w|$ and
+take the minimum over all branches. The code retains the
+ordinary enclosure for unresolved cases and tests the direct
+bound on holds with positive shortfall caps. Coverage requires
+valid outer bounds at every step.
 
 \bibliographystyle{IEEEtran}
 \bibliography{references}

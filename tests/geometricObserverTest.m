@@ -157,6 +157,44 @@ classdef geometricObserverTest < matlab.unittest.TestCase
             test.verifyFalse(used);test.verifyTrue(ok);
         end
 
+        function diagonalWitnessRetainsTheJointRadiusWithoutBoxLoss(test)
+            model=localProjectionModel([2/3,1;1,2],0,.1);
+            motion=struct('moments',model,'speed',[1;1],'headingRadius',0,'physicalHalfSize',[2;1]);
+            root=[0;0;0;1;0;0;1.6;2;1;0;0];
+            n=exp(1i*pi/4);
+            lower=predictiveSafetyGeometry.momentFootprintLower(root,zeros(2),motion,[1,1,1],[1,1i,n]);
+            r=.25+sqrt(.985/2);
+            test.verifyEqual(lower,-[2+r,1+r,3/sqrt(2)+r],AbsTol=1e-10);
+            test.verifyGreaterThan(lower(3),sum(lower(1:2))/sqrt(2)+.39);
+        end
+
+        function eccentricRadarProjectionDominatesBothDisksAndCoversJointSamples(test)
+            stream=RandStream('mt19937ar','Seed',20261215);
+            u=rand(stream,5,10000);
+            n=exp(2i*pi*u(1,:));time=3*u(2,:);
+            gain=-.35+.8i;sigma=.7;
+            model=localProjectionModel([1,conj(gain);gain,abs(gain)^2+sigma^2],.35+.2i,.27);
+            rho=model.fix+model.fixRadius*sqrt(u(3,:)).*exp(2i*pi*u(4,:));
+            w=gain*rho+sigma*sqrt(1-abs(rho).^2).*exp(2i*pi*u(5,:));
+            c=1+gain*time;
+            ellipsoid=-hypot(abs(c),sigma*time);
+            radar=real(conj(n).*c*model.fix)-abs(c)*model.fixRadius-sigma*time;
+            lower=jordanMomentConsistency.forecastLower(model,time,n);
+            test.verifyGreaterThanOrEqual(min(lower-max(ellipsoid,radar)),-1e-10);
+            test.verifyLessThanOrEqual(max(lower-real(conj(n).*(rho+time.*w))),1e-10);
+            test.verifyGreaterThan(max(lower-max(ellipsoid,radar)),.01);
+        end
+
+        function singularOrUnresolvedCellsNeverRemoveAnotherBranch(test)
+            model=localProjectionModel([1,-1;-1,1],0,.1);
+            test.verifyEqual(jordanMomentConsistency.forecastLower(model,1,1),0,AbsTol=1e-6);
+            model.cells(2)=model.cells(1);
+            model.cells(2).physical(2)=-2;
+            test.verifyEqual(jordanMomentConsistency.forecastLower(model,1,1),-2,AbsTol=1e-6);
+            model.cells(2).resolved=false;
+            test.verifyEqual(jordanMomentConsistency.forecastLower(model,1,1),-Inf);
+        end
+
         function directQueryContainsCurvedBrakingAndAbsorbedTargets(test)
             [s,d]=localArc(4,-2,.08,.6);s.P=.001*eye(4);
             limits=repmat([4,-2,.08],2,1);
@@ -168,9 +206,16 @@ classdef geometricObserverTest < matlab.unittest.TestCase
             radius=jordanMomentConsistency.forecastRadius(model,time,nominal);
             test.verifyGreaterThanOrEqual(radius,abs(truth-nominal)-1e-12);
             test.verifyLessThan(max(radius),1);
+            n=exp(1i*[0,.7,-2,-2]);
+            lower=jordanMomentConsistency.forecastLower(model,time,n);
+            test.verifyTrue(all(isfinite(lower)));
+            test.verifyLessThanOrEqual(lower,real(conj(n).*truth)+1e-10);
+            test.verifyEqual(lower(3),lower(4),AbsTol=1e-9);
             model.rest=true;
             radius=jordanMomentConsistency.forecastRadius(model,time,nominal);
             test.verifyGreaterThanOrEqual(radius,abs(nominal-model.fix));
+            lower=jordanMomentConsistency.forecastLower(model,time,n);
+            test.verifyLessThanOrEqual(lower,real(conj(n).*model.fix)-model.fixRadius+1e-10);
             model.unresolved=true;
             radius=jordanMomentConsistency.forecastRadius(model,time,nominal);
             test.verifyGreaterThanOrEqual(radius,abs(truth-nominal));
@@ -680,6 +725,23 @@ classdef geometricObserverTest < matlab.unittest.TestCase
             test.verifyGreaterThan(abs(clippedMoment-D(1)),.005);
         end
 
+        function jointShapeCoversAnAbsorbingStopInsideTheSample(test)
+            d=covariantHighGain.parameters(nrmmTrackingConfig()).target;
+            j=(1:d.order).';l=d.bandwidth;h=.4;stop=.2;
+            % p(t)=-[stop-t]_+^2. After the stop the error-free history
+            % decays under the homogeneous Jordan flow, with zero input.
+            z0=-stop^2-2*stop*j/l-j.*(j+1)/l^2;
+            s=covariantHighGain.initializeTarget([-stop^2;0],.01,d);
+            e=s.z(1,:).'-z0;
+            test.verifyLessThanOrEqual(real(e'*(s.P\e)),1);
+            s.z(1,:)=z0.';s.P(:)=0;
+            d.domain.accelerationNormBound=2;
+            next=covariantHighGain.advanceTarget(s,[0;0],.01,h,d);
+            F=covariantHighGain.stepMatrices(l,d.order,h-stop);
+            e=next.z(1,:).'+F*(j.*(j+1)/l^2);
+            test.verifyLessThanOrEqual(real(e'*(next.P\e)),1+1e-10);
+        end
+
         function brakingHistoryContinuesAcrossAnAbsorbingStop(test)
             cfg=nrmmTrackingConfig();d=covariantHighGain.parameters(cfg).target;
             rho=[8;-1];accel=-2;h=.4;l=d.bandwidth;j=1:d.order;
@@ -769,4 +831,10 @@ end
 function z=localChord(t,v,a,k)
     arc=v*t-a*t.^2/2;
     if k==0,z=arc;else,z=-expm1(-1i*k*arc)/(1i*k);end
+end
+
+function model=localProjectionModel(gram,fix,radius)
+    cell=struct('pair',[0;0],'width',[0;0],'physical',[0;0],'gram',gram,'resolved',true);
+    model=struct('origin',0,'fix',fix,'fixRadius',radius,'bandwidth',1,'speed',10, ...
+        'unresolved',false,'tailSpeed',0,'rest',false,'cells',cell);
 end

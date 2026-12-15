@@ -301,6 +301,59 @@ classdef jordanMomentConsistency
             radius=radius+256*eps*(1+abs(nominal)+abs(model.origin)+radius);
         end
 
+        function lower=forecastLower(model,time,normal)
+            % Absolute center projection on complex unit normals. Rows are
+            % motion cells, columns are paired times and directions.
+            time=reshape(time,1,[]);normal=reshape(normal,1,[]);
+            lower=-inf(size(time+normal));
+            cells=model.cells;
+            if model.unresolved || model.tailSpeed>0 || isempty(cells) || ~all([cells.resolved])
+                return % The ordinary enclosure remains available.
+            end
+            pair=[cells.pair].';width=[cells.width].';
+            tau=model.bandwidth*time;
+            stop=inf(size(pair,1),1);braking=pair(:,1)<0;
+            stop(braking)=-1./pair(braking,1);
+            duration=min(tau,stop);
+            arc=duration.*(1+pair(:,1).*duration/2);
+            omega=pair(:,2);turn=omega~=0;
+            D=complex(arc);
+            if any(turn)
+                D(turn,:)=expm1(1i*omega(turn).*arc(turn,:))./(1i*omega(turn));
+            end
+            variation=(width(:,1).*tau.^2+width(:,2).*arc.^2)*(model.speed/(2*model.bandwidth));
+            center=[cells.physical].';gram=reshape([cells.gram],4,[]).';
+            variance=real(gram(:,1));
+            if any(variance<=sqrt(eps)*max(realmin,max(abs(gram),[],2))),return;end
+            gain=gram(:,2)./variance;
+            residual=real(gram(:,4))-variance.*abs(gain).^2;
+            scale=abs(gram(:,4))+variance.*abs(gain).^2;
+            sigma=sqrt(max(0,residual)+256*eps*scale);
+            meanPosition=model.origin+center(:,1);
+            p=meanPosition+D.*center(:,2);
+            c=1+D.*gain;
+            a=abs(c).*sqrt(variance);b=abs(D).*sigma;
+            % Project the radar disk after pulling the normal back by c.
+            % Work in the units of the projected displacement a*x. Only
+            % the near edge can exclude the unconstrained minimum when
+            % centered, but either edge may bind for an off-center fix.
+            offset=real(conj(normal).*c.*(model.fix-meanPosition));
+            radius=abs(c).*model.fixRadius;
+            guard=256*eps*(1+abs(p)+abs(D.*center(:,2))+abs(meanPosition) ...
+                +(1+abs(D.*gain)).*(abs(model.fix)+abs(meanPosition)+model.fixRadius+sqrt(variance)));
+            lo=max(-a,offset-radius-guard);
+            hi=min(a,offset+radius+guard);
+            x=-a./max(realmin,hypot(a,b));
+            x=min(hi./max(a,realmin),max(lo./max(a,realmin),x));
+            value=real(conj(normal).*p)+a.*x-b.*sqrt(max(0,1-x.^2))-variation-guard;
+            value(lo>hi | ~isfinite(value) | (a>0 & a<realmin))=-Inf;
+            lower=min(value,[],1);
+            if model.rest
+                lower=min(lower,real(conj(normal).*model.fix)-model.fixRadius);
+            end
+            lower(abs(abs(normal)-1)>128*eps | ~isfinite(normal))=-Inf;
+        end
+
         function hull=quadraticHull(A,B,C,lo,hi)
             % Hull of the solution of A*o^2+B*o+C <= 0 on a closed interval.
             % A concave quadratic may have two compatible tails.

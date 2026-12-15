@@ -677,7 +677,9 @@ $$
  \tag{2c}
 $$
 
-The new motion coordinate $W$ absorbs $g$.
+The new motion coordinate $W$ absorbs $g$. It is the scaled velocity
+$\tilde w=w/\lambda$ in the manuscript's numerical forecast. The
+manuscript uses $W$ for $W_L$ and $D$ for $D_h$ in (2c).
 The conditional state is $X=H\theta$ with
 $\theta=\operatorname{col}(\rho,W)$ and
 
@@ -856,6 +858,71 @@ label. They may tighten its forecast without changing its input,
 handoff, or the requirement to intersect with the stored prediction.
 The disk is an outer bound since the two terms can share error.
 
+### Direct projection on a separating normal
+
+Take the same fixed ellipsoid and fix disk. Write $r=\sqrt{S_{11}}>0$,
+$D=D_h$, $p=m_1+Dm_2$, $C=1+DG$, $a=r|C|$, $b=|D|\sigma$.
+A triangular square root gives exactly
+
+$$
+ \rho=m_1+ru,\quad W=m_2+rGu+\sigma v,\quad
+ |u|^2+|v|^2\le1 .
+$$
+
+For a unit normal $n$ use $\langle n,z\rangle=\Re(\bar n z)$.
+If $a>0$, put $x=\langle n,Cru\rangle/a$. The fix implies
+
+$$
+ d=\langle n,C(\rho_m-m_1)\rangle,\qquad
+ I=[-1,1]\cap[(d-|C|\epsilon_\rho)/a,(d+|C|\epsilon_\rho)/a].
+$$
+
+Since $x\in I$ and $|v|\le\sqrt{1-x^2}$, the projected center
+is bounded below by $\langle n,p\rangle+ax-b\sqrt{1-x^2}$.
+Minimizing this convex expression on a nonempty interval gives
+
+$$
+ x_*=\Pi_I\left(-a/\sqrt{a^2+b^2}\right),\qquad
+ L(n)=\langle n,p\rangle+ax_*-b\sqrt{1-x_*^2}.
+$$
+
+The unrestricted minimizer follows by Cauchy–Schwarz, including $b=0$.
+When $C=0$ the position term vanishes and $\langle n,p\rangle-b$
+suffices. For $S_{11}=0$ the position is fixed and the direct disk
+suffices. An empty exact interval excludes the cell. An unresolved
+intersection or division must retain a valid outer bound.
+
+Removing the interval cut gives the direct disk lower support.
+On the interval $ax\ge d-|C|\epsilon_\rho$ and the other term is at
+least $-b$, giving the radar disk lower support. Thus $L(n)$ dominates
+both for this same ellipsoid. If $\rho_m=m_1$, choosing
+$u=x_*\bar C n/|C|$ and, for $D\ne0$,
+$v=-\sqrt{1-x_*^2}\,\bar D n/|D|$ attains the bound when $C\ne0$.
+For $C=0$ take $u=0$ in the concentric case. An eccentric disk can
+constrain the discarded transverse coordinate. No claim of equality
+extends to additional physical constraints or a union of motion cells.
+
+For a cell with half-widths $\delta_b,\delta_o$, set $\tau=\lambda h$
+and $\sigma_h=\int_0^\tau[1+bs]_+\,ds$ at its nominal normalized
+acceleration $b$ from (2c). The positive part is 1-Lipschitz, so the
+arc variation is at most $\tau^2\delta_b/2$, even across a stop.
+Vary the integration limit first and the turn rate on the nominal arc
+second. Since $|e^{i\theta}-e^{i\phi}|\le|\theta-\phi|$,
+
+$$
+ \sup|\Delta D|\le(\tau^2\delta_b+\sigma_h^2\delta_o)/2 .
+$$
+
+Subtract this bound times $\sup|W|$ from $L(n)$. Take the
+minimum over the cells and include the stationary fix projection
+on an absorbed branch. Add the least projected rotated corner and
+subtract the greatest projected ego corner including pose error.
+The maximum of this and the previous endpoint lower bound is valid
+at the same dual normal. The resulting density still has to cover
+the full entry set, and its complete suffix must be retained.
+
+### Propagation of the joint history shape
+
 For $e_z=(z_j-\mathcal Z_j)_{j=1}^4$, let $N$ have ones on the first subdiagonal
 and zeros elsewhere. Write $A_z=\lambda(N-I_4)\otimes I_2$ and
 $J_z=I_4\otimes J$. Subtracting the two stacks gives
@@ -886,6 +953,46 @@ position. This follows by integrating $V_{\max}\tau+A_{\max}\tau^2/2$
 against the unit-mass kernel. For an initialization shift $d$, the
 shape $2(P_z+\mathcal Q(d))$ covers the shifted error by Young's inequality.
 No point inversion is required for these inequalities.
+
+The same argument applies to sampled transport and a radar chord.
+Use complex coordinates, $F(s)=\exp(\lambda(N-I_4)s)$,
+$k(s)=\lambda F(s)e_1$ and $m=4$. With the travel terms
+$t_j=V_{\max}j/\lambda+A_{\max}j(j+1)/(2\lambda^2)$ an initial
+shape is $2(\epsilon^2\mathbf1\mathbf1^*+m\operatorname{diag}(t_j^2))$.
+Indeed $|\sum_j q_j d_j|^2\le m\sum_j|q_j|^2t_j^2$ for errors
+$|d_j|\le t_j$ and a common admission error contributes
+$\epsilon^2|q\mathbf1|^2$ before applying Young's inequality.
+For a known stack shift $d$ take $2(P_z+dd^*)$ in complex form.
+
+Let $h>0$, $\mu=\lambda/2$, $\alpha=\exp(\mu h)$. A common rotation
+leaves a Hermitian shape invariant. If translation error is bounded
+by $u$ and the rotation chord error by $v$ with known lever stack $l$,
+their sum lies in the shape $Q=2(u^2\mathbf1\mathbf1^*+v^2ll^*)$.
+Splitting row supports with weights $\alpha^{-1},1-\alpha^{-1}$ gives
+$P_{\rm tr}=\alpha P_z+Q/(1-\alpha^{-1})$, or $P_z$ for exact transport.
+
+In the new frame suppose the input interpolation error $\eta$ is
+bounded by $E$ over the sample. The larger endpoint radius plus
+$A_{\rm xy}h^2/8$ suffices when velocity is absolutely continuous
+and the acceleration norm is at most $A_{\rm xy}$ almost everywhere.
+Then $e_z^+=F(h)e_{\rm tr}+\int_0^h k(s)\eta(h-s)\,ds$. For every
+row $q$ the squared convolution support is bounded by
+$(1-\alpha^{-1})E^2\int_0^h e^{\mu s}|qk(s)|^2\,ds/\mu$ by
+Cauchy–Schwarz with weight $\mu e^{-\mu s}$. A second split yields
+
+$$
+ P_z^+=\alpha F(h)P_{\rm tr}F(h)^*
+       +\frac{E^2}{\mu}\int_0^h e^{\mu s} k(s)k(s)^*\,ds .
+$$
+
+The formula also covers a braking stop inside the sample. The incoming
+arc and constant outgoing pose meet at zero velocity. Both memory
+stacks are continuous, so $P_z$ needs no jump inflation. Only the
+conditional state readout jumps as described above. A stationary
+forecast uses the reached pose with zero displacement. Applying the
+moving readout identity to a fictitious constant past would lose the
+braking history. These are conditional coverage statements requiring
+valid transport bounds, interpolation bounds and branch retention.
 
 ### From a filter state to a position constraint
 

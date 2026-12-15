@@ -3637,6 +3637,23 @@ function density=localHoldDensity(item,x,boxes,shape,cfg,peak)
     e=predictiveSafetyGeometry.direction(x(3,:));ep=[-e(2,:);e(1,:)];
     t=predictiveSafetyGeometry.direction(boxes(3,:));tp=[-t(2,:);t(1,:)];
     centers=x(1:2,:)+e*shape(3)+ep*shape(4)-boxes(1:2,:)-t.*boxes(10,:)-tp.*boxes(11,:);
+    % Only positive-cap holds need the additional support. The rectangle
+    % dual points toward ego, so the target lower support uses its negative.
+    direct=[];
+    if ~isempty(item.cover) && isfield(item,'terminalForecast') && ...
+            isfield(item.terminalForecast,'motion') && isfield(item.terminalForecast.motion,'moments')
+        tail=item.terminalForecast;
+        dirs=reshape(normals,2,[]);dirs=dirs./max(realmin,vecnorm(dirs));
+        k=repmat([use;use+1],1,3);k=k(:).';
+        time=tail.age+(k-1)*cfg.controller.sampleTime;
+        n=repelem(dirs,1,2);
+        target=predictiveSafetyGeometry.momentFootprintLower(tail.root,tail.bounds,tail.motion,time, ...
+            -complex(n(1,:),n(2,:)));
+        ego=x(1:2,k)+e(:,k)*shape(3)+ep(:,k)*shape(4);
+        gap=target+sum(n.*ego,1)-shape(1)*abs(sum(n.*e(:,k),1))-shape(2)*abs(sum(n.*ep(:,k),1)) ...
+            -localEgoProjectionRadius(item.egoTube,k,n);
+        direct=reshape(gap,2,[],3);
+    end
     for witness=1:3
         n=normals(:,:,witness);lengths=vecnorm(n);
         n=n./max(lengths,realmin);
@@ -3647,6 +3664,7 @@ function density=localHoldDensity(item,x,boxes,shape,cfg,peak)
                 -abs(sum(n.*ep(:,k),1))*shape(2)-abs(sum(n.*t(:,k),1)).*boxes(8,k) ...
                 -abs(sum(n.*tp(:,k),1)).*boxes(9,k);
         end
+        if ~isempty(direct),support=max(support,direct(:,:,witness));end
         guard=256*eps*(1+vecnorm(x(1:2,use))+vecnorm(boxes(1:2,use))+abs(bend)+sum(abs(support),1));
         affine=[cfg.outputFeedback.clearanceMeters-support(1,:)+guard;support(1,:)-support(2,:)+bend].';
         valid=isfinite(lengths) & lengths>0 & all(isfinite(affine),2).';
@@ -3829,14 +3847,15 @@ function [gap,gradient]=localArcPlaneGap(item,x,nodes,planeNodes,side,shape)
     planes=item.arcPlanes;n=[planes.x(side,planeNodes);planes.y(side,planeNodes)];
     axis=[cos(x(3,:));sin(x(3,:))];left=[-axis(2,:);axis(1,:)];
     arm=axis.*(shape(3)-shape(1)*sign(sum(n.*axis,1)))+left.*(shape(4)-shape(2)*sign(sum(n.*left,1)));
-    gap=sum(n.*(x(1:2,:)-planes.origin+arm),1)-planes.offset(side,planeNodes);
-    if ~isempty(item.egoTube)
-        gap=gap-item.egoTube.poseDisk(nodes);
-        G=localTranslationPages(item.egoTube,nodes);
-        widths=pagemtimes(reshape(n,1,2,[]),G);
-        gap=gap-reshape(sum(abs(widths),2),1,[]);
-    end
+    gap=sum(n.*(x(1:2,:)-planes.origin+arm),1)-planes.offset(side,planeNodes) ...
+        -localEgoProjectionRadius(item.egoTube,nodes,n);
     if nargout>1,gradient=[n;n(2,:).*arm(1,:)-n(1,:).*arm(2,:)];end
+end
+
+function radius=localEgoProjectionRadius(tube,nodes,n)
+    if isempty(tube),radius=0;return;end
+    widths=pagemtimes(reshape(n,1,2,[]),localTranslationPages(tube,nodes));
+    radius=tube.poseDisk(nodes)+reshape(sum(abs(widths),2),1,[]);
 end
 
 function [gaps,normals]=localOrbitGaps(item,x,idx,shape)
