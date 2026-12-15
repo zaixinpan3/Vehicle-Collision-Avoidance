@@ -22,46 +22,24 @@ The continuous-time derivation is maintained in
 of ego velocity error on the target estimate and on the maneuver
 the controller can certify.
 
-- Sections II and III derive the nonlinear relative motion model
-  and couple the GNSS and inertial observer to the radar observer.
-- Section IV proves joint coverage in Theorem 1. The ego error bound
-  limits the velocity error entering the target observer. The same
-  matrix maps this error into the observer and determines the disk
-  of possible initial positions. Between radar fixes, the turn
-  identity from Section III bounds both course and distance traveled,
-  including when a braking target has stopped.
-- Section V translates the position bound into a loss of projected
-  clearance and constructs the PCBF using signed rectangle distance,
-  a common input and an invariant terminal continuation.
-- Section VI proves recursive feasibility in Theorem 2 and the
-  trajectory-wise output-feedback barrier property in Theorem 3.
-  The exact family admits a shift after any prefix. The finite cover
-  admits a shift at certified boundaries because every remaining
-  segment covers its full entry set. Proposition 1 uses the peak of
-  the same shortfall bound to preserve positive separation once the
-  remaining plan certifies it. This rule can exclude a cheaper plan.
-  Theorem 3 concerns the unrestricted optimum and assumes attainment.
-  Its zero level guarantees continuous physical clearance.
-- Section VII evaluates the planar dual on endpoint hulls and
-  integrates the common shortfall bound over each hold. It derives
-  the first variation at regular crossings and states the finite
-  program in the control knots. The reported implementation uses
-  finite differences for active positive-area rows. A zero knot
-  correction preserves the shifted plan when its original certificate
-  is retained. The active rows of a local projection in the tracking
-  metric then restrict the optional nonlinear search at first detection.
-- Section VIII reports first-detection ranks, simulated clearances
-  and complete controller call times in four encounters (Table I).
-  Section VIII-D separately tests early terminal handoff in
-  encounters requiring steering. Section VIII-E compares three forecast
-  choices under the same sensor and motion contract.
+- Sections II–III introduce the encounter and the eight planar filter
+  states shared by all motion hypotheses.
+- Section IV projects the weighted error bound onto motion and position,
+  including the radar fix. Theorem 1 shows that the updated cover stays
+  inside the first prediction.
+- Sections V–VI construct the clearance budget and allow terminal handoff
+  any time before the deadline. Theorem 2 reuses the suffix to prove
+  feasibility and, for an attained minimum, PCBF decrease. Proposition 2
+  preserves separation under suboptimal replacements.
+- Section VII restricts the nonlinear search to selected control directions.
+  A zero correction retains the stored plan and its certificate.
+- Sections VIII-A through VIII-C report controller measurements, encounters
+  requiring steering and the three-way forecast comparison, respectively.
 
-Appendices A and B cover the minimum dimension of the conditional
-filters and local recovery near straight cruise. Appendix C gives
-a sufficient terminal test. Appendix D derives cumulative and peak
-shortfall bounds for suboptimal plans. Appendix E proves the conditional
-clearance formula and the conditions under which a common normal
-preserves the primary minimizers and cruise tie-breaker.
+Appendices A–E cover filter dimension, local motion recovery, a terminal
+test, suboptimal shortfall bounds and the common-normal clearance proof.
+Appendix F gives the heading and measurement updates. Appendix G connects
+the numerical moment forecast to the weighted observer bound.
 
 ## Numerical evidence and implementation scope
 
@@ -91,7 +69,7 @@ constrained least-squares comparisons, including equality at the
 minimum cost. A separate case has a constant residual and a moving
 position center.
 
-### Forecast comparison in Section VIII-E
+### Forecast comparison in Section VIII-C
 
 The live forecast uses the four-moment shape directly. Its radius can
 vary with turn. `jordanMomentConsistency.predictionModel` excludes
@@ -185,7 +163,7 @@ projection directions. Only the turning crossing used the optional
 IPOPT refinement, with one decision variable. The hard-braking lead
 used the arc proposal.
 
-### Steering challenge in Section VIII-D
+### Steering challenge in Section VIII-B
 
 Use the same MATLAB setup. The validation driver sets a 240-hold
 capacity and requires an independent bypass and a longitudinal
@@ -249,14 +227,9 @@ set, continuous-time bounds and terminal handoff remain unverified.
 
 ## Figures and submission fields
 
-The generated figure outputs are not tracked. Compilation uses
-`driving_environment_junction_v20.pdf`, `ego_bicycle.pdf`, and
-`ego_obstacle_dynamics_v04.pdf`.
-The generated manuscript PDF and these figure dependencies are excluded
-from the source commit.
-
-If a figure PDF is absent, compile its matching LaTeX source with
-`pdflatex` in the `figures/` directory before building the manuscript.
+The manuscript uses one figure, `figures/ego_obstacle_dynamics_v04.pdf`.
+If missing, compile its matching LaTeX source with `pdflatex` in
+`figures/` before building the manuscript. The derived PDFs are untracked.
 
 Before submission, complete the author, affiliation, funding,
 competing-interest, contribution and repository-release declarations.
