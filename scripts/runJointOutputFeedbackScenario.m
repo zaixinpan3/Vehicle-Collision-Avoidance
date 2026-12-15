@@ -437,18 +437,24 @@ end
 function metrics=localForecastMetrics(state,target,cfg)
     % Compare a one-second target envelope with the physical rectangle.
     % Only explicit stored occupancy boxes support the area measurement.
-    metrics=struct('oneSecondTargetAreaRatio',NaN,'representedGapLowerMeters',NaN);
+    metrics=struct('oneSecondTargetAreaRatio',NaN,'oneSecondCenterRadiusMeters',NaN, ...
+        'representedGapLowerMeters',NaN);
     if ~isfield(state,'retainedTrajectories') || isempty(target),return;end
     node=1+round(1/cfg.controller.sampleTime);
     if abs((node-1)*cfg.controller.sampleTime-1)<1e-10
         ratios=NaN(1,numel(state.retainedTrajectories));
+        radii=ratios;
         for j=1:numel(ratios)
             trajectory=state.retainedTrajectories{j};
+            if isfield(trajectory,'rangeBoxes') && size(trajectory.rangeBoxes,2)>=node
+                radii(j)=norm(trajectory.rangeBoxes(8:9,node));
+            end
             if isfield(trajectory,'footprints') && size(trajectory.footprints,2)>=node
                 boxes=trajectory.footprints;
                 ratios(j)=prod(boxes(8:9,node))/prod(target(8:9));
             end
         end
+        if ~isempty(radii) && all(isfinite(radii)),metrics.oneSecondCenterRadiusMeters=max(radii);end
         if ~isempty(ratios) && all(isfinite(ratios)),metrics.oneSecondTargetAreaRatio=max(ratios);end
     end
     if isfield(state,'deficitCertificate') && isfield(state.deficitCertificate,'density')

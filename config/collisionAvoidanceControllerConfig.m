@@ -130,7 +130,7 @@ function cfg=localDefaults()
         'speedGain',.5,'brakingRatioLimit',.35);
     % Tolerance used for actuator-bound interior points in shared model routines.
     cfg.solver=struct('constraintTolerance',1e-5);
-    cfg.target=struct('defaultLength',4.8,'defaultWidth',1.9,'rearAxleDistance',1.6,'observerDomain',[]);
+    cfg.target=struct('defaultLength',4.8,'defaultWidth',1.9,'rearAxleDistance',1.6,'observerDomain',[],'momentMetric',"joint");
 end
 
 function base=localMerge(base,overrides)
@@ -197,6 +197,9 @@ function localValidate(cfg)
     validateattributes(cfg.controller.jointPredictionRefreshSteps,{'double'},{'scalar','integer','positive','finite'});
     validateattributes(cfg.controller.compactObserverPrediction,{'logical'},{'scalar'});
     validateattributes(cfg.controller.jointMomentPrediction,{'logical'},{'scalar'});
+    assert(isscalar(string(cfg.target.momentMetric)) && ...
+        any(string(cfg.target.momentMetric)==["joint","euclidean"]), ...
+        'target.momentMetric must be joint or euclidean.');
     validateattributes(cfg.controller.jointGeneratorLimit,{'double'},{'scalar','integer','>=',70,'finite'});
     validateattributes(cfg.controller.jointNonlinearPrediction,{'logical'},{'scalar'});
     validateattributes(cfg.planner.velocityResponseSeconds,{'double'},{'scalar','real','finite','positive'});

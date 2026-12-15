@@ -225,6 +225,58 @@ classdef covariantHighGain
             delta=[x(2)-2*x(3);x(2)-3*x(3);x(4)];
         end
 
+        function interval=radarTurns(moments,phi,prior,radius,fix,fixRadius)
+            % Outer interval for a common T3 radius on a moving angle slice.
+            % Complex coordinates encode the four shared planar filter states.
+            arguments
+                moments (4,1) double {mustBeFinite}
+                phi (1,1) double {mustBeReal,mustBeFinite}
+                prior (2,1) double {mustBeReal,mustBeFinite}
+                radius (1,1) double {mustBeReal,mustBeFinite,mustBeNonnegative}
+                fix (1,1) double {mustBeFinite}
+                fixRadius (1,1) double {mustBeReal,mustBeFinite,mustBeNonnegative}
+            end
+            assert(abs(phi)<pi/2 && prior(1)<=prior(2),'Invalid moving slice.');
+            g=cos(phi);ell=sin(phi);
+            a=g^2+(g-ell)^2;
+            nu=a+(g-2*ell)^2;
+            delta=-diff(moments);
+            [n,t]=jordanMomentConsistency.residualBasis(delta);
+            % Each two-entry row contains the constant and linear terms in k.
+            residual=[[g ell]*n,-1i*[g^2 g*ell ell^2]*t];
+            position=[moments(1)-fix+2*delta(1)-delta(2), ...
+                1i*(g*(delta(1)-delta(2))+ell*(3*delta(3)-delta(2)))];
+            offset=position-(g-2*ell)/nu*residual;
+            interval=prior;
+            scale=1+radius+fixRadius+abs(fix)+(1+max(abs(prior)))*sum(abs(moments));
+            pad=256*eps*scale^2;
+            % Each tangent underestimates the convex cost. Unfinished cuts
+            % still contain the entire sublevel set, including tangencies.
+            for iteration=1:24
+                before=interval;
+                for k=before.'
+                    r=residual(1)+k*residual(2);
+                    d=offset(1)+k*offset(2);
+                    excess=max(0,abs(d)-fixRadius);
+                    cost=abs(r)^2/nu+(nu/a)*excess^2;
+                    if cost<=radius^2+pad,continue;end
+                    slope=2*real(conj(r)*residual(2)/nu+ ...
+                        (nu/a)*(excess/max(realmin,abs(d)))*conj(d)*offset(2));
+                    if slope==0
+                        interval=[Inf;-Inf];
+                        return
+                    end
+                    bound=k+(radius^2+pad-cost)/slope;
+                    if slope>0
+                        interval(2)=min(interval(2),bound);
+                    else
+                        interval(1)=max(interval(1),bound);
+                    end
+                end
+                if interval(1)>interval(2) || all(interval==before),return;end
+            end
+        end
+
         function disk=weightedSection(z,phi,k,radius,scaledTime)
             % Moving branch of the companion bound in Section IV. Each
             % complex entry of z is a planar conditional readout Z_j.

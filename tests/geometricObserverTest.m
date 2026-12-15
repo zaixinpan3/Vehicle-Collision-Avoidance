@@ -176,6 +176,23 @@ classdef geometricObserverTest < matlab.unittest.TestCase
             test.verifyGreaterThanOrEqual(radius,abs(truth-nominal));
         end
 
+        function radarExcludesDisjointMovingCellsWithoutInventingAStop(test)
+            [s,d]=localArc(4,0,0,0);
+            limits=repmat([4 0 0],2,1);
+            s.P=1e-4*eye(4);
+            s.fixRadius=0.1;
+            consistent=jordanMomentConsistency.predictionModel(s,d.bandwidth,limits,1,false);
+            test.verifyNotEmpty(consistent.cells);
+            s.fix(2)=s.fix(2)+2;
+            disjoint=jordanMomentConsistency.predictionModel(s,d.bandwidth,limits,1,false);
+            test.verifyEmpty(disjoint.cells);
+            test.verifyFalse(disjoint.rest);
+            test.verifyTrue(disjoint.unresolved);
+            nominal=complex(s.fix(1),s.fix(2));
+            radius=jordanMomentConsistency.forecastRadius(disjoint,1,nominal);
+            test.verifyGreaterThanOrEqual(radius,4+s.fixRadius);
+        end
+
         function predictiveFootprintRetainsTheTruthAndTightensTheMarginalBox(test)
             [s,d]=localArc(12,-1,.02,.4);s.fixRadius=.08;
             v=[1;1i;-1;-1i];s.P=.0001*eye(4)+.0004*(v*v');
@@ -190,10 +207,14 @@ classdef geometricObserverTest < matlab.unittest.TestCase
                 d.domain.yawRateMaximum=limits(2,1)*max(abs(limits(:,3)));
                 motion=struct('speed',limits(:,1),'headingRadius',.2,'courseOffsets',beta+[-.2;.2]);
                 time=[0,.5,1,2];
-                prior=predictiveSafetyGeometry.targetMotionEnvelope(padded,bounds,time,[],d.domain,motion);
+                motion.positionRadius=s.fixRadius;
+                [prior,priorCenters]=predictiveSafetyGeometry.targetMotionEnvelope(padded,bounds,time,[],d.domain,motion);
                 motion.moments=jordanMomentConsistency.predictionModel(s,d.bandwidth,limits,d.domain.yawRateMaximum,false);
                 motion.physicalHalfSize=root(8:9);
-                bounded=predictiveSafetyGeometry.targetMotionEnvelope(padded,bounds,time,[],d.domain,motion);
+                [bounded,centers]=predictiveSafetyGeometry.targetMotionEnvelope(padded,bounds,time,[],d.domain,motion);
+                test.verifyGreaterThanOrEqual(centers([1 3],:),priorCenters([1 3],:));
+                test.verifyLessThanOrEqual(centers([2 4],:),priorCenters([2 4],:));
+                test.verifyTrue(any(centers(:)~=priorCenters(:)));
                 test.verifyLessThan(prod(bounded(8:9,2:end),1),prod(prior(8:9,2:end),1));
                 joint=predictiveSafetyGeometry.restrictToMomentFootprint(bounded,padded,bounds,motion,time);
                 test.verifyLessThanOrEqual(joint(8:9,:),bounded(8:9,:)+1e-12);
@@ -203,6 +224,9 @@ classdef geometricObserverTest < matlab.unittest.TestCase
                 truth=predictiveSafetyGeometry.predictTarget(root,time);
                 corners=root(10:11)+root(8:9).*[-1,1,1,-1;-1,-1,1,1];
                 for j=1:numel(time)
+                    relative=covariantHighGain.rotate(-bounded(3,j),truth(1:2,j)-bounded(1:2,j));
+                    test.verifyGreaterThanOrEqual(relative,centers([1 3],j)-1e-10);
+                    test.verifyLessThanOrEqual(relative,centers([2 4],j)+1e-10);
                     world=truth(1:2,j)+covariantHighGain.rotate(truth(3,j),corners);
                     local=covariantHighGain.rotate(-bounded(3,j),world-bounded(1:2,j));
                     test.verifyLessThanOrEqual(max(abs(local-bounded(10:11,j)),[],2),bounded(8:9,j)+1e-10);

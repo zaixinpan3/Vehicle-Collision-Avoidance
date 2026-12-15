@@ -53,7 +53,8 @@ the controller can certify.
 - Section VIII reports first-detection ranks, simulated clearances
   and complete controller call times in four encounters (Table I).
   Section VIII-D separately tests early terminal handoff in
-  encounters requiring steering.
+  encounters requiring steering. Section VIII-E compares three forecast
+  choices under the same sensor and motion contract.
 
 Appendices A and B cover the minimum dimension of the conditional
 filters and local recovery near straight cruise. Appendix C gives
@@ -81,12 +82,78 @@ section. The test uses 10,000 QR projections with seed 20261215 and
 checks the straight-motion example, a tangent section and braking
 through the absorbing stop.
 
-The comparison in IV-D fixes the motion pair, prior and radar disk.
-The smaller projected disk measures the cost of relaxing the metric.
-Conditioning on the full motion already retained the weighted bound.
-The live decoder propagates correlated moment errors and channel
-bounds. Its timing and clearance data do not measure a change from
-this companion-ball calculation.
+`covariantHighGain.radarTurns` takes the four complex moments, a fixed
+motion angle, a bounded turn prior, a common companion radius and a
+radar disk. Each endpoint tangent cuts the interval from outside.
+The iteration limit may leave extra turns. A reversed interval means
+the slice was excluded. The tests use seed 20261216 for 10,000 direct
+constrained least-squares comparisons, including equality at the
+minimum cost. A separate case has a constant residual and a moving
+position center.
+
+### Forecast comparison in Section VIII-E
+
+The live forecast uses the four-moment shape directly. Its radius can
+vary with turn. `jordanMomentConsistency.predictionModel` excludes
+cells with disjoint position and radar disks, accounting for separate
+cell errors. `forecastRadius` applies the conditional velocity bound
+to resolved physical sections. The planner intersects the resulting
+projections with the existing center and footprint bounds. Unresolved
+forecasts keep a travel bound. Neither forecast selection nor a radar
+cut changes the PCBF budget, terminal law or suffix acceptance test.
+
+Run from the repository root. Rebuild the forecast MEX kernels after
+changes to either method. The source and generated implementations
+must agree. The three arms change the forecast only. The observer,
+radar history and marginal motion bounds remain active in all arms.
+
+```matlab
+addpath('scripts')
+setupJointNlpSolver
+buildNrmmObserverKernel
+addpath('solver/nrmm')
+scenes = ["headOn","turningCrossing","acceleratingHeadOn","trafficHeadOn"];
+folder = string(tempname);
+for arm = ["joint","prior","euclidean"]
+    metric = arm;
+    if arm=="prior", metric="joint"; end
+    cfg = struct('controller',struct('jointMomentPrediction',arm~="prior"), ...
+        'target',struct('momentMetric',metric));
+    campaign = runJointOutputFeedbackScenario(Scenarios=scenes,Speeds=8,Frames=160, ...
+        RandomSeed=20261107,ControllerConfiguration=cfg,OutputDirectory=fullfile(folder,arm));
+    radius=[]; gap=[]; ms=[]; clearance=[];
+    for run=campaign.results
+        data=jsondecode(fileread(run.source));
+        assert(string(data.outcome)=="completed" && numel(data.trace)==160)
+        f=[data.trace.forecast];
+        radius=[radius,f.oneSecondCenterRadiusMeters];
+        gap=[gap,f.representedGapLowerMeters];
+        ms=[ms,1000*[data.trace.controllerCallSeconds]];
+        clearance=[clearance,data.minimumReplayClearanceMeters];
+    end
+    disp(arm)
+    disp([nnz(isfinite(radius)),mean(radius,'omitnan'),median(radius,'omitnan'), ...
+        min(gap),min(clearance),median(ms),nnz(ms>50)])
+end
+```
+
+The reported radius is the largest center-box half-diagonal across
+labels at a decision with stored one-second boxes. The represented
+gap is the clearance threshold minus the accepted density peak.
+The plant gap is sampled independently. The time budget can alter
+the accepted controls between runs.
+
+For the paired diagnostic, a separate joint run supplied each active
+posterior to `localCompactPlanningMembers` before intersection with
+previous forecasts. At the call to `predictionModel`, retain the
+chain, bandwidth, limits, yaw-rate bound and rest flag. Use the same
+one-second nominal center from `predictTarget(coverRoot,1)` for both
+evaluations. Compare `forecastRadius` with the current and pre-radar
+versions of both methods (revision `8bf536a`). For each disk of radius
+`r`, intersect both marginal axis intervals from `targetMotionEnvelope`
+without the moment field with `[-r,r]`. The reported comparison used
+415 paired snapshots and a tolerance of 1e-8 m. It measures fresh
+bounds before shifting or replanning.
 
 ### First detection and timing in Section VIII
 

@@ -831,6 +831,15 @@ classdef predictiveSafetyGeometry
             % Footprint vertices already include root translation. The center
             % interval separately encloses the absolute center in the box axes.
             centers=centers+centerPadding;
+            if direct
+                % The same absolute disk bounds both center projections.
+                % Keep the prior on a numerically unresolved intersection.
+                lo=max(centers([1,3],:),-centerRadius-padding);
+                hi=min(centers([2,4],:),centerRadius+padding);
+                use=all(lo<=hi,1);
+                centers([1,3],use)=lo(:,use);
+                centers([2,4],use)=hi(:,use);
+            end
         end
 
         function [boxes,evaluated]=restrictToMomentFootprint(boxes,root,limits,motion,time)

@@ -975,16 +975,22 @@ function [members,consistent]=localCompactPlanningMembers(members,cfg,count,prio
             if ~isempty(obs.current),radius=min(radius,norm(physical(1:2)-obs.current)+obs.radius);end
             initialMotion.positionRadius=radius;
             coverRoot=physical;coverRoot(8:9)=physicalHalfSize+radius;
-            if isfield(track,'targetChain') && ~track.targetChain.fresh && size(track.targetChain.z,2)>=4 && initialMotion.speed(2)>0
+            if cfg.controller.jointMomentPrediction && isfield(track,'targetChain') && ...
+                    ~track.targetChain.fresh && size(track.targetChain.z,2)>=4 && initialMotion.speed(2)>0
                 design=onlineNrmmTrackingRuntime("prepareTarget",cfg);
                 limits=[initialMotion.speed,bounds(:,1),sin(bounds(:,2))/physical(7)];
+                joint=track.targetChain;
+                if string(cfg.target.momentMetric)=="euclidean"
+                    % Forecast ablation only. Retain the original observer
+                    % state and relax its shape to a containing ball.
+                    joint.P=(norm(joint.P,2)*(1+256*eps))*eye(size(joint.P));
+                end
                 if exist('nrmmForecastModelMex','file')==3
-                    joint=track.targetChain;
                     initialMotion.moments=nrmmForecastModelMex(joint.z(:,1:4),complex(joint.P(1:4,1:4)), ...
                         joint.fix,joint.fixRadius,design.bandwidth,limits,design.domain.yawRateMaximum,track.restCompatible);
                     initialMotion.nativeMoments=true;
                 else
-                    initialMotion.moments=jordanMomentConsistency.predictionModel(track.targetChain,design.bandwidth, ...
+                    initialMotion.moments=jordanMomentConsistency.predictionModel(joint,design.bandwidth, ...
                         limits,design.domain.yawRateMaximum,track.restCompatible);
                 end
                 initialMotion.physicalHalfSize=physicalHalfSize;

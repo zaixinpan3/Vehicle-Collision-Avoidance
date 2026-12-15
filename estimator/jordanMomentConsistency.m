@@ -221,6 +221,13 @@ classdef jordanMomentConsistency
                 end
                 if ~ok,continue;end
                 extra=dL+abs(gain)*slab+pad*(1+sum(abs(L),2)+dL);
+                % Eliminate velocity first. The cell projection and radar
+                % must meet, including slab and parameter variation.
+                fix=complex(s.fix(1),s.fix(2))-origin;
+                guard=pad+256*eps*(abs(origin)+abs(fix)+s.fixRadius);
+                if abs(center(1)-fix)>sqrt(max(0,real(shape(1,1))))+extra(1)+s.fixRadius+guard
+                    continue
+                end
                 [a,da]=jordanMomentConsistency.historyColumn(pair(1),pair(2),width);
                 if ~all(isfinite([a;da;extra;shape(:);center]))
                     unresolved=true;continue
@@ -228,6 +235,9 @@ classdef jordanMomentConsistency
                 [physical,gram,resolved,ok]=jordanMomentConsistency.physicalSection( ...
                     z,P,[ones(4,1),a],da,wMax);
                 if ~ok,continue;end
+                if resolved && abs(physical(1)-fix)>sqrt(max(0,real(gram(1,1))))+s.fixRadius+guard
+                    continue
+                end
                 cell=struct('pair',pair,'width',width,'center',center,'shape',shape, ...
                     'extra',extra,'physical',physical,'gram',gram,'resolved',resolved);
                 used=used+1;kept(used)=cell;
@@ -263,7 +273,26 @@ classdef jordanMomentConsistency
                     +sqrt(max(0,real(sum((row*shape).*conj(row),2))).' ...
                     +128*eps*sum((abs(row)*abs(shape)).*abs(row),2).');
                 local=project(cell.center,cell.shape)+cell.extra(1)+abs(D)*cell.extra(2);
-                if cell.resolved,local=min(local,project(cell.physical,cell.gram));end
+                if cell.resolved
+                    local=min(local,project(cell.physical,cell.gram));
+                    % Split velocity into the part explained by position
+                    % and its orthogonal remainder. Recenter the former
+                    % on the fix without conditioning on a point estimate.
+                    S=cell.gram;
+                    a=real(S(1,1));
+                    if a>sqrt(eps)*max(realmin,norm(S,1))
+                        gain=S(2,1)/a;
+                        rowW=[-gain,1];
+                        guard=256*eps*(abs(rowW)*abs(S)*abs(rowW).');
+                        spread=sqrt(max(0,real(rowW*S*rowW'))+guard);
+                        velocity=cell.physical(2)+gain*(model.fix-model.origin-cell.physical(1));
+                        radar=abs(model.fix+D*velocity-nominal)+abs(1+D*gain)*model.fixRadius ...
+                            +abs(D)*spread;
+                        radar=radar+256*eps*(1+abs(model.fix)+abs(D).*(abs(cell.physical(2)) ...
+                            +abs(gain)*(abs(model.fix)+abs(model.origin)+abs(cell.physical(1)))));
+                        if all(isfinite(radar)),local=min(local,radar);end
+                    end
+                end
                 local=local+variation*(model.speed/model.bandwidth);
                 bad=~isfinite(local);
                 local(bad)=fixDistance(bad)+model.speed*time(bad)+model.acceleration*time(bad).^2/2;

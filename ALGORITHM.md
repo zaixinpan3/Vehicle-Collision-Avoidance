@@ -595,6 +595,40 @@ divides by $B_2$. The motion disk is
 $|W_L-W_\star|^2\le m_\rho\Delta_T/\nu$. Intersect only with valid
 additional restrictions and keep all surviving alternatives.
 
+**Eliminating motion first.** At fixed $\phi,k$ write $u=Z_1-\rho$.
+Project the last two rows of $T_3e_T$ orthogonally to
+$(g,\ell-g)^\top$, the coefficients of $P$. Completing the square gives
+
+$$
+\begin{aligned}
+ \min_P\|T_3e_T\|^2
+ &= |u|^2+|r_T-(g-2\ell)u|^2/a_W\\
+ &= |r_T|^2/\nu+(\nu/a_W)|\rho-\bar\rho|^2,\qquad
+ \bar\rho=Z_1-(g-2\ell)r_T/\nu .
+\end{aligned}
+$$
+
+Thus the marginal disk has center $\bar\rho=c_0(W_\star)$ and
+squared radius $a_W\Delta_T/\nu$. Its intersection with the compensated
+radar disk is nonempty exactly when
+
+$$
+ F_\phi(k)=\min_{\rho,P:\,|\rho-\rho_m|\le\epsilon_\rho}\|T_3e_T\|^2
+ =|r_T|^2/\nu+(\nu/a_W)[|\bar\rho-\rho_m|-\epsilon_\rho]_+^2
+ \le R_3^2 .
+$$
+
+This equivalence concerns these two constraints alone. Each feasible
+physical history passes, even with shared radar and observer errors.
+For fixed $\phi$, $r_T$ and $\bar\rho$ are affine in $k$. Squared
+distance to a closed convex disk is convex, so a common radius on a
+turn interval gives a closed subinterval or the empty set. Each tangent
+inequality $F_\phi(t)+F_\phi'(t)(k-t)\le R_3^2$ is necessary.
+For $T=0$, $Z_1$ may still vary with $k$. If both slopes vanish,
+the test accepts the entire interval or excludes it. Keep the position
+constraint for every surviving turn. Parameter-dependent radii,
+other physical cuts and unions over angles need not preserve convexity.
+
 For horizon $h$ put
 
 $$
@@ -781,6 +815,46 @@ which excludes it. The translated and rotated identities follow from
 the change of basis above. This argument concerns the ideal moving
 reference only. At a stop use the jump for the conditional state and
 the continuous history for the unit-mass coordinates.
+
+**The metric under a change of coordinates.** Identify planar vectors
+with complex numbers and let $A$ be the conditional linear readout of
+the four moments at a fixed moving pair. Since $A\mathcal Z=X$, a
+Hermitian joint error shape $P_z$ gives
+
+$$
+ z-\mathcal Z\in P_z^{1/2}\mathbb B_{\mathbb C^4}
+ \quad\Longrightarrow\quad
+ T_3 e_T\in T_3 A P_z^{1/2}\mathbb B_{\mathbb C^4}.
+$$
+
+The shape in (3) can therefore be the real representation of
+$A P_z A^*$. The least scalar radius containing the entire transformed
+image is $\|T_3 A P_z^{1/2}\|_2$. A uniform upper bound on this norm
+suffices in the convex turn test. Direct projection can retain the
+anisotropy and the fourth moment restriction.
+
+For any outer ellipsoid of $(\rho,W)$ in the scaled coordinates of
+(2c), write $m=(m_1,m_2)$ for its center and $S$ for its Hermitian
+shape. The position image must meet the fix disk, requiring
+$|m_1-\rho_m|\le\sqrt{S_{11}}+\epsilon_\rho$. Enlarge this allowance
+by any separate position remainder. For $S_{11}>0$, define
+$G=S_{21}/S_{11}$ and $\sigma^2=S_{22}-|S_{21}|^2/S_{11}$.
+The row $[-G,1]$ has squared support $\sigma^2$, including for
+rank-deficient shapes. Substitution into (2c) gives the simultaneous
+outer disk
+
+$$
+ \left|\rho+D_h W-\big(\rho_m+D_h[m_2+G(\rho_m-m_1)]\big)\right|
+ \le |1+D_hG|\epsilon_\rho+|D_h|\sigma .
+$$
+
+Here the complex $D_h$ represents the planar similarity in (2c).
+For a varying cell add $\sup|D_h-D_{\rm ref}|\sup|W|$ to the
+bound evaluated at $D_{\rm ref}$. Use only valid projections when
+the division is unresolved. These are necessary restrictions on a
+label. They may tighten its forecast without changing its input,
+handoff, or the requirement to intersect with the stored prediction.
+The disk is an outer bound since the two terms can share error.
 
 For $e_z=(z_j-\mathcal Z_j)_{j=1}^4$, let $N$ have ones on the first subdiagonal
 and zeros elsewhere. Write $A_z=\lambda(N-I_4)\otimes I_2$ and
@@ -1061,7 +1135,10 @@ outer tests below. At admission use the prior cover for both predictions.
    intersects the predicted unit arc with a disk centered at
    $\mathcal F(m_1)^\top(p_m-b_1)/|m_1|^2$ of radius $(\epsilon_p+a_1)/|m_1|$.
    With $m_1=0$ it gives no heading information.
-2. Both position cuts have the form
+2. On a moving branch first exclude any turn section proved
+   incompatible with radar and the observer by $F_\phi(k)> (R_3^-)^2$
+   throughout that section, or by disjoint outer position disks.
+   Both position cuts have the form
    $|x-(p_E+R_E y-d_\chi)|\le r$. For the radar marginal use
    $(y,r)=(y_\rho-\eta_\rho,\epsilon)$ and for the observer use
    $(c,\sqrt{\Delta_\rho/m_\rho})$ from (3c) with $R_3^-$.

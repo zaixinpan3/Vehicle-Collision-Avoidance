@@ -193,8 +193,8 @@ vehicles. The ego stage estimates heading and velocity from GNSS and
 inertial measurements. A change of variables in the NRMM cancels the
 target turn from the course derivative. All motion hypotheses
 share eight planar filter states. One orthogonal decomposition
-of the weighted error gives the admissible turns, motion vectors
-and target positions. We propagate the ego velocity
+of the weighted error gives motion and position disks. Reversing
+the elimination order incorporates radar in a convex turn test. We propagate the ego velocity
 error through the target observer and derive a joint state enclosure
 that remains valid through a braking stop (Theorem~\ref{thm:coverage}).
 \item For each compatible motion, the observer error bound and radar
@@ -727,11 +727,8 @@ Remove the component of $b_W$ along $b_\rho$ by setting
  W_\star=(m_\rho/\nu)b_\perp^\top y .
 \end{aligned}
 \end{equation*}
-Indeed, $b_\rho^\top b_W=(\ell-3g)I_2+ka_W J$ and
-$b_W^\top b_W=a_W I_2$. Since $6a_W-(\ell-3g)^2=\nu$,
-$b_\perp^\top b_\perp=(\nu/m_\rho)I_2$. The columns of
-$C^\top,b_\perp,b_\rho$ thus give three mutually orthogonal
-planes spanning $\mathbb R^6$. Pythagoras gives
+\begin{proposition}[Two elimination orders]\label{prop:weighted}
+The weighted error splits into three orthogonal planes,
 \begin{equation}\label{eq:motionBall}
 \boxed{\begin{aligned}
  \|T_3 e_T\|^2
@@ -739,18 +736,50 @@ planes spanning $\mathbb R^6$. Pythagoras gives
  &\quad +m_\rho|\rho-c_0(W)|^2 .
 \end{aligned}}
 \end{equation}
+Conversely, let $\bar\rho=Z_1-(g-2\ell)r_T/\nu$.
+Before other physical restrictions, the least squared error
+consistent with the radar disk is
+\begin{equation}\label{eq:radarTurn}
+\begin{aligned}
+ F_\phi(k)&=\min_{\rho,P:\,|\rho-\rho_m|\le\epsilon_\rho}
+                         \|T_3e_T\|^2\\
+ &=\frac{|r_T|^2}{\nu}+
+ \frac{\nu}{a_W}\big[|\bar\rho-\rho_m|-\epsilon_\rho\big]_+^2 .
+\end{aligned}
+\end{equation}
+For fixed $\phi$ and a common $R_3$, $F_\phi(k)\le R_3^2$
+selects an interval of turns, possibly empty.
+\end{proposition}
+\begin{proof}
+We have $b_\rho^\top b_W=(\ell-3g)I_2+ka_W J$ and
+$b_W^\top b_W=a_W I_2$. Since $6a_W-(\ell-3g)^2=\nu$,
+$b_\perp^\top b_\perp=(\nu/m_\rho)I_2$. The ranges of
+$C^\top,b_\perp,b_\rho$ are mutually orthogonal and span
+$\mathbb R^6$, giving \eqref{eq:motionBall}.
 
-The residual leaves a squared budget
-$\Delta_T=R_3^2-|r_T|^2/\nu$. For fixed $\phi$ and a common
-$R_3$ over the turn interval, $\Delta_T\ge0$ is equivalent,
-when $T\ne0$, to
-\begin{equation*}
- S^2\le\nu R_3^2,\qquad |k-k_0|\le\sqrt{\nu R_3^2-S^2}/|T|.
-\end{equation*}
-For $T=0$ test $|N|^2\le\nu R_3^2$. A turn-dependent radius
-can instead be tested pointwise. For each surviving pair the
-motion disk is $|W-W_\star|^2\le m_\rho\Delta_T/\nu$.
-Intersect with the physical prior, retaining all compatible branches.
+Eliminate $P$ first instead. With $u=Z_1-\rho$,
+project the last two rows onto the complement of
+$(g,\ell-g)^\top$ to obtain
+\[
+ \begin{aligned}
+ \min_P\|T_3e_T\|^2
+ &=|u|^2+|r_T-(g-2\ell)u|^2/a_W\\
+ &=|r_T|^2/\nu+(\nu/a_W)|\rho-\bar\rho|^2 .
+ \end{aligned}
+\]
+Projecting $\bar\rho$ onto the radar disk gives \eqref{eq:radarTurn}.
+Both $r_T$ and $\bar\rho$ are affine in $k$ by \eqref{eq:targetFilter}.
+Squared distance to a convex disk is convex, proving the claim.
+\end{proof}
+
+Without a fix, only the first term remains. For $T\ne0$
+this requires $S^2\le\nu R_3^2$ and
+$|k-k_0|\le\sqrt{\nu R_3^2-S^2}/|T|$. For $T=0$ the residual
+is constant, yet radar can still restrict $k$ through $Z_1$.
+A turn-dependent radius requires a pointwise test or a common
+upper bound. For each surviving pair, put
+$\Delta_T=R_3^2-|r_T|^2/\nu$. The observer alone gives
+$|W-W_\star|^2\le m_\rho\Delta_T/\nu$.
 
 For horizon $h$, put
 \begin{equation*}
@@ -850,11 +879,8 @@ A negative $\Delta_\rho$ excludes this motion. Otherwise
  \left|x-\big(p_E+R_E c_0-d_\chi(t-a)\big)\right|
  \le\sqrt{\Delta_\rho/m_\rho}.
 \end{equation}
-This disk and the radar constraint restrict the same $x$.
-For fixed $(\phi,k)$, mapping every weighted section by
-$\rho+D_hW$ and taking their union over the motion disk
-gives exactly \eqref{eq:futureDisk}. Once these sections are
-enforced, the projected disk adds no further restriction.
+This disk and radar constrain the same $x$. The turn test,
+the fixed-motion disk and the forecast spend one error budget.
 
 \subsubsection{Effect of retaining the metric}
 For $g=1$, $\ell=k=0$ and $r_T=0$, the unrestricted radius
@@ -998,7 +1024,9 @@ intersects the predicted unit arc with a disk. At $m_1=0$
 it leaves heading unresolved.
 
 \subsubsection{Two observations of one position}
-Both position tests now read
+On moving branches \eqref{eq:radarTurn} can first discard
+incompatible turns. Keep the actual position intersection
+for each survivor. Both position tests read
 $|x-(p_E+R_E y-d_\chi)|\le r$. Their data are
 \begin{equation*}
  (y,r)=
@@ -1016,7 +1044,6 @@ of that intersection,
 \end{equation}
 Use $R_3^-$ in \eqref{eq:positionBudget}, an upper bound on
 $\Delta_\rho$ and a positive lower bound on $m_\rho$.
-A negative upper bound on $\Delta_\rho$ excludes the branch.
 Keep unresolved alternatives, including distinct stops, in
 separate cells or enclose their union within the parent.
 
@@ -1071,6 +1098,57 @@ Repeat the initialization bounds on each retained cell and take
 These radii start the next comparison. In particular, a narrower
 ego heading arc can reduce $E_v$ in \eqref{eq:egoVelocityBound} at the next
 update. The radius recursion is therefore causal.
+
+\subsubsection{Correlated errors in the numerical forecast}\label{sec:moment}
+Identify planar vectors with complex numbers. Let $z$ stack
+the four target filters and $\mathcal Z$ their ideal values
+on the hypothesized history. The implementation propagates
+a Hermitian shape $P_z$ for the joint error,
+\[
+ z-\mathcal Z\in P_z^{1/2}\mathbb B_{\mathbb C^4}.
+\]
+A row $q$ thus has error at most $\sqrt{qP_zq^*}$.
+A common translation cancels in moment differences.
+For a moving history, $\mathcal Z_j$ averages the signed
+backward extension of the target center in frozen axes with
+kernel $\lambda^j t^{j-1}e^{-\lambda t}/(j-1)!$, $t\ge0$.
+The filters obey \eqref{eq:cascade} by integration by parts.
+The ideal readout $A_{\phi,k}\mathcal Z$ in \eqref{eq:targetFilter}
+equals $X$ since a nonzero homogeneous error would grow
+exponentially backward along this polynomially bounded
+extension. Thus $T_3e_T=T_3A_{\phi,k}(z-\mathcal Z)$ and
+$\|T_3 A_{\phi,k} P_z^{1/2}\|_2$ is a sufficient radius.
+The forecast retains the directional shape.
+
+In particular, the residual row $c$ with $cz=r_T$ requires
+$|cz|^2\le cP_zc^*$. At fixed motion parameters, the ideal
+moments have the form $\mathcal Z=\mathbf 1\rho+aw$,
+where $w=gW$ and $a$ integrates the backward displacement
+per unit $w$ against the same kernels. For nonsingular
+shapes the code whitens these two columns with $P_z^{-1/2}$
+and uses QR to enclose $(\rho,w)$ by a joint ellipsoid
+with center $m$ and shape $S$. Each parameter cell includes
+an allowance for column variation. Its position disk must
+meet the fix disk, as in \eqref{eq:radarTurn}. This supplies
+a necessary cut in \eqref{eq:boxCut}. The shape can vary with
+turn, so the code retains a union of cells.
+
+For a resolved joint ellipsoid with $S_{11}>0$, write
+$G=S_{21}/S_{11}$ and $\sigma^2=S_{22}-|S_{21}|^2/S_{11}$.
+The row $[-G,1]$ gives
+$|w-m_2-G(\rho-m_1)|\le\sigma$. With $D=D_h/g$, a second
+disk for $\rho+Dw$ has center and radius
+\begin{equation}\label{eq:radarForecast}
+\begin{aligned}
+ p_r&=\rho_m+D\{m_2+G(\rho_m-m_1)\},\\
+ r_r&=|1+DG|\epsilon_\rho+|D|\sigma .
+\end{aligned}
+\end{equation}
+The forecast translates the direct image and \eqref{eq:radarForecast}
+to a common center, takes the smaller radius and allows for
+variation in $D$. Unresolved divisions retain the original
+bound. The resulting disks restrict center and footprint
+projections. Coverage still requires valid outer enclosures.
 
 \subsection{Joint Coverage and Prediction Consistency}
 Put $\Theta_t=\Theta_t^{\rm ex}$, $\mathcal X_t(h;u)=\Phi_h^u(\Theta_t)$
@@ -1905,11 +1983,10 @@ by 2.114~ms. Computation delay was not injected into the plant.
 
 These measurements describe four simulations with a single
 seed. The rank counts do not quantify a speedup over an
-otherwise identical full-dimensional solver. The runs used a
-correlated moment enclosure.
-They do not isolate the effect of the weighted constraint
-in \eqref{eq:motionBall}. The numerical controller uses sampled
-dynamics and first-order uncertainty
+otherwise identical full-dimensional solver. These runs used
+the correlated moment shape of Section~\ref{sec:moment} before
+the additional radar projection in \eqref{eq:radarForecast}.
+The controller uses sampled dynamics and first-order uncertainty
 propagation. Full coverage between measurements and physical
 closure under the terminal law remain assumptions.
 
@@ -1961,11 +2038,61 @@ comparison includes both the change at acquisition and
 the later changes in horizon. It does not isolate their
 individual effects.
 
+\subsection{Contribution of the Joint Forecast}\label{sec:ablation}
+We repeated the head-on, turning crossing, accelerating
+oncoming and 60~km/h oncoming encounters at 8~m/s with
+seed 20261107. All arms retained the same observer and
+marginal motion bounds. The first propagated these bounds
+from the radar prior. The second added the moment forecast
+with $P_z$ enlarged to $\|P_z\|_2 I_4$. The third used $P_z$
+itself. Both moment forecasts used the radar tests above.
+The relaxation here acts on four moments, before readout.
+
+\begin{table}[t]
+\centering
+\caption{Forecast comparison over four closed-loop runs per arm}
+\label{tab:moment}
+\footnotesize
+\setlength{\tabcolsep}{3pt}
+\begin{tabular}{lrrrrr}
+\hline
+Forecast & $r_1$ (m) & $d_*-Q$ (m) & Gap (m) & Call (ms) & Late\\
+\hline
+Radar and prior & 1.820 & 0.0205 & 0.475 & 8.94 & 34\\
+Euclidean ball & 1.820 & 0.0205 & 0.475 & 10.37 & 1\\
+Joint shape & 1.833 & 0.0205 & 0.488 & 10.75 & 2\\
+\hline
+\end{tabular}
+\end{table}
+
+Table~\ref{tab:moment} reports the mean half-diagonal $r_1$
+of the target center box one second ahead and the minimum
+represented gap bound over 415 decisions with forecasts
+per arm. The last three columns give minimum sampled plant
+gap, median controller time and calls over 50~ms among
+640 calls per arm. All 12 runs completed without sampled
+contact. The median $r_1$ was 2.170~m in every arm.
+The joint shape did not improve the worst represented bound.
+The feedback trajectories and time-limited searches can differ.
+These runs isolate the choice of forecast, with the observer
+active throughout. They establish no systematic timing benefit.
+
+To separate geometry from feedback, a further run of the four
+encounters held each of 415 input snapshots fixed and evaluated
+the moment forecast with and without the new radar cuts.
+Both retained 7096 cells in total. At one second the disk about
+the same nominal center shrank in 207 snapshots and never
+grew (tolerance $10^{-8}$~m). Its median radius fell from
+3.857 to 3.411~m. In every snapshot the existing marginal
+center bounds were tighter along both box axes, so the
+intersection left the one-second center box unchanged.
+
 \section{Conclusion}
-The NRMM couples the two observer errors through ego velocity.
-The resulting target error bound restricts the initial target
-position and hence the worst projected clearance throughout
-the prediction horizon.
+One filter bank supports two elimination orders. Fixing motion
+gives a disk for the initial position. Eliminating motion first
+turns the radar measurement into a convex scalar test. Both
+use the same error metric and preserve the position dependence
+needed for clearance prediction.
 
 The updated cover lies inside the prediction for which the
 remaining maneuver was certified. With invariant terminal

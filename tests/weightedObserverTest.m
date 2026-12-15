@@ -56,6 +56,74 @@ classdef weightedObserverTest < matlab.unittest.TestCase
             end
         end
 
+        function radarResolvesATurnInvisibleToTheResidual(test)
+            % g=1, Delta2=0. The residual is 1 for every k while the
+            % marginal position center moves along 8/3 + i*k.
+            z=[1;0;0;0];
+            prior=[-2;2];
+            range=covariantHighGain.radarTurns(z,0,prior,1,8/3+0.4i,0.1);
+            test.verifyEqual(range,0.4+[-1;1]*(0.1+2/3),AbsTol=1e-10);
+            range=covariantHighGain.radarTurns(z,0,prior,1,6,0.1);
+            test.verifyGreaterThan(range(1),range(2));
+            range=covariantHighGain.radarTurns(zeros(4,1),0,prior,0,0,0);
+            test.verifyEqual(range,prior);
+        end
+
+        function radarTurnsRetainTangenciesAndMatchConstrainedFits(test)
+            stream=RandStream('mt19937ar','Seed',20261216);
+            t=[1 0 0;-2 1 0;1 -1 1];
+            worst=0;
+            for j=1:10000
+                z=randn(stream,4,1)+1i*randn(stream,4,1);
+                d=-diff(z);
+                phi=pi*(rand(stream)-0.5);
+                k=4*rand(stream)-2;
+                g=cos(phi);ell=sin(phi);
+                omega=k*g;xi=k*ell;
+                u=d(1)-1i*omega*d(2);
+                v=d(2)-3i*xi*d(3);
+                readout=[z(1)+2*d(1)-d(2)+1i*omega*(d(1)-d(2))+1i*xi*(3*d(3)-d(2)); ...
+                    3*u-2*v-1i*omega*z(3);u-v-1i*xi*z(3)];
+                fix=randn(stream)+1i*randn(stream);
+                rad=2*rand(stream);
+                % Solve in (rho,P), project rho onto the fix, refit P.
+                h=t*[1 0;0 g;0 ell];
+                y=t*readout;
+                fit=h\y;
+                delta=fit(1)-fix;
+                rho=fix+delta*min(1,rad/max(abs(delta),realmin));
+                p=h(:,2)\(y-h(:,1)*rho);
+                radius=norm(y-h*[rho;p]);
+                interval=covariantHighGain.radarTurns(z,phi,[-2;2],radius,fix,rad);
+                worst=max([worst,interval(1)-k,k-interval(2)]);
+                if mod(j,100)==0
+                    small=covariantHighGain.radarTurns(z,phi,[k;k],0.99*radius,fix,rad);
+                    test.verifyGreaterThan(small(1),small(2));
+                end
+            end
+            test.verifyEqual(worst,0);
+        end
+
+        function radarTightensTheCorrelatedForecastAndKeepsTheTruth(test)
+            cell=struct('pair',[0;0],'width',[0;0],'center',[0;0], ...
+                'shape',100*eye(2),'extra',[0;0],'physical',[0;0], ...
+                'gram',[1 2;2 5],'resolved',true);
+            model=struct('origin',0,'fix',0.2i,'fixRadius',0.1,'bandwidth',1, ...
+                'speed',10,'acceleration',0,'rest',false,'unresolved',false, ...
+                'tailSpeed',0,'cells',cell);
+            time=[0 1 2];
+            nominal=0.2i*(1+2*time);
+            r=jordanMomentConsistency.forecastRadius(model,time,nominal);
+            test.verifyEqual(r,0.1*(1+2*time)+time,AbsTol=1e-10);
+            rho=0.3i;
+            w=2*rho+1i*sqrt(1-abs(rho)^2);
+            test.verifyGreaterThanOrEqual(r,abs(rho+time*w-nominal));
+            model.cells.gram=zeros(2);
+            model.fix=0;
+            r=jordanMomentConsistency.forecastRadius(model,time,zeros(size(time)));
+            test.verifyLessThan(max(r),1e-10);
+        end
+
         function forecastFreezesAtTheBrakingStop(test)
             z=[1+2i;3;4i];
             atStop=covariantHighGain.weightedSection(z,-pi/4,0.4,10,1);
