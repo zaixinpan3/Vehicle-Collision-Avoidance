@@ -428,8 +428,8 @@ $$
 
 The $z_3$ terms cancel because $g\xi=\ell\omega$. Thus only
 three differences determine the residual. The vector
-$W_*=P+kJ\rho=Ld$ gives $q=\lambda g W_*$ and
-$s_B=\lambda^2(\ell I_2+kg^2J)W_*$. Use $\hat P$ and $Z_1$
+$W_L=P+kJ\rho=Ld$ gives $q=\lambda g W_L$ and
+$s_B=\lambda^2(\ell I_2+kg^2J)W_L$. Use $\hat P$ and $Z_1$
 to obtain the nominal estimate.
 
 For fixed $\phi$ with $T\ne0$, resolve $N$ along $T$ and $JT$,
@@ -477,41 +477,6 @@ $$
 This is a local statement. No point fit selects a physical branch
 for the uncertainty calculation.
 
-The uncertainty calculation works even at $B_2=0$. Since the two-row rotation is orthogonal, for any uniform error ball $\|Z-X\|\le E$ the exact constraint is
-
-$$
- |Z_1-\rho|^2+|\hat P-P|^2\le E^2-|r_T|^2 .
-$$
-
-When $T\ne0$ and $S^2\le E^2$ the allowed turns obey
-$|k-k_0|\le\sqrt{E^2-S^2}/|T|$. If $S^2>E^2$ that section is empty.
-When $T=0$ the bound admits every turn if $|N|\le E$ and none
-otherwise. Intersect each section with the physical prior. For horizon $h$ put
-
-$$
- b_h=\int_0^{\lambda h}[g+\ell\tau]_+\,d\tau,\quad
- D_{b_h}=\int_0^{b_h}R(kx)\,dx=
- b_h\operatorname{sinc}(kb_h/2)R(kb_h/2).
-$$
-
-Integration of $R'(kx)k=kR(kx)J$ gives $I_2+kD_{b_h}J=R(kb_h)$,
-including at $k=0$. Thus the target center in the current frozen axes is
-
-$$
- \rho+D_{b_h}W_*=R(kb_h)\rho+D_{b_h}P .
-$$
-
-The two rows of $[R(kb_h)\;\;D_{b_h}]$ are orthogonal with equal
-squared length $1+\|D_{b_h}\|_2^2$. Before physical restrictions
-the image of the ball is therefore the disk with center
-$R(kb_h)Z_1+D_{b_h}\hat P$ and radius
-$\sqrt{(1+\|D_{b_h}\|_2^2)(E^2-|r_T|^2)}$.
-With $\operatorname{ang}(v)=\operatorname{atan2}(v_y,v_x)$ for
-$v\ne0$, the future body heading on the moving branch is
-$\operatorname{ang}(W_*)+kb_h-\arcsin(l_Tk/|W_*|)$.
-Both pose components freeze at a predicted stop. Retain all compatible
-headings on an initially absorbed branch.
-
 ### Conditional error bound and stopping
 
 At the true parameter, define $e$ as the conditional estimate minus the physical state. Write $e_E$ and $e_T$ for the ego and target errors, respectively. For either chain $\dot e=\lambda F_n e-rJe+d_n$, taking frame rate zero in the ego chain. With $\delta r=r_m-r$, $\delta a=a_m-a$, $\delta u=\hat u-u$, $n_p^c=p_m-p$ and $n_\rho^c=\rho_m-\rho$ (including bias errors), direct subtraction yields
@@ -551,7 +516,7 @@ Writing $\alpha_n=\lambda(1-\cos(\pi/(n+1)))$ gives the explicit bound
 $$
  R_n(t)=e^{-\alpha_n(t-t_0)}R_n(t_0)+
  \int_{t_0}^t e^{-\alpha_n(t-\tau)}\bar d_n(\tau)\,d\tau,\qquad
- \|e(t)\|\le \|T_n^{-1}\| R_n(t).
+ \|T_n e(t)\|\le R_n(t).
 $$
 
 Apply the jump before continuing the comparison on an absorbed branch.
@@ -565,10 +530,110 @@ requires recentering its error set.
 
 ## 3. From conditional error to joint prediction
 
-### Future position and body heading
+### Orthogonal sections of the weighted target error
+
+Fix a moving pair $(\phi,k)$ and retain the metric of the comparison
+bound. With $y=T_3 Z$ and $P=W_L-kJ\rho$ the transformed physical
+state is $T_3 X=b_\rho\rho+b_W W_L$. Define
+
+$$
+\begin{aligned}
+ b_\rho&=\begin{bmatrix}I_2\\-2I_2-\omega J\\ I_2+(\omega-\xi)J\end{bmatrix},
+ & b_W&=\begin{bmatrix}0\\g I_2\\(\ell-g) I_2\end{bmatrix},\\
+ C&=[g-2\ell,\ g-\ell,\ g]\otimes I_2,
+ & Cy&=r_T .
+\end{aligned}
+$$
+
+The identity $g\xi=\ell\omega$ gives $Cb_\rho=Cb_W=0$. Write
+$b_\rho^\top b_\rho=m_\rho I_2$ and $CC^\top=\nu I_2$, where
+
+$$
+\begin{aligned}
+ m_\rho&=6+k^2 a_W,\qquad a_W=g^2+(g-\ell)^2,\\
+ \nu&=(g-2\ell)^2+(g-\ell)^2+g^2 .
+\end{aligned}
+$$
+
+Project the motion columns off the position columns,
+
+$$
+\begin{aligned}
+ \Gamma&=b_\rho^\top b_W/m_\rho,\qquad b_\perp=b_W-b_\rho\Gamma,\\
+ c_0(W_L)&=b_\rho^\top(y-b_W W_L)/m_\rho,\qquad
+ W_\star=(m_\rho/\nu)b_\perp^\top y .
+\end{aligned}
+$$
+
+Since $b_\rho^\top b_W=(\ell-3g)I_2+ka_W J$, $b_W^\top b_W=a_W I_2$
+and $6a_W-(\ell-3g)^2=\nu$, the remaining Gram matrix is
+$b_\perp^\top b_\perp=(\nu/m_\rho)I_2$. Each of $C^\top,b_\perp,b_\rho$
+has rank two. Their ranges are pairwise orthogonal and span
+$\mathbb R^6$. Projecting $T_3 e_T$ onto them gives
+
+$$
+\begin{aligned}
+ \|T_3 e_T\|^2
+ &=|r_T|^2/\nu+(\nu/m_\rho)|W_L-W_\star|^2\\
+ &\quad +m_\rho|\rho-c_0(W_L)|^2 .
+\end{aligned}
+$$
+
+Let $\Delta_T=R_3^2-|r_T|^2/\nu$. The error bound alone admits the
+pair exactly when $\Delta_T\ge0$. For fixed $\phi$ with a common
+radius over the turn interval, if $T\ne0$ this gives
+
+$$
+ S^2\le\nu R_3^2,\qquad |k-k_0|\le\sqrt{\nu R_3^2-S^2}/|T|.
+$$
+
+For $T=0$ every turn passes if $|N|^2\le\nu R_3^2$ and none otherwise.
+A radius depending on the turn requires the pointwise test or a
+uniform upper bound. In the local recovery bounds above one may
+use any uniform upper bound on $\sqrt{\nu}R_3$ for $E$. No test
+divides by $B_2$. The motion disk is
+$|W_L-W_\star|^2\le m_\rho\Delta_T/\nu$. Intersect only with valid
+additional restrictions and keep all surviving alternatives.
+
+For horizon $h$ put
+
+$$
+ b_h=\int_0^{\lambda h}[g+\ell\tau]_+\,d\tau,\quad
+ D_{b_h}=\int_0^{b_h}R(kx)\,dx=
+ b_h\operatorname{sinc}(kb_h/2)R(kb_h/2).
+$$
+
+Integration of $R'(kx)k=kR(kx)J$ gives $I_2+kD_{b_h}J=R(kb_h)$,
+including at $k=0$. Thus the target center in the current frozen axes is
+
+$$
+ \rho+D_{b_h}W_L=R(kb_h)\rho+D_{b_h}P .
+$$
+
+Before physical restrictions its exact disk is
+
+$$
+\begin{aligned}
+ m_h&=c_0(W_\star)+D_{b_h} W_\star,\\
+ R_h^2&=\Delta_T\left(1/m_\rho+(m_\rho/\nu)\|D_{b_h}-\Gamma\|_2^2\right).
+\end{aligned}
+$$
+
+Indeed its deviation from $m_h$ is
+$u+(D_{b_h}-\Gamma)v$ with $u=\rho-c_0(W_L)$ and $v=W_L-W_\star$.
+Both $D_{b_h}$ and $\Gamma$ are in the span of $I_2,J$. Thus the
+map from the ball in $(\sqrt{m_\rho}u,\sqrt{\nu/m_\rho}v)$ has
+orthogonal rows of equal length, also for $k=0$ or $h=0$.
+With $\operatorname{ang}(v)=\operatorname{atan2}(v_y,v_x)$ for
+$v\ne0$, the future body heading on the moving branch is
+$\operatorname{ang}(W_L)+kb_h-\arcsin(l_Tk/|W_L|)$.
+Both pose components freeze at a predicted stop. Retain all compatible
+headings on an initially absorbed branch.
+
+### Future position and body heading for a general error shape
 
 For the moving branch let $b=\ell/g=A/(\lambda V)$, $o=kg=\kappa V/\lambda$,
-$W=gW_*=Vd/\lambda$, $\sigma_h=b_h/g$ and
+$W=gW_L=Vd/\lambda$, $\sigma_h=b_h/g$ and
 $D_h=\int_0^{\sigma_h}R(ox)\,dx$. Substitution into the center and
 heading formulas above gives the pose in the frozen current axes,
 
@@ -578,6 +643,7 @@ $$
  \tag{2c}
 $$
 
+The new motion coordinate $W$ absorbs $g$.
 The conditional state is $X=H\theta$ with
 $\theta=\operatorname{col}(\rho,W)$ and
 
@@ -611,11 +677,11 @@ $\Delta=1-\|\hat Z-H\theta_0\|_{P^{-1}}^2$ with $\|v\|_A^2=v^\top Av$.
 The symmetric diagonal blocks of $M$ and its Schur complement
 are scalar multiples of $I_2$. Write
 $M_{11}=m I_2$, $\Gamma_P=M_{12}/m$ and
-$M_{22}-m\Gamma_P^\top\Gamma_P=\nu I_2$, where $m,\nu>0$.
+$M_{22}-m\Gamma_P^\top\Gamma_P=\nu_P I_2$, where $m,\nu_P>0$.
 Since $H^\top P^{-1}(\hat Z-H\theta_0)=0$, (3) is equivalent to
 
 $$
- m|u_\rho|^2+\nu|W-W_0|^2\le\Delta,\qquad
+ m|u_\rho|^2+\nu_P|W-W_0|^2\le\Delta,\qquad
  u_\rho=\rho-\rho_0+\Gamma_P(W-W_0).
 $$
 
@@ -625,17 +691,21 @@ $\rho+D_h W$ ranges over the disk
 $$
  m_h+R_h\mathbb B_2,\qquad
  m_h=\rho_0+D_hW_0,\qquad
- R_h^2=\Delta\big(1/m+\|D_h-\Gamma_P\|_2^2/\nu\big).
+ R_h^2=\Delta\big(1/m+\|D_h-\Gamma_P\|_2^2/\nu_P\big).
 \tag{3a}
 $$
 
 Indeed, for each unit $n$ the projection of
 $u_\rho+(D_h-\Gamma_P)(W-W_0)$ attains its upper bound at a
-nonnegative multiple of $\operatorname{col}(n/m,(D_h-\Gamma_P)^\top n/\nu)$.
+nonnegative multiple of $\operatorname{col}(n/m,(D_h-\Gamma_P)^\top n/\nu_P)$.
 The bound is independent of $n$ by the block identity above.
 For a general positive definite shape the same projection has
 radius $\sqrt{\Delta\,n^\top L_h M^{-1}L_h^\top n}$ about $m_h$,
 where $L_h=[I_2\;\;D_h]$. Its image can be an ellipse.
+For the companion shape with $R_3>0$, the change of coordinates gives
+$m=m_\rho/R_3^2$, $\nu_P=\nu/(m_\rho g^2 R_3^2)$,
+$\Gamma_P=\Gamma/g$, $W_0=gW_\star$, $\rho_0=c_0(W_\star)$ and
+$\Delta=\Delta_T/R_3^2$. Thus (3a) recovers the same disk.
 Physical restrictions can shrink either image. For singular $P$
 require the residual in (3) to lie in $\operatorname{range}P$
 with squared $P^\dagger$-norm at most one. Keep every compatible
@@ -788,7 +858,12 @@ $$
 \tag{3c}
 $$
 
-This is a constraint in the same coordinates as (2b). It needs no
+On a moving branch this is exactly the last section of the orthogonal
+decomposition, with $c=c_0(W_L)$ and
+$\Delta_\rho=\Delta_T-(\nu/m_\rho)|W_L-W_\star|^2$ using
+$\nu=(g-2\ell)^2+(g-\ell)^2+g^2$. The projection and the fixed-motion
+sections use one error budget. This is a constraint in the same
+coordinates as (2b). It needs no
 point inversion, division by speed or choice of a root of $r_T$.
 At zero radius it can give a singleton. A braking target keeps the
 displacement and heading reached at its own stop. The companion
@@ -1495,6 +1570,12 @@ $Q\ge d_*$ leaves contact undecided. The test needs no rate bound,
 but can exclude a lower-area plan. The unrestricted optimum in (8)
 and its attainment assumptions remain unchanged.
 
+For a finite set of candidates containing the suffix with $Q^-<d_*$,
+ranking by $(\mathbf{1}_{\{Q\ge d_*\}},B,J_{\rm nom})$ under $B\le B^-$
+gives the same minimizers as (10e) followed by area and cruise cost.
+The suffix attains indicator zero. At admission or with $Q^-\ge d_*$,
+placing this indicator first could change the selected area.
+
 Among admitted candidates minimize area first and use the fixed cruise
 objective only for ties. Apply the next segment and repeat. The accepted area $B^+$
 satisfies the closed-loop comparison
@@ -1712,8 +1793,8 @@ joint $(u_\rho,s)$ slice is
 $$
 \begin{aligned}
  |s|&\le1,\qquad |u_\rho|^2\le \alpha+2\chi_c^\top s,\\
- \alpha&=\frac{\Delta-\nu(r_W^2+|W_0|^2)}{m},
- \qquad \chi_c=\frac{\nu A_W^\top W_0}{m}.
+ \alpha&=\frac{\Delta-\nu_P(r_W^2+|W_0|^2)}{m},
+ \qquad \chi_c=\frac{\nu_P A_W^\top W_0}{m}.
 \end{aligned}
 \tag{14}
 $$
@@ -1811,6 +1892,13 @@ $$
 This gives $\xi_t=[d_*-\underline G_I]_+$ on each interval before
 handoff. Sharing a direction across different motions or times can
 underestimate clearance even when each motion is safe.
+
+Let $n_H$ maximize the minimum endpoint projection in (15). Both
+endpoint projections at $n_H$ are at least their minimum and
+$s(1-s)\le1/4$ for $s\in[0,1]$. Therefore the pointwise chord
+shortfall at $n_H$ is bounded by $[d_*-\underline G_I]_+$.
+Whenever the pointwise minimum includes that direction, imposing
+the same constant upper bound again leaves the density unchanged.
 
 For nominal corner differences $\widehat D_{j\ell}(m)$ with endpoint
 errors $a_m=\max_j a_j^E(m)+\max_\ell a_\ell^T(m)$ one can take

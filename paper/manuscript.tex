@@ -191,7 +191,10 @@ contributions are as follows.
 \item We construct a multistage high-gain observer for the ego and target
 vehicles. The ego stage estimates heading and velocity from GNSS and
 inertial measurements. A change of variables in the NRMM cancels the
-target turn from the course derivative. We propagate the ego velocity
+target turn from the course derivative. All motion hypotheses
+share eight planar filter states. One orthogonal decomposition
+of the weighted error gives the admissible turns, motion vectors
+and target positions. We propagate the ego velocity
 error through the target observer and derive a joint state enclosure
 that remains valid through a braking stop (Theorem~\ref{thm:coverage}).
 \item For each compatible motion, the observer error bound and radar
@@ -662,7 +665,7 @@ Initialize $R_n$ to cover $\|T_ne\|$ on the prior. If $\bar d_n$
 bounds $\|T_nd_n\|$ over the same family, then
 \begin{equation}\label{eq:radius}
  \dot R_n=-\alpha_n R_n+\bar d_n,\qquad
- \|e\|\le\|T_n^{-1}\| R_n .
+ \|T_n e\|\le R_n .
 \end{equation}
 The decay rate and measurement noise injection both increase
 with gain.
@@ -697,35 +700,77 @@ Bound this image before continuing \eqref{eq:radius}. Each
 braking history retains its reached pose. An initially stationary
 target retains every compatible body heading.
 
-\subsection{From Error to Target Motion}
-For a moving target take $E=\|T_3^{-1}\|R_3$. This bound
-includes the velocity error through $d_3$.
-Prediction retains every compatible pair. The rotation in
-\eqref{eq:residual} preserves length, so a uniform bound
-$\|Z-X\|\le E$ gives exactly
-\begin{equation}\label{eq:motionBall}
- |Z_1-\rho|^2+|\hat P-P|^2\le E^2-|r_T|^2 .
+\subsection{Motion and Position in One Error Metric}
+Fix a moving pair $(\phi,k)$. Write $y=T_3 Z$ and substitute
+$P=W-kJ\rho$ into $X$. Then $T_3 X=b_\rho\rho+b_W W$ with
+\begin{equation}\label{eq:observer}
+\begin{aligned}
+ b_\rho&=\begin{bmatrix}I_2\\-2I_2-\omega J\\ I_2+(\omega-\xi)J\end{bmatrix},
+ & b_W&=\begin{bmatrix}0\\g I_2\\(\ell-g) I_2\end{bmatrix},\\
+ C&=[g-2\ell,\ g-\ell,\ g]\otimes I_2,
+ & Cy&=r_T .
+\end{aligned}
 \end{equation}
-When $T\ne0$, compatibility requires $S^2\le E^2$ and
-$|k-k_0|\le\sqrt{E^2-S^2}/|T|$. When $T=0$, test $|N|\le E$.
-For a surviving pair, set
+Since $g\xi=\ell\omega$, $C$ annihilates both block columns.
+Write $b_\rho^\top b_\rho=m_\rho I_2$ and $CC^\top=\nu I_2$, where
+\begin{equation*}
+\begin{aligned}
+ m_\rho&=6+k^2 a_W,\qquad a_W=g^2+(g-\ell)^2,\\
+ \nu&=(g-2\ell)^2+(g-\ell)^2+g^2 .
+\end{aligned}
+\end{equation*}
+Remove the component of $b_W$ along $b_\rho$ by setting
+\begin{equation*}
+\begin{aligned}
+ \Gamma&=b_\rho^\top b_W/m_\rho,\qquad b_\perp=b_W-b_\rho\Gamma,\\
+ c_0(W)&=b_\rho^\top(y-b_W W)/m_\rho,\qquad
+ W_\star=(m_\rho/\nu)b_\perp^\top y .
+\end{aligned}
+\end{equation*}
+Indeed, $b_\rho^\top b_W=(\ell-3g)I_2+ka_W J$ and
+$b_W^\top b_W=a_W I_2$. Since $6a_W-(\ell-3g)^2=\nu$,
+$b_\perp^\top b_\perp=(\nu/m_\rho)I_2$. The columns of
+$C^\top,b_\perp,b_\rho$ thus give three mutually orthogonal
+planes spanning $\mathbb R^6$. Pythagoras gives
+\begin{equation}\label{eq:motionBall}
+\boxed{\begin{aligned}
+ \|T_3 e_T\|^2
+ &=|r_T|^2/\nu+(\nu/m_\rho)|W-W_\star|^2\\
+ &\quad +m_\rho|\rho-c_0(W)|^2 .
+\end{aligned}}
+\end{equation}
+
+The residual leaves a squared budget
+$\Delta_T=R_3^2-|r_T|^2/\nu$. For fixed $\phi$ and a common
+$R_3$ over the turn interval, $\Delta_T\ge0$ is equivalent,
+when $T\ne0$, to
+\begin{equation*}
+ S^2\le\nu R_3^2,\qquad |k-k_0|\le\sqrt{\nu R_3^2-S^2}/|T|.
+\end{equation*}
+For $T=0$ test $|N|^2\le\nu R_3^2$. A turn-dependent radius
+can instead be tested pointwise. For each surviving pair the
+motion disk is $|W-W_\star|^2\le m_\rho\Delta_T/\nu$.
+Intersect with the physical prior, retaining all compatible branches.
+
+For horizon $h$, put
 \begin{equation*}
  b_h=\int_0^{\lambda h}[g+\ell t]_+\,dt,\qquad
  D_h=\int_0^{b_h}R(kx)\,dx .
 \end{equation*}
-In the current ego axes held fixed, the future target center is
-$\rho+D_h W=R(kb_h)\rho+D_hP$. Before further physical
-restrictions, the image of \eqref{eq:motionBall} is a disk with
+In frozen ego axes the future center is $\rho+D_h W$.
+Before additional restrictions its exact disk has parameters
 \begin{equation}\label{eq:futureDisk}
 \begin{aligned}
- m_h&=R(kb_h)Z_1+D_h\hat P,\\
- R_h&=\sqrt{(1+\|D_h\|_2^2)(E^2-|r_T|^2)} .
+ m_h&=c_0(W_\star)+D_h W_\star,\\
+ R_h^2&=\Delta_T\left(1/m_\rho+(m_\rho/\nu)\|D_h-\Gamma\|_2^2\right).
 \end{aligned}
 \end{equation}
-Indeed, $D_h=b_h\operatorname{sinc}(kb_h/2)R(kb_h/2)$ and
-$I_2+kD_hJ=R(kb_h)$. Thus $[R(kb_h)\;\;D_h]$ has orthogonal
-rows of equal squared length $1+\|D_h\|_2^2$. Each physical
-member has body heading
+Indeed, its deviation is $u+(D_h-\Gamma)v$ for
+$u=\rho-c_0(W)$ and $v=W-W_\star$. Both $\Gamma$ and
+$D_h=b_h\operatorname{sinc}(kb_h/2)R(kb_h/2)$ lie in the
+span of $I_2,J$. Thus the map from the ball in
+$(\sqrt{m_\rho}u,\sqrt{\nu/m_\rho}v)$ has orthogonal rows of
+equal length. Each physical member has body heading
 $\operatorname{atan2}(W_y,W_x)+kb_h-\arcsin(l_C k/|W|)$.
 Both center and heading freeze at the absorbing stop.
 
@@ -785,45 +830,53 @@ the true pair satisfies every constraint and its current image
 belongs to $\Theta_t^{\rm ex}$. While $X_t(\chi)$ can only shrink,
 $\Theta_t^{\rm ex}$ moves with the vehicles.
 
-\subsection{From the Observer to a Position Constraint}\label{sec:information}
-The complete measurement history defines a reference set
-$\Theta_t^{\rm ex}$. A finite cover can lose restrictions
-when it encloses that set. We can reimpose a restriction
-from the filter states using the tighter weighted error
-$\|T_3e_T\|\le R_3$ directly. The result is a disk in the same
-coordinates as the radar constraint in \eqref{eq:positionSet}.
-
-Fix the motion at time $t$. By \eqref{eq:cancel},
-$X=j+L_\rho\rho$ with $j=\operatorname{col}(0,Ud,a_*d)$ and
-$L_\rho=\operatorname{col}(I_2,-\omega J,-\xi J)$.
-At rest use $j=0$, $\omega=\xi=0$ and $Z=B$. Put
-$w_0=T_3(Z-j)$. The two columns multiplying $\rho$ are
-perpendicular and equally long,
-\begin{equation}\label{eq:observer}
-\begin{aligned}
- b_\rho&=T_3L_\rho=
- \begin{bmatrix}I_2\\-2I_2-\omega J\\ I_2+(\omega-\xi)J\end{bmatrix},\\
- b_\rho^\top b_\rho&=m_\rho I_2,\qquad m_\rho=6+\omega^2+(\omega-\xi)^2 .
-\end{aligned}
-\end{equation}
-This follows from $J^\top=-J$ and $J^\top J=I_2$. Set
-\begin{equation*}
+\subsection{The Position Disk at Fixed Motion}\label{sec:information}
+A finite cover of the exact history set $\Theta_t^{\rm ex}$
+can lose restrictions. To restore the observer constraint,
+fix the motion in \eqref{eq:motionBall}. The remaining budget is
+$\Delta_\rho=\Delta_T-(\nu/m_\rho)|W-W_\star|^2$.
+An equivalent evaluation also applies at rest. Set
+$j=\operatorname{col}(0,Ud,a_*d)$ and $w_0=T_3(Z-j)$. Then
+\begin{equation}\label{eq:positionBudget}
  c_0=b_\rho^\top w_0/m_\rho,\qquad
  \Delta_\rho=R_3^2-\|w_0-b_\rho c_0\|^2 .
-\end{equation*}
-The residual is perpendicular to both columns, so
-\begin{equation*}
- \|T_3 e_T\|^2=\|w_0-b_\rho c_0\|^2+m_\rho|\rho-c_0|^2 .
-\end{equation*}
+\end{equation}
+Here $c_0=c_0(W)$ on the moving branch. At rest use $j=0$,
+$\omega=\xi=0$, $m_\rho=6$, $Z=B$ and the post-jump bound. In both cases
+$w_0-b_\rho c_0$ is perpendicular to the columns of $b_\rho$.
 A negative $\Delta_\rho$ excludes this motion. Otherwise
 \eqref{eq:translation} gives the exact section of the error ball,
 \begin{equation}\label{eq:admissionDisk}
  \left|x-\big(p_E+R_E c_0-d_\chi(t-a)\big)\right|
  \le\sqrt{\Delta_\rho/m_\rho}.
 \end{equation}
-The observer and radar now constrain the same $x$.
-The construction uses the prescribed motion hypothesis and
-remains defined at a stop.
+This disk and the radar constraint restrict the same $x$.
+For fixed $(\phi,k)$, mapping every weighted section by
+$\rho+D_hW$ and taking their union over the motion disk
+gives exactly \eqref{eq:futureDisk}. Once these sections are
+enforced, the projected disk adds no further restriction.
+
+\subsubsection{Effect of retaining the metric}
+For $g=1$, $\ell=k=0$ and $r_T=0$, the unrestricted radius
+at $h=0$ is $\sqrt{2/3}\,R_3$. Relaxing the bound to
+$\|e_T\|\le\|T_3^{-1}\|_2 R_3$ gives $2.806R_3$.
+A radar cut can erase this difference at the current time.
+
+For example, in units of $R_3>0$, let the radar and prior
+impose $|x'|\le0.1$ and $|v'|\le3$ on deviations of $\rho,W$
+from $Z_1,\hat P$, with no other active restrictions.
+At $\lambda h=1$ the future deviation is $x'+v'$.
+The prior and radar give radius $3.1$. Adding the relaxed ball
+gives $0.1+\sqrt{\|T_3^{-1}\|_2^2-0.01}\approx2.904$.
+The weighted constraint is
+\[
+ 1.5|x'|^2+2|v'-1.5x'|^2\le1 .
+\]
+It gives radius $0.25+\sqrt{0.985/2}\approx0.952$.
+In both maximizations the vectors align and the resulting
+radius increases up to $|x'|=0.1$. All three current radii
+equal $0.1$. This example isolates the observer constraint
+at a fixed motion pair, before closed-loop replanning.
 
 \subsection{Causal Propagation of the Coupled Bounds}
 Let a finite family of labelled cells cover the compact
@@ -961,7 +1014,7 @@ of that intersection,
 \begin{equation}\label{eq:twoCuts}
  P^+=P\cap\bigcap_i\big(C_i+[-r_i^+,r_i^+]^2\big).
 \end{equation}
-Use $R_3^-$ in \eqref{eq:observer}, an upper bound on
+Use $R_3^-$ in \eqref{eq:positionBudget}, an upper bound on
 $\Delta_\rho$ and a positive lower bound on $m_\rho$.
 A negative upper bound on $\Delta_\rho$ excludes the branch.
 Keep unresolved alternatives, including distinct stops, in
@@ -1334,6 +1387,12 @@ boundary $Q^-\le Q<d_*$, so \eqref{eq:preserve} gives
 $Q^+<d_*$. Induction and terminal invariance prove the claim.
 \end{proof}
 
+For a finite candidate set containing a suffix with $Q^-<d_*$,
+ranking by $(\mathbf{1}_{\{Q\ge d_*\}},B,J_{\rm nom})$ under $B\le B^-$
+gives the same minimizers since the suffix attains indicator zero.
+At admission or when $Q^-\ge d_*$, this ranking could change
+the selected area.
+
 The test needs no clearance rate. A peak at or above $d_*$
 leaves contact undecided. The rule can exclude an area minimizer,
 so we distinguish the accepted budget from the unrestricted
@@ -1501,18 +1560,23 @@ $b_m=b_m(n)$. With time measured from the start of the hold,
 \end{equation}
 The positive part of $q_{ijn}$ bounds the shortfall for
 the whole cell by \eqref{eq:distance}. Let $\mathcal N_{ij}$
-contain the hull and endpoint maximizers. A constant cap is
-$c_{ij}=[d_*-\gamma(\mathcal P)+\kappa_{ij}/4]_+$, or any tighter
-independently certified upper bound. Define
+contain a hull maximizer $n_H$ and the endpoint maximizers.
+Since $b_m(n_H)\ge\gamma(\mathcal P)$ at both endpoints,
+\[
+ \min_{n\in\mathcal N_{ij}} q_{ijn}(s)\le q_{ijn_H}(s)
+ \le d_*-\gamma(\mathcal P)+\kappa_{ij}/4 .
+\]
+The hull cap is therefore redundant. Define
 \begin{equation}\label{eq:holdEnvelope}
 \begin{aligned}
- \eta_{ij}(s)&=\min\{c_{ij},[\min_{n\in\mathcal N_{ij}}q_{ijn}(s)]_+\},\\
+ \eta_{ij}(s)&=[\min_{n\in\mathcal N_{ij}}q_{ijn}(s)]_+,\\
  \xi_i(s\Delta)&=\max_j\eta_{ij}(s),\\
  B_i&=\Delta\int_0^1\xi_i(s\Delta)\,ds,\qquad
  Q_i=\max_{s\in[0,1]}\xi_i(s\Delta).
 \end{aligned}
 \end{equation}
-For each cell we can use its tightest valid bound. The common
+An independently certified tighter cap can still reduce
+$\eta_{ij}$ pointwise. The common
 density must then cover every cell at that instant. Taking
 the maximum after integration could miss a change of the
 worst cell. Equations~\eqref{eq:holdPolynomial}--\eqref{eq:holdEnvelope}
@@ -1521,7 +1585,7 @@ sets and acceleration bounds cover the full entry set.
 
 \begin{proposition}[Area and first variation]\label{prop:holdArea}
 Partition $[0,1]$ at crossings of the polynomials, zero and
-the caps in \eqref{eq:holdEnvelope}. On each resulting interval
+any optional caps. On each resulting interval
 $[a_r,b_r]$ let $p_r(s)=\sum_{\ell=0}^2 c_{r\ell}s^\ell$ be
 the selected polynomial, including constant pieces. Then
 \begin{equation}\label{eq:holdArea}
@@ -1709,10 +1773,8 @@ can end this search without a step. The controller can then
 use its other proposals and full knot search within the budget.
 
 \subsection{Nonlinear Search and Retention of the Suffix}
-The active rows can change after a steering correction. The
-controller tries $w+1.5p$ if it respects the actuator bounds
-and rates, and $w+p$ otherwise. It recomputes the nonlinear
-trajectory after each step, with at most three projections.
+We recompute the nonlinear trajectory after each projection
+because the active rows can change with the commands.
 For the $j$th projection let $C_{j,S_j}$ collect its supporting
 rows. After $k$ steps, form
 \[
@@ -1733,9 +1795,8 @@ and terminal tests pass and every predicted hold shortfall
 is strictly below $d_*$. Denote an accepted point by $w_c$.
 Let $f(w)\le0$ collect the nonlinear tests for zero
 swept shortfall, physical admissibility, terminal membership,
-and the input constraints. When time permits, we take one
-IPOPT iteration through CasADi~\cite{AnderssonEtAl2019Casadi,WachterBiegler2006}
-from $\alpha=0$ on the restricted problem
+and the input constraints. When time permits, we refine the
+cruise objective starting from $\alpha=0$ on the restricted problem
 \begin{equation}\label{eq:reducedCruise}
 \begin{aligned}
  \min_{\alpha\in\mathbb R^{r_c}}\quad
@@ -1766,25 +1827,13 @@ of the suffix. Applying Proposition~\ref{prop:knotShift} to
 the physical system would additionally require verified entry
 sets and invariant continuation.
 
-\subsection{Testing an Earlier Terminal Handoff}
-The limit on prediction length and the time of handoff serve
-different purposes. Once the terminal law applies, every added
-hold contributes zero shortfall. Theorem~\ref{thm:shift}
-allows us to keep the remaining plan whenever the new horizon
-contains its suffix. A shorter replacement needs a fresh check.
-
-We test an optional policy that stops refining a zero-loss
-plan at acquisition and resumes cruise tracking on subsequent
-updates. After a zero-loss plan, if every retained target
-estimate lies behind the ego vehicle, we try two nominal cruise
-commands followed by the terminal law. The two holds are the
-minimum planning window in this implementation. The terminal
-test can propagate motion beyond them. Relative position only
-triggers the test. Acceptance requires zero loss, all retained
-labels, admissible input transitions, the inherited budgets and
-terminal membership. If the test fails, the ordinary search
-still has the full suffix. This procedure tests a particular
-handoff time without minimizing the time to handoff.
+The horizon bounds the time available to reach the terminal
+set. Beyond a valid handoff the continuation adds zero deficit.
+A shorter replacement requires a fresh check of all retained
+labels, input transitions, inherited budgets and terminal
+membership. If this check fails, the full suffix remains
+available by Theorem~\ref{thm:shift} under its hypotheses.
+No step minimizes the time to handoff.
 
 \section{Closed-Loop Numerical Evaluation}\label{sec:experiments}
 \subsection{Setup and Measurements}
@@ -1797,6 +1846,11 @@ At first detection each prediction contained 120 holds and
 used MATLAB's \texttt{ode45}. We evaluated signed rectangle
 clearance at 41 equally spaced times per hold, including
 both endpoints.
+
+We allowed up to three projections, trying $w+1.5p$ when
+actuator bounds and rates permitted it and $w+p$ otherwise.
+The optional refinement used one IPOPT iteration through
+CasADi~\cite{AnderssonEtAl2019Casadi,WachterBiegler2006}.
 
 \begin{table}[t]
 \centering
@@ -1851,8 +1905,11 @@ by 2.114~ms. Computation delay was not injected into the plant.
 
 These measurements describe four simulations with a single
 seed. The rank counts do not quantify a speedup over an
-otherwise identical full-dimensional solver. The numerical
-controller uses sampled dynamics and first-order uncertainty
+otherwise identical full-dimensional solver. The runs used a
+correlated moment enclosure.
+They do not isolate the effect of the weighted constraint
+in \eqref{eq:motionBall}. The numerical controller uses sampled
+dynamics and first-order uncertainty
 propagation. Full coverage between measurements and physical
 closure under the terminal law remain assumptions.
 
@@ -1869,6 +1926,14 @@ lead in Table~\ref{tab:reduction} did not produce contact
 under this audit. The head-on encounter and two further
 oncoming targets, one accelerating and one approaching at
 60~km/h, qualified.
+
+The optional earlier handoff policy stops refining a zero-loss
+plan at acquisition and resumes cruise tracking on subsequent
+updates. After a zero-loss plan, if every retained target lies
+behind the ego vehicle, it tests two nominal cruise commands
+followed by terminal continuation. The two holds are the
+minimum window used here. Relative position only triggers
+the test. Acceptance requires zero loss and all ordinary checks.
 
 We ran the ordinary policy and then the earlier handoff
 policy with the same sensor seed, 160 calls per encounter
@@ -1987,7 +2052,8 @@ converges quadratically from a sufficiently close start.
 
 More generally, on an interval with $|T|\ge\tau>0$,
 $|S'|\ge m_0>0$ and $|k_0'|\le L_0$, let $S(\phi_*)=0$.
-Every pair there with $|r_T|\le E$ satisfies
+Take $E$ to bound $\sqrt{\nu}R_3$ uniformly there.
+Every pair with $|r_T|\le E$ satisfies
 \begin{equation*}
  |\phi-\phi_*|\le E/m_0,\qquad
  |k-k_0(\phi_*)|\le E/\tau+L_0 E/m_0 .

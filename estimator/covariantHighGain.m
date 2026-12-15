@@ -225,6 +225,53 @@ classdef covariantHighGain
             delta=[x(2)-2*x(3);x(2)-3*x(3);x(4)];
         end
 
+        function disk=weightedSection(z,phi,k,radius,scaledTime)
+            % Moving branch of the companion bound in Section IV. Each
+            % complex entry of z is a planar conditional readout Z_j.
+            % scaledTime is lambda*h. Supply a valid T3 radius for this
+            % branch, independently of the four-moment runtime enclosure.
+            arguments
+                z (3,1) double {mustBeFinite}
+                phi (1,1) double {mustBeReal,mustBeFinite}
+                k (1,1) double {mustBeReal,mustBeFinite}
+                radius (1,1) double {mustBeReal,mustBeFinite,mustBeNonnegative}
+                scaledTime (1,1) double {mustBeReal,mustBeFinite,mustBeNonnegative}
+            end
+            assert(abs(phi)<pi/2,'The moving chart requires positive speed.');
+            g=cos(phi);
+            ell=sin(phi);
+            y=[1 0 0;-2 1 0;1 -1 1]*z;
+            bRho=[1;-2-1i*k*g;1+1i*k*(g-ell)];
+            bW=[0;g;ell-g];
+            m=6+k^2*(g^2+(g-ell)^2);
+            nu=(g-2*ell)^2+(g-ell)^2+g^2;
+            gamma=bRho'*bW/m;
+            residual=g*z(3)-ell*z(2);
+            budget=radius^2-abs(residual)^2/nu;
+            disk=struct('budget',budget,'motionCenter',NaN,'motionRadius',NaN, ...
+                'positionCenter',NaN,'positionSlope',-gamma,'positionWeight',m, ...
+                'futureCenter',NaN,'futureRadius',NaN);
+            if budget<0
+                return
+            end
+            disk.motionCenter=(m/nu)*((bW-bRho*gamma)'*y);
+            disk.motionRadius=sqrt(budget*m/nu);
+            % c0(W) = positionCenter + positionSlope*(W-motionCenter).
+            disk.positionCenter=bRho'*(y-bW*disk.motionCenter)/m;
+            time=scaledTime;
+            if ell<0
+                time=min(time,-g/ell);
+            end
+            travel=time*(g+0.5*ell*time);
+            halfAngle=k*travel/2;
+            displacement=travel;
+            if halfAngle~=0
+                displacement=travel*(sin(halfAngle)/halfAngle)*exp(1i*halfAngle);
+            end
+            disk.futureCenter=disk.positionCenter+displacement*disk.motionCenter;
+            disk.futureRadius=hypot(sqrt(budget/m),abs(displacement-gamma)*disk.motionRadius);
+        end
+
         function [rho,q,a,residual]=point(x,pole,turnLimit,iterations)
             [rho,q,a,residual]=covariantHighGain.readout(x(1), ...
                 covariantHighGain.differences(x),pole,turnLimit,iterations);

@@ -64,6 +64,30 @@ preserves the primary minimizers and cruise tie-breaker.
 
 ## Numerical evidence and implementation scope
 
+### Weighted observer geometry in Section IV
+
+Run the independent projection checks from the repository root.
+
+```matlab
+results = runtests('tests/weightedObserverTest.m');
+assertSuccess(results)
+```
+
+`covariantHighGain.weightedSection` accepts a conditional complex
+three-vector, motion angle, turn, weighted radius and scaled horizon.
+It returns the motion disk, the affine conditional position center
+and the future disk. A negative squared budget indicates an empty
+section. The test uses 10,000 QR projections with seed 20261215 and
+checks the straight-motion example, a tangent section and braking
+through the absorbing stop.
+
+The comparison in IV-D fixes the motion pair, prior and radar disk.
+The smaller projected disk measures the cost of relaxing the metric.
+Conditioning on the full motion already retained the weighted bound.
+The live decoder propagates correlated moment errors and channel
+bounds. Its timing and clearance data do not measure a change from
+this companion-ball calculation.
+
 ### First detection and timing in Section VIII
 
 The measurements use controller revision `8c7f596`. To repeat the
