@@ -42,11 +42,14 @@ the controller can certify.
   remaining plan certifies it. This rule can exclude a cheaper plan.
   Theorem 3 concerns the unrestricted optimum and assumes attainment.
   Its zero level guarantees continuous physical clearance.
-- Section VII derives the projection in the held-input tracking
-  metric. The active rows determine an exact solution to the local
-  quadratic problem. Their span restricts the optional nonlinear
-  search. The controller retains the complete sequence of commands
-  for replay and shifting.
+- Section VII evaluates the planar dual on endpoint hulls and
+  integrates the common shortfall bound over each hold. It derives
+  the first variation at regular crossings and states the finite
+  program in the control knots. The reported implementation uses
+  finite differences for active positive-area rows. A zero knot
+  correction preserves the shifted plan when its original certificate
+  is retained. The active rows of a local projection in the tracking
+  metric then restrict the optional nonlinear search at first detection.
 - Section VIII reports first-detection ranks, simulated clearances
   and complete controller call times in four encounters (Table I).
   Section VIII-D separately tests early terminal handoff in

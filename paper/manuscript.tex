@@ -44,9 +44,12 @@ segment boundaries for a finite cover. For suboptimal plans,
 the integral of the shortfall bound gives a budget and its peak
 can certify a positive gap. Once the remaining plan certifies
 separation, every accepted replacement preserves that guarantee
-even with a positive budget. To compute a maneuver, we use
-the active constraints of a local projection to select control
-directions. In three simulated encounters, these directions
+even with a positive budget. For online optimization, we evaluate
+the rectangle dual on planar hulls and integrate a piecewise
+quadratic bound on shortfall. Only the control knots remain
+as decision variables. The active constraints of a local
+projection select control directions. In three simulated
+encounters, these directions
 spanned one to five dimensions out of 38. In a separate
 experiment requiring steering, a checked earlier handoff
 reduced the number of planned holds by 60\% over active
@@ -205,11 +208,12 @@ function on the joint information state (Theorem~\ref{thm:barrier}).
 For accepted plans, we show how to preserve a positive gap under
 replanning even when the design clearance cannot be maintained
 (Proposition~\ref{prop:separation}).
-\item We use the same input metric for tracking and for selecting
-directions in which to correct a maneuver. The supporting constraints
-of a linearized projection determine a small Gram system. We
-accumulate their directions as the trajectory changes and test
-the resulting commands on the full nonlinear prediction.
+\item We reduce the online problem to corrections of the held
+commands. An edge calculation solves the planar projection dual
+for each enclosing polygon. Integrating the resulting bounds
+accounts for changes of the worst motion within a hold. The
+supporting constraints of a local projection then select the
+control directions used to refine the maneuver.
 \end{enumerate}
 
 The remainder of this paper is organized as follows.
@@ -220,7 +224,8 @@ establishes joint information consistency. Section~\ref{sec:control}
 derives the robust rectangle-clearance bounds, terminal continuation
 conditions, and output-feedback PCBF. Section~\ref{sec:proofs} proves
 recursive feasibility and the control barrier property.
-Section~\ref{sec:reduction} derives the numerical reduction.
+Section~\ref{sec:reduction} derives the optimization over control
+knots and the local reduction to active directions.
 Section~\ref{sec:experiments} reports its dimension, clearance,
 and computation time in closed-loop simulations.
 
@@ -1409,18 +1414,153 @@ If $W(I_0)=0$, both terms vanish for every $N$. Since
 the physical clearance is continuous, $g(z(s))\ge d_*$
 throughout every executed interval.
 
-\section{Control Directions From Active Constraints}\label{sec:reduction}
-The cost in \eqref{eq:barrier} is nonnegative. A feasible plan
-with zero shortfall therefore reaches the primary lower bound.
-We use this observation twice. First, we project a guide toward
-the linearized zero-shortfall constraints. Then we use the
-directions revealed by this projection to search for a better
-plan with the nonlinear constraints in place.
+\section{From Robust Clearance to a Reduced Control Problem}\label{sec:reduction}
+For a prescribed command sequence, the controller must bound
+clearance for every compatible motion at every time. We first
+show how to compute the area and peak in \eqref{eq:areaPeak}
+without joint optimization over controls, separating normals
+and shortfall densities. We then reduce the number of control
+directions used in the nonlinear search.
 
-\subsection{Projection in the Tracking Metric}
-Stack $N$ pairs of held commands in $U\in\mathbb R^{2N}$
-with hold duration $\Delta$. A single velocity-obstacle rollout
-supplies the guide $U_g$. Let $w_g\in\mathbb R^{2K}$ collect its
+\subsection{Eliminating Position and the Planar Dual}
+Fix a motion $\chi$ and a prediction time. The unknown
+admission position enters $\ell_n(x)$ only by translation.
+For $X=X_t(\chi)\ne\varnothing$, the best projected gap
+shared by all positions is therefore
+\begin{equation}\label{eq:positionDual}
+ \max_{|n|=1}\{-h_X(-n)-h_{Z_\chi}(n)\}.
+\end{equation}
+This eliminates the position minimization. For a closed
+convex section the result is exact at positive worst clearance
+by Proposition~\ref{prop:clearance}. Theorem~\ref{thm:exact}
+gives a budget on which this substitution preserves the
+optimum when the normal can vary with motion and time.
+Enclosing several motions or times together can further
+lower the gap.
+
+Consider one cell $j$ on a hold $i$ of length $\Delta$.
+Let $P_0,P_1$ be convex polygons enclosing all target minus
+ego corner differences at the two endpoints in a common
+inertial frame. For example, at a fixed motion the differences
+lie in $X\oplus(-Z_\chi)$, so a polygon enclosing $X$ gives
+one such construction. At a known pose there are only
+$4\times4$ corner pairs. Write $\mathcal P=\operatorname{conv}(P_0\cup P_1)$
+and $b_m(n)=-h_{P_m}(-n)$ for $m=0,1$. The best common
+endpoint projection is
+\begin{equation}\label{eq:hullDual}
+ \gamma(\mathcal P)=\max_{|n|=1}\min_{m=0,1} b_m(n)
+          =\max_{|n|=1}\min_{v\in\mathcal P} n^\top v .
+\end{equation}
+The last equality holds because a linear functional has the
+same infimum on a set and its convex hull.
+
+\begin{lemma}[Planar dual evaluation]\label{lem:hullDual}
+Let $v_k$ be the cyclic vertices of a full-dimensional convex
+polygon $\mathcal P$ with nonzero edges $e_k=v_{k+1}-v_k$. Set
+\begin{equation}\label{eq:edgeFoot}
+ \lambda_k=\min\{1,[-v_k^\top e_k/|e_k|^2]_+\},
+ \quad y_k=v_k+\lambda_k e_k .
+\end{equation}
+Then $\gamma(\mathcal P)=\sigma\min_k|y_k|$, where $\sigma=-1$
+if $0\in\operatorname{int}\mathcal P$ and $+1$ otherwise.
+\end{lemma}
+\begin{proof}
+Each $y_k$ projects the origin onto its edge segment. Let $y$
+be a nearest boundary point among them. If $0\notin\mathcal P$,
+projection gives $y^\top(v-y)\ge0$ for every $v\in\mathcal P$. Thus $n=y/|y|$
+achieves $|y|$, and testing $v=y$ bounds every direction by
+that value. If $0\in\operatorname{int}\mathcal P$, the largest disk about zero in $\mathcal P$
+has radius $|y|$. Every minimum projection is at most $-|y|$,
+with equality for the inward normal at tangency. At contact
+an inward supporting normal gives zero.
+\end{proof}
+
+This calculation solves the full unit-circle dual for the
+chosen hull, including when the closest point is a vertex.
+It requires one pass over the edges after hull construction.
+Applying the same calculation to $P_0$ and $P_1$ gives two
+additional directions that can improve the bound within a hold.
+
+\subsection{From Endpoint Projections to Area and Peak}
+Write $s\in[0,1]$ for normalized time. Assume that every
+material corner difference $D$ in cell $j$ has absolutely
+continuous velocity with $|\ddot D|\le A_{ij}$ almost
+everywhere on the hold. Split the interval at velocity jumps.
+For any of the computed unit normals $n$, the error of the
+projected chord is bounded by $\kappa_{ij}s(1-s)$ with
+$\kappa_{ij}=A_{ij}\Delta^2/2$. Indeed, the second derivative
+in $s$ of the projection has magnitude at most $2\kappa_{ij}$.
+Subtracting the chord and adding $\kappa_{ij}s(1-s)$ gives a
+concave function with zero endpoints. For a fixed $n$ write
+$b_m=b_m(n)$. With time measured from the start of the hold,
+\begin{equation}\label{eq:holdPolynomial}
+\begin{aligned}
+ n^\top D(s\Delta)&\ge (1-s)b_0+s b_1-\kappa_{ij}s(1-s),\\
+ q_{ijn}(s)&=d_*-(1-s)b_0-s b_1+\kappa_{ij}s(1-s).
+\end{aligned}
+\end{equation}
+The positive part of $q_{ijn}$ bounds the shortfall for
+the whole cell by \eqref{eq:distance}. Let $\mathcal N_{ij}$
+contain the hull and endpoint maximizers. A constant cap is
+$c_{ij}=[d_*-\gamma(\mathcal P)+\kappa_{ij}/4]_+$, or any tighter
+independently certified upper bound. Define
+\begin{equation}\label{eq:holdEnvelope}
+\begin{aligned}
+ \eta_{ij}(s)&=\min\{c_{ij},[\min_{n\in\mathcal N_{ij}}q_{ijn}(s)]_+\},\\
+ \xi_i(s\Delta)&=\max_j\eta_{ij}(s),\\
+ B_i&=\Delta\int_0^1\xi_i(s\Delta)\,ds,\qquad
+ Q_i=\max_{s\in[0,1]}\xi_i(s\Delta).
+\end{aligned}
+\end{equation}
+For each cell we can use its tightest valid bound. The common
+density must then cover every cell at that instant. Taking
+the maximum after integration could miss a change of the
+worst cell. Equations~\eqref{eq:holdPolynomial}--\eqref{eq:holdEnvelope}
+give the clearance part of \eqref{eq:edge} whenever the endpoint
+sets and acceleration bounds cover the full entry set.
+
+\begin{proposition}[Area and first variation]\label{prop:holdArea}
+Partition $[0,1]$ at crossings of the polynomials, zero and
+the caps in \eqref{eq:holdEnvelope}. On each resulting interval
+$[a_r,b_r]$ let $p_r(s)=\sum_{\ell=0}^2 c_{r\ell}s^\ell$ be
+the selected polynomial, including constant pieces. Then
+\begin{equation}\label{eq:holdArea}
+ B_i=\Delta\sum_{r,\ell} c_{r\ell}
+ \frac{b_r^{\ell+1}-a_r^{\ell+1}}{\ell+1}.
+\end{equation}
+For fixed $\Delta$, if the coefficients depend smoothly on a
+parameter $w$ and the active pieces persist with simple interior
+crossings in a neighborhood of $w$, then
+\begin{equation}\label{eq:holdGradient}
+ \nabla_w B_i=\Delta\sum_{r,\ell}(\nabla_w c_{r\ell})
+ \frac{b_r^{\ell+1}-a_r^{\ell+1}}{\ell+1}.
+\end{equation}
+\end{proposition}
+\begin{proof}
+Within one cell the quadratic term is common to all directions,
+so their differences are affine. All other crossings require
+at most quadratic roots. Identical pieces can be merged.
+Between successive cuts the ordering is fixed, so evaluation
+at one interior point selects the polynomial to integrate.
+At a moving cut $b_r=a_{r+1}$, differentiation contributes
+$\Delta[p_r(b_r)-p_{r+1}(b_r)]\nabla_w b_r=0$ by continuity.
+The outer endpoints are fixed.
+\end{proof}
+
+The same partition gives $Q_i$ by testing endpoints and any
+interior stationary point of each piece. Integration is exact
+for the bound. Differentiation includes the variation of the
+computed normals and the enclosures. A change in hull features
+or a persistent tie may violate the smoothness hypotheses.
+The implementation in Section~\ref{sec:experiments} uses finite
+differences for active positive-area rows.
+
+\subsection{Optimization Over Control Knots}
+Fix a handoff at $H=N\Delta\le T$ and stack the held commands
+in $U\in\mathbb R^{2N}$. At admission a single velocity-obstacle
+rollout supplies the guide $U_g$. At an update we can use the
+shifted sequence as the guide, including any required terminal
+extension. Let $w_g\in\mathbb R^{2K}$ collect its
 commands at $K$ knots and let $M\in\mathbb R^{N\times K}$ interpolate
 knot corrections linearly between successive endpoints, starting
 from zero correction at the previous input. Write
@@ -1432,7 +1572,9 @@ between knots vary nonlinearly. Bounds on commands and their
 increments apply to $U(w)$.
 
 Let $\bar U$ stack the fixed-cruise CLF commands of
-\eqref{eq:pcbf}. With $W_u=\operatorname{diag}(\delta_{\max}^{-2},1)$,
+\eqref{eq:pcbf}, held fixed during the search. For fixed $H$
+the zero-input tail contributes the same tracking cost to
+every candidate. With $W_u=\operatorname{diag}(\delta_{\max}^{-2},1)$,
 where $\delta_{\max}$ is the steering limit, define
 \begin{equation}\label{eq:heldMetric}
 \begin{aligned}
@@ -1444,6 +1586,64 @@ where $\delta_{\max}$ is the steering limit, define
 The distinct knot endpoints give $M$ full column rank, so the
 upper triangular Cholesky factor $L$ is invertible.
 
+For each $w$, propagate the entry sets in \eqref{eq:arrows}
+under $U(w)$. Fix the enclosure and certificate construction
+for this search. Let $a(w)\le0$ collect the input, transition
+and physical admissibility tests and let $t_f(w)\le0$ certify
+the terminal inclusion and admissible handoff, for example by
+Appendix~\ref{app:terminal}. Write
+$B(w)=\sum_i B_i(w)$ and $Q(w)=\max_i Q_i(w)$.
+The resulting finite problem is
+\begin{equation}\label{eq:knotProgram}
+\begin{aligned}
+ \underset{w\in\mathbb R^{2K}}{\operatorname{lex\,min}}\quad
+    &\big(B(w),J_\Delta(w)\big)\\
+ \text{subject to}\quad &a(w)\le0,\quad t_f(w)\le0,\\
+    &B(w)\le B^-,\\
+    &Q(w)<d_*\quad\text{if }Q^-<d_* .
+\end{aligned}
+\end{equation}
+Omit the last two rows at admission. The strict peak test
+is an acceptance condition and can leave an infimum unattained.
+All cells share the same $2K$ variables. More cells increase
+the work of propagation, edge tests and crossing detection.
+For a certified replacement, \eqref{eq:edge} and
+\eqref{eq:holdEnvelope} give
+\[
+ \mathcal V(\Theta_t,T)\le\mathcal V_{\rm cert}(F,T)
+ \le B(w)\le B^- .
+\]
+The enclosure and the knot restriction can each cost
+optimality. The dynamics still make \eqref{eq:knotProgram}
+nonconvex.
+
+\begin{proposition}[Retention under a change of knots]\label{prop:knotShift}
+Under Theorem~\ref{thm:shift}, suppose the hold grid retains
+the certified boundaries and the chosen horizon contains the
+suffix. Take $U_g$ to be that suffix extended by the invariant
+law to the chosen handoff.
+If the original certificate is retained at $w_g$, any new knot
+grid in \eqref{eq:guideCorrection} admits a feasible candidate
+with area $B^-$ and peak $Q^-$.
+\end{proposition}
+\begin{proof}
+At $w_g$ the correction vanishes on every hold, including
+those between knots. The retained entry sets, input transitions
+and densities therefore apply unchanged by \eqref{eq:reuse}.
+The terminal extension adds zero area and zero peak. The two
+inherited tests follow from \eqref{eq:preserve}.
+\end{proof}
+
+Recomputing a looser enclosure even at the same commands can
+lose this property. When centering the search elsewhere, keep
+the certified suffix as a separate candidate.
+Either construction preserves the budget comparison for an
+accepted replacement. Neither requires the unrestricted
+minimizer to lie in the knot space.
+
+\subsection{Projection in the Tracking Metric}
+Since $B\ge0$, a feasible zero-area plan attains the primary
+lower bound. We first seek directions toward zero shortfall.
 At the current $w$, form $Ap\le b$ from the actuator limits
 and the linearized signed shortfalls of the swept rectangles,
 physical operating limits, and terminal membership test.
@@ -1552,29 +1752,19 @@ Lemma~\ref{lem:projection} proves exactness only for the convex
 tangent problem.
 
 The starting point can have positive shortfall and hence be
-infeasible for \eqref{eq:reducedCruise}. We keep it available
-while testing new iterates. Replay checks every retained
-hypothesis, the terminal continuation, and any inherited
-common and individual shortfall budgets. Within one hold,
-the hull and endpoint witnesses for a label share a quadratic
-term in normalized time. Their differences are affine. We split
-at witness crossings and at the roots where the least shortfall
-meets zero or its cap. An unclipped quadratic piece of width
-$a$ and quadratic coefficient $c$ has mean equal to its
-midpoint value plus $ca^2/12$. With several labels we integrate
-their pointwise maximum.
+infeasible for \eqref{eq:reducedCruise}. We retain it while
+testing new iterates. Nonlinear replay checks each represented
+hypothesis and the terminal continuation. It ranks candidates
+by \eqref{eq:knotProgram} subject also to the implementation's
+individual shortfall budgets. This can further restrict the
+search. A positive area gives no certificate of optimality.
 
-Replay ranks admissible candidates by integrated common shortfall and uses
-$J_\Delta$ for ties. A positive value gives no certificate
-of optimality. When the remaining peak certifies separation,
-\eqref{eq:preserve} also applies.
-
-The reduction is used on first detection. Later updates retain
-the full sequence of held commands, remove the executed prefix,
-and extend the suffix with the terminal law as needed. No new
-basis has to reproduce the suffix. This preserves its numerical
-representation. The inclusion and invariance hypotheses of
-Theorem~\ref{thm:shift} still require separate justification.
+The active directions are used at first detection. Later
+updates retain the full sequence of commands independently
+of the basis. This preserves the numerical representation
+of the suffix. Applying Proposition~\ref{prop:knotShift} to
+the physical system would additionally require verified entry
+sets and invariant continuation.
 
 \subsection{Testing an Earlier Terminal Handoff}
 The limit on prediction length and the time of handoff serve
@@ -1722,8 +1912,11 @@ For a minimizing plan, the zero level of
 the PCBF is forward invariant and guarantees the prescribed
 clearance along the physical trajectory.
 
-For numerical control, the supporting constraints of a
-projection supply directions for changing the entire maneuver.
+The planar dual and the integral of the shortfall envelope
+reduce the online decisions to control knots. Corrections about
+the certified suffix retain a feasible choice on a new knot
+grid. The supporting constraints of a local projection then
+supply directions for changing the entire maneuver.
 Three simulated encounters used between one and five such
 directions. Testing an earlier handoff reduced the number
 of planned holds after passing the target. The observed
