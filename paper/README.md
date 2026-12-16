@@ -33,8 +33,8 @@ the controller can certify.
   preserves separation under suboptimal replacements.
 - Section VII restricts the nonlinear search to selected control directions.
   A zero correction retains the stored plan and its certificate.
-- Sections VIII-A through VIII-C report controller measurements, encounters
-  requiring steering and the three-way forecast comparison, respectively.
+- Keep Sections VIII (Experiment) and IX (Conclusion) empty until the
+  author requests their text. Retain experimental notes separately here.
 
 Appendices A–E cover filter dimension, local motion recovery, a terminal
 test, suboptimal shortfall bounds and the common-normal clearance proof.
@@ -104,9 +104,9 @@ The solver time budget affects counts. The separate road-departure
 observation occurred while other MATLAB workloads ran. The isolated
 repeat used the same three oncoming cases and seed.
 
-### Forecast comparison in Section VIII-C
+### Forecast comparison
 
-Both manuscript tables predate directional projection. Use revision
+The three-arm comparison predates directional projection. Use revision
 `43fa5da` for the three-arm comparison below.
 
 The live forecast uses the four-moment shape directly. Its radius can
@@ -171,7 +171,7 @@ without the moment field with `[-r,r]`. The reported comparison used
 415 paired snapshots and a tolerance of 1e-8 m. It measures fresh
 bounds before shifting or replanning.
 
-### First detection and timing in Section VIII
+### First detection and timing
 
 The measurements use controller revision `8c7f596`. To repeat the
 four runs, start MATLAB in the repository root with CasADi available.
@@ -201,7 +201,7 @@ projection directions. Only the turning crossing used the optional
 IPOPT refinement, with one decision variable. The hard-braking lead
 used the arc proposal.
 
-### Steering challenge in Section VIII-B
+### Steering challenge
 
 Use the same MATLAB setup. The validation driver sets a 240-hold
 capacity and requires an independent bypass and a longitudinal

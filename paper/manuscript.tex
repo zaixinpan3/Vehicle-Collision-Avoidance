@@ -35,9 +35,7 @@ preserves the remaining plan. With an admissible invariant
 continuation, this proves recursive feasibility and, under
 attainment, the predictive control barrier property of the
 minimum accumulated clearance shortfall. A peak test preserves
-positive separation for suboptimal plans. In three simulations,
-active constraints selected one to five of 38 control directions
-for local refinement. Some controller calls exceeded 50~ms.
+positive separation for suboptimal plans.
 \end{abstract}
 
 \begin{IEEEkeywords}
@@ -851,156 +849,9 @@ individual budgets. The reduction is exact only for the local
 projection. Later updates store all commands independently
 of the active basis.
 
-\section{Closed-Loop Numerical Evaluation}\label{sec:experiments}
-\subsection{Setup and Measurements}
-We simulated four encounters at a cruise reference of
-8~m/s with $d_*=0.10$~m. Each run used 160 holds of
-50~ms, a sensor period of 12.5~ms, and sensor seed 20261107.
-At first detection each prediction contained 120 holds and
-19 pairs of control knots. Thus 38 knot coordinates governed
-240 held input values before projection. Independent plant integration
-used MATLAB's \texttt{ode45}. We evaluated signed rectangle
-clearance at 41 equally spaced times per hold, including
-both endpoints.
-
-We allowed up to three projections, trying $w+1.5p$ when
-actuator bounds and rates permitted it and $w+p$ otherwise.
-The optional refinement used one IPOPT iteration through
-CasADi~\cite{AnderssonEtAl2019Casadi,WachterBiegler2006}.
-
-\begin{table}[t]
-\centering
-\caption{First detection and full-run measurements at 8~m/s}
-\label{tab:reduction}
-\footnotesize
-\setlength{\tabcolsep}{3pt}
-\begin{tabular}{lrrrr}
-\hline
-Encounter & Steps & Rank $r_c$ & Min. gap (m) & Max. call (ms)\\
-\hline
-Head-on             & 3 & 5 & 1.254 & 52.114\\
-Intersection crossing & 1 & 4 & 0.291 & 49.622\\
-Turning crossing      & 1 & 1 & 0.475 & 48.891\\
-Hard-braking lead     & --- & --- & 0.143 & 45.941\\
-\hline
-\end{tabular}
-\end{table}
-
-Table~\ref{tab:reduction} reports first-detection steps and
-rank, then full-run extrema. The two multi-direction cases
-skipped refinement for lack of time. One IPOPT step improved
-cruise tracking at zero deficit in the turning crossing.
-A constant-curvature proposal passed replay for the braking
-lead. The ranks alone do not measure speedup. These runs
-used the joint moment shape of Appendix~\ref{sec:moment}
-before the additional radar projection \eqref{eq:radarForecast}.
-
-In the head-on case the first plan had $B=0.001004$~m\,s
-and $Q=0.05120$~m, certifying a represented gap of at least
-0.04880~m. The next plan had zero area. All 543 updates with
-an inherited peak condition preserved a positive gap bound.
-
-On a Ryzen 7 7800X3D with MATLAB R2026a, CasADi 3.8.2 and
-Clang JIT, 640 controller calls had median 11.255~ms and
-99th percentile 35.420~ms. One exceeded 50~ms. Timing
-includes inference through acceptance and excludes 13.94~s
-of startup and plant integration. We did not inject delay
-into the plant.
-
-\subsection{When Braking Alone Cannot Avoid Contact}
-Of six encounters at 8~m/s, three had a feasible in-road
-bypass but led to contact under immediate maximum braking.
-For these collinear cases the nominal model preserves
-longitudinal order. Maximum braking minimizes forward travel,
-so any weaker braking policy with zero steering also leads
-to contact. The audit follows the target after the ego stops.
-The qualifying cases were the head-on encounter and two
-oncoming targets, one accelerating and one at 60~km/h.
-
-We compared two policies with a capacity of 240 holds.
-The modified policy ends refinement at zero loss on detection.
-After a zero-loss plan, if all targets are behind, it tests
-two cruise holds followed by the terminal law. Acceptance
-requires zero loss, admissibility, inherited budgets and
-terminal membership for all labels. Timing includes both
-policy changes. Over 256 active
-calls per policy, planned holds fell from 30\,720 to 12\,430.
-The shorter plan passed 155 times. Across 480 calls per policy,
-mean time fell from 8.38 to 7.24~ms, misses rose from one
-to two and both minimum sampled gaps were 0.997~m.
-
-Adding the three encounters at 15 and 20~m/s and a stationary
-lead at 25~m/s gave ten runs with the earlier handoff policy.
-No sampled contact or road departure occurred. The smallest
-sampled gap was 0.154~m. Of 36 misses in 1600 calls, 34
-came from one run at 20~m/s with a 183.47~ms maximum and
-a predicted peak of 1.94~m. The peak test could not certify
-separation throughout that run.
-
-\subsection{Contribution of the Joint Forecast}\label{sec:ablation}
-We repeated the head-on, turning crossing, accelerating
-oncoming and 60~km/h oncoming encounters at 8~m/s with
-seed 20261107. All arms retained the same observer and
-marginal motion bounds. The first propagated these bounds
-from the radar prior. The second added the moment forecast
-with $P_z$ enlarged to $\|P_z\|_2 I_4$. The third used $P_z$
-itself. The latter two used radar disk tests. Both tables
-predate the directional refinement \eqref{eq:normalRadar}.
-Here $P_z$ is the joint shape of the four filter errors.
-
-\begin{table}[t]
-\centering
-\caption{Forecast comparison over four closed-loop runs per arm}
-\label{tab:moment}
-\footnotesize
-\setlength{\tabcolsep}{3pt}
-\begin{tabular}{lrrrrr}
-\hline
-Forecast & $r_1$ (m) & $d_*-Q$ (m) & Gap (m) & Call (ms) & Late\\
-\hline
-Radar and prior & 1.820 & 0.0205 & 0.475 & 8.94 & 34\\
-Euclidean ball & 1.820 & 0.0205 & 0.475 & 10.37 & 1\\
-Joint shape & 1.833 & 0.0205 & 0.488 & 10.75 & 2\\
-\hline
-\end{tabular}
-\end{table}
-
-Table~\ref{tab:moment} gives the mean half-diagonal $r_1$
-of the center box one second ahead and minimum represented
-gap bound over 415 forecasts per arm. The remaining columns
-give minimum sampled gap, median time and late calls over
-640 calls per arm. All 12 runs completed without sampled
-contact. Neither the median $r_1$ (2.170~m) nor the worst
-represented gap improved.
-
-Holding 415 snapshots fixed in a separate comparison, radar
-tightened 207 moment disks and enlarged none at one second
-(tolerance $10^{-8}$~m). The median radius fell from 3.857 to
-3.411~m. Existing marginal bounds were tighter on both axes,
-so all final center boxes were unchanged.
-
-We then paired endpoint bounds on the same candidate holds
-with and without \eqref{eq:normalRadar}. At 8~m/s the two
-crossings and braking lead gave 514 improvements in 8592
-resolved projections. The mean shortfall fell on 24 hold
-evaluations and rose on none (tolerance $10^{-8}$~m).
-None of 2544 resolved projections improved in the three
-oncoming cases. These counts include repeated solver trials.
-
-In a separate oncoming replay with concurrent tests, the ego
-left the road after 30 holds with 22 late calls. Repeating
-the three cases in isolation completed all 480 holds with
-one late call and minimum sampled gap 0.985~m.
+\section{Experiment}\label{sec:experiments}
 
 \section{Conclusion}
-The controller can reuse a plan because the next estimate
-lies inside the prediction covered by its suffix. Keeping
-the full commands makes this inclusion useful even when
-the solver changes its control basis. The simulations show
-low-dimensional search directions but also deadline misses.
-Continuous coverage under sampled, first-order uncertainty
-propagation and physical closure of the terminal law remain
-unverified.
 
 \appendices
 \section{Minimum Dimension of the Conditional Filters}\label{app:memory}
