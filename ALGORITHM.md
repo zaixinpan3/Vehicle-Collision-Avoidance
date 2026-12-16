@@ -62,6 +62,16 @@ $$
 $$
 where $\operatorname{sinc}(x)=\sin(x)/x$ by continuous extension at zero. For an initially absorbed target take $s=0$ and keep its pose. Conditional on the joint state, this flow is independent of the ego input.
 
+**Scope of the manuscript.** The paper specializes (1) to positive
+speed from detection through handoff. On a candidate interval of
+length $H$, each compatible motion satisfies $\min(V,V+AH)>0$,
+so $s(h)=Vh+Ah^2/2$ for $0\le h\le H$. This is a domain assumption
+for the paper. The implemented controller retains the full motion
+law above. Beyond handoff the paper invokes the terminal coverage
+and invariance assumptions of (7). For $\sigma=0$ in the projection
+test below, enclosing all forward travel at fixed curvature by a ray
+or a full circle suffices independently of the speed profile.
+
 ### Relative motion in the measured coordinates
 
 Put $\rho=R_E^\top (p_T-p)$ and $R_{ET}=R_E^\top R_T$. The measured target quantity is $\rho$.

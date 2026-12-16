@@ -20,7 +20,10 @@ intermediates with `latexmk -c manuscript.tex`.
 The continuous-time derivation is maintained in
 [ALGORITHM.md](../ALGORITHM.md). The manuscript follows the effect
 of ego velocity error on the target estimate and on the maneuver
-the controller can certify.
+the controller can certify. The paper assumes positive target speed
+through handoff and requires a covering, invariant terminal continuation.
+The implementation also handles stationary targets and braking to rest.
+The numerical notes below include those additional cases.
 
 - Section II derives relative motion from the ego and target dynamics
   and specifies the sensor outputs.
@@ -40,11 +43,10 @@ the controller can certify.
   separation. Corollary 1 treats attained area minima independently.
 - Section VII compares new certified maneuvers with the unmodified suffix.
   Tracking includes the neutral tail across different handoff times.
-- Section VIII distinguishes numerical evidence from pending experiments.
-  Section IX states the conclusions and open coverage and handoff questions.
+- Sections VIII (Experiment) and IX (Conclusion) are empty.
 
 Appendices A–E cover filter dimension, local motion recovery, a terminal
-test for braking and stopped targets, the single possible positive area
+projection test for straight and turning paths, the single possible positive area
 jump, and common-normal exactness for separation and area objectives.
 Appendix F gives the heading and measurement updates. Appendix G connects
 the numerical moment forecast to the weighted observer bound.
@@ -306,7 +308,7 @@ parked target. Over at most three updates per start it produced
 Neither search established whether a shrinking radar uncertainty
 set can trigger such a switch in closed loop.
 
-### Closed-loop numerical checks in Section VIII
+### Closed-loop numerical checks
 
 Run from the project root with the usual solver setup.
 

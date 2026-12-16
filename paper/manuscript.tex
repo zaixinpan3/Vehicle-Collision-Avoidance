@@ -26,8 +26,9 @@
 \begin{abstract}
 A collision avoidance maneuver must remain feasible as new
 measurements change the estimated motion of the other vehicle.
-We express radar measurements and observer bounds as constraints
-on a common initial target position. Eight planar filter states
+We consider targets that remain in motion until terminal
+handoff. Radar measurements and observer bounds constrain
+a common initial target position. Eight planar filter states
 serve all motion hypotheses. A single completion of squares gives
 a convex turn test and joint bounds on position and motion.
 Intersecting each update with the stored prediction preserves
@@ -178,7 +179,7 @@ target speed from the course dynamics. Eight planar filter
 states serve all acceleration and curvature hypotheses.
 One completion of squares gives a convex radar turn test,
 a conditional position disk and a joint forecast. The bounds
-account for ego velocity error and an absorbing target stop.
+propagate ego velocity error into the target forecast.
 \item Successive measurements and observer restrictions constrain
 the same initial target position. Their intersection gives
 conditional signed clearances for rectangular vehicles.
@@ -206,9 +207,7 @@ and joint coverage bounds. Section~\ref{sec:control} constructs
 clearance and terminal certificates. Section~\ref{sec:proofs}
 proves the scalar ordering, recursive feasibility and invariance
 of two clearance levels. Section~\ref{sec:reduction} derives
-the reduced search. Section~\ref{sec:experiments} reports
-numerical comparisons. Section~\ref{sec:conclusion}
-summarizes the guarantees and their limits.
+the reduced search.
 
 \section{Vehicle Dynamics and Measurements}\label{sec:systemDesign}
 \subsection{Ego Vehicle Dynamics}
@@ -256,16 +255,19 @@ transition and state limits and give unique forward-rolling
 trajectories ($v_x>0$) through handoff.
 
 \subsection{Target Vehicle Dynamics}
-The target controls are unknown. While moving, the target
-has constant tangential acceleration $A_C$ and constant
+The target controls are unknown. We assume constant
+tangential acceleration $A_C$ and constant
 sideslip $|\beta_C|<\pi/2$. For rear axle distance
 $l_C$, set $\kappa_C=\sin\beta_C/l_C$ and $\gamma_C=\psi_C+\beta_C$.
 \begin{equation}\label{eq:target}
  \dot p_C=V_C e(\gamma_C),\quad \dot V_C=A_C,\quad
  \dot\psi_C=\kappa_C V_C \qquad (V_C>0).
 \end{equation}
-Straight travel corresponds to $\kappa_C=0$. At zero speed
-the target retains its pose and the stop is absorbing.
+Straight travel corresponds to $\kappa_C=0$. We consider
+encounters in which every compatible target has positive
+speed from detection through terminal handoff. Thus for
+a prediction of duration $H$ it suffices to check
+$\min\{V_C(t),V_C(t)+A_C H\}>0$. This permits deceleration.
 
 \subsection{Relative Motion and Sensor Outputs}
 The accelerometer measures $a_E=\dot v+rJv$ and radar
@@ -390,7 +392,7 @@ planar filter states serve every hypothesis
 
 \subsection{Identifying Compatible Accelerations and Turns}
 Both unmeasured rows of $X$ are multiples of $c$.
-For $V_C>0$, write $(U,a_*)=L(g,\ell)$ with $L>0$,
+Write $(U,a_*)=L(g,\ell)$ with $L>0$,
 $(g,\ell)=(\cos\phi,\sin\phi)$, and $g>0$. Put $k=\kappa_C L$
 and $P=L c$. Then $X=\operatorname{col}(\rho,gP,\ell P)$.
 Rotating the last two rows of $Z$ yields an estimate of $P$
@@ -466,13 +468,6 @@ $-b_\rho$ with $b_\rho=T_3\operatorname{col}(I_2,-\omega J,-\xi J)$
 and $b_\rho^\top b_\rho=m_\rho I_2$. Thus
 $m_\rho=6+\omega^2+(\omega-\xi)^2$.
 
-At a possible stop set $\omega=\xi=0$ and $X^+=(\rho,0,0)$
-in stacked form. The filters remain continuous. With
-$\Pi=\operatorname{diag}(1,0,0)$, the jump
-$e_T^+=\Pi e_T^-+B-\Pi Z^-$ requires a radius covering
-$\|T_3\Pi T_3^{-1}\|R_3^-+\|T_3(B-\Pi Z^-)\|$ before resuming
-\eqref{eq:radius}. Cover all possible jump times.
-
 \subsection{Motion and Position Consistent with Radar}
 Keep the coordinate $P=Lc$ from \eqref{eq:residual}. At fixed
 $\phi$, the turn $k$ affects the readout $y=T_3 Z$ while
@@ -490,7 +485,7 @@ Scalar entries act on planar rows. Put
 \end{aligned}
 \end{equation*}
 \begin{proposition}[Weighted error identity]\label{prop:weighted}
-On each moving branch,
+For each $(\phi,k)$,
 \begin{equation}\label{eq:motionBall}
 \boxed{\begin{aligned}
  \|T_3 e_T\|^2
@@ -544,9 +539,10 @@ Since $MM^\top=(\alpha^2+k^2)I_2$, the motion disk about
 $\bar W$ has squared radius $r_\rho^2\|M\|_2^2+\sigma_P^2
 =m_\rho\Delta_T/\nu$ with $m_\rho=6+k^2 a_W$.
 
-For horizon $h$, put
+For $0\le h\le H$, integrating the speed in \eqref{eq:target}
+gives travel distance $L b_h$, where
 \begin{equation*}
- b_h=\int_0^{\lambda h}[g+\ell t]_+\,dt,\qquad
+ b_h=g\lambda h+\tfrac12\ell(\lambda h)^2,\qquad
  D_h=\int_0^{b_h}R(kx)\,dx .
 \end{equation*}
 In frozen ego axes the future center is $\rho+D_h W$.
@@ -563,15 +559,14 @@ the combined map has orthogonal rows of equal length.
 This disk is exact for the error ellipsoid alone. Each
 physical member has body heading
 $\operatorname{atan2}(W_y,W_x)+kb_h-\arcsin(l_C k/|W|)$.
-Both pose components freeze at the absorbing stop.
 
 \subsection{Combining Measurements at Different Times}\label{subsec:translation}
 Each fix constrains the same target position at first detection.
 At that admission time $a$ write the joint state as $(\chi,x)$,
 where $x=p_C(a)$ and $\chi$ fixes all other variables, including
-actuator memory, persistent biases, motion parameters and stop
-mode. With the applied inputs fixed, target displacement $d_\chi$
-is independent of $x$ and freezes at a stop. Thus
+actuator memory, persistent biases and motion parameters.
+For fixed inputs the displacement $d_\chi$ is independent
+of $x$. Thus
 \begin{equation}\label{eq:translation}
  x=p_E(\tau)+R_E(\tau)\rho(\tau)-d_\chi(\tau-a).
 \end{equation}
@@ -597,10 +592,6 @@ The minimizing position and remaining squared budget are
  c_0=\bar\rho+\frac{a_W}{m_\rho}M^\top w',\qquad
  \Delta_\rho=\Delta_T-\frac{\nu}{m_\rho}|w'|^2 .
 \end{equation}
-At rest use $Z=B$, $\omega=\xi=0$ and the post-jump radius.
-Projection onto $b_\rho$ gives $m_\rho=6$,
-$c_0=b_\rho^\top T_3 B/6$ and
-$\Delta_\rho=R_3^2-\|T_3 B-b_\rho c_0\|^2$.
 A negative $\Delta_\rho$ excludes this motion. Otherwise
 \eqref{eq:translation} gives the exact section of the error ball,
 \begin{equation}\label{eq:admissionDisk}
@@ -652,7 +643,7 @@ Appendix~\ref{app:cuts} gives explicit cuts.
 Assume the prior, dynamics and sensor bounds cover the
 encounter. Initialize the radii on each cell and use valid
 outer bounds throughout each interval, including integration
-errors and all stop alternatives. Then
+errors. Then
 \begin{equation}\label{eq:cover}
  \boxed{z_{\rm true}(t+\delta)\in\Theta_{t+\delta}\subseteq F^+\subseteq D_1.}
 \end{equation}
@@ -666,7 +657,7 @@ $(\mathsf S_\delta u)(h)=u(h+\delta)$ satisfy
 Follow one compatible history. Equation~\eqref{eq:radius}
 bounds the ego error, hence \eqref{eq:egoVelocityBound} and
 \eqref{eq:forcing} bound the target error through the next
-observation, including the jump if present. The history
+observation. The history
 therefore passes both cuts with its original biases. Both
 predictions contain its image and both updated radius bounds
 cover its errors, closing induction. For the exact family,
@@ -766,10 +757,12 @@ and a unique admissible continuation forever. Define
  \mathcal K_f=\{z\in\mathcal A_f:g(\Phi_h^0(z))\ge d_*
                                       \text{ for all }h\ge0\}.
 \end{equation}
-Flow composition gives invariance since every suffix of this
-continuation satisfies the same test. For a reduced terminal
-model we assume a realizable handoff, admissibility and coverage
-of the physical continuation, including target stops.
+Here $\Phi^0$ denotes the joint flow under the terminal law.
+We assume a realizable handoff and a terminal model that
+covers all compatible physical continuations. The model
+need not extrapolate $A_C$ beyond handoff. Retaining the
+handoff mode in the state makes every suffix follow the
+same terminal flow, so $\mathcal K_f$ is invariant.
 Appendix~\ref{app:terminal} gives a sufficient test.
 
 Let $\mathcal U_t(T)$ contain the common admissible plans reaching
@@ -836,9 +829,9 @@ transition. The state includes the last input or actuator memory.
 The next arrow must cover \emph{every} state of its entry
 set, including excess from enclosing the previous flow.
 
-Extend the chain after handoff with zero density, retaining
-terminal membership alongside the sensor bounds. Its area
-and peak are
+After handoff extend the chain with zero density. Intersect
+terminal predictions with sensor bounds at each update.
+The chain's area and peak are
 \begin{equation}\label{eq:areaPeak}
  B=\sum_i\int_0^{\delta_i}\xi_i(h)\,dh,\qquad
  Q=\max_i\sup_{0\le h\le\delta_i}\xi_i(h).
@@ -1186,81 +1179,9 @@ Given the inclusion and executable chain of Theorem~\ref{thm:shift},
 a timeout requires no fresh feasibility solve. Numerical replay
 alone cannot establish coverage or a realizable handoff.
 
-\section{Numerical Experiments}\label{sec:experiments}
-\subsection{Does an Area Limit Change the Decision?}
-To isolate selection from search, we replayed two sequences
-of 60 holds of 50 ms from the same initial state. The ego
-vehicle traveled initially at 8 m/s beside a parked vehicle at
-$(3,2.04)$ m. Both widths were 2 m. With $d_*=0.10$ m and
-$T=60$ s, $\Lambda=6$ m\,s. The first sequence steered at
-$0.06$ rad for two holds, then $-0.07$ rad for six holds
-and zero thereafter. The second stayed straight. Both used
-zero longitudinal command and passed numerical terminal tests.
-
-\begin{table}[t]
-\caption{Selection on a Fixed Pair of Replayed Maneuvers}
-\label{tab:selection}
-\centering
-\begin{tabular}{lrrr}
-\hline
-Maneuver & $Q$ (m) & $B$ (m\,s) & $V_s$ (m\,s)\\
-\hline
-Turn & 0.113522 & 0.058898 & 6.058898\\
-Straight & 0.060000 & 0.059447 & 0.059447\\
-\hline
-\end{tabular}
-\end{table}
-
-Treat the turn in Table~\ref{tab:selection} as the suffix.
-Area minimization retains it. Separation priority subject to
-$B^+\le B^-$ excludes straight travel. Rule~\eqref{eq:knotProgram}
-selects straight travel, gaining a represented gap bound of
-$0.040$ m for $0.000549$ m\,s of extra area. A separate
-closed-loop search over 80 parked target positions found no
-positive jump above $10^{-10}$ m\,s in 163 decisions. A second
-search at the same positions included an initial alternative
-target speed of $7.5$ m/s. It found no such jump in 175
-decisions. Whether radar contraction triggers this switch
-in closed loop remains open.
-
-\subsection{Stored Commands and Closed-Loop Checks}
-A target braking from $0.55$ m/s at $4$ m/s$^2$ stopped
-at $0.1375$ s. A 2 mm position interval along the first axis
-survived the stop. At $0.15$ s both moving and stopped
-alternatives remained. With the search budget exhausted
-before optimization, the controller executed the original
-suffix without replay. In a separate test we imposed a
-$10^{-9}$ s wall limit on the projected IPOPT solve. Five
-of eight calls reached the solver and timed out. All eight
-kept the shifted commands. The five timed-out calls used
-a tighter replayed bound for the same commands.
-
-We also ran braking-lead and crossing scenarios at 8 m/s for
-120 holds each. Independent plant replay at 41 points per hold
-gave minimum sampled gaps of $0.1323$ and $0.3670$ m,
-respectively. Both plans certified the design clearance at
-admission in the numerical model. The maximum of
-$V_{s,k+1}-V_{s,k}+\int_0^{\delta_k}\xi_k(h)\,dh$ was zero
-over 229 active transitions. Each run missed one 50 ms
-deadline. Simulation excluded computation delay. These checks
-establish neither continuous coverage nor real-time execution.
-
-Further comparisons should vary observer sharing, error
-enclosures, prediction intersection and terminal uncertainty,
-then compare full control, knots and active directions under
-identical sensing and actuator limits.
+\section{Experiment}\label{sec:experiments}
 
 \section{Conclusion}\label{sec:conclusion}
-The common initial target position connects each new radar
-constraint to the domain of the remaining maneuver. Under
-joint coverage and a realizable invariant continuation, a
-single stored score preserves the design clearance at zero
-and positive separation below $Td_*$. Gaining separation
-can increase the remaining area once. The initial rate-based
-condition for avoiding contact still suffices. Establishing
-terminal projection bounds for general uncertain lateral
-motion and verifying continuous coverage in numerical
-implementations remain open.
 
 \appendices
 \section{Minimum Dimension of the Conditional Filters}\label{app:memory}
@@ -1348,44 +1269,26 @@ $U+\sigma h+d_*$. For example, on a straight neutral ego
 trajectory with zero lateral velocity and yaw rate, nonnegative
 drag, and continued rolling, take $U$ as the largest initial
 ego projection and $\sigma=[v_x\langle n,s_E\rangle]_+$.
-For a straight moving target each corner projection minus
-$\sigma h$ is quadratic up to a possible stop and affine
-thereafter. For a turning target the corners trace circular
-arcs up to the stop or a full circle. For bounded orbits this
-test needs $\sigma=0$, and it suffices to minimize on the arcs
-at endpoints and where the radius points along $-n$.
 
-For a cell spanning braking and rest, require $\sigma=0$.
-Let $L_0$ bound all current target corner projections from
-below and $a_C$ bound the corner radius. Moving members have
-$V_C\le\bar V$, $A_C\le-a_{\min}<0$ and
-$|\kappa_C|\le\bar\kappa$. The absorbing stop gives
+Let $x_q(h)$ denote the inertial position of target corner
+$q$ at time $h$ after handoff. The required bound is
 \[
- s(h)\le\int_0^\infty[\bar V-a_{\min}\tau]_+\,d\tau
- =\frac{\bar V^2}{2a_{\min}}=:s_{\max}.
+ \min_q\inf_{h\ge0}\{\langle n,x_q(h)\rangle-\sigma h\}
+ \ge U+d_* .
 \]
-Integrating yaw rate gives $|\Delta\psi_C|\le\bar\kappa s_{\max}$.
-For each corner $q$,
-\[
-\begin{aligned}
- |(R(\Delta\psi_C)-I_2)q|&=2|q|\,|\sin(\Delta\psi_C/2)|\\
- &\le2a_C\sin\!\left(\tfrac12\min\{\pi,\bar\kappa s_{\max}\}\right).
-\end{aligned}
-\]
-Subtracting both displacement bounds from $L_0$ gives a
-lower bound on every future projection. Hence it suffices that
-\begin{equation}\label{eq:stopTerminal}
-\boxed{\begin{aligned}
- L_0-U\ge{}&d_*+s_{\max}\\
- &+2a_C\sin\!\left(\tfrac12\min\{\pi,\bar\kappa s_{\max}\}\right).
-\end{aligned}}
-\end{equation}
-Stopping times may differ. Absorbed poses stay fixed. The
-ego projection bound and admissibility of neutral continuation
-must hold for the entire cell. Straight motion alone does
-not establish them for uncertain lateral velocity and yaw
-rate. This sufficient test places no braking restriction on
-admission. Failure leaves membership undecided.
+For $\sigma=0$ the geometry alone can certify this inequality.
+Suppose the terminal model covers the target path by forward
+travel of arbitrary length at its handoff curvature. For
+$\kappa_C=0$ each corner follows a ray. If
+$\langle n,d_I\rangle\ge0$, its least projection is the
+initial one. For $\kappa_C\ne0$ put $O=p_C+Jd_I/\kappa_C$
+at handoff. Since
+$x_q(h)=O+R(\kappa_C s(h))(x_q(0)-O)$ for travel $s(h)$,
+the full circle gives the lower bound
+$\langle n,O\rangle-|x_q(0)-O|$.
+These tests require the ego bound and the target path
+enclosure for the entire cell. Failure leaves membership
+undecided.
 
 \section{Shortfall Bounds for Suboptimal Plans}\label{app:budget}
 \subsection{Cumulative Shortfall}
@@ -1450,8 +1353,8 @@ poses, almost everywhere,
 \begin{equation*}
  \lvert\dot g\rvert\le|\dot p_C-\dot p_E|+a_E|r|+a_C|\Omega| ,
 \end{equation*}
-where $a_E,a_C$ are the corner radii. At an absorbing stop,
-$\dot p_C=\Omega=0$. A uniform bound over the compatible motions
+where $a_E,a_C$ are the corner radii and $\Omega=\kappa_C V_C$.
+A uniform bound over the compatible motions
 also bounds the rate of $G_t$ for fixed $t,u$.
 
 \begin{corollary}[Peak shortfall]\label{cor:noContact}
@@ -1736,7 +1639,7 @@ $|p_m-b_1-R_E m_1|\le\epsilon_p+a_1$. For $m_1\ne0$ this
 intersects the predicted unit arc with a disk. At $m_1=0$
 it leaves heading unresolved.
 
-On moving branches \eqref{eq:radarTurn} can first discard
+Use \eqref{eq:radarTurn} to discard
 incompatible turns. Keep the actual position intersection
 for each survivor. Both position tests read
 $|x-(p_E+R_E y-d_\chi)|\le r$. Their data are
@@ -1756,8 +1659,8 @@ of that intersection,
 \end{equation}
 Use $R_3^-$ in \eqref{eq:positionBudget}, an upper bound on
 $\Delta_\rho$ and a positive lower bound on $m_\rho$.
-Keep unresolved alternatives, including distinct stops, in
-separate cells or enclose their union within the parent.
+Keep unresolved alternatives in separate cells or enclose
+their union within the parent.
 
 Subtracting positions in \eqref{eq:translation} eliminates $x$.
 Express two fixes $\tau>0$ apart in the same inertial frame.
@@ -1794,8 +1697,7 @@ in it. Monotonicity of sinc on $[0,\pi/2]$ gives
  \frac{l_-}{\operatorname{sinc}(h_-)}
  \le s\le\frac{l_+}{\operatorname{sinc}(h_+)} .
 \end{equation*}
-On a moving branch this bounds $V_C(t)-A_C\tau/2=s/\tau$.
-A braking target keeps the course reached at its own stop.
+Thus the chord bounds $V_C(t)-A_C\tau/2=s/\tau$.
 A chord that may vanish supplies no bearing. If the turn
 may exceed $\pi$, retain the forward prediction without
 this inverse test. The chord uses the same measurements as
@@ -1850,16 +1752,8 @@ of its convolution along $q$ by $1-\alpha^{-1}$ times the
 quadratic form of the integral term, using weight
 $\mu e^{-\mu s}$. This proves \eqref{eq:shapeStep} for every row.
 
-At a braking stop join the incoming arc to a constant pose.
-Neither history stack jumps. The chord bound still holds
-because velocity is continuous with bounded acceleration
-almost everywhere. Keep $P_z$ through the stop, apply the
-readout jump of Section~\ref{sec:errors} to the three-row
-error, and retain the stopped branch at the fix with zero
-future travel. A constant prehistory would erase the braking arc.
-
 \subsection{From the Shape to a Separation Normal}
-On a moving arc the ideal readout $A_{\phi,k}\mathcal Z$ in
+The ideal readout $A_{\phi,k}\mathcal Z$ in
 \eqref{eq:targetFilter} equals $X$. A nonzero homogeneous
 error would grow exponentially backward along a polynomially
 bounded extension. Thus $\|T_3 A_{\phi,k}P_z^{1/2}\|_2$ suffices
