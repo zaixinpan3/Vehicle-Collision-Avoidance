@@ -156,7 +156,7 @@ function campaign = runJointOutputFeedbackScenario(options)
                 % Read accepted forecast diagnostics outside the timed call.
                 forecast=localForecastMetrics(state,q,cfg);
                 try
-                    [truth,samples,clearance,nodeClearance,replayStates]=localReplay(truth,input,cfg,time,stream, ...
+                    [truth,samples,clearance,nodeClearance,replayStates,shortfall]=localReplay(truth,input,cfg,time,stream, ...
                         ismember(frame,options.DropoutHolds));
                 catch exception
                     failurePhase="plantReplay";
@@ -169,6 +169,7 @@ function campaign = runJointOutputFeedbackScenario(options)
                     'posteriorCount',posteriorCount,'metadata',prediction.metadata, ...
                     'controllerCallSeconds',elapsed,'deadlineMissed',elapsed>cfg.controller.sampleTime, ...
                     'minimumReplayClearanceMeters',clearance,'minimumNodeClearanceMeters',nodeClearance, ...
+                    'sampledShortfallMeterSeconds',shortfall, ...
                     'stateAfterHold',truth.ego, ...
                     'rawSensorBlock',samples,'targetEstimateAtDecision',targetEstimate,'forecast',forecast);
                 if isempty(trace),trace=entry;else,trace(end+1)=entry;end %#ok<AGROW>
@@ -223,6 +224,7 @@ function campaign = runJointOutputFeedbackScenario(options)
                 'experimentOptions',options, ...
                 'robustSafetyCertified',false,'timing',localTiming(callSeconds(1:callCount),cfg.controller.sampleTime), ...
                 'trace',trace);
+            result.barrier=localBarrierMetrics(trace,cfg.outputFeedback.clearanceMeters);
             result.solverTiming=localSolverTiming(trace);
             result.certificateTiming=localCertificateTiming(trace,callSeconds(1:callCount),cfg.controller.sampleTime);
             localWriteJson(file,result);
@@ -378,6 +380,40 @@ function timing=localTiming(seconds,deadline)
         'maximumAtOrBelow100Milliseconds',count>0 && all(seconds<=.1));
 end
 
+function result=localBarrierMetrics(trace,margin)
+    % Only compare decisions belonging to the same active encounter.
+    % A missing residual marks admission. Never bridge a range exit.
+    result=struct('scope',"sampledPlantAndRepresentedCertificates",'encounters',[]);
+    if isempty(trace) || ~all(arrayfun(@(t)isfield(t.metadata,'barrierResidualMeterSeconds'),trace)),return;end
+    meta=[trace.metadata];
+    active=[meta.collisionTargetActive];
+    first=find(active & [true,~active(1:end-1)]);
+    last=find(active & [~active(2:end),true]);
+    for i=1:numel(first)
+        ids=first(i):last(i);
+        m=meta(ids);r=[m(2:end).barrierResidualMeterSeconds];
+        jumps=[m.positiveAreaJumpMeterSeconds];
+        tol=128*eps(max(1,m(1).separationOffsetMeterSeconds))*max([m.horizonSteps]);
+        k=find([m.peakDeficitMeters]<margin,1);
+        separation=NaN;
+        if ~isempty(k),separation=trace(ids(k)).time;end
+        peakResidual=NaN;
+        if ~isempty(r),peakResidual=max(r);end
+        stats=struct('admissionSeconds',trace(ids(1)).time,'holds',numel(ids), ...
+            'firstSeparationSeconds',separation,'minimumRepresentedGapMeters',margin-max([m.peakDeficitMeters]), ...
+            'minimumReplayGapMeters',min([trace(ids).minimumReplayClearanceMeters]), ...
+            'sampledShortfallMeterSeconds',sum([trace(ids).sampledShortfallMeterSeconds]), ...
+            'toleranceMeterSeconds',tol,'maximumResidualMeterSeconds',peakResidual, ...
+            'residualViolations',nnz(r>tol),'missingResiduals',nnz(~isfinite(r)), ...
+            'positiveAreaJumps',nnz(jumps>tol),'extraAreaMeterSeconds',sum(jumps), ...
+            'originalSuffixExecutions',nnz([m.originalSuffixUsed]), ...
+            'solverTimeouts',nnz(contains(string({m.ipoptStatus}),"Time_Exceeded")), ...
+            'maximumLabels',max([m.hypothesisCount]),'maximumKnots',max([m.controlNodes]), ...
+            'maximumActiveRank',max([m.normalCorrectionRank]));
+        if i==1,result.encounters=stats;else,result.encounters(i)=stats;end
+    end
+end
+
 function result=localCertificateTiming(trace,seconds,deadline)
     % Only successfully replayed holds carry per-plan certificate metadata.
     % Failed controller calls still contribute to the full-call distribution.
@@ -523,7 +559,7 @@ function margin=localRoadMargin(states,road,cfg)
     end
 end
 
-function [truth,samples,clearance,nodeClearance,states]=localReplay(truth,input,cfg,time,stream,dropout)
+function [truth,samples,clearance,nodeClearance,states,shortfall]=localReplay(truth,input,cfg,time,stream,dropout)
     h=cfg.controller.sampleTime;dt=cfg.outputFeedback.sensorPeriod;count=round(h/dt);
     start=truth;ode=ode45(@(~,x)nonlinearBicycleModel.derivative(x,input,cfg),[0,h],truth.ego, ...
         odeset('RelTol',1e-10,'AbsTol',1e-12));
@@ -545,6 +581,7 @@ function [truth,samples,clearance,nodeClearance,states]=localReplay(truth,input,
     shape=[cfg.vehicle.length/2;cfg.vehicle.width/2;cfg.vehicle.rectangleOffset];
     gaps=predictiveSafetyGeometry.rectangleClearance(states,q,shape);
     clearance=min(gaps);nodeClearance=min(gaps([1,end]));
+    shortfall=trapz(times,max(0,cfg.outputFeedback.clearanceMeters-gaps));
 end
 
 function localWriteJson(path,value)

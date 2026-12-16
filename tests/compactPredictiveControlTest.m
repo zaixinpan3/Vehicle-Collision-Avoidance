@@ -2213,9 +2213,8 @@ classdef compactPredictiveControlTest < matlab.unittest.TestCase
             [command,~,prediction]=collisionAvoidanceController(block,[],[],cfg,state);
             testCase.verifyEqual(command.actuatorInput,expected,AbsTol=1e-12);
             testCase.verifyTrue(prediction.metadata.retainedFinePlanUsed);
-            % The admission may carry a positive deficit. Its executable
-            % suffix inherits only the integral after the completed hold.
-            remaining=sum(state.stageDeficits(2:end));
+            % The score drops by at least the area of the executed hold.
+            remaining=state.pcbfValue-cfg.controller.sampleTime*state.stageDeficits(1);
             testCase.verifyLessThanOrEqual(prediction.metadata.pcbfValue,remaining+1e-9);
             testCase.verifyLessThanOrEqual(prediction.metadata.maximumConstraintViolation,1e-6);
         end
@@ -2596,7 +2595,9 @@ classdef compactPredictiveControlTest < matlab.unittest.TestCase
             testCase.verifyEqual(limit*prediction.metadata.remainingDeficitMeterSeconds, ...
                 max(0,cfg.outputFeedback.clearanceMeters^2-rootDeficit^2/2),AbsTol=1e-12);
             testCase.verifyGreaterThan(state.stageDeficits(1),0);
-            testCase.verifyEqual(prediction.metadata.pcbfValue,sum(state.stageDeficits));
+            offset=cfg.controller.sampleTime*cfg.controller.maximumHorizonSteps*cfg.outputFeedback.clearanceMeters;
+            expected=cfg.controller.sampleTime*sum(state.stageDeficits)+offset*(rootSideGap<=0);
+            testCase.verifyEqual(prediction.metadata.pcbfValue,expected,AbsTol=1e-12);
             testCase.verifyFalse(prediction.metadata.primaryOptimumComputed);
             [~,~,next]=collisionAvoidanceController(localNextBlock(state,cfg),[],[],cfg,state);
             % Even an overlapping root leaves a separating suffix here.
@@ -2604,7 +2605,7 @@ classdef compactPredictiveControlTest < matlab.unittest.TestCase
             testCase.verifyTrue(next.metadata.positiveGapRequired);
             testCase.verifyLessThan(next.metadata.peakDeficitMeters,cfg.outputFeedback.clearanceMeters);
             testCase.verifyEqual(next.metadata.inheritedDeficitCap,sum(state.stageDeficits(2:end)));
-            testCase.verifyLessThanOrEqual(next.metadata.pcbfValue,next.metadata.inheritedDeficitCap+1e-12);
+            testCase.verifyLessThanOrEqual(next.metadata.pcbfValue,next.metadata.suffixScoreMeterSeconds+1e-12);
             % Replay a pre-endpoint-witness certificate with its original
             % hull-only budget through the same continuation entry point.
             legacy=state;
@@ -2616,7 +2617,7 @@ classdef compactPredictiveControlTest < matlab.unittest.TestCase
             [~,~,continued]=collisionAvoidanceController(localNextBlock(legacy,cfg),[],[],cfg,legacy);
             testCase.verifyEqual(continued.metadata.spentDeficitMeterSeconds, ...
                 cfg.controller.sampleTime*legacy.stageDeficits(1),AbsTol=1e-12);
-            testCase.verifyLessThanOrEqual(continued.metadata.pcbfValue,sum(legacy.stageDeficits(2:end))+1e-12);
+            testCase.verifyLessThanOrEqual(continued.metadata.pcbfValue,continued.metadata.suffixScoreMeterSeconds+1e-12);
             legacy=rmfield(state,'deficitCertificate');
             block=localNextBlock(legacy,cfg);
             [~,~,resumed]=collisionAvoidanceController(block,[],[],cfg,legacy);
@@ -2681,14 +2682,12 @@ classdef compactPredictiveControlTest < matlab.unittest.TestCase
             testCase.verifyEqual(m.conditionalClearanceRateLimitMetersPerSecond,limit);
             testCase.verifyEqual(m.totalDeficitMeterSeconds,m.spentDeficitMeterSeconds+m.remainingDeficitMeterSeconds);
             testCase.verifyLessThanOrEqual(m.totalDeficitMeterSeconds,first.metadata.totalDeficitMeterSeconds+1e-12);
-            if pruningPosition==-4.75
-                testCase.verifyEqual(m.inheritedDeficitCap,tightCap);
-            else
-                testCase.verifyGreaterThan(successor.pcbfDeficit,tightCap+1e-12);
-                testCase.verifyEqual(m.inheritedDeficitCap,commonCap);
-            end
+            % Even after recentering, the restricted original witness
+            % remains available independently of a fresh enclosure.
+            testCase.verifyEqual(m.inheritedDeficitCap,tightCap);
+            testCase.verifyLessThanOrEqual(m.pcbfValue,m.suffixScoreMeterSeconds+1e-12);
         end
-        function historyAndForecastMustFitTheSameLabelBudget(testCase,pruningPosition,budgetObservation)
+        function historyAndForecastRemainPairedForDiagnostics(testCase,pruningPosition,budgetObservation)
             cfg=testCase.cfg;cfg.vehicle.width=2;
             cfg.outputFeedback.initializationSolveSeconds=30;
             block=localBlock(cfg,8);stopped=block.initialHypotheses;
@@ -2708,11 +2707,11 @@ classdef compactPredictiveControlTest < matlab.unittest.TestCase
             testCase.verifyEqual(c.labelIds,budgetObservation.labels);
             testCase.verifyEqual(next.metadata.inheritedLabelTotalMeterSeconds,limit);
             testCase.verifyEqual(next.metadata.labelTotalDeficitMeterSeconds,max(c.spentMeterSeconds+h*sum(c.stageMeters,1)));
-            testCase.verifyLessThanOrEqual(next.metadata.labelTotalDeficitMeterSeconds,limit+1e-12);
+            testCase.verifyLessThanOrEqual(next.metadata.barrierResidualMeterSeconds,1e-12);
             testCase.verifyTrue(next.metadata.deficitDescentMet);
         end
 
-        function aNestedStationarySuffixReusesSlackAndRechecksItsTerminalSet(testCase)
+        function aNestedStationarySuffixKeepsItsTerminalWitnessWithoutReplay(testCase)
             cfg=testCase.cfg;cfg.actuation.brakingRatioMaximum=0;
             cfg.outputFeedback.initializationSolveSeconds=60;
             cfg.outputFeedback.noiseBounds=zeros(4,1);cfg.outputFeedback.maximumSolveSeconds=1e-12;
@@ -2729,18 +2728,18 @@ classdef compactPredictiveControlTest < matlab.unittest.TestCase
             testCase.verifyGreaterThan(withCache.metadata.inheritedSlackHolds,0);
             testCase.verifyEqual(withCache.metadata.nlpAttempts,0);
             testCase.verifyTrue(withCache.metadata.retainedFinePlanUsed);
-            testCase.verifyEqual(withCache.metadata.certificateAttempts,1);
-            testCase.verifyEqual(withCache.metadata.certifiedCandidates,1);
+            testCase.verifyEqual(withCache.metadata.certificateAttempts,0);
+            testCase.verifyTrue(withCache.metadata.originalSuffixUsed);
             testCase.verifyEqual(withCache.scenarios{1}.density(1,:),state.deficitCertificate.density(2,:,1));
             legacy=state;
             legacy.deficitCertificate=rmfield(legacy.deficitCertificate,'density');
             [~,legacyInputs,legacyReplay]=collisionAvoidanceController(block,[],[],cfg,legacy);
-            testCase.verifyEqual(legacyInputs,replayed);
+            testCase.verifyEqual(legacyInputs(:,1:size(replayed,2)),replayed);
             testCase.verifyEqual(legacyReplay.metadata.inheritedSlackHolds,0);
             testCase.verifyEqual(inputs(:,1),state.fineControls(:,2));
             testCase.verifyLessThanOrEqual(withCache.metadata.labelTotalDeficitMeterSeconds, ...
                 withCache.metadata.inheritedLabelTotalMeterSeconds+1e-12);
-            testCase.verifyEqual(fresh.metadata.inheritedSlackHolds,0);
+            testCase.verifyTrue(fresh.metadata.originalSuffixUsed);
             testCase.verifyEqual(inputs,replayed);
             testCase.verifyEqual(withCache.scenarios{1}.stageMeters,fresh.scenarios{1}.stageMeters);
             testCase.verifyTrue(withCache.scenarios{1}.terminal.member);

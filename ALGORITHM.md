@@ -1481,7 +1481,7 @@ state. Section 6 constructs an invariant subset for the stated rolling dynamics.
 
 ## 5. A barrier for the stored maneuver
 
-Fix $T>0$. Write $\mathcal U_t(T)$ for the common admissible inputs on
+Fix a common handoff bound $T>0$ and design clearance $d_*>0$ for the entire encounter. Write $\mathcal U_t(T)$ for the common admissible inputs on
 $[0,\infty)$ for which some $H\in[0,T]$ satisfies
 
 $$
@@ -1560,7 +1560,7 @@ $$
 \tag{9a}
 $$
 
-### One budget for feasible plans
+### A scalar score for separation and area
 
 Attach to a feasible plan an integrable density $\xi_t\ge c_t$ with
 zero tail from handoff onward. Its budget is
@@ -1569,19 +1569,48 @@ $$
  B(\pi)=\int_0^\infty\xi_t(h)\,dh\ge D_t(u)\ge\mathcal V(\Theta_t,T).
 $$
 
-Here $\pi$ stores the commands, the density, the certified domains
-of validity and the terminal continuation. Write $\pi^-$ for the
-suffix after applying the prefix. Require any replacement to satisfy
+Store the commands, entry sets, densities and terminal continuation in
+$\pi$. Write $Q$ for the supremum of $\xi_t$ over the driving segments,
+including both bounds at a shared endpoint. Set $Q=B=0$ for $H=0$.
+The score on the information state $(F,\pi)$ is
 
 $$
- B(\pi^+)\le B(\pi^-)=B(\pi)-\int_0^\delta\xi_t(h)\,dh .
+ \boxed{\Lambda=Td_*,\qquad s(\pi)=\mathbf 1_{\{Q(\pi)\ge d_*\}},
+ \qquad V_s(F,\pi)=B(\pi)+\Lambda s(\pi).}
+$$
+
+The cover $F$ determines feasibility. The offset has units of
+meter-seconds. Keep it fixed even when the preview changes.
+
+**Proposition (Exact ordering and sharp offset).** $V_s<\Lambda$
+if and only if $Q<d_*$. On any common set, lexicographic comparison
+of $(V_s,J_{\rm nom})$ equals comparison of $(s,B,J_{\rm nom})$.
+No smaller universal constant offset follows from $H\le T$ and
+nonnegativity alone.
+
+**Proof.** For a separating certificate $B\le HQ\le TQ<Td_*$.
+Otherwise $V_s\ge\Lambda$. Within a class the offset is constant.
+For $0<\varepsilon<1/2$ a triangle of height $d_*$ and base
+$2\varepsilon T$, zero elsewhere, has indicator one and area
+$\varepsilon\Lambda$. A trapezoid on $[0,T]$ of height
+$(1-\varepsilon)d_*$ with two ramps of duration $\varepsilon T$
+has indicator zero and area $(1-\varepsilon)^2\Lambda$. For any
+$c<\Lambda$ and small enough $\varepsilon$,
+$c+\varepsilon\Lambda<(1-\varepsilon)^2\Lambda$, reversing the
+order. The example uses continuous densities without additional
+dynamical restrictions. $\square$
+
+After a prefix, retain the original suffix $\pi^-$ independently of
+any new search. Accept a feasible replacement $\pi^+$ only if
+
+$$
+ V_s(F^+,\pi^+)\le V_s(F^+,\pi^-).
 \tag{10}
 $$
 
-For the exact family the pointwise comparison before (9) makes
-the shifted density valid. The suffix meets (10) with equality.
-For a computed cover, the first prediction must also carry the
-domain on which the suffix was checked.
+The suffix itself gives equality. For the exact family, (9) and the
+preceding pointwise comparison justify its density. For a finite
+cover, retain the full domain on which each arrow was verified.
 
 ### The observer and the PCBF use the same prediction
 
@@ -1661,15 +1690,13 @@ restriction, continuous footprint motion and a realizable invariant
 handoff (7), take one certified chain at admission. Retain its
 executable suffix, including the original entry sets and witnesses.
 At locally finite certified boundaries the augmented state
-$I=(F,\pi)$ has the trajectory-wise barrier
-$\widehat V(F,\pi)=B(\pi)$. Any feasible replacement satisfying
-(10) preserves recursive feasibility and for every compatible execution
+$I=(F,\pi)$ has the trajectory-wise barrier $V_s$ of (10).
+Every feasible replacement satisfying (10) preserves recursive
+feasibility. For every compatible execution,
 
 $$
- \boxed{\widehat V(F^+,\pi^+)+
- \int_0^\delta[d_*-g(z(t+h))]_+\,dh
- \le B(\pi^-)+\int_0^\delta\xi_t(h)\,dh
- =\widehat V(F,\pi).}
+ \boxed{V_s(F^+,\pi^+)+
+ \int_0^\delta[d_*-g(z(t+h))]_+\,dh\le V_s(F,\pi).}
 \tag{10d}
 $$
 
@@ -1679,28 +1706,37 @@ $\Theta_{t+\delta}\subseteq F^+\subseteq D_1$. Delete the first
 arrow. Every remaining arrow retains its full entry set, so (10b)
 and the terminal check still hold. The suffix fits any horizon
 $T'\ge[H-\delta]_+$. At or after handoff use the invariant
-self-transition. Thus a feasible choice exists even if search stops
-without a new plan. By (10b) the removed density dominates every
-realized shortfall. Adding this integral bound to (10) proves (10d).
-Repeat at later boundaries. A strict violation for any state in $F$
-would persist over a positive interval by continuity and cost positive
-area. Hence a zero budget gives $g\ge d_*$ throughout the maneuver
-and nonnegativity preserves zero at updates. No minimum is needed.
-The same argument with (4) works for an exact family and a stored
-feasible plan after any prefix. $\square$
+self-transition. Thus search can fail without invalidating the plan.
+Deleting a prefix removes area $I_\delta=\int_0^\delta\xi_t(h)\,dh$
+and cannot raise the peak. Hence $B^-=B-I_\delta$, $Q^-\le Q$ and
 
-A cut inside a certified segment requires a certificate for the
-remainder from the entire new entry set. A change to the applied
-command, a new target or an unrelated reset invalidates the transfer.
+$$
+ V_s(F^+,\pi^-)+I_\delta
+ =V_s(F,\pi)-\Lambda(s(\pi)-s^-)\le V_s(F,\pi).
+$$
+
+The removed density dominates the realized shortfall by (10b).
+Combine with (10) to obtain (10d). Zero score implies zero area.
+By continuity, any strict violation for a represented state would
+cost positive area on an interval. At immediate handoff use (7)
+directly. This proves (9a) without attainment or differentiability.
+The score may jump at $Q=d_*$. The same argument uses (4) after
+any prefix for the exact family. $\square$
+
+A cut inside a segment requires a certificate from the entire new
+entry set. Changed commands, a new target or an unrelated reset
+invalidate automatic transfer. Recomputing or extending the plan
+produces an additional candidate.
 
 **Corollary (Optimal values).** For either family, suppose its area
 infimum is attained at each decision and apply a corresponding
 minimizer. Then its value alone satisfies (9a) at the allowed
 updates. Attainment for one family does not imply it for the other.
 
-**Proof.** For the certified family substitute
-$B(\pi)=\mathcal V_{\rm cert}(F,T)$ in (10d). The next infimum
-is at most the feasible suffix budget. For an exact minimizer
+**Proof.** For a minimum-area chain, suffix feasibility gives
+$\mathcal V_{\rm cert}(F^+,T)\le B^-=\mathcal V_{\rm cert}(F,T)-I_\delta$.
+This uses the area of the original suffix regardless of the online
+replacement policy. For an exact minimizer
 $u^\star$ take $\xi_t=c_t$ in (9), obtaining
 
 $$
@@ -1721,101 +1757,92 @@ $\square$
 
 ### Preserving positive separation across updates
 
-The integral in (8) can favor a brief overlap over a longer loss of
-margin without contact. A certificate already contains the information
-needed to distinguish a guarantee of separation from a bound on area.
-For the same density in (10b) define
-
-$$
- B=\sum_i\int_0^{\delta_i}\xi_i(h)\,dh,\qquad
- Q=\max_i\sup_{0\le h\le\delta_i}\xi_i(h).
-$$
-
-Area $B$ has units of meter-seconds and peak $Q$ has units of meters.
-The invariant continuation contributes zero to both, including when
-no driving segments remain. Delete the executed segment to obtain
-$B^-=B(\pi^-)$ in (10) and $Q^-\le Q$. The removed segment may have
-contained the only peak at or above $d_*$. If conditioning excludes
-labels, one may take the pointwise maximum over the survivors when
-their restricted chain still satisfies (10b) and the handoff condition.
-
-At admission require a nonempty finite set of feasible certified
-candidates. There is no inherited budget. At each update include the
-suffix, and admit only replacements satisfying (10) and all inherited
-label budgets. Such additional budgets must themselves admit the
-suffix. For example, with label densities bounded above by the
-common density, retaining each surviving label's spent area plus
-remaining area below the previous maximum does so. Removing a prefix
-transfers its integral to the spent account for that same label.
-
-Select from this eligible set $\mathcal E$ by
+At admission take a nonempty finite set of evaluated certificates
+$\mathcal E_{\rm new}$ satisfying (10b), physical constraints, the
+handoff and all information restrictions. At updates add the original
+suffix. Include its original entry sets and terminal witness even
+when a new control basis cannot represent it. Select
 
 $$
  \underset{\pi\in\mathcal E}{\operatorname{lex\,min}}
- \left(\mathbf 1_{\{Q(\pi)\ge d_*\}},\, B(\pi),\, J_{\rm nom}(\pi)\right).
+ \left(V_s(F,\pi),J_{\rm nom}(\pi)\right),\qquad
+ \mathcal E=\begin{cases}
+ \mathcal E_{\rm new}&\text{at admission},\\
+ \mathcal E_{\rm new}\cup\{\pi^-\}&\text{at updates}.
+ \end{cases}
  \tag{10e}
 $$
 
-**Proposition (Separation from the first eligible witness).**
-If any eligible candidate has $Q<d_*$, the selected maneuver certifies
-positive clearance, including at admission. From that decision, or
-from the first suffix with $Q^-<d_*$, the physical gap stays positive
-throughout the encounter.
+Suffix inclusion enforces (10). The pointwise common density dominates
+every label density, so $\max_j\int\xi_j\le\int\max_j\xi_j$.
+Restricting the chain to surviving labels can only lower its area and
+peak when all remaining arrows and the handoff stay valid. Preserve
+the same biases, motion and admission position within each label.
+There is no extra area limit on a label or a transition into separation.
 
-**Proof.** Such a candidate has indicator zero, so every winner also
-has $Q<d_*$. By (10b) the common input gives $g\ge d_*-Q>0$.
-Deleting the executed segment and appending the zero continuation
-cannot increase the peak. Since the suffix is eligible,
-$Q^-<d_*$ implies $Q^+<d_*$. Induction at locally finite boundaries
-and terminal invariance prove the claim. $\square$
-
-Equality $Q=d_*$ leaves contact undecided. The gap may shrink while
-remaining positive. If every candidate is inconclusive, area and then
-the same fixed-cruise cost decide. The finite comparison asserts no
-global optimum. In particular the strict condition $Q<d_*$ can
-define an open set in a continuous search. With $d_*=1$ m, triangular
-bounds of heights $1.10$ and $0.80$ m over $1$ and $2$ s have areas
-$0.55$ and $0.80$ m·s. When both are eligible, (10e) selects the
-second, which guarantees at least $0.20$ m. The area benchmark (8a)
-would prefer the first if these were the exact shortfalls.
-
-Regardless of rank, the accepted budget satisfies
+Compare $J_{\rm nom}$ on the full common interval in (8a). For a
+constant command $U_i$ on a hold $I_i$ of length $\Delta_i$, put
+$\bar U_i=\Delta_i^{-1}\int_{I_i}\bar u_t(h)\,dh$. Expand the square
+using the zero continuation after handoff to get
 
 $$
- \mathcal V(\Theta_{t+\delta}^{\rm ex},T')
- \le \mathcal V_{\rm cert}(F^+,T')\le B(\pi^+)\le B(\pi^-)
- \qquad (T'\ge[H-\delta]_+,\ H^+\le T').
-\tag{10f}
+ J_{\rm nom}=\int_0^T\|\bar u_t\|_{W_u}^2\,dh+
+ \sum_i\Delta_i\left(\|U_i-\bar U_i\|_{W_u}^2-\|\bar U_i\|_{W_u}^2\right).
 $$
 
-The quantity controlled by (10d) is the stored budget. A suboptimal
-choice may increase the optimal area at the next decision. No future
-observer contraction is needed. The nominal command may use the point
-estimate, but only the joint cover certifies the plan.
+Only the first integral is common across arbitrary handoffs and grids.
+For a shared grid and duration the final reference sum is also common.
 
-### From the budget to physical separation
+**Proposition (Two invariant levels).** The sets
+$\mathcal S_d=\{V_s=0\}\subseteq\mathcal S_+=\{V_s<\Lambda\}$
+are positively invariant at certified decisions. They guarantee
+$g\ge d_*$ and $g>0$, respectively, throughout execution.
 
-**Corollary (Cumulative shortfall).** Assume the containment, continuity and shift conditions of
-the stored-maneuver theorem, a feasible certificate at admission $a$,
-and locally finite plan changes satisfying (10)
-at the change times. Let $C(t)=\int_a^t[d_*-g(z(s))]_+\,ds$
-and let $B_{\rm rem}(t)$ be the unspent integral of the active density,
-with $B_a=B_{\rm rem}(a)$.
-Then every feasible sequence of such plans satisfies
+**Proof.** Nonnegativity and (10d) preserve both levels. The zero
+level was proved above. In $\mathcal S_+$, (10b) gives
+$g\ge d_*-Q>0$. If any evaluated feasible plan separates, every
+winner of (10e) does. Induction and the invariant continuation give
+strict separation from that decision. The bound need not stay
+uniformly positive. $Q\ge d_*$ leaves contact undecided. $\square$
+
+### From the score to physical separation
+
+Write $s^\pm=s(\pi^\pm)$ and $B^\pm=B(\pi^\pm)$. A suffix below
+$\Lambda$ can only be replaced by another plan below it. Deleting
+the executed prefix cannot raise the peak. Expanding (10) gives
 
 $$
- C(t)+\mathcal V(\Theta_t,T)\le C(t)+B_{\rm rem}(t)\le B_a .
-\tag{11}
+ s^+\le s^-\le s(\pi),\qquad
+ \mathcal V(\Theta_{t+\delta},T)\le\mathcal V_{\rm cert}(F^+,T)
+ \le B^+\le B^-+\Lambda(s^--s^+).
+ \tag{10f}
 $$
 
-**Proof.** At any time the remaining plan is feasible for horizon $T$.
-Between changes, $\dot C\le\xi$ and $\dot B_{\rm rem}=-\xi$
-almost everywhere at the elapsed plan time. At a switch $C$ is
-continuous and (10) bounds the jump in
-$B_{\rm rem}$ by zero. Integrating proves (11). $\square$
+The binary indicator can drop only once. A positive area jump requires
+$s^-=1$ and $s^+=0$. For $T=2$ s and $d_*=1$ m, a triangular suffix
+of height $1.10$ m over one second costs $2.55$ m·s in score. A
+triangle of height $0.80$ m over two seconds costs $0.80$ m·s.
+Replacing the former increases area by $0.25$ m·s and certifies
+a gap of $0.20$ m. The minimum-area benchmark need not decrease.
 
-When only the area is available, a rate bound gives a separate test for
-positive separation.
+**Corollary (Cumulative shortfall).** Assume the stored maneuver
+theorem with locally finite updates $t_j$ after admission $a$.
+Let $B_{\rm rem}(t)$ be the remaining active area, $B_a=B_{\rm rem}(a)$,
+$E(t)=\sum_{a<t_j\le t}[B_j^+-B_j^-]_+$ and
+$C(t)=\int_a^t[d_*-g(z(\tau))]_+\,d\tau$. Then
+
+$$
+ C(t)+\mathcal V(\Theta_t,T)\le C(t)+B_{\rm rem}(t)
+ \le B_a+E(t)\le B_a+\Lambda s(\pi_a).
+ \tag{11}
+$$
+
+**Proof.** Flow composition and coverage give a feasible exact suffix
+at any time. Between changes $\dot C\le\xi$ and
+$\dot B_{\rm rem}=-\xi$ almost everywhere. At updates $C$ is continuous.
+Sum the integrated inequalities and positive jumps. By (10f) the sum
+has at most one nonzero term and vanishes for a separating admission.
+$E$ is only an analysis quantity. $\square$
 
 **Corollary (Peak shortfall).** Under the cumulative shortfall hypotheses, take $\mathcal A_t=\{z(t)\}$
 for the realized motion or $\mathcal A_t=\Theta_t$ for the worst
@@ -1831,8 +1858,8 @@ prefix and up to its first zero on each recovery suffix. Then
 $$
 \begin{aligned}
  q(t)^2&\le\mathcal W(t)=L_g B_{\rm rem}(t)+q(t)^2/2
-                \le\mathcal W(a),\\
- \inf_{z\in\mathcal A_t}g(z)&\ge d_*-\sqrt{L_g B_a+q(a)^2/2}.
+                \le\mathcal W(a)+L_gE(t),\\
+ \inf_{z\in\mathcal A_t}g(z)&\ge d_*-\sqrt{\mathcal W(a)+L_g E(t)}.
 \end{aligned}
 \tag{12}
 $$
@@ -1849,12 +1876,18 @@ $$
 $$
 
 On an executed prefix $f_t\le\xi_t$ and $q(t+\delta)\le f_t(\delta)$
-by (4). Thus (12a) and (10) give $\mathcal W(t+\delta)\le\mathcal W(t)$.
-On the suffix up to the first zero, which exists by terminal continuation,
-(12a) gives $q(t)^2\le2L_g B_{\rm rem}(t)$. Together these prove (12).
-$\square$
+by (4). Equation (12a) bounds the increase in $q^2$ by
+$2L_gI_\delta$ while the area decreases by $I_\delta$.
+At an update the exact family can only contract relative to its
+prediction, and the physical pose stays continuous. Thus $\mathcal W$
+increases by at most $L_g[B^+-B^-]_+$. Sum these bounds. Terminal
+continuation ensures a first zero on the remaining suffix. Applying
+(12a) to that zero yields $q(t)^2\le2L_gB_{\rm rem}(t)$, proving (12).
+Before any positive jump $E=0$, so $\mathcal W(a)<d_*^2$ guarantees
+$q<d_*$. A jump enters $\mathcal S_+$, which preserves separation
+thereafter. The original numerical floor need not persist. $\square$
 
-For primary minimizers, (9) gives the same result with $\mathcal V$
+For exact area minimizers with $E=0$, (9) gives the same result with $\mathcal V$
 in place of $B_{\rm rem}$ at decision times. The peak bound is sharp
 given only the rate, budget and initial shortfall. A rise from $q(a)$
 to $Q\ge q(a)$ at rate $L_g$ followed by a return to zero at rate
@@ -1877,6 +1910,29 @@ The normal in $\widetilde G_t$ is optimized over the unit circle
 separately for each $\chi,h,u$. Only the positions within one
 section share it. Let $\widetilde D_t$ use $\widetilde G_t$ in (8)
 with the same admissible plans, terminal set and continuation.
+
+**Theorem (Exactness under separation priority).** Let $Q_t^{\rm ex}$
+and $\widetilde Q_t$ be the respective peaks through handoff. Then
+
+$$
+ \{u:\widetilde Q_t(u)<d_*\}=\{u:Q_t^{\rm ex}(u)<d_*\}.
+$$
+
+The areas and peaks agree there. If this set is nonempty, the best
+conditional common normal preserves the infimum and all minimizers
+of $D_t+\Lambda\mathbf 1_{\{Q_t^{\rm ex}\ge d_*\}}$, including
+the same nominal tie-breaker.
+
+**Proof.** The minimax inequality gives $\widetilde Q_t\ge Q_t^{\rm ex}$.
+Conversely $Q_t^{\rm ex}<d_*$ implies
+$M_{Z_\chi}(X_t(\chi))\ge G_t\ge d_*-Q_t^{\rm ex}>0$ at each time
+and for each surviving motion. Conditional signed clearance then
+gives $S=M$. Taking infima gives equal clearances, areas and peaks.
+If any such plan exists, its score is below $\Lambda$, whereas
+all outside scores are at least $\Lambda$ in both formulations.
+Thus only the common separated set matters, without requiring a
+rate bound or attainment. Finite sampled directions or enlarged
+sections need not preserve this result. $\square$
 
 **Theorem (Exact clearance within a budget).** Fix a decision time $t$
 and a finite $B$ for which some $u\in\mathcal U_t(T)$ has $D_t(u)\le B$.
@@ -2328,9 +2384,11 @@ the terminal cell. Let its least current target projection be bounded
 below by $L_0$ and its largest $U_E+R_f$ above by $U$. Assume moving
 members have $0<V\le\bar V$, $A\le-a<0$, $|\kappa|\le\bar\kappa$,
 and let $a_T$ bound the distance of a corner from the target origin.
-Every such center travels at most $s_{\max}=\bar V^2/(2a)$ before
-absorption. Its heading changes by at most $\bar\kappa s_{\max}$.
-The chord of a rotating corner therefore gives the uniform test
+By absorption $s(h)\le\int_0^\infty[\bar V-a\tau]_+\,d\tau
+=\bar V^2/(2a)=s_{\max}$. Integrating yaw rate bounds the heading
+change by $\bar\kappa s_{\max}$. The displacement of a rotating
+corner $q$ is $|(R(\Delta\psi)-I_2)q|=2|q||\sin(\Delta\psi/2)|$.
+Bounding the sine up to its first maximum gives the uniform test
 
 $$
  L_0-U\ \ge\ d_*+s_{\max}
@@ -2341,5 +2399,7 @@ The two extra terms bound translation and rotation at every future
 time. Already absorbed members need neither allowance. This implies
 (17) for every member even with distinct stop times. Retain the
 invariant membership so obtained under the common neutral command.
+The admissible ego continuation and projection bound must hold over
+the entire cell, including any lateral and yaw uncertainty.
 This sufficient test applies only to these terminal cells. The other
 continuations above remain available for nonbraking targets.

@@ -54,7 +54,7 @@ function cfg=localDefaults()
     % A finite steering-rate bound requires an explicitly supplied actuator contract.
     % The encounter preview sets the horizon. Every collision stage has slack.
     % Road edges are deferred. Lateral excursion is an experiment stop rule.
-    cfg.controller=struct('sampleTime',.05,'maximumHorizonSteps',Inf, ...
+    cfg.controller=struct('sampleTime',.05,'maximumHorizonSteps',1200, ...
         'enforceRoadBoundaries',false,'jointAffinePrediction',true,'jointNonlinearPrediction',false, ...
         'reducedJointInformation',true, ...
         'jointPredictionSamplesPerHold',2,'jointPredictionInverseTolerance',.005, ...
@@ -182,10 +182,10 @@ function localValidate(cfg)
     validateattributes(cfg.referenceSpeed,{'double'},{'scalar','real','finite','positive'});
     validateattributes(cfg.controller.sampleTime,{'double'},{'scalar','real','finite','positive'});
     validateattributes(cfg.controller.enforceRoadBoundaries,{'logical'},{'scalar'});
-    validateattributes(cfg.controller.maximumHorizonSteps,{'double'},{'scalar','real','positive'});
-    if isfinite(cfg.controller.maximumHorizonSteps)
-        validateattributes(cfg.controller.maximumHorizonSteps,{'double'},{'integer'});
-    end
+    % A common finite handoff bound fixes the separation offset across previews.
+    validateattributes(cfg.controller.maximumHorizonSteps,{'double'},{'scalar','integer','positive','finite'});
+    validateattributes(cfg.controller.maximumHorizonSteps*cfg.controller.sampleTime*of.clearanceMeters, ...
+        {'double'},{'finite','positive'});
     validateattributes(cfg.nonlinear.integrationStep,{'double'},{'scalar','real','finite','positive'});
     validateattributes(cfg.controller.jointAffinePrediction,{'logical'},{'scalar'});
     validateattributes(cfg.controller.reducedJointInformation,{'logical'},{'scalar'});

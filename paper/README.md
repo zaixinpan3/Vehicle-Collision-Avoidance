@@ -3,7 +3,7 @@
 `manuscript.tex` is the IEEE Transactions-style draft titled
 "A Predictive Control Barrier Function for Vehicle Collision Avoidance With
 Nonlinear Relative Motion Estimation". It states the output-feedback control
-problem and the conditions under which its clearance budget guarantees
+problem and the conditions under which its scalar score guarantees
 physical separation.
 
 Compile from this folder:
@@ -34,18 +34,18 @@ the controller can certify.
 - Section V derives the convex distance dual for fixed poses and extends
   it to signed clearance in overlap. Each feasible maneuver carries a
   shortfall budget through a free terminal handoff up to a deadline.
-- Section VI proves recursive feasibility and the trajectory-wise barrier
-  property for the stored maneuver in Theorem 2. Corollary 1 treats the
-  minimum-area values under attainment. Proposition 2 preserves separation
-  from the first eligible plan with a positive gap bound.
-- Section VII restricts the nonlinear search to selected control directions.
-  A zero correction retains the stored plan and its certificate. Eligible
-  replays are ranked by strict separation, common area and cruise cost.
-- Keep Sections VIII (Experiment) and IX (Conclusion) empty until the
-  author requests their text. Retain experimental notes separately here.
+- Section VI derives the sharp offset in Proposition 2. Theorem 2 proves
+  a trajectory-wise inequality for the stored score without attainment.
+  Proposition 3 gives invariant levels for the design margin and strict
+  separation. Corollary 1 treats attained area minima independently.
+- Section VII compares new certified maneuvers with the unmodified suffix.
+  Tracking includes the neutral tail across different handoff times.
+- Section VIII distinguishes numerical evidence from pending experiments.
+  Section IX states the conclusions and open coverage and handoff questions.
 
 Appendices A–E cover filter dimension, local motion recovery, a terminal
-test, suboptimal shortfall bounds and the common-normal clearance proof.
+test for braking and stopped targets, the single possible positive area
+jump, and common-normal exactness for separation and area objectives.
 Appendix F gives the heading and measurement updates. Appendix G connects
 the numerical moment forecast to the weighted observer bound.
 
@@ -272,12 +272,66 @@ A separate fault injection used a temporary copy of
 construction of `projected_fiala`. In eight repeats of the same fixture
 with 50 ms allowed at 0.15 s, five reached IPOPT and returned
 `Maximum_WallTime_Exceeded`. Three did not start the solver. All eight
-retained the complete suffix and passed the numerical terminal check.
-In the five timed-out solves the area was 0.005744 m·s against a cap of
-0.005894 m·s. The solver limit was local to this experiment. Four of the
-eight controller calls exceeded 50 ms, including one that reached IPOPT.
-These checks leave continuous uncertainty coverage and realizability
-of the terminal handoff as assumptions.
+kept the complete sequence of suffix commands and passed the numerical
+terminal check. In the five timed-out solves, fresh replay of those
+commands supplied a tighter certificate. Its area was 0.005744 m·s
+against 0.007253 m·s remaining, with residual −0.001509 m·s.
+Four of eight calls exceeded 50 ms. Production solver settings were unchanged.
+The expired-search regression separately exercises the original stored
+witness without replay, including execution into terminal continuation.
+
+### Comparing selection rules on the same candidates
+
+The `aSeparatingReplayCanExceedBothLegacyAreaLimits` regression uses the
+first two 60-hold sequences in the table below. Treat the second as the
+suffix. With a fixed 60 s bound and 0.10 m clearance, its score is
+6.058898 m·s. The straight sequence scores 0.059447 m·s. Minimum area and
+separation with an inherited area cap both keep the turn. The scalar
+barrier selects straight travel and gains a 0.04 m represented gap at an
+extra cost of 0.000549 m·s. Both candidates passed numerical replay.
+This comparison holds the candidate set fixed.
+
+A separate deterministic closed-loop search used the same 8 m/s ego
+and 2 m widths. For a parked target, vary initial longitudinal position
+from −3 to 6 m in 1 m increments and lateral position over 2.005, 2.010,
+2.015, 2.020, 2.025, 2.030, 2.040 and 2.050 m. Supply exact initial
+hypotheses and use JIT off, four main iterations and initialization and
+continuation budgets of 3 and 0.1 s. Advance the physical member on
+12.5 ms sensor steps and update every 50 ms up to five times or until
+separation. No positive jump above 1e-10 m·s was observed over 80 starts
+and 163 decisions. A second search at the same 80 positions used
+initial target speeds of 7.5 and 0 m/s as two hypotheses for the
+parked target. Over at most three updates per start it produced
+175 decisions with no positive jump above the same threshold.
+Neither search established whether a shrinking radar uncertainty
+set can trigger such a switch in closed loop.
+
+### Closed-loop numerical checks in Section VIII
+
+Run from the project root with the usual solver setup.
+
+```matlab
+addpath('scripts')
+setupJointNlpSolver
+cfg = struct('outputFeedback',struct('maximumSolveSeconds',1,'initializationSolveSeconds',2));
+runJointOutputFeedbackScenario(Scenarios=["hardBrakingLead","trafficCrossing"], ...
+    Speeds=8,Frames=120,RandomSeed=20261107,ControllerConfiguration=cfg, ...
+    OutputDirectory=string(tempname));
+```
+
+| Scenario | Active holds | First separation (s) | Min sampled gap (m) | Median / p95 / max call (ms) | Max labels / knots / active rank |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| hardBrakingLead | 119 | 0.05 | 0.13235 | 13.23 / 32.45 / 52.43 | 1 / 19 / 0 |
+| trafficCrossing | 112 | 0.40 | 0.36702 | 11.98 / 19.37 / 66.72 | 1 / 19 / 7 |
+
+Both runs had one 50 ms deadline miss, zero recorded solver timeouts
+and zero direct executions of the untouched suffix. The minimum
+represented bound was 0.10 m. Sampled shortfall by trapezoidal integration
+was zero in both runs. The largest residual was zero, with no missing
+values or positive area jumps. The residual and jump tolerances were
+3.41e-12 and 1.36e-11 m·s, respectively. The normal scenario entry point
+excludes controller delay from the plant simulation. The reported bounds
+apply to the represented numerical trajectories.
 
 ### Peak preservation and earlier experiments
 

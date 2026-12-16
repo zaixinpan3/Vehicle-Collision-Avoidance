@@ -132,14 +132,15 @@ with positive vehicle clearance.
 
 The challenge enables `outputFeedback.earlyHandoff` and sets a capacity
 of 240 holds (12 s at 50 ms) unless configured otherwise. A preview
-exceeding capacity raises an error. The regular scenario driver keeps
+exceeding capacity is refused. A valid stored encounter suffix remains
+available for execution if the new preview exceeds capacity. The regular scenario driver keeps
 the original mode for comparison. At acquisition the new mode skips
 optional tracking work once replay verifies zero loss. During subsequent
 updates the controller keeps its fixed-cruise reference. If all target
 estimates are behind the ego and the previous accepted plan has zero
 loss, it tries two nominal commands followed by the existing terminal
 law. Only a fresh check of all labels, terminal membership, actuator
-limits and inherited budgets can replace the longer plan. A failed
+limits and comparison with the original suffix can replace the longer plan. A failed
 attempt returns to the ordinary window with the entire suffix available.
 The short prefix limits the number of freely chosen commands. The terminal
 test can still predict beyond it. The trace records `earlyHandoffAttempted`
@@ -234,12 +235,13 @@ posterior or inconsistent input history is reported explicitly.
 Endpoint control variables interpolate into a complete sequence of held
 commands. Constraints apply to those actual inputs and their increments.
 Collision checks use the rectangle distance dual at the control boundaries.
-A candidate must pass nonlinear replay for every retained member, including
+A new candidate must pass nonlinear replay for every retained member, including
 terminal membership and its continuation. CasADi/IPOPT searches for zero
 shortfall and for reductions in common shortfall area. The controller ranks
 eligible replays by a certified positive gap first, then by area, then by
-distance from the fixed cruise command. The shifted plan must pass the
-same checks on the updated information.
+distance from the fixed cruise command. New extensions and refinements
+undergo full replay. The controller also keeps the original suffix in its
+certified coordinates.
 
 ### Choosing control directions at admission
 
@@ -250,7 +252,7 @@ zero correction. The following reduction applies at first detection when
 the guide needs a clearance or terminal correction. The existing arc
 proposal still goes first for a moving lead with a clear driving prefix.
 
-The integrated PCBF cost is nonnegative. Start by seeking a plan with
+The scalar PCBF is nonnegative. Start by seeking a plan with
 zero deficit. At the current knots linearize the signed swept-clearance,
 physical-domain and terminal inequalities and include the actuator and
 rate limits. Write these rows as $A p\le b$. The smallest change in the
@@ -315,21 +317,46 @@ A peak strictly below the design clearance $d_*$ certifies a positive
 represented gap. Equality leaves contact undecided. If no replay certifies
 separation, the smallest eligible area wins, with cruise cost breaking ties.
 
-At updates the remaining common area and each label's cumulative limit
-still constrain eligibility. If the surviving suffix certifies a positive
-gap, every replacement must also do so. The bound can shrink. A new
-encounter, changed clearance or legacy plan without a density has no
-inherited peak test. The same ranking still applies. A nonseparating
-incumbent cannot impose its smaller area as a search cap. If no candidate
-passes replay, including the shifted plan, the controller reports failure.
+The [stored score](ALGORITHM.md#the-stored-plan-barrier-and-the-optimal-values)
+is $V_s=B+Td_*\mathbf 1_{\{Q\ge d_*\}}$ in meter-seconds.
+The fixed bound $T$ is the sample period times the finite
+`controller.maximumHorizonSteps`, by default 1,200 holds or 60 s.
+The planner still chooses a shorter preview from the scenario.
+Changing the bound during an encounter invalidates continuation.
+A changed clearance requires fresh validation.
 
-The [stored budget](ALGORITHM.md#the-stored-plan-barrier-and-the-optimal-values)
-cannot increase under the stated coverage, execution and handoff assumptions.
-The numerical controller rechecks a shifted sequence and may extend it
-to the current preview. These checks do not establish that every update
-admits the theoretical suffix. In the trace, compare the selected
-`remainingDeficitMeterSeconds` with `minimumCandidateAreaMeterSeconds`, the
-least area among the replays compared at this decision.
+At updates compare the original suffix and new valid replays. Within a
+class a larger area loses. A separating candidate beats an inconclusive
+suffix even when the area increases. This can happen at most once in an
+encounter. The label identities, observation cuts, bias and motion
+parameters and terminal conditions still apply. Label totals are
+diagnostics. Explicit common and paired caps in `validateInputSequence`
+remain available for offline comparisons with earlier policies.
+
+`state.storedPlan` retains the original numerical entry descriptions,
+hold traces, controls, densities and terminal witnesses. Sensor conditioning
+and the applied input check precede the shift. Only surviving labels
+continue. If the search budget is already exhausted, the controller
+can execute the original suffix without a new nonlinear replay. At its
+handoff the invariant continuation supplies the command. Suffix reuse
+assumes valid coverage, executable controls and a realizable terminal law.
+The sampled implementation leaves continuous coverage and physical
+handoff invariance unproved. Older states without the stored witness
+require replay. Empty information or a mismatched command still fails.
+
+The fixed reference is piecewise constant on the fine control clock.
+Tracking comparisons pad the shorter maneuver with its zero terminal
+command through the longer handoff. The rest of the nominal cost cancels.
+The metadata field `pcbfValue` now gives the scalar score in meter-seconds.
+`remainingDeficitMeterSeconds` gives $B$ and `state.pcbfDeficit` remains
+the sum of the hold means. `suffixScoreMeterSeconds` and
+`positiveAreaJumpMeterSeconds` describe the comparison. The scenario
+output `barrier.encounters` reports the maximum score residual after
+charging the executed density, jump counts, first separation, and
+sampled shortfall integrated on 41 plant replay nodes per hold.
+`originalSuffixUsed` distinguishes the retained witness from a replay
+of the same commands. `minimumCandidateAreaMeterSeconds` includes the
+original suffix where available.
 
 The diagnostic fields are `inheritedPeakDeficitMeters`, `positiveGapRequired`
 and `peakDeficitMeters`. Independent `validateInputSequence` replay takes

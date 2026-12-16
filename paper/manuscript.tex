@@ -24,20 +24,21 @@
 \maketitle
 
 \begin{abstract}
-A collision avoidance plan must remain feasible when new radar
+A collision avoidance maneuver must remain feasible as new
 measurements change the estimated motion of the other vehicle.
-We express every measurement and observer bound as a constraint
-on the same initial target position. Eight planar filter states
-serve all motion hypotheses. One completion of squares gives
+We express radar measurements and observer bounds as constraints
+on a common initial target position. Eight planar filter states
+serve all motion hypotheses. A single completion of squares gives
 a convex turn test and joint bounds on position and motion.
-Intersecting each update with the first prediction preserves
-the certified suffix. Under continuous footprint motion and
-a realizable invariant continuation, the remaining shortfall
-budget is a predictive control barrier function on the joint
-information state and stored maneuver. This guarantee requires
-one feasible certificate and no optimizer attainment. We give
-priority to maneuvers that certify positive separation from
-the first decision and preserve it across updates.
+Intersecting each update with the stored prediction preserves
+the remaining maneuver. We combine accumulated clearance shortfall
+and certified separation in a scalar predictive control barrier
+function. Its zero level guarantees the design clearance, and a
+second invariant set guarantees strict separation. Given valid
+uncertainty coverage, continuous footprint motion and a realizable
+invariant continuation, one executable certificate suffices for
+recursive feasibility and barrier decrease without optimizer
+attainment.
 \end{abstract}
 
 \begin{IEEEkeywords}
@@ -172,47 +173,42 @@ position, body acceleration, yaw rate, and target relative position. The main
 contributions are as follows.
 
 \begin{enumerate}
-\item We construct a multistage high-gain observer for the ego and target
-vehicles. The ego stage estimates heading and velocity from GNSS and
-inertial measurements. A change of variables in the NRMM cancels the
-target turn from the course derivative. All motion hypotheses
-share eight planar filter states. Completing the square in the
-weighted error gives a convex radar test for the turn, a conditional
-position disk and a joint forecast. We propagate the ego velocity
-error through the target observer and derive a joint state enclosure
-that remains valid through a braking stop (Theorem~\ref{thm:coverage}).
-\item For each compatible motion, the observer error bound and radar
-measurements constrain the same initial target position. We use these
-constraints to bound the signed clearance between the two rectangular
-footprints. Each maneuver carries an upper bound on accumulated
-clearance shortfall up to an admissible invariant continuation.
-\item We prove recursive feasibility and a trajectory-wise barrier
-inequality for the stored maneuver (Theorem~\ref{thm:shift}).
-The minimum-area values inherit this property under attainment
-(Corollary~\ref{cor:value}). Among eligible maneuvers we give
-priority to a certified positive gap, then to smaller area and
-finally to cruise tracking. This preserves separation as soon
-as one eligible plan certifies it (Proposition~\ref{prop:separation}).
-\item We reduce the online problem to corrections of the held
-commands. An edge calculation solves the planar projection dual
-for each enclosing polygon. Integrating the resulting bounds
-accounts for changes of the worst motion within a hold. The
-supporting constraints of a local projection then select the
-control directions used to refine the maneuver.
+\item A covariant change of variables eliminates the unknown
+target speed from the course dynamics. Eight planar filter
+states serve all acceleration and curvature hypotheses.
+One completion of squares gives a convex radar turn test,
+a conditional position disk and a joint forecast. The bounds
+account for ego velocity error and an absorbing target stop.
+\item Successive measurements and observer restrictions constrain
+the same initial target position. Their intersection gives
+conditional signed clearances for rectangular vehicles.
+Theorem~\ref{thm:coverage} establishes joint coverage under
+finite outer approximation and the inclusion needed to reuse
+a certified maneuver.
+\item We construct a scalar predictive control barrier function
+(PCBF) on the cover and the stored maneuver. An explicit offset
+gives priority to certified separation. One inequality preserves
+two clearance levels without optimizer attainment
+(Theorem~\ref{thm:shift} and Proposition~\ref{prop:separation}).
+We prove when a conditional common normal preserves this optimum
+(Theorem~\ref{thm:sepExact}).
+\item We search over corrections of held commands. Polygon
+projections eliminate the distance multipliers. Piecewise
+quadratic bounds account for changes of the worst motion
+within each hold. The active constraints of a local projection
+select directions for nonlinear refinement. The certified
+suffix remains available independently of the search basis.
 \end{enumerate}
 
-The remainder of this paper is organized as follows.
-Section~\ref{sec:systemDesign} presents the coupled ego-vehicle and target
-motion models. Section~\ref{sec:estimator} develops the ego and target
-observers. Section~\ref{sec:errors} derives their error bounds and
-establishes joint information consistency. Section~\ref{sec:control}
-derives the robust rectangle-clearance bounds, terminal continuation
-conditions, and output-feedback PCBF. Section~\ref{sec:proofs} proves
-recursive feasibility and the control barrier property.
-Section~\ref{sec:reduction} derives the optimization over control
-knots and the local reduction to active directions.
-% Section~\ref{sec:experiments} reports its dimension, clearance,
-% and computation time in closed-loop simulations.
+Section~\ref{sec:systemDesign} describes the vehicle models.
+Sections~\ref{sec:estimator} and~\ref{sec:errors} develop the observer
+and joint coverage bounds. Section~\ref{sec:control} constructs
+clearance and terminal certificates. Section~\ref{sec:proofs}
+proves the scalar ordering, recursive feasibility and invariance
+of two clearance levels. Section~\ref{sec:reduction} derives
+the reduced search. Section~\ref{sec:experiments} reports
+numerical comparisons. Section~\ref{sec:conclusion}
+summarizes the guarantees and their limits.
 
 \section{Vehicle Dynamics and Measurements}\label{sec:systemDesign}
 \subsection{Ego Vehicle Dynamics}
@@ -780,8 +776,10 @@ Let $\mathcal U_t(T)$ contain the common admissible plans reaching
 $\mathcal X_t(H;u)\subseteq\mathcal K_f$ at some $0\le H\le T$
 and using the terminal law thereafter. All compatible states
 must satisfy the tire, state and actuator limits, including
-the initial input transition and the handoff. The deadline
-$T$ is fixed for a decision. The handoff time $H$ is free.
+the initial input transition and the handoff. Use a fixed
+bound $T$ throughout the encounter. The handoff
+time $H$ is free. A shorter search preview can vary at each
+decision while the retained suffix keeps its own deadline.
 
 \subsection{Clearance Shortfall and the Area Benchmark}
 Even without contact, clearance can fall below $d_*$.
@@ -809,8 +807,8 @@ function (CLF) command $\bar u_t$ to break ties,
 \end{aligned}
 \end{equation}
 
-Any admissible maneuver maintaining $d_*$ has zero primary
-cost, including straight braking when it suffices. The
+Any admissible maneuver maintaining $d_*$ has zero area,
+including straight braking when it suffices. The
 benchmark assigns no reward to an earlier handoff. Our
 online selection rule also uses the peak shortfall.
 
@@ -850,7 +848,7 @@ such chains. Then $\mathcal V(\Theta_t,T)\le\mathcal V_{\rm cert}(F,T)$
 by \eqref{eq:edge} and Theorem~\ref{thm:coverage}.
 
 \section{Recursive Feasibility and the CBF Property}\label{sec:proofs}
-\subsection{The Stored Maneuver as a Barrier}
+\subsection{Information State and Barrier Property}
 The controller knows both the current cover and the plan it
 can still execute. We first use both as the information state.
 
@@ -872,47 +870,137 @@ any prefix. For a finite certificate we update at certified
 boundaries. A cut inside a segment requires a certificate
 for its remainder. Decisions are locally finite.
 
-\begin{theorem}[Stored maneuver barrier]\label{thm:shift}
-Assume Theorem~\ref{thm:coverage}, continuous footprint
-motion, admissibility under restriction and a realizable
-invariant continuation. Store one certified chain $\pi$
-and retain its executable suffix $\pi^-$ with the original
-entry sets, controls, densities and handoff. After a prefix
-of duration $\delta$ ending at a certified boundary, the
-suffix is feasible for every $T'\ge[H-\delta]_+$. For any
-feasible replacement $\pi^+$ satisfying
-\begin{equation}\label{eq:budgetUpdate}
- B(\pi^+)\le B(\pi^-)=B(\pi)-\int_0^\delta \xi(h)\,dh ,
+\subsection{A Scalar Barrier for Separation and Shortfall}
+A small area can conceal a brief loss of separation. For the
+area and peak in \eqref{eq:areaPeak}, define
+\begin{equation}\label{eq:sepBarrier}
+ \boxed{\begin{aligned}
+ \Lambda&=Td_*,\qquad s(\pi)=\mathbf 1_{\{Q(\pi)\ge d_*\}},\\
+ V_s(F,\pi)&=B(\pi)+\Lambda s(\pi).
+ \end{aligned}}
 \end{equation}
-where $\xi$ concatenates the stored densities, the function
-$\widehat V(F,\pi)=B(\pi)$ satisfies Definition~\ref{def:barrier}.
-In particular, each compatible execution satisfies
+The cover determines which chains are feasible. Use the same
+$T>0$ and $d_*>0$ at all decisions, including when the preview
+changes.
+
+\begin{proposition}[Exact scalar ordering]\label{prop:scalarOrder}
+Every certified maneuver satisfies
+\begin{equation}\label{eq:sepLevel}
+ V_s(F,\pi)<\Lambda\quad\Longleftrightarrow\quad Q(\pi)<d_*.
+\end{equation}
+On any common set, the lexicographic orders of $(V_s,J_{\rm nom})$
+and $(s,B,J_{\rm nom})$ coincide. Given only $\xi\ge0$ and
+$H\le T$, $\Lambda$ is the smallest universal additive offset.
+\end{proposition}
+\begin{proof}
+Since $B\le HQ\le TQ$, a peak below $d_*$ gives $V_s=B<\Lambda$.
+Otherwise $V_s=B+\Lambda\ge\Lambda$. This includes $H=0$.
+Within a class the offset is constant, preserving all ties.
+
+Take $0\le c<\Lambda$ and $0<\varepsilon<1/2$. A triangle
+of height $d_*$ and base $2\varepsilon T$, zero elsewhere,
+has area $\varepsilon\Lambda$ and indicator one. A trapezoid
+on $[0,T]$ of height $(1-\varepsilon)d_*$ with two linear
+ramps of duration $\varepsilon T$ has area
+$(1-\varepsilon)^2\Lambda$ and indicator zero. For small
+enough $\varepsilon$, $\varepsilon\Lambda+c<(1-\varepsilon)^2
+\Lambda$. Thus $c$ reverses the order even for continuous
+densities. Additional motion constraints could reduce the
+offset for a particular family.
+\end{proof}
+
+\subsection{Recursive Feasibility and Barrier Decrease}
+\begin{theorem}[Stored maneuver barrier]\label{thm:shift}
+Assume Theorem~\ref{thm:coverage}, continuous footprint motion,
+admissibility under restriction and a realizable invariant
+continuation. Retain an executable chain $\pi$ with its original
+entry sets, controls, densities and handoff. After a certified
+prefix of duration $\delta$, its suffix $\pi^-$ is feasible
+for every deadline $T'\ge[H-\delta]_+$. Accept any feasible
+replacement with handoff bounded by $T$ and
+\begin{equation}\label{eq:budgetUpdate}
+ V_s(F^+,\pi^+)\le V_s(F^+,\pi^-).
+\end{equation}
+Then $V_s$ satisfies Definition~\ref{def:barrier} without
+optimizer attainment. Every compatible execution satisfies
 \begin{equation}\label{eq:reuse}
 \boxed{\begin{aligned}
- &\widehat V(F^+,\pi^+)+\int_0^\delta[d_*-g(z(t+h))]_+\,dh\\
- &\qquad\le B(\pi^-)+\int_0^\delta\xi(h)\,dh=\widehat V(F,\pi).
+ &V_s(F^+,\pi^+)+\int_0^\delta[d_*-g(z(t+h))]_+\,dh\\
+ &\qquad\le V_s(F,\pi).
 \end{aligned}}
 \end{equation}
 \end{theorem}
 \begin{proof}
-Apply $u_0$ for $\delta_0$. Each measurement constrains
-the same admission position, and \eqref{eq:cover} gives
-$F^+\subseteq D_1$. Delete the first arrow of \eqref{eq:arrows}.
-Every remaining arrow still covers its entire entry set, so
-admissibility and the terminal check persist. Repeat for later
-boundaries. After handoff use invariance and zero density.
-The suffix itself meets \eqref{eq:budgetUpdate} with equality,
-even when search returns no new maneuver.
+Each new measurement constrains the same admission position.
+After the first segment \eqref{eq:cover} gives $F^+\subseteq D_1$.
+Delete the first arrow of \eqref{eq:arrows}. Each remaining
+arrow still covers its entire entry set and the terminal check
+persists. Repeat at later boundaries and use the invariant
+continuation with zero density after handoff.
 
-By \eqref{eq:edge} the removed density bounds the realized
-shortfall. Adding its integral to the budget comparison gives
-\eqref{eq:reuse}. For any state in $F$, a strict violation
-would persist over an interval by continuity and cost positive
-area. Thus zero budget guarantees $g\ge d_*$ throughout
-the maneuver. Nonnegativity preserves zero across updates.
+Let $\xi$ concatenate the segment densities, counting both
+endpoint bounds for the peak. Deletion gives
+\begin{equation}\label{eq:suffixAreaPeak}
+ B(\pi^-)=B(\pi)-\int_0^\delta\xi(h)\,dh,\quad Q(\pi^-)\le Q(\pi).
+\end{equation}
+Consequently
+\begin{equation}\label{eq:scalarSuffix}
+\begin{aligned}
+ &V_s(F^+,\pi^-)+\int_0^\delta\xi(h)\,dh\\
+ &=V_s(F,\pi)-\Lambda\big(s(\pi)-s(\pi^-)\big)\le V_s(F,\pi).
+\end{aligned}
+\end{equation}
+The suffix meets \eqref{eq:budgetUpdate} with equality even
+if search fails. Equation~\eqref{eq:edge} bounds the realized
+shortfall by $\xi$, proving \eqref{eq:reuse}.
+
+Finally $V_s=0$ implies $B=0$. A strict violation of $g\ge d_*$
+for any represented state would persist over an interval by
+continuity and cost positive area. At $H=0$ the terminal
+condition gives the same conclusion directly.
 \end{proof}
 
-\subsection{When the Information State Alone Suffices}
+The score may jump at $Q=d_*$. Definition~\ref{def:barrier}
+uses a trajectory comparison and requires no differentiability.
+
+\subsection{Two Invariant Clearance Levels}
+At admission take a nonempty finite set $\mathcal E$ of
+evaluated feasible certificates. At updates include the
+original suffix. Select
+\begin{equation}\label{eq:preserve}
+ \underset{\pi\in\mathcal E}{\operatorname{lex\,min}}
+ \quad\big(V_s(F,\pi),J_{\rm nom}(\pi)\big).
+\end{equation}
+Inclusion of the suffix implies \eqref{eq:budgetUpdate}.
+
+\begin{proposition}[Two invariant clearance levels]\label{prop:separation}
+Under Theorem~\ref{thm:shift}, the nested sets
+\begin{equation}\label{eq:twoLevels}
+\begin{aligned}
+ \mathcal S_d&=\{(F,\pi):V_s(F,\pi)=0\},\\
+ \mathcal S_+&=\{(F,\pi):V_s(F,\pi)<\Lambda\}
+\end{aligned}
+\end{equation}
+are positively invariant at certified decisions. They guarantee
+$g\ge d_*$ and $g>0$, respectively, throughout execution.
+Rule~\eqref{eq:preserve} preserves strict separation from the
+first decision with an evaluated feasible certificate satisfying
+$Q<d_*$.
+\end{proposition}
+\begin{proof}
+Nonnegativity and \eqref{eq:reuse} preserve both levels.
+Theorem~\ref{thm:shift} gives the zero-level guarantee.
+In $\mathcal S_+$, \eqref{eq:sepLevel} and \eqref{eq:edge}
+give $g\ge d_*-\xi\ge d_*-Q>0$ on each executed segment.
+If any score lies below $\Lambda$, every winner does too.
+Induction and terminal invariance complete the proof.
+\end{proof}
+
+The positive bound may shrink across decisions. A peak at
+or above $d_*$ leaves contact undecided. Appendix~\ref{app:budget}
+bounds the area increase permitted on entry to $\mathcal S_+$.
+
+\subsection{Minimum-Area Barriers}
 \begin{corollary}[Minimum-area barriers]\label{cor:value}
 Under the preceding hypotheses, suppose the minimum in
 \eqref{eq:barrier} is attained at every decision. Applying an
@@ -922,9 +1010,13 @@ of a minimum-area chain gives the same property for
 $\mathcal V_{\rm cert}(\cdot,T)$ at certified boundaries.
 \end{corollary}
 \begin{proof}
-For a minimizing chain the right side of \eqref{eq:reuse}
-is $\mathcal V_{\rm cert}(F,T)$. The next infimum is at
-most the suffix area. For the exact family,
+For a minimizing chain $\pi^\star$, suffix feasibility and
+\eqref{eq:suffixAreaPeak} give
+\[
+ \mathcal V_{\rm cert}(F^+,T)\le B((\pi^\star)^-)
+ =\mathcal V_{\rm cert}(F,T)-\int_0^\delta\xi(h)\,dh .
+\]
+Apply \eqref{eq:edge}. For the exact family,
 \eqref{eq:conditioning} makes the shift of any feasible $u$
 admissible up to the remaining handoff $[H-\delta]_+$,
 with membership in $\mathcal K_f$ there by \eqref{eq:terminalset}.
@@ -944,40 +1036,8 @@ For the exact family set $b=-\mathcal V(\cdot,T)$. Divide
 feasibility. The supremum of continuous shortfalls $c_t$ is
 lower semicontinuous, so the lower right Dini derivative
 satisfies $D_+ b\ge c_t(0;u^\star)\ge0$ at the decision.
-For suboptimal plans \eqref{eq:reuse} controls the stored
-budget. The optimal value can increase.
-
-\subsection{Separation Priority From Admission}
-Let $\mathcal E$ be a nonempty finite set of evaluated
-certificates. At admission there is no inherited budget.
-At updates include the suffix and enforce \eqref{eq:budgetUpdate}
-and any label budgets that admit the suffix. Select
-\begin{equation}\label{eq:preserve}
- \underset{\pi\in\mathcal E}{\operatorname{lex\,min}}\quad
- \big(\mathbf 1_{\{Q(\pi)\ge d_*\}}, B(\pi), J_{\rm nom}(\pi)\big).
-\end{equation}
-For example, at $d_*=1$ m two triangular bounds of heights
-$1.10$ and $0.80$ m over $1$ and $2$ s have areas $0.55$
-and $0.80$ m\,s. The second certifies a gap of $0.20$ m
-and wins when both are eligible. The first leaves contact
-undecided.
-
-\begin{proposition}[Preservation of positive separation]\label{prop:separation}
-Under Theorem~\ref{thm:shift}, from the first decision at
-which any eligible certificate has $Q<d_*$, the vehicles
-remain strictly separated for the rest of the encounter.
-\end{proposition}
-\begin{proof}
-Such a candidate has indicator zero, so every winner has
-$Q<d_*$. By \eqref{eq:edge}, $g\ge d_*-Q>0$ throughout
-its executed segment. Deleting the segment leaves
-$Q^-\le Q$. Since the suffix is eligible, $Q^-<d_*$
-implies $Q^+<d_*$. Induction and invariance prove the claim.
-\end{proof}
-
-The peak can increase below $d_*$. If all indicators are one,
-area and cruise cost decide. Appendix~\ref{app:budget} gives
-a separate rate-based bound when only the area is known.
+Online rule~\eqref{eq:preserve} controls the stored score.
+The minimum-area value can increase under this rule.
 
 \section{Low-Dimensional Online Optimization}\label{sec:reduction}
 We store the full maneuver to preserve feasibility and
@@ -1040,40 +1100,55 @@ suffix if its certificate, hold boundaries and remaining
 duration are retained. Keep it separately if the guide
 changes. Recomputing a looser bound may lose feasibility.
 
-Let $\bar U$ stack the fixed-cruise CLF commands of
-\eqref{eq:pcbf}, held fixed during the search. For fixed $H$
-the zero-input tail contributes the same tracking cost to
-every candidate. With $W_u=\operatorname{diag}(\delta_{\max}^{-2},1)$,
-where $\delta_{\max}$ is the steering limit, define
+For the fixed cruise reference in \eqref{eq:pcbf}, stack
+$\bar U_i=\Delta^{-1}\int_{i\Delta}^{(i+1)\Delta}\bar u_t(h)\,dh$
+in $\bar U$. With $W_u=\operatorname{diag}(\delta_{\max}^{-2},1)$
+and steering limit $\delta_{\max}$, the local metric is
 \begin{equation}\label{eq:heldMetric}
 \begin{aligned}
  J_\Delta(w)&=\tfrac{\Delta}{2}\|U(w)-\bar U\|^2_{I_N\otimes W_u},\\
- L^\top L&=\nabla^2 J_\Delta
-       =\Delta(M^\top M)\otimes W_u .
+ L^\top L&=\nabla^2 J_\Delta=\Delta(M^\top M)\otimes W_u .
 \end{aligned}
 \end{equation}
-For distinct knots $M$ has full column rank and the Cholesky
-factor $L$ is invertible. Let $a(w)\le0$ impose physical,
-input and transition constraints, and $t_f(w)\le0$ certify
-terminal membership and handoff. Compute $B,Q$ over all
-holds and cells by \eqref{eq:holdEnvelope}. For the finite
-set $\mathcal W$ of evaluated knot vectors, the comparison is
+Full column rank of $M$ makes the Cholesky factor $L$
+invertible. The terminal command is zero after $H=N\Delta$.
+Integrating the cross term on each hold gives
+\begin{equation}\label{eq:nominalComparison}
+\begin{aligned}
+ J_{\rm nom}(w)&=2J_\Delta(w)+C_H,\\
+ C_H&=\int_0^T\|\bar u_t(h)\|_{W_u}^2\,dh
+       -\Delta\sum_{i=0}^{N-1}\|\bar U_i\|_{W_u}^2 .
+\end{aligned}
+\end{equation}
+Only a common handoff and grid allow us to drop $C_H$.
+Otherwise compare the full cost, including the neutral tail.
+
+For the finitely many evaluated knot vectors, retain in
+$\mathcal E_{\rm new}$ every maneuver satisfying physical,
+actuator and transition constraints $a(w)\le0$, terminal
+and handoff tests $t_f(w)\le0$ and the full certificate
+\eqref{eq:arrows}--\eqref{eq:edge}. Compute area and peak
+from \eqref{eq:holdEnvelope}. At the current cover $F$ use
 \begin{equation}\label{eq:knotProgram}
 \begin{aligned}
- \underset{w\in\mathcal W}{\operatorname{lex\,min}}\quad
-    &\big(\mathbf 1_{\{Q(w)\ge d_*\}}, B(w),J_\Delta(w)\big)\\
- \text{subject to}\quad &a(w)\le0,\quad t_f(w)\le0,\\
-    &B(w)\le B^-\quad\text{at updates}.
+ &\underset{\pi\in\mathcal E}{\operatorname{lex\,min}}
+   \quad\big(V_s(F,\pi),J_{\rm nom}(\pi)\big),\\
+ &\mathcal E=\begin{cases}
+ \mathcal E_{\rm new} &\text{at admission},\\
+ \mathcal E_{\rm new}\cup\{\pi^-\} &\text{at updates}.
+ \end{cases}
 \end{aligned}
 \end{equation}
-Here $B^-=B(\pi^-)$. Also enforce inherited label limits.
-Each label carries its own spent area plus remaining area,
-bounded by the previous maximum. The suffix transfers the
-executed area to the spent account of the same label and
-therefore meets this limit. Compare any separately retained
-suffix on the same basis. A larger area can still win when
-the incumbent lacks a positive gap bound. The strict test
-can preclude attainment over a continuum of controls.
+Compare $(s,B,J_{\rm nom})$ directly to avoid loss of precision.
+All cells share $2K$ control coordinates and retain their own
+motion and uncertainty labels. The common density covers each
+label pointwise. Additional area caps can exclude a separating
+candidate before comparison. Admission requires at least one
+certificate. Thereafter retaining the suffix enforces
+\eqref{eq:budgetUpdate}. Restricting the original chain to
+surviving labels can only reduce its area and peak. Treat
+this restriction as a nonincreasing update before comparing
+new commands. The surviving labels keep their original bounds.
 
 \subsection{Control Directions Selected by Active Constraints}
 The search seeks zero shortfall first. At admission linearize
@@ -1101,19 +1176,91 @@ the optional cruise refinement
 \end{aligned}
 \end{equation}
 where $f$ includes the nonlinear zero-shortfall constraints.
-This reduction is exact only for the local projection.
-The nonlinear search also proposes positive-area plans.
-Replay across all cells determines eligibility and
-\eqref{eq:knotProgram} ranks the survivors. The controller
-stores the full commands across basis changes. It rechecks
-the suffix and may extend it to the new preview. Successful
-replay alone does not establish coverage of every entry set
-or a realizable invariant handoff as required by
-Theorem~\ref{thm:shift}.
+The reduction is exact for the local convex projection.
+Nonlinear search also proposes positive-area maneuvers.
+Each must pass full certification before comparison.
 
-\section{Experiment}\label{sec:experiments}
+Changing basis, refining or extending the suffix produces
+another candidate. Failure leaves the original chain available.
+Given the inclusion and executable chain of Theorem~\ref{thm:shift},
+a timeout requires no fresh feasibility solve. Numerical replay
+alone cannot establish coverage or a realizable handoff.
 
-\section{Conclusion}
+\section{Numerical Experiments}\label{sec:experiments}
+\subsection{Does an Area Limit Change the Decision?}
+To isolate selection from search, we replayed two sequences
+of 60 holds of 50 ms from the same initial state. The ego
+vehicle traveled initially at 8 m/s beside a parked vehicle at
+$(3,2.04)$ m. Both widths were 2 m. With $d_*=0.10$ m and
+$T=60$ s, $\Lambda=6$ m\,s. The first sequence steered at
+$0.06$ rad for two holds, then $-0.07$ rad for six holds
+and zero thereafter. The second stayed straight. Both used
+zero longitudinal command and passed numerical terminal tests.
+
+\begin{table}[t]
+\caption{Selection on a Fixed Pair of Replayed Maneuvers}
+\label{tab:selection}
+\centering
+\begin{tabular}{lrrr}
+\hline
+Maneuver & $Q$ (m) & $B$ (m\,s) & $V_s$ (m\,s)\\
+\hline
+Turn & 0.113522 & 0.058898 & 6.058898\\
+Straight & 0.060000 & 0.059447 & 0.059447\\
+\hline
+\end{tabular}
+\end{table}
+
+Treat the turn in Table~\ref{tab:selection} as the suffix.
+Area minimization retains it. Separation priority subject to
+$B^+\le B^-$ excludes straight travel. Rule~\eqref{eq:knotProgram}
+selects straight travel, gaining a represented gap bound of
+$0.040$ m for $0.000549$ m\,s of extra area. A separate
+closed-loop search over 80 parked target positions found no
+positive jump above $10^{-10}$ m\,s in 163 decisions. A second
+search at the same positions included an initial alternative
+target speed of $7.5$ m/s. It found no such jump in 175
+decisions. Whether radar contraction triggers this switch
+in closed loop remains open.
+
+\subsection{Stored Commands and Closed-Loop Checks}
+A target braking from $0.55$ m/s at $4$ m/s$^2$ stopped
+at $0.1375$ s. A 2 mm position interval along the first axis
+survived the stop. At $0.15$ s both moving and stopped
+alternatives remained. With the search budget exhausted
+before optimization, the controller executed the original
+suffix without replay. In a separate test we imposed a
+$10^{-9}$ s wall limit on the projected IPOPT solve. Five
+of eight calls reached the solver and timed out. All eight
+kept the shifted commands. The five timed-out calls used
+a tighter replayed bound for the same commands.
+
+We also ran braking-lead and crossing scenarios at 8 m/s for
+120 holds each. Independent plant replay at 41 points per hold
+gave minimum sampled gaps of $0.1323$ and $0.3670$ m,
+respectively. Both plans certified the design clearance at
+admission in the numerical model. The maximum of
+$V_{s,k+1}-V_{s,k}+\int_0^{\delta_k}\xi_k(h)\,dh$ was zero
+over 229 active transitions. Each run missed one 50 ms
+deadline. Simulation excluded computation delay. These checks
+establish neither continuous coverage nor real-time execution.
+
+Further comparisons should vary observer sharing, error
+enclosures, prediction intersection and terminal uncertainty,
+then compare full control, knots and active directions under
+identical sensing and actuator limits.
+
+\section{Conclusion}\label{sec:conclusion}
+The common initial target position connects each new radar
+constraint to the domain of the remaining maneuver. Under
+joint coverage and a realizable invariant continuation, a
+single stored score preserves the design clearance at zero
+and positive separation below $Td_*$. Gaining separation
+can increase the remaining area once. The initial rate-based
+condition for avoiding contact still suffices. Establishing
+terminal projection bounds for general uncertain lateral
+motion and verifying continuous coverage in numerical
+implementations remain open.
 
 \appendices
 \section{Minimum Dimension of the Conditional Filters}\label{app:memory}
@@ -1208,55 +1355,92 @@ arcs up to the stop or a full circle. For bounded orbits this
 test needs $\sigma=0$, and it suffices to minimize on the arcs
 at endpoints and where the radius points along $-n$.
 
-For a cell spanning braking and rest with $\sigma=0$, let
-$L_0$ bound all current target projections from below and
-$a_C$ bound the corner radius. Suppose its moving members
-have $V_C\le\bar V$, $A_C\le-a<0$ and
-$|\kappa_C|\le\bar\kappa$. With $s_{\max}=\bar V^2/(2a)$,
-it suffices that
+For a cell spanning braking and rest, require $\sigma=0$.
+Let $L_0$ bound all current target corner projections from
+below and $a_C$ bound the corner radius. Moving members have
+$V_C\le\bar V$, $A_C\le-a_{\min}<0$ and
+$|\kappa_C|\le\bar\kappa$. The absorbing stop gives
 \[
- L_0-U\ge d_*+s_{\max}
- +2a_C\sin\!\left(\tfrac12\min\{\pi,\bar\kappa s_{\max}\}\right).
+ s(h)\le\int_0^\infty[\bar V-a_{\min}\tau]_+\,d\tau
+ =\frac{\bar V^2}{2a_{\min}}=:s_{\max}.
 \]
-The last two terms bound center travel and the chord of
-each rotating corner at every time, even when stop times
-differ. Absorbed poses stay fixed. This test places no
-braking requirement on admission. Failure of a sufficient
-test leaves membership undecided.
+Integrating yaw rate gives $|\Delta\psi_C|\le\bar\kappa s_{\max}$.
+For each corner $q$,
+\[
+\begin{aligned}
+ |(R(\Delta\psi_C)-I_2)q|&=2|q|\,|\sin(\Delta\psi_C/2)|\\
+ &\le2a_C\sin\!\left(\tfrac12\min\{\pi,\bar\kappa s_{\max}\}\right).
+\end{aligned}
+\]
+Subtracting both displacement bounds from $L_0$ gives a
+lower bound on every future projection. Hence it suffices that
+\begin{equation}\label{eq:stopTerminal}
+\boxed{\begin{aligned}
+ L_0-U\ge{}&d_*+s_{\max}\\
+ &+2a_C\sin\!\left(\tfrac12\min\{\pi,\bar\kappa s_{\max}\}\right).
+\end{aligned}}
+\end{equation}
+Stopping times may differ. Absorbed poses stay fixed. The
+ego projection bound and admissibility of neutral continuation
+must hold for the entire cell. Straight motion alone does
+not establish them for uncertain lateral velocity and yaw
+rate. This sufficient test places no braking restriction on
+admission. Failure leaves membership undecided.
 
 \section{Shortfall Bounds for Suboptimal Plans}\label{app:budget}
-Write $B_{\rm rem}(t)$ for the integral of the active density
-over the remaining interval and $B_a$ for its initial area.
-At a decision the accepted chain satisfies
-\begin{equation}\label{eq:closedLoop}
- \mathcal V(\Theta_{t+\delta},T)
- \le\mathcal V_{\rm cert}(F^+,T)\le B(\pi^+)\le B(\pi^-) .
+\subsection{Cumulative Shortfall}
+Let $B_{\rm rem}(t)$ be the remaining active area, initially
+$B_a$ at admission $a$. Write $B^\pm=B(\pi^\pm)$ and
+$s^\pm=s(\pi^\pm)$. By \eqref{eq:sepLevel} a suffix below
+$\Lambda$ can only be replaced by another such certificate.
+Deletion cannot raise its peak. Thus
+\begin{equation}\label{eq:indicatorDecrease}
+ s^+\le s^-\le s(\pi).
 \end{equation}
-Only feasibility and \eqref{eq:budgetUpdate} enter this
-comparison. The exact family can likewise carry any
-integrable $\xi_t\ge c_t$ vanishing from handoff onward.
+Expanding \eqref{eq:budgetUpdate} yields
+\begin{equation}\label{eq:areaJump}
+ B^+-B^-\le\Lambda(s^--s^+).
+\end{equation}
+A positive jump requires a switch from one to zero. Since
+the indicator is binary and nonincreasing, this can occur at
+most once. For analysis define
+\begin{equation}\label{eq:extraArea}
+ E(t)=\sum_{a<t_j\le t}[B_j^+-B_j^-]_+\le\Lambda s(\pi_a).
+\end{equation}
+For example, let $T=2$ s and $d_*=1$ m. Triangular bounds
+of heights $1.10$ and $0.80$ m over $1$ and $2$ s have
+areas $0.55$ and $0.80$ m\,s. Replacing the first by the
+second lowers the score from $2.55$ to $0.80$ m\,s and
+adds only $0.25$ m\,s to $E$. A hard area cap would reject
+the second despite its $0.20$ m gap guarantee.
 
-\begin{corollary}[Cumulative shortfall]\label{cor:accepted}
-Assume the hypotheses of Theorem~\ref{thm:shift}.
-Consider feasible plans from admission
-$a$ with locally finite changes satisfying \eqref{eq:budgetUpdate}.
-For the realized shortfall $C(t)=\int_a^t[d_*-g(z(s))]_+\,ds$,
-\begin{equation}\label{eq:dissipation}
- C(t)+\mathcal V(\Theta_t,T)\le C(t)+B_{\rm rem}(t)\le B_a .
+At a decision, feasibility and \eqref{eq:areaJump} give
+\begin{equation}\label{eq:closedLoop}
+\begin{aligned}
+ \mathcal V(\Theta_{t+\delta},T)&\le\mathcal V_{\rm cert}(F^+,T)\\
+ &\le B^+\le B^-+\Lambda(s^--s^+).
+\end{aligned}
 \end{equation}
+\begin{corollary}[Cumulative shortfall]\label{cor:accepted}
+Under Theorem~\ref{thm:shift} with locally finite changes,
+let $C(t)=\int_a^t[d_*-g(z(\tau))]_+\,d\tau$. Then
+\begin{equation}\label{eq:dissipation}
+\begin{aligned}
+ C(t)+\mathcal V(\Theta_t,T)&\le C(t)+B_{\rm rem}(t)\\
+ &\le B_a+E(t)\le B_a+\Lambda s(\pi_a).
+\end{aligned}
+\end{equation}
+If $Q(\pi_a)<d_*$ then $E(t)=0$ throughout.
 \end{corollary}
 \begin{proof}
-The remaining plan is feasible for horizon $T$ at every time.
-Between changes, $\dot C\le\xi$ and $\dot B_{\rm rem}=-\xi$
-almost everywhere, with $\xi$ evaluated at the elapsed plan time.
-At a switch, $C$ is continuous and \eqref{eq:budgetUpdate} prevents
-an increase in $B_{\rm rem}$. Integration gives \eqref{eq:dissipation}.
+Coverage and flow composition give a feasible exact suffix
+even between certified boundaries. Between changes,
+$\dot C\le\xi$ and $\dot B_{\rm rem}=-\xi$ almost everywhere.
+At a switch $C$ is continuous. Sum the integrated inequalities
+and the positive jumps in \eqref{eq:extraArea}.
 \end{proof}
 
-When only an integral budget is available, a clearance rate
-bound supplies a second test for separation. The shortfall
-takes time both to grow and to return to zero.
-
+\subsection{Peak Shortfall}
 In inertial axes, any unit projection of relative position changes
 at a rate bounded by $|\dot p_C-\dot p_E|$. Rotation at rate
 $\omega$ changes the support of a body with corner radius $R$
@@ -1279,16 +1463,20 @@ For the active suffix $u_t$, define
  f_t(h)=\sup_{z\in\mathcal A_t}[d_*-g(\Phi_h^{u_t}(z))]_+,\qquad q(t)=f_t(0).
 \end{equation*}
 Assume a common Lipschitz bound $L_g>0$ for $f_t$ on each executed
-prefix and up to its first zero on each recovery suffix. Then
+prefix and up to its first zero on each recovery suffix.
+Put $\mathcal W(t)=L_gB_{\rm rem}(t)+q(t)^2/2$. Then
 \begin{equation}\label{eq:floor}
 \begin{aligned}
- q(t)^2&\le\mathcal W(t)=L_g B_{\rm rem}(t)+q(t)^2/2
-                \le\mathcal W(a),\\
- \inf_{z\in\mathcal A_t}g(z)&\ge d_*-\sqrt{L_g B_a+q(a)^2/2}.
+ q(t)^2&\le\mathcal W(t)\le\mathcal W(a)+L_gE(t),\\
+ \inf_{z\in\mathcal A_t}g(z)&\ge d_*-\sqrt{\mathcal W(a)+L_gE(t)}.
 \end{aligned}
 \end{equation}
-Thus $\mathcal W(a)<d_*^2$ precludes contact even when the initial
-gap is below the design clearance.
+Moreover,
+\begin{equation}\label{eq:initialNoContact}
+ L_g B_a+q(a)^2/2<d_*^2
+\end{equation}
+precludes contact throughout the encounter, including any
+permitted increase in area.
 \end{corollary}
 \begin{proof}
 For any nonnegative $L_g$-Lipschitz function $f$ on $[r,s]$,
@@ -1296,21 +1484,30 @@ integration of $\lvert(f^2)'\rvert\le2L_g f$ gives
 \begin{equation}\label{eq:variation}
  \lvert f(s)^2-f(r)^2\rvert\le2L_g\int_r^s f(h)\,dh .
 \end{equation}
-On an executed prefix, $f_t\le\xi_t$ and forecast inclusion
-gives $q(t+\delta)\le f_t(\delta)$. By \eqref{eq:variation}
-and \eqref{eq:budgetUpdate}, $\mathcal W(t+\delta)\le\mathcal W(t)$.
-Terminal continuation ensures that the remaining shortfall
-reaches zero. Applying \eqref{eq:variation} up to its first
-zero gives $q(t)^2\le2L_g B_{\rm rem}(t)$. Combining these
-inequalities yields \eqref{eq:floor}.
+On an executed prefix $f_t\le\xi$ and flow composition gives
+$q(t+\delta)\le f_t(\delta)$ before replacement. Hence
+\[
+ q(t+\delta)^2-q(t)^2\le2L_g\int_0^\delta\xi(h)\,dh.
+\]
+The same integral is removed from the area, so $\mathcal W$
+cannot increase during execution. The exact family contracts
+relative to its prediction at an update and the physical pose
+is continuous. Thus the increase in $\mathcal W$ is at most
+$L_g[B^+-B^-]_+$. Summing gives the upper bound.
+Applying \eqref{eq:variation} through the first zero, which
+exists by terminal continuation, gives
+$q(t)^2\le2L_gB_{\rm rem}(t)$. This proves \eqref{eq:floor}.
+
+Until a positive jump occurs, $E=0$ and
+\eqref{eq:initialNoContact} implies $q(t)<d_*$. A positive
+jump requires $s^-=1$, $s^+=0$ by \eqref{eq:areaJump}.
+Proposition~\ref{prop:separation} then gives strict separation
+from that decision onward.
 \end{proof}
 
-For exact area minimizers, \eqref{eq:descent} gives the same result
-with $\mathcal V$ in place of $B_{\rm rem}$ at decision times.
-The peak bound is sharp given only the rate, budget, and initial
-shortfall. A rise from $q(a)$ to $Q\ge q(a)$ at rate $L_g$ and
-a return to zero at rate $-L_g$ use exactly
-$(Q^2-q(a)^2/2)/L_g$ of the budget.
+For exact area minimizers \eqref{eq:descent} gives the
+corresponding bound at decisions with $\mathcal V$ in place
+of $B_{\rm rem}$ and $E=0$.
 
 \section{Exact Clearance With a Common Normal}\label{app:normal}
 \subsection{Conditional Signed Clearance}
@@ -1381,14 +1578,12 @@ so $S_Z(X)=-r$. Penetration to depth $d$ requires displacement
 by at least $d$ along both inward coordinate directions.
 The inward diagonal attains equality, giving $M_Z(X)=-r/\sqrt2$.
 
-\subsection{When a Common Normal Preserves the Optimum}
-The peak bound also tells us when the overlap correction in
-Proposition~\ref{prop:clearance} can never affect the optimum.
+\subsection{Exactness Under Separation Priority}
 Suppose \eqref{eq:positionSet} represents the joint information
 state with closed convex position constraints. Restrict both infima below to hypotheses with
 $X_t(\chi)\ne\varnothing$. Equations~\eqref{eq:gap} and
 \eqref{eq:conditionalGap} give
-\begin{equation}\label{eq:compare}
+\begin{equation}\label{eq:sepCompare}
 \begin{aligned}
  G_t(h;u)&=\inf_\chi M_{Z_\chi}(X_t(\chi)),\\
  \widetilde G_t(h;u)&=\inf_\chi S_{Z_\chi}(X_t(\chi))\le G_t(h;u).
@@ -1399,6 +1594,42 @@ that normal over the entire unit circle for each $\chi,h,u$.
 Define $\widetilde D_t$ by replacing $G_t$ with $\widetilde G_t$
 in \eqref{eq:barrier}, keeping the same $\mathcal U_t(T)$.
 
+Write $Q_t^{\rm ex}$ and $\widetilde Q_t$ for the respective
+peaks of the two shortfalls through handoff.
+\begin{theorem}[Exactness under separation priority]\label{thm:sepExact}
+For the same admissible plans,
+\begin{equation}\label{eq:sepSetEquality}
+ \{u:\widetilde Q_t(u)<d_*\}=\{u:Q_t^{\rm ex}(u)<d_*\}.
+\end{equation}
+Both peaks and areas agree on this set. If it is nonempty,
+the conditional common normal preserves the infimum and
+all minimizers of
+\begin{equation}\label{eq:exactSepObjective}
+ D_t(u)+\Lambda\mathbf 1_{\{Q_t^{\rm ex}(u)\ge d_*\}},
+\end{equation}
+including any nominal tie-breaker using the same reference.
+\end{theorem}
+\begin{proof}
+Equation~\eqref{eq:sepCompare} gives
+$\widetilde Q_t\ge Q_t^{\rm ex}$, proving one inclusion.
+Conversely, when $Q_t^{\rm ex}(u)<d_*$, every nonempty
+section at every time through handoff satisfies
+\[
+ M_{Z_\chi}(X_t(\chi))\ge G_t(h;u)\ge d_*-Q_t^{\rm ex}(u)>0 .
+\]
+Proposition~\ref{prop:clearance} gives $S=M$ on each section.
+Taking infima gives identical clearances, hence identical
+areas and peaks. If the set is nonempty, it contains a
+score below $\Lambda$. All outside scores are at least
+$\Lambda$ in both formulations by Proposition~\ref{prop:scalarOrder}.
+The two objectives therefore have the same infimum and
+the same minimizers whenever attained.
+\end{proof}
+This argument requires exact convex sections and a separate
+optimizing normal for each motion and time. Sampled directions
+or enlarged sets may introduce conservatism.
+
+\subsection{When a Common Normal Preserves the Area Optimum}
 \begin{theorem}[Exact clearance within a budget]\label{thm:exact}
 Fix $t$ and a finite budget $B$ such that some $u\in\mathcal U_t(T)$
 satisfies $D_t(u)\le B$. Suppose $f(h)=c_t(h;u)$ is
@@ -1432,8 +1663,9 @@ prefixes and recovery intervals. Theorem~\ref{thm:shift} requires
 neither \eqref{eq:exact} nor convexity. The vehicle control problem
 can remain nonconvex.
 
-After each update, use the full signed clearance unless
-\eqref{eq:exact} can again be established.
+Reassess exactness after each update. The area benchmark
+uses \eqref{eq:exact}. Theorem~\ref{thm:sepExact} requires
+no rate bound.
 
 \section{Heading and Measurement Updates}\label{app:alignment}
 \subsection{Heading Alignment}
