@@ -1,5 +1,6 @@
 function [result,diagnostics,problem] = solvePredictiveControl(interface,request)
-%solvePredictiveControl Raw-sensor, two-stage PCBF with CasADi/IPOPT.
+%solvePredictiveControl Raw-sensor PCBF with CasADi/IPOPT.
+% Rank eligible replays by strict separation, common area and cruise cost.
 % validateInputSequence replays request.inputs (2-by-N holds) from the
 % supplied hypotheses and previous request.input. Optional request.budget
 % supplies labelIds and spentMeterSeconds in hypothesis order, together
@@ -1304,12 +1305,13 @@ function [result,info] = localCondensedSolve(request,cfg,hypotheses,conditioning
     previousResidual=Inf;slowSteps=0;proposalIterations=cfg.outputFeedback.nlpMaximumIterations;
     deadline=budget+startupBuildSeconds;proposalDeadline=Inf;
     budgetStopped=false;budgetStopPhase="";
-    bestLoss=Inf;bestSlacks=[];priorCap=Inf;slackRoundoff=128*eps(max(1,cfg.outputFeedback.clearanceMeters))*count;
+    bestPeak=Inf;bestLoss=Inf;minimumCandidateLoss=Inf;bestSlacks=[];priorCap=Inf;
+    slackRoundoff=128*eps(max(1,cfg.outputFeedback.clearanceMeters))*count;
     contained=inherit && ~firstEncounter && cfg.outputFeedback.clearanceMeters==prior.configuration.outputFeedback.clearanceMeters ...
         && localCompactShiftContained(prior,hypotheses,conditioning.retainedIndices,h);
     sameEncounter=inherit && ~firstEncounter && cfg.outputFeedback.clearanceMeters==prior.configuration.outputFeedback.clearanceMeters;
     % Each column follows one persistent physical member through conditioning.
-    % Keep the original common-slack objective, including after pruning.
+    % The common area and paired label limits apply before ranking.
     labelIds=1:numel(hypotheses);
     spent=zeros(1,numel(hypotheses));
     % Start accounting here on admission, a changed clearance, or a legacy
@@ -1560,8 +1562,7 @@ function [result,info] = localCondensedSolve(request,cfg,hypotheses,conditioning
                 % Its derivative callbacks cannot be preempted inside IPOPT.
                 % The accepted nonlinear plan already separates the footprints
                 % throughout the checked nodes and satisfies both inherited caps.
-                separatedAfterSolve=~preparing && (attempts>0 || normalAccepted) && ~isempty(best) && ...
-                    all(cellfun(@(trace)trace.peakDeficitMeters<cfg.outputFeedback.clearanceMeters,traces));
+                separatedAfterSolve=~preparing && (attempts>0 || normalAccepted) && bestPeak<cfg.outputFeedback.clearanceMeters;
                 timeForImprovement=~separatedAfterSolve && (isempty(best) || toc(timer)+ipoptSeconds/max(1,attempts)<deadline);
                 if (bestLoss>lossFloor+slackRoundoff && timeForImprovement) || (preparing && seekZero)
                     % A restoration merit can stall where the primary PCBF
@@ -1618,11 +1619,8 @@ function [result,info] = localCondensedSolve(request,cfg,hypotheses,conditioning
             try
                 trial=routeCorrection(true);
                 if ~isempty(trial) && preferenceDelta(trial,inherited)<0
-                    [ok,checked,v,sl]=replayCandidate(trial,hypotheses,[],@checkRepairClock,0,coastProof,traces);
-                    if ok && all(sl==0) && toc(timer)<budget
-                        preferenceSteps=preferenceSteps+1;
-                        preferenceChange=preferenceChange+preferenceDelta(trial);
-                        best=trial;traces=checked;violation=v;bestSlacks=sl;
+                    [ok,checked,v,sl]=replayCandidate(trial,hypotheses,[],@checkRepairClock,coastProof,traces);
+                    if ok && all(sl==0) && toc(timer)<budget && selectReplay(trial,checked,v,sl,false)
                         retained=false;better=true;initializationSource="routeCorrectionWithCertifiedContinuation";
                     end
                 end
@@ -1733,7 +1731,7 @@ function [result,info] = localCondensedSolve(request,cfg,hypotheses,conditioning
     end
     if ~usedPriorJoint,verifiedMembers=hypotheses;end
     % Tracking cost is quadratic along the segment to the nominal command.
-    % An improvement must preserve or lower the incumbent's primary loss.
+    % The same separation and area comparison applies to tracking proposals.
     % Warm-start the segment length from the previous feasibility test.
     fraction=1;
     if sameEncounter && isfield(prior,'trackingFraction')
@@ -1804,7 +1802,7 @@ function [result,info] = localCondensedSolve(request,cfg,hypotheses,conditioning
         stageMeters=[stageMeters{:}];
         labelTotal=max(spent+h*sum(stageMeters,1));
         densities=cellfun(@(trace)trace.density,traces,'UniformOutput',false);
-        acceptedPeak=max(cellfun(@(trace)trace.peakDeficitMeters,traces));
+        acceptedPeak=bestPeak;
         state.deficitCertificate=struct('density',cat(3,densities{:}),'startTime',budgetStart, ...
             'densityEpoch',request.block.time,'holdSeconds',h,'labelIds',labelIds, ...
             'spentMeterSeconds',spent,'stageMeters',stageMeters);
@@ -1873,7 +1871,8 @@ function [result,info] = localCondensedSolve(request,cfg,hypotheses,conditioning
         'performanceAcceptedSteps',preferenceSteps, ...
         'searchRestartedAtRest',false, ...
         'deferredTrialAccepted',false,'deferredTrialStored',false, ...
-        'safetyObjective',"integralOfCommonDeficitDensity",'nonlinearOracleEvaluations',calls, ...
+        'safetyObjective',"positiveGapThenCommonDeficitArea",'minimumCandidateAreaMeterSeconds',h*minimumCandidateLoss, ...
+        'nonlinearOracleEvaluations',calls, ...
         'oraclePropagationReuses',reuseCount,'nonlinearDerivativeEvaluations',gradientCalls,'callBudgetSeconds',budget, ...
         'startupBuildSeconds',startupBuildSeconds,'budgetPhase',budgetPhase, ...
         'budgetScope',"completeWarmControllerCall",'budgetStopped',budgetStopped,'budgetStopPhase',budgetStopPhase);
@@ -1962,11 +1961,9 @@ function [result,info] = localCondensedSolve(request,cfg,hypotheses,conditioning
             if isempty(precise),return;end
         end
         clock=tic;
-        [ok,checked,v,sl]=replayCandidate(inputs,precise,[],[],priorCap+slackRoundoff,false);
+        [ok,checked,v,sl]=replayCandidate(inputs,precise,[],[],false);
         replaySeconds=toc(clock);validationSeconds=validationSeconds+replaySeconds;
-        loss=sum(sl);
-        if ok && loss<=priorCap+slackRoundoff && loss<bestLoss && ~optionalExpired()
-            best=inputs;traces=checked;bestSlacks=sl;bestLoss=loss;violation=v;
+        if ok && ~optionalExpired() && selectReplay(inputs,checked,v,sl,isInherited)
             hypotheses=precise;usedPriorJoint=false;retained=isInherited;initializationSource="recheckedSeparationWitness";
         end
     end
@@ -1983,11 +1980,9 @@ function [result,info] = localCondensedSolve(request,cfg,hypotheses,conditioning
             clock=tic;
             sameAppliedInput=isequal(previous,prior.appliedInput);
             [shifted,reused]=localCompactShiftedCache(prior,joint,conditioning,inherited,kernel,cfg,sameAppliedInput);
-            [ok,checked,v,sl]=replayCandidate(inherited,joint,shifted,[],priorCap+slackRoundoff,coastProof);
+            [ok,checked,v,sl]=replayCandidate(inherited,joint,shifted,[],coastProof);
             loss=sum(sl);
-            if ok && loss<=priorCap+slackRoundoff && (isempty(best) || loss<bestLoss || ...
-                    (loss==bestLoss && preferenceDelta(inherited)<=0))
-                best=inherited;traces=checked;bestSlacks=sl;bestLoss=sum(sl);violation=v;
+            if ok && selectReplay(inherited,checked,v,sl,true)
                 verifiedMembers=joint;retained=true;usedPriorJoint=true;inheritedReusedHolds=reused;
                 if ~preparing,deadline=min(deadline,h);end
                 initializationSource="shiftedJointPrediction";
@@ -1999,9 +1994,8 @@ function [result,info] = localCondensedSolve(request,cfg,hypotheses,conditioning
                 neutral=terminalSafeSet.continuationControl(cfg,true);
                 trial=localCompactRateLimit(repmat(neutral,1,count),previous,ones(1,count),cfg);
                 if ~isequal(trial,inherited)
-                    [ok,checked,v,sl]=replayCandidate(trial,joint,[],[],priorCap+slackRoundoff,true);
-                    if ok && sum(sl)==0
-                        best=trial;traces=checked;bestSlacks=sl;bestLoss=0;violation=v;
+                    [ok,checked,v,sl]=replayCandidate(trial,joint,[],[],true);
+                    if ok && sum(sl)==0 && selectReplay(trial,checked,v,sl,false)
                         verifiedMembers=joint;usedPriorJoint=true;coastProof=true;
                         if ~preparing,deadline=min(deadline,h);end
                         initializationSource="certifiedTerminalContinuation";
@@ -2016,8 +2010,12 @@ function [result,info] = localCondensedSolve(request,cfg,hypotheses,conditioning
         expired=sameEncounter && ~preparing && ~isempty(best) && toc(timer)>=min(h,deadline);
     end
 
-    function [ok,checked,maximum,sl]=replayCandidate(inputs,members,flows,clockCheck,cap,coast,anchor)
-        if nargin<7,anchor={};end
+    function [ok,checked,maximum,sl]=replayCandidate(inputs,members,flows,clockCheck,coast,anchor)
+        if nargin<6,anchor={};end
+        % A larger area can still win by establishing strict separation.
+        % Only a separating incumbent permits pruning at its own area.
+        cap=priorCap+slackRoundoff;
+        if bestPeak<cfg.outputFeedback.clearanceMeters,cap=min(cap,bestLoss);end
         if ~isempty(anchor) && ~cfg.outputFeedback.transferClearanceMargins && ...
                 ~isequal(inputs(:,1),anchor{1}.inputs(:,1))
             anchor={};
@@ -2032,9 +2030,31 @@ function [result,info] = localCondensedSolve(request,cfg,hypotheses,conditioning
             rethrow(exception);
         end
         certificateSeconds=certificateSeconds+toc(replayStart);
-        if ok && sum(sl)<=cap && ~any(cellfun(@(accepted)isequal(accepted,inputs),certifiedInputs))
+        ok=ok && isfinite(sum(sl)) && sum(sl)<=cap;
+        if ok && ~any(cellfun(@(accepted)isequal(accepted,inputs),certifiedInputs))
             certifiedInputs{end+1}=inputs;
         end
+    end
+
+    function [selected,peak]=selectReplay(inputs,checked,maximum,sl,preferSuffix)
+        % Every dispatch path compares the peak over all retained labels.
+        % The fixed hold length multiplies every area by the same factor.
+        selected=false;
+        peak=max(cellfun(@(trace)trace.peakDeficitMeters,checked));
+        loss=sum(sl);
+        minimumCandidateLoss=min(minimumCandidateLoss,loss);
+        order=predictiveSafetyGeometry.compareDeficit(peak,loss,bestPeak,bestLoss,cfg.outputFeedback.clearanceMeters);
+        if order>0,return;end
+        if order==0
+            delta=preferenceDelta(inputs);
+            if delta>0 || (delta==0 && ~preferSuffix),return;end
+            if delta<0
+                preferenceSteps=preferenceSteps+1;preferenceChange=preferenceChange+delta;
+            end
+        end
+        if loss<=conditionedCap+slackRoundoff,priorCap=min(priorCap,conditionedCap);end
+        best=inputs;traces=checked;violation=maximum;bestLoss=loss;bestPeak=peak;bestSlacks=sl;
+        selected=true;
     end
 
     function [selected,peak,terminalOnly]=validatePlan(inputs,flows,clockCheck)
@@ -2044,12 +2064,12 @@ function [result,info] = localCondensedSolve(request,cfg,hypotheses,conditioning
         anchor={};
         if ~isempty(best) && ~usedPriorJoint && isempty(flows)
             if bestLoss==0 && isequal(inputs,best)
-                selected=false;peak=max(cellfun(@(t)t.peakDeficitMeters,traces));
+                selected=false;peak=bestPeak;
                 duplicateComparisons=duplicateComparisons+1;return
             end
             anchor=traces;
         end
-        [valid,checked,maximum,slacks]=replayCandidate(inputs,hypotheses,flows,clockCheck,min(bestLoss,priorCap+slackRoundoff),coastProof,anchor);
+        [valid,checked,maximum,slacks]=replayCandidate(inputs,hypotheses,flows,clockCheck,coastProof,anchor);
         replaySeconds=toc(clock);validationSeconds=validationSeconds+replaySeconds;
         selected=false;peak=Inf;
         if nargout>=3 && ~valid && sameEncounter && priorCap==0 && ~isempty(item.target) && ...
@@ -2061,21 +2081,14 @@ function [result,info] = localCondensedSolve(request,cfg,hypotheses,conditioning
             terminalOnly=checked{nominal}.ego(4,end)<cfg.model.kinematicSpeedRange(1) && ...
                 any(cellfun(@(t)~t.terminal.member,checked));
         end
-        if valid,peak=max(cellfun(@(trace)trace.peakDeficitMeters,checked));end
-        loss=sum(slacks);
-        if ~valid || loss>bestLoss || loss>priorCap+slackRoundoff || optionalExpired(),return;end
-        if ~isempty(best) && loss==bestLoss
-            delta=preferenceDelta(inputs);
-            if delta>=0 || optionalExpired(),return;end
-            preferenceSteps=preferenceSteps+1;preferenceChange=preferenceChange+delta;
-        end
-        selected=true;usedPriorJoint=false;
-        if loss<=conditionedCap+slackRoundoff,priorCap=min(priorCap,conditionedCap);end
-        best=inputs;traces=checked;violation=maximum;bestLoss=loss;bestSlacks=slacks;
+        if ~valid || optionalExpired(),return;end
+        [selected,peak]=selectReplay(inputs,checked,maximum,slacks,false);
+        if ~selected,return;end
+        usedPriorJoint=false;
         % On admission keep the configured initialization budget while
         % the incumbent still permits contact. A separated witness can
         % end the search at the control period as on continuation.
-        if ~initial && ~preparing && (sameEncounter || (loss>lossFloor+slackRoundoff && ...
+        if ~initial && ~preparing && (sameEncounter || (bestLoss>lossFloor+slackRoundoff && ...
                 isempty(deferredGeometry) && (~firstEncounter || peak<cfg.outputFeedback.clearanceMeters)))
             % During online operation a feasible incumbent can be dispatched
             % this period. Cold initialization may use its preparation budget.
@@ -2109,14 +2122,11 @@ function [result,info] = localCondensedSolve(request,cfg,hypotheses,conditioning
             if toc(timer)+replaySeconds>=min(h,deadline),return;end
             trial=best+step.*difference;
             replayStart=tic;
-            [ok,checked,mx,sl]=replayCandidate(trial,verifiedMembers,[],@checkClock,bestLoss,coastProof,traces);
+            [ok,checked,mx,sl]=replayCandidate(trial,verifiedMembers,[],@checkClock,coastProof,traces);
             validationSeconds=validationSeconds+toc(replayStart);
-            loss=sum(sl);
-            if ok && loss<=bestLoss && ~optionalExpired()
-                nominalOptimal=loss==0 && all(step==1);
-                best=trial;traces=checked;violation=mx;bestSlacks=sl;bestLoss=loss;retained=false;
-                preferenceSteps=preferenceSteps+1;
-                preferenceChange=preferenceChange-h/2*sum(step.*(2-step).*(scale.*difference).^2,'all');
+            if ok && ~optionalExpired() && selectReplay(trial,checked,mx,sl,false)
+                nominalOptimal=bestLoss==0 && all(step==1);
+                retained=false;
                 initializationSource="interpolatedCruiseWithCertifiedContinuation";
                 fraction=min(1,2*fraction);
             else

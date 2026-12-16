@@ -292,24 +292,25 @@ classdef covariantHighGain
             assert(abs(phi)<pi/2,'The moving chart requires positive speed.');
             g=cos(phi);
             ell=sin(phi);
-            y=[1 0 0;-2 1 0;1 -1 1]*z;
-            bRho=[1;-2-1i*k*g;1+1i*k*(g-ell)];
-            bW=[0;g;ell-g];
-            m=6+k^2*(g^2+(g-ell)^2);
-            nu=(g-2*ell)^2+(g-ell)^2+g^2;
-            gamma=bRho'*bW/m;
+            % Fit (rho,P) before applying the turn shear W=P+i*k*rho.
+            a=g^2+(g-ell)^2;
+            nu=a+(g-2*ell)^2;
+            alpha=(3*g-ell)/a;
+            m=6+k^2*a;
             residual=g*z(3)-ell*z(2);
             budget=radius^2-abs(residual)^2/nu;
             disk=struct('budget',budget,'motionCenter',NaN,'motionRadius',NaN, ...
-                'positionCenter',NaN,'positionSlope',-gamma,'positionWeight',m, ...
+                'positionCenter',NaN,'positionSlope',a*(alpha-1i*k)/m,'positionWeight',m, ...
                 'futureCenter',NaN,'futureRadius',NaN);
             if budget<0
                 return
             end
-            disk.motionCenter=(m/nu)*((bW-bRho*gamma)'*y);
+            offset=(g-2*ell)*residual/nu;
+            disk.positionCenter=z(1)-offset;
+            p=(g*z(2)+(ell-g)*(z(3)-z(2)))/a-alpha*offset;
+            disk.motionCenter=p+1i*k*disk.positionCenter;
             disk.motionRadius=sqrt(budget*m/nu);
-            % c0(W) = positionCenter + positionSlope*(W-motionCenter).
-            disk.positionCenter=bRho'*(y-bW*disk.motionCenter)/m;
+            % At fixed W add positionSlope*(W-motionCenter) to positionCenter.
             time=scaledTime;
             if ell<0
                 time=min(time,-g/ell);
@@ -321,7 +322,8 @@ classdef covariantHighGain
                 displacement=travel*(sin(halfAngle)/halfAngle)*exp(1i*halfAngle);
             end
             disk.futureCenter=disk.positionCenter+displacement*disk.motionCenter;
-            disk.futureRadius=hypot(sqrt(budget/m),abs(displacement-gamma)*disk.motionRadius);
+            positionMap=exp(2i*halfAngle)+alpha*displacement;
+            disk.futureRadius=hypot(sqrt(a*budget/nu)*abs(positionMap),sqrt(budget/a)*abs(displacement));
         end
 
         function [rho,q,a,residual]=point(x,pole,turnLimit,iterations)

@@ -235,9 +235,11 @@ Endpoint control variables interpolate into a complete sequence of held
 commands. Constraints apply to those actual inputs and their increments.
 Collision checks use the rectangle distance dual at the control boundaries.
 A candidate must pass nonlinear replay for every retained member, including
-terminal membership and its continuation. CasADi/IPOPT minimizes the
-sum of stage deficits under the inherited cap. A shifted plan must pass
-the same checks on the updated information.
+terminal membership and its continuation. CasADi/IPOPT searches for zero
+shortfall and for reductions in common shortfall area. The controller ranks
+eligible replays by a certified positive gap first, then by area, then by
+distance from the fixed cruise command. The shifted plan must pass the
+same checks on the updated information.
 
 ### Choosing control directions at admission
 
@@ -292,8 +294,8 @@ The objective is the fixed-cruise cost up to a constant in the implementation's
 half-squared norm convention, since $P^\top R^\top RP=I$. Only the columns
 of $(M\otimes I_2)P$ need sensitivity propagation. The forward rollout
 still uses the complete input sequence. A zero-deficit replay attains the
-primary lower bound. A positive-deficit iterate can only improve the incumbent
-under the usual integral-first comparison and provides no optimality claim.
+area lower bound. A positive-deficit iterate can improve the separation
+guarantee even when its area is larger.
 The controller retains the replayed point if the iteration is too costly
 or fails to improve it. Continuation still stores and shifts the full fine
 sequence independently of this basis.
@@ -306,14 +308,28 @@ skipped). `normalCorrectionAccepted` records a replayed projection and
 
 ### Replay and deficit accounting
 
-The same shortfall density supplies both the integrated cost and the
-peak used to [preserve positive separation](ALGORITHM.md#preserving-positive-separation-across-updates).
-After removing the executed hold and any excluded hypotheses, a peak
-strictly below the design clearance gives a positive lower bound on the
-represented gap. Every replacement must then retain a positive bound,
-even if it reduces the cost. The bound may shrink. First admission, a
-changed clearance and legacy plans with no density carry no such test.
-If replay cannot validate any candidate the controller reports failure.
+The same density supplies area $B$ and peak $Q$. From admission onward
+the [selection rule](ALGORITHM.md#preserving-positive-separation-across-updates)
+compares $(\mathbf 1_{\{Q\ge d_*\}}, B, J_{\rm nom})$ lexicographically.
+A peak strictly below the design clearance $d_*$ certifies a positive
+represented gap. Equality leaves contact undecided. If no replay certifies
+separation, the smallest eligible area wins, with cruise cost breaking ties.
+
+At updates the remaining common area and each label's cumulative limit
+still constrain eligibility. If the surviving suffix certifies a positive
+gap, every replacement must also do so. The bound can shrink. A new
+encounter, changed clearance or legacy plan without a density has no
+inherited peak test. The same ranking still applies. A nonseparating
+incumbent cannot impose its smaller area as a search cap. If no candidate
+passes replay, including the shifted plan, the controller reports failure.
+
+The [stored budget](ALGORITHM.md#the-stored-plan-barrier-and-the-optimal-values)
+cannot increase under the stated coverage, execution and handoff assumptions.
+The numerical controller rechecks a shifted sequence and may extend it
+to the current preview. These checks do not establish that every update
+admits the theoretical suffix. In the trace, compare the selected
+`remainingDeficitMeterSeconds` with `minimumCandidateAreaMeterSeconds`, the
+least area among the replays compared at this decision.
 
 The diagnostic fields are `inheritedPeakDeficitMeters`, `positiveGapRequired`
 and `peakDeficitMeters`. Independent `validateInputSequence` replay takes

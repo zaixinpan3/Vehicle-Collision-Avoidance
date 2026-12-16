@@ -27,19 +27,20 @@ the controller can certify.
 - Section III estimates ego heading and velocity first. The radar observer
   uses that velocity to recover target motion. All motion hypotheses
   share eight planar filter states.
-- Section IV projects the weighted error bound onto motion and position,
-  including the radar fix. Theorem 1 shows that the updated cover stays
-  inside the first prediction.
+- Section IV completes the square in position and the covariant motion
+  coordinate. One identity gives the radar turn test, conditional position
+  and joint forecast. Theorem 1 shows that the updated cover stays inside
+  the first prediction.
 - Section V derives the convex distance dual for fixed poses and extends
-  it to signed clearance in overlap. The PCBF minimizes accumulated
-  shortfall under joint estimation error with free terminal handoff
-  up to a deadline.
-- Section VI defines the trajectory-wise output-feedback CBF property.
-  Theorem 2 proves recursive feasibility by retaining the suffix and
-  proves the barrier property under attainment and continuity.
-  Proposition 2 preserves separation under suboptimal replacements.
+  it to signed clearance in overlap. Each feasible maneuver carries a
+  shortfall budget through a free terminal handoff up to a deadline.
+- Section VI proves recursive feasibility and the trajectory-wise barrier
+  property for the stored maneuver in Theorem 2. Corollary 1 treats the
+  minimum-area values under attainment. Proposition 2 preserves separation
+  from the first eligible plan with a positive gap bound.
 - Section VII restricts the nonlinear search to selected control directions.
-  A zero correction retains the stored plan and its certificate.
+  A zero correction retains the stored plan and its certificate. Eligible
+  replays are ranked by strict separation, common area and cruise cost.
 - Keep Sections VIII (Experiment) and IX (Conclusion) empty until the
   author requests their text. Retain experimental notes separately here.
 
@@ -236,6 +237,47 @@ For each completed run, sum `metadata.horizonSteps` only where
 `metadata.collisionTargetActive` is true. Count accepted short
 plans using `metadata.predictionWindow.source == "earlyHandoff"`.
 Timing includes all calls, including those before detection.
+
+### Separation at admission and through a braking stop
+
+Run the following from the repository root with CasADi available.
+
+```matlab
+addpath('scripts')
+setupJointNlpSolver
+assertSuccess(runtests('tests/storedPlanBarrierTest.m'))
+```
+
+The admission fixture starts at 8 m/s beside a parked target at
+$(-1,2.02)$ m with two 2 m wide vehicles and a design clearance of 0.10 m.
+With JIT disabled and four main IPOPT iterations allowed, the area-first
+controller at `d1cffcb` selected an area of 0.034515 m·s and a peak of
+0.111534 m. Separation-first selection gave 0.043667 m·s and 0.096757 m,
+respectively, for a represented gap bound of 3.24 mm. The runs evaluated
+different numbers of candidates. The new run also compared a cheaper
+replay on the same call. A negative lower bound alone cannot establish
+physical overlap.
+
+In the raw-sensor fixture the ego starts at 8 m/s. A target initially
+at $(-2.8,1.96)$ m brakes from 0.55 m/s at 4 m/s² to rest at 0.1375 s.
+The position interval retained 2 mm of width along the first axis.
+At 0.15 s the observer still allowed moving and stopped alternatives.
+By 0.20 s its speed upper bound had reached zero. The test sets the
+continuation budget to $10^{-12}$ s to expire the search before a new
+solve. It checks the shifted commands, remaining area, gap bound and
+terminal membership with neutral input.
+
+A separate fault injection used a temporary copy of
+`solvePredictiveControl.m` with `options.ipopt.max_wall_time=1e-9` at
+construction of `projected_fiala`. In eight repeats of the same fixture
+with 50 ms allowed at 0.15 s, five reached IPOPT and returned
+`Maximum_WallTime_Exceeded`. Three did not start the solver. All eight
+retained the complete suffix and passed the numerical terminal check.
+In the five timed-out solves the area was 0.005744 m·s against a cap of
+0.005894 m·s. The solver limit was local to this experiment. Four of the
+eight controller calls exceeded 50 ms, including one that reached IPOPT.
+These checks leave continuous uncertainty coverage and realizability
+of the terminal handoff as assumptions.
 
 ### Peak preservation and earlier experiments
 

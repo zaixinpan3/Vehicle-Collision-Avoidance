@@ -1403,6 +1403,15 @@ classdef predictiveSafetyGeometry
             area=min(cap*width,max(0,area)+256*eps*width*max(abs(rows),[],'all'));
         end
 
+        function order=compareDeficit(peak,area,otherPeak,otherArea,margin)
+            % Compare eligible certificates. Negative favors the first plan.
+            % Only equal separation classes and areas need a cruise comparison.
+            order=double(peak>=margin)-double(otherPeak>=margin);
+            if order==0
+                order=sign(area-otherArea);
+            end
+        end
+
         function peak=peakDeficit(density)
             % Maximize the same clipped density that commonDensity integrates.
             % Max over holds and labels commutes with max over local time.
