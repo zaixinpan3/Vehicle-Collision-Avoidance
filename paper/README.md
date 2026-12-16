@@ -22,15 +22,22 @@ The continuous-time derivation is maintained in
 of ego velocity error on the target estimate and on the maneuver
 the controller can certify.
 
-- Sections II–III introduce the encounter and the eight planar filter
-  states shared by all motion hypotheses.
+- Section II derives relative motion from the ego and target dynamics
+  and specifies the sensor outputs.
+- Section III estimates ego heading and velocity first. The radar observer
+  uses that velocity to recover target motion. All motion hypotheses
+  share eight planar filter states.
 - Section IV projects the weighted error bound onto motion and position,
   including the radar fix. Theorem 1 shows that the updated cover stays
   inside the first prediction.
-- Sections V–VI construct the clearance budget and allow terminal handoff
-  any time before the deadline. Theorem 2 reuses the suffix to prove
-  feasibility and, for an attained minimum, PCBF decrease. Proposition 2
-  preserves separation under suboptimal replacements.
+- Section V derives the convex distance dual for fixed poses and extends
+  it to signed clearance in overlap. The PCBF minimizes accumulated
+  shortfall under joint estimation error with free terminal handoff
+  up to a deadline.
+- Section VI defines the trajectory-wise output-feedback CBF property.
+  Theorem 2 proves recursive feasibility by retaining the suffix and
+  proves the barrier property under attainment and continuity.
+  Proposition 2 preserves separation under suboptimal replacements.
 - Section VII restricts the nonlinear search to selected control directions.
   A zero correction retains the stored plan and its certificate.
 - Keep Sections VIII (Experiment) and IX (Conclusion) empty until the

@@ -214,7 +214,8 @@ knots and the local reduction to active directions.
 % Section~\ref{sec:experiments} reports its dimension, clearance,
 % and computation time in closed-loop simulations.
 
-\section{Encounter and Objective}\label{sec:systemDesign}
+\section{Vehicle Dynamics and Measurements}\label{sec:systemDesign}
+\subsection{Ego Vehicle Dynamics}
 Let $J$ rotate a planar vector by $\pi/2$,
 $R(\psi)=I_2\cos\psi+J\sin\psi$, and $e(\psi)=R(\psi)e_x$,
 where $e_x,e_y$ are the coordinate axes. The two vehicles have
@@ -229,9 +230,10 @@ poses $(p_i,R_i)$ with $R_i=R(\psi_i)$, $i=E,C$
     \label{fig:vehiclePoses}
 \end{figure}
 
-The ego bicycle has body velocity $v=(v_x,v_y)^\top$, yaw
-rate $r$, mass $m$, yaw inertia $I_z$ and axle distances
-$l_f,l_r$. With steering $\delta$, longitudinal command
+We model simultaneous steering and braking with a dynamic
+bicycle of mass $m$, yaw inertia $I_z$ and axle distances
+$l_f,l_r$. Let $v=(v_x,v_y)^\top$ and $r$ denote body
+velocity and yaw rate. With steering $\delta$, longitudinal command
 $\beta_r\in[-1,1]$, drag $F_d$ and wheel forces $F_i$,
 \begin{equation}\label{eq:egoDynamics}
 \begin{aligned}
@@ -251,21 +253,28 @@ $\alpha_r=\arctan((v_y-l_rr)/v_x)$, stiffness $C_i$ gives
  \left(1-\left[1-\frac{C_i|\tan\alpha_i|}{3D_i}\right]_+^3\right)
 \]
 when $D_i>0$, and zero otherwise. Here $[x]_+=\max(x,0)$.
+Thus heavy braking reduces lateral capacity at both axles
+even when steering is unchanged.
 Admissible inputs $u=(\delta,\beta_r)$ respect actuator,
 transition and state limits and give unique forward-rolling
 trajectories ($v_x>0$) through handoff.
 
-The target has constant tangential acceleration $A_C$ and
-sideslip $|\beta_C|<\pi/2$ while moving. For rear axle distance
+\subsection{Target Vehicle Dynamics}
+The target controls are unknown. While moving, the target
+has constant tangential acceleration $A_C$ and constant
+sideslip $|\beta_C|<\pi/2$. For rear axle distance
 $l_C$, set $\kappa_C=\sin\beta_C/l_C$ and $\gamma_C=\psi_C+\beta_C$.
 \begin{equation}\label{eq:target}
  \dot p_C=V_C e(\gamma_C),\quad \dot V_C=A_C,\quad
  \dot\psi_C=\kappa_C V_C \qquad (V_C>0).
 \end{equation}
-Zero speed is absorbing and the reached pose is retained.
+Straight travel corresponds to $\kappa_C=0$. At zero speed
+the target retains its pose and the stop is absorbing.
 
-Let $a_E=\dot v+rJv$ and $\rho=R_E^\top(p_C-p_E)$.
-The continuous GNSS, inertial and in-range radar readings satisfy
+\subsection{Relative Motion and Sensor Outputs}
+The accelerometer measures $a_E=\dot v+rJv$ and radar
+measures $\rho=R_E^\top(p_C-p_E)$. Together with GNSS
+and the gyro, the continuous readings in radar range satisfy
 \[
  (y_p,y_a,y_r,y_\rho)=(p_E,a_E,r,\rho)+\eta+n .
 \]
@@ -276,23 +285,22 @@ $p_m,a_m,r_m,\rho_m$ have errors bounded in norm by
 $\epsilon_p,\epsilon_a,\epsilon_r,\epsilon_\rho$, respectively.
 Write $e_\rho=\rho_m-\rho$.
 
-We seek one steering and force plan for every state consistent
-with the sensor history. It must reach an invariant terminal set
-by a time limit $T$. We minimize accumulated worst-case
-shortfall from clearance $d_*>0$, using deviation from prescribed
-cruise only to break ties.
-
-\section{One Filter Bank for All Motions}\label{sec:estimator}
-\subsection{Removing the Target Turn}
-In ego axes $\nabla_r=\frac{d}{dt}+rJ$ differentiates an inertial
-vector expressed in the rotating frame. The target course
-$d=R_E^\top d_I$, $d_I=e(\gamma_C)$, and velocity $w=V_Cd$
-satisfy $\nabla_r\rho=w-v$ and $\nabla_r d=\kappa_C Jw$.
-Subtracting eliminates the unknown velocity,
-\begin{equation}\label{eq:cancel}
- c=d-\kappa_C J\rho,\qquad \nabla_r c=\kappa_C Jv .
+For any inertial vector expressed in ego axes, let
+$\nabla_r=d/dt+rJ$ denote its inertial derivative in those
+axes. With target course $d=R_E^\top d_I$, $d_I=e(\gamma_C)$,
+and velocity $w=V_Cd$, the two vehicle models give
+\begin{equation}\label{eq:relativeMotion}
+ \nabla_r\rho=w-v,\qquad \nabla_r d=\kappa_C Jw .
 \end{equation}
-This holds even on a straight path. Only ego motion drives $c$.
+Radar thus reveals relative motion. To recover target
+velocity in the radar frame, we first estimate $v$.
+
+\section{Ego and Target Vehicle Observers}\label{sec:estimator}
+\subsection{Ego Heading and Velocity from GNSS and Inertial Data}
+The identity $\ddot p_E=R_Ea_E$ lets us drive a second-order
+observer with measured acceleration. We filter $a_m$ in
+body axes and apply heading at the output, avoiding any
+assumption of zero jerk or zero yaw acceleration.
 
 Let $N_n$ have ones on its first superdiagonal and zeros
 elsewhere. Scalar matrices mix planar rows, and $e_j$ denotes
@@ -307,10 +315,12 @@ and its shared filters as
 Here $\mathcal D=\lambda^{-1}\nabla_{r_m}$ in body axes and
 $\lambda^{-1}d/dt$ in inertial axes.
 
-\subsection{Ego and Radar Readouts}
-For $X_E=\operatorname{col}(p_E,R_Ev/\lambda_E)$ run two stages
-each of \eqref{eq:cascade} with $\gamma=0$ on $\pi_0=p_m$
-in world axes and $\eta_0=a_m/\lambda_E^2$ in body axes. Set
+For the ego state $X_E=\operatorname{col}(p_E,R_Ev/\lambda_E)$
+the scaled dynamics are
+$\dot X_E/\lambda_E=N_2 X_E+e_2R_Ea_E/\lambda_E^2$.
+Run two stages of \eqref{eq:cascade} with $\gamma=0$ on
+$\pi_0=p_m$ in world axes and two on $\eta_0=a_m/\lambda_E^2$
+in body axes. Form
 \begin{equation}\label{eq:egoChain}
 \begin{aligned}
  b&=\operatorname{col}(2\pi_1-\pi_2,\pi_1-\pi_2),\\
@@ -319,12 +329,29 @@ in world axes and $\eta_0=a_m/\lambda_E^2$ in body axes. Set
 \end{equation}
 Substitution gives $\dot b=\lambda_E(F_2b+L_2p_m)$ and
 $\nabla_{r_m}m=\lambda_E F_2m+e_2a_m/\lambda_E$.
-Thus $b+R_E m$ obeys \eqref{eq:chain} at the true heading
-when the gyro is exact.
-For $\hat R_E=R(\hat\psi_E)$ and $\hat s=\hat R_E e_x$, the
-position and body velocity estimates are $b_1+\hat R_E m_1$
-and $\hat v=\lambda_E(\hat R_E^\top b_2+m_2)$.
-Appendix~\ref{app:alignment} gives the heading update.
+Thus $b+R_E m$ satisfies \eqref{eq:chain} with an exact gyro.
+Its first row gives $p_m-b_1=R_E m_1$ at zero error.
+We correct the integrated gyro heading by the negative
+angular gradient of $\frac12|p_m-b_1-\hat R_E m_1|^2$,
+normalized as in \eqref{eq:align}. In straight cruise $m_1$
+may vanish. Appendix~\ref{app:alignment} gives a second cue
+and bounds the error when alignment is unresolved.
+With $\hat R_E=R(\hat\psi_E)$ and $\hat s=\hat R_E e_x$ we obtain
+\begin{equation}\label{eq:egoReadout}
+ \hat p_E=b_1+\hat R_E m_1,\qquad
+ \hat v=\lambda_E(\hat R_E^\top b_2+m_2).
+\end{equation}
+
+\subsection{Target Motion from Radar and Estimated Ego Velocity}
+Equation~\eqref{eq:relativeMotion} contains the unknown $w$
+in both derivatives. Subtracting $\kappa_C J$ times the
+first relation from the second eliminates it exactly,
+\begin{equation}\label{eq:cancel}
+ c=d-\kappa_C J\rho,\qquad \nabla_r c=\kappa_C Jv .
+\end{equation}
+For each candidate curvature only the ego velocity drives
+$c$. We can therefore use \eqref{eq:egoReadout} directly
+without differentiating the radar measurement.
 
 Write $\lambda=\lambda_T$,
 $U=V_C/\lambda$, $a_*=A_C/\lambda^2$, $u_v=v/\lambda$,
@@ -337,7 +364,8 @@ $X=\operatorname{col}(\rho,Uc,a_*c)$ we obtain
  \dot\omega/\lambda={}&\xi,\qquad \dot\xi=0 .
 \end{aligned}
 \end{equation}
-Run \eqref{eq:cascade} for four stages with $z_0=\rho_m$
+To realize the observer for all $(\omega,\xi)$ at once,
+run \eqref{eq:cascade} for four stages with $z_0=\rho_m$
 and $\gamma=\hat u_v=\hat v/\lambda$. The three differences
 $\Delta_j=z_j-z_{j+1}$ cancel any common translation.
 For each motion set
@@ -360,16 +388,17 @@ using $\dot\omega/\lambda=\xi$ gives \eqref{eq:chain} with
 input $-e_1\hat u_v+\omega J(e_1\rho_m+e_2\hat u_v)
 +\xi e_3J\hat u_v$. Write $B=Z(0,0)$.
 
-The two observers share eight planar filter states across all
-motion hypotheses. Appendix~\ref{app:memory} establishes when
-these readouts require all eight.
+Only the readout depends on the motion hypothesis. The eight
+planar filter states serve every hypothesis
+(Appendix~\ref{app:memory}).
 
-\subsection{One Residual for All Turns}
+\subsection{Identifying Compatible Accelerations and Turns}
+Both unmeasured rows of $X$ are multiples of $c$.
 For $V_C>0$, write $(U,a_*)=L(g,\ell)$ with $L>0$,
 $(g,\ell)=(\cos\phi,\sin\phi)$, and $g>0$. Put $k=\kappa_C L$
-and $P=L c$. The last two entries of $X=\operatorname{col}(\rho,gP,\ell P)$
-are parallel. Rotate the corresponding entries of $Z$ to separate
-the shared vector from the residual,
+and $P=L c$. Then $X=\operatorname{col}(\rho,gP,\ell P)$.
+Rotating the last two rows of $Z$ yields an estimate of $P$
+and a residual that vanishes at zero error,
 \begin{equation}\label{eq:residual}
 \begin{aligned}
  \hat P&=g Z_2+\ell Z_3,\\
@@ -394,10 +423,12 @@ $k_0$ and signed perpendicular error $S$,
 \end{equation}
 Orthogonality gives $|r_T|^2=S^2+|T_\phi|^2(k-k_0)^2$.
 Appendix~\ref{app:recovery} examines recovery near straight cruise.
-When several motions fit, the controller must cover all of them.
+To retain all motions compatible with noisy readings we
+must bound the residual induced by both observers.
 
-\section{From Observer Error to a Nested Prediction}\label{sec:errors}
-\subsection{Coupled Error Bounds}
+\section{Joint Estimation Error Bounds}\label{sec:errors}
+\subsection{From Ego Velocity Error to Target Error}
+All four radar stages use the same velocity estimate.
 Write $e_E=b+R_E m-X_E$ and $e_T=Z-X$ at the true parameters.
 Both errors obey
 \begin{equation}\label{eq:conditionalError}
@@ -421,7 +452,8 @@ $e_2^\top T_2^{-1}=(1,1)$ gives
 \begin{equation}\label{eq:egoVelocityBound}
  |\hat v-v|\le E_v=\lambda_E(\sqrt2[R_2]+[|b_2|]\zeta).
 \end{equation}
-Direct subtraction gives the following sufficient inputs,
+Substituting $E_v$ for the velocity error in the target
+dynamics gives the following coupled bounds,
 \begin{equation}\label{eq:forcing}
 \begin{aligned}
  \bar d_2&=\sqrt5\lambda_E\epsilon_p+\epsilon_a/\lambda_E+
@@ -443,7 +475,9 @@ $e_T^+=\Pi e_T^-+B-\Pi Z^-$ requires a radius covering
 $\|T_3\Pi T_3^{-1}\|R_3^-+\|T_3(B-\Pi Z^-)\|$ before resuming
 \eqref{eq:radius}. Cover all possible jump times.
 
-\subsection{Motion and Position in One Error Metric}
+\subsection{Motion and Position Consistent with Radar}
+The same error ball determines which turns agree with radar
+and where each surviving motion places the target.
 Fix a moving pair $(\phi,k)$. Write $y=T_3 Z$ and substitute
 $P=W-kJ\rho$ into $X$. Then $T_3 X=b_\rho\rho+b_W W$ with
 \begin{equation}\label{eq:observer}
@@ -547,8 +581,9 @@ equal length. Each physical member has body heading
 $\operatorname{atan2}(W_y,W_x)+kb_h-\arcsin(l_C k/|W|)$.
 Both center and heading freeze at the absorbing stop.
 
-\subsection{One Position for the Entire Encounter}\label{subsec:translation}
-At admission time $a$ write the joint state as $(\chi,x)$,
+\subsection{Combining Measurements at Different Times}\label{subsec:translation}
+Each fix constrains the same target position at first detection.
+At that admission time $a$ write the joint state as $(\chi,x)$,
 where $x=p_C(a)$ and $\chi$ fixes all other variables, including
 actuator memory, persistent biases, motion parameters and stop
 mode. With the applied inputs fixed, target displacement $d_\chi$
@@ -602,7 +637,11 @@ $0.25+\sqrt{0.985/2}\approx0.952$. Both maxima occur with
 aligned vectors at $|x'|=0.1$. On a diagonal, boxing the last
 disk gives radius $0.952\sqrt2$ instead of $0.952$.
 
-\subsection{The First Prediction Is the Next Prior}\label{sec:cuts}
+\subsection{Consistency of Successive Estimates}\label{sec:cuts}
+A fresh enclosure can contain the true state yet extend
+beyond the prediction used to check a maneuver. To preserve
+that check, intersect the update with the stored prediction.
+
 Let $\Phi_h^u$ denote joint flow, retaining the admission
 variables as labels, and $\mathcal X_t(h;u)=\Phi_h^u(\Theta_t)$.
 Cover the compact prior by finitely many cells. On each
@@ -646,36 +685,68 @@ cover its errors, closing induction. For the exact family,
 \eqref{eq:positionSet} and flow composition give
 \eqref{eq:conditioning}.
 \end{proof}
-The cover may contain unreachable states, so
-$F^+\subseteq\Phi_\delta^u(F)$ need not hold. We certify
-the remaining plan on all of $D_1$.
+The remaining maneuver must cover $D_1$, since
+$F^+\subseteq\Phi_\delta^u(F)$ need not hold.
 
-\section{A Clearance Certificate for the Whole Plan}\label{sec:control}
-\subsection{From Position Uncertainty to Signed Clearance}
-Let $B_E,B_C$ be congruent closed rectangles centered at the
-vehicle reference points in body axes. Define the support
-function $h_B(n)=\sup_{x\in B}\langle n,x\rangle$ and relative
-rotation $R_{EC}=R_E^\top R_C$. The rectangles meet exactly when
-$\rho\in Z=B_E\oplus(-R_{EC}B_C)$. Maximizing the projected gap
-gives the signed clearance
+\section{From Collision Distance to a Robust PCBF}\label{sec:control}
+\subsection{Convex Distance Between the Two Vehicles}
+Fix the two poses. In ego axes the occupied sets are
+$B_E$ and $\rho+R_{EC}B_C$, where $R_{EC}=R_E^\top R_C$
+and the $B_i$ are congruent closed rectangles centered at
+the vehicle reference points in body axes. The closest
+points need not be corners. Their distance is the value of
+the convex problem
+\begin{equation}\label{eq:primalDistance}
+ d_{\rm rect}(z)=\min_{e\in B_E,\,q\in B_C}
+                         |\rho+R_{EC}q-e|.
+\end{equation}
+Write the norm as a maximum over $|n|\le1$. The projection
+is affine in each argument on compact convex sets, so
+minimax interchanges the two extrema. Write
+$h_B(v)=\sup_{q\in B}\langle v,q\rangle$. For
+$B_i=\{q:A_iq\le b_i\}$, linear programming duality gives
+$h_{B_i}(v)=\min_{\mu\ge0,\,A_i^\top\mu=v}b_i^\top\mu$.
+Thus \eqref{eq:primalDistance} has the conic dual
+\begin{equation}\label{eq:convexDual}
+\begin{aligned}
+ \max_{n,\mu_E,\mu_C}\quad
+ &\langle n,\rho\rangle-b_E^\top\mu_E-b_C^\top\mu_C\\
+ \text{subject to}\quad
+ &A_E^\top\mu_E=n,\quad A_C^\top\mu_C=-R_{EC}^\top n,\\
+ &\mu_E,\mu_C\ge0,\qquad |n|\le1 .
+\end{aligned}
+\end{equation}
+For any prescribed $d_*>0$, a feasible dual objective of
+at least $d_*$ is equivalent to $d_{\rm rect}\ge d_*$.
+This convexity holds for fixed poses. The poses themselves
+depend nonlinearly on the steering and longitudinal commands.
+
+\subsection{Signed Clearance in Contact and Overlap}
+In overlap, $n=0$ solves \eqref{eq:convexDual} and hides
+the penetration depth. Eliminate the multipliers by the
+support formula and retain unit normals to define
 \begin{equation}\label{eq:distance}
  g(z)=\max_{|n|=1}
  \{\langle n,\rho\rangle-h_{B_E}(n)-h_{B_C}(-R_{EC}^\top n)\}.
 \end{equation}
-The two support terms sum to $h_Z(n)$. Outside $Z$, the vector
-from the projection of $\rho$ on $Z$ to $\rho$ gives a maximizing
-direction. Inside $Z$, the largest disk centered at $\rho$ that
-fits in $Z$ has radius
-$\min_{|n|=1}(h_Z(n)-\langle n,\rho\rangle)$. Thus $g$ measures
-the gap when positive, vanishes at contact, and gives the negative
-penetration depth in overlap.
+The two supports sum to $h_Z(n)$ for the collision
+polygon $Z=B_E\oplus(-R_{EC}B_C)$. Outside $Z$ the unit
+vector from the nearest point to $\rho$ is optimal. Inside,
+$-g=\min_{|n|=1}(h_Z(n)-\langle n,\rho\rangle)$ is the
+radius of the largest disk centered at $\rho$ in $Z$.
+Thus $d_{\rm rect}=[g]_+$, with $g=0$ at contact and
+$g<0$ in overlap. The unit circle is nonconvex, but a
+planar polygon edge scan gives the exact signed distance.
 
-For a common input $u$, the worst clearance at prediction time
-$h$ is
+\subsection{Clearance Under Joint Estimation Error}
+Separation at the estimated poses can miss a collision
+at another compatible pair. Under a common input $u$ the
+guaranteed clearance at $t+h$ is
 \begin{equation}\label{eq:gap}
  G_t(h;u)=\inf_{z\in\Theta_t}g(\Phi_h^u(z)).
 \end{equation}
-
+To evaluate the loss along one normal, return to the
+initial position in \eqref{eq:translation}.
 For fixed $\chi$ at $\tau=t+h$, the collision region in
 admission coordinates is
 \[
@@ -689,13 +760,17 @@ $X=X_t(\chi)$ is
 \end{equation}
 For the disk \eqref{eq:admissionDisk} of center $\mu_\chi$ and
 radius $r_\chi$, the first term is $\langle n,\mu_\chi\rangle-r_\chi$.
-This is how ego velocity error enters the clearance. Use the
-whole enclosure if it extends outside the disk. For convex
-$X$ a common normal is exact at positive worst clearance.
+Thus the ego velocity error in \eqref{eq:egoVelocityBound}
+propagates through $R_3$ into a loss of projected clearance.
+If a computed enclosure extends beyond the disk, use its
+full support. For convex $X$ a common normal is exact at
+positive worst clearance.
 Appendix~\ref{app:normal} treats overlap and gives a sufficient
 condition for preserving the optimum.
 
-\subsection{A Free Handoff Before a Deadline}
+\subsection{Admissible Maneuvers and Terminal Continuation}
+A finite maneuver must end where a known continuation
+can maintain $g\ge d_*$ for every compatible state.
 The terminal law sets steering and longitudinal command to zero.
 Let $\mathcal A_f$ contain states admitting this transition
 and a unique admissible continuation forever. Define
@@ -712,8 +787,16 @@ Appendix~\ref{app:terminal} gives a sufficient test.
 Let $\mathcal U_t(T)$ contain the common admissible plans reaching
 $\mathcal X_t(H;u)\subseteq\mathcal K_f$ at some $0\le H\le T$
 and using the terminal law thereafter. All compatible states
-must satisfy the constraints through both transitions. Following
-\cite{HuangWangMargellosGoulart2025}, define
+must satisfy the tire, state and actuator limits, including
+the initial input transition and the handoff. The deadline
+$T$ is fixed for a decision. The handoff time $H$ is free.
+
+\subsection{PCBF Construction Under Estimation Error}
+Even without contact, clearance can fall below $d_*$.
+By \eqref{eq:gap} the least nonnegative slack enforcing
+$g(\Phi_h^u(z))+\xi(h)\ge d_*$ for every $z\in\Theta_t$
+is the positive shortfall. Following
+\cite{HuangWangMargellosGoulart2025}, minimize its area,
 \begin{equation}\label{eq:barrier}
 \begin{aligned}
  c_t(h;u)&=[d_*-G_t(h;u)]_+,\\
@@ -721,7 +804,9 @@ must satisfy the constraints through both transitions. Following
  \mathcal V(\Theta_t,T)&=\inf_{u\in\mathcal U_t(T)}D_t(u).
 \end{aligned}
 \end{equation}
-Shortfall vanishes after $H$. The empty infimum is $+\infty$.
+The terminal law makes $c_t$ zero from $H$ onward, so the
+integral ends at the chosen handoff. The worst compatible
+state may change with $h$. The empty infimum is $+\infty$.
 The fixed-cruise control Lyapunov function (CLF) command
 $\bar u_t$ enters only the tie-breaker,
 \begin{equation}\label{eq:pcbf}
@@ -732,11 +817,13 @@ $\bar u_t$ enters only the tie-breaker,
 \end{aligned}
 \end{equation}
 
-Thus $T$ bounds the time available for handoff. The objective
-assigns no reward to an earlier arrival.
+Any admissible maneuver maintaining $d_*$ has zero primary
+cost, including straight braking when it suffices. The
+objective assigns no reward to an earlier handoff.
 
-\subsection{Finite Certificates}\label{sec:feedback}
-Represent a plan as a chain
+\subsection{A Finite Certificate for the Same Maneuver}\label{sec:feedback}
+For the computed cover $F$, bound the slack on each
+segment of a chain
 \begin{equation}\label{eq:arrows}
  F\subseteq D_0
  \xrightarrow[\delta_0]{u_0,\xi_0} D_1
@@ -769,67 +856,106 @@ For $H=0$ set $B=Q=0$. Let $\mathcal V_{\rm cert}(F,T)$ be the infimum of $B$ ov
 such chains. Then $\mathcal V(\Theta_t,T)\le\mathcal V_{\rm cert}(F,T)$
 by \eqref{eq:edge} and Theorem~\ref{thm:coverage}.
 
-\section{One Shift Proves Feasibility and Decrease}\label{sec:proofs}
-\begin{theorem}[Output-feedback PCBF]\label{thm:shift}
-Under Theorem~\ref{thm:coverage}, assume admissibility passes
-to restrictions, terminal continuation is realizable and
-invariant, and the suffix can be retained and executed. Take any feasible
-plan with handoff $H$. After a prefix of duration $\delta$ the suffix is feasible for any
-$T'\ge[H-\delta]_+$. This holds after every exact update and
-at certified boundaries for a finite cover.
+\section{Recursive Feasibility and the CBF Property}\label{sec:proofs}
+\subsection{What the Value Function Must Guarantee}
+One common input must work for every compatible update.
 
-For either information state $I$ and its corresponding value
-$V$ above, assume further that the primary minimum is attained
-and footprints move continuously. Applying a minimizing plan
-gives, along every compatible trajectory,
+\begin{definition}[Trajectory-wise output-feedback CBF]\label{def:barrier}
+Fix $T>0$. On a feasible domain of information states $I$,
+a nonnegative $V(I,T)$ is a barrier if its zero level implies
+$g(z)\ge d_*$ for every represented state $z$, and at each
+$I$ one common feasible input keeps the successor feasible
+and satisfies
 \begin{equation}\label{eq:property}
- V(I^+,T')+\int_0^\delta[d_*-g(z(t+h))]_+\,dh\le V(I,T).
+ V(I^+,T)+\int_0^\delta[d_*-g(z(t+h))]_+\,dh\le V(I,T)
 \end{equation}
-At fixed $T$ this is the trajectory-wise barrier property.
-The zero level is invariant and guarantees $g\ge d_*$ continuously.
+for every compatible trajectory and allowed update $I^+$
+after a prefix of duration $\delta$.
+\end{definition}
+
+For the exact information state, updates are allowed after
+any prefix. For a finite certificate we update at certified
+boundaries. A cut inside a segment requires a certificate
+for its remainder. Decisions are locally finite.
+
+\subsection{Feasibility and Decrease Under a Common Input}
+\begin{theorem}[The PCBF value is an output-feedback CBF]\label{thm:shift}
+Under Theorem~\ref{thm:coverage}, suppose admissibility
+passes to restrictions, the terminal law is realizable and
+invariant, and the remaining plan can be retained and executed.
+Then every feasible plan with handoff $H$ has a feasible
+suffix at each allowed update for any $T'\ge[H-\delta]_+$.
+
+If footprints move continuously and the corresponding
+primary minimum is attained at each decision, both
+$V(\Theta_t,T)=\mathcal V(\Theta_t,T)$ and
+$V(F,T)=\mathcal V_{\rm cert}(F,T)$ satisfy
+Definition~\ref{def:barrier} on their respective domains.
+In fact \eqref{eq:property} holds with $T'$ on the left.
 \end{theorem}
 \begin{proof}
-For an exact plan, \eqref{eq:conditioning} puts the new terminal
-image inside the old one at $H-\delta$ if $\delta<H$.
-Otherwise invariance already gives membership.
-The same inclusion at each prediction time gives
-$G_{t+\delta}(h;\mathsf S_\delta u)\ge G_t(h+\delta;u)$, hence
+\emph{Feasibility.} Apply a prefix of any feasible plan $u$.
+For $\delta<H$, \eqref{eq:conditioning} gives
+\[
+ \mathcal X_{t+\delta}(H-\delta;\mathsf S_\delta u)
+ \subseteq\mathcal X_t(H;u)\subseteq\mathcal K_f .
+\]
+The same inclusion preserves all earlier constraints.
+For $\delta\ge H$ terminal invariance suffices. For a
+certified chain take $\delta=\delta_0$. Theorem~\ref{thm:coverage}
+gives $F^+\subseteq D_1$. Every remaining arrow was checked
+on its full entry set, so deleting the first arrow leaves
+a feasible chain. Iteration gives the result at later
+boundaries. Neither argument uses optimality.
+
+\emph{Decrease.} For the exact family the infimum in
+\eqref{eq:gap} now ranges over a subset of the original
+prediction. Hence
+$G_{t+\delta}(h;\mathsf S_\delta u)\ge G_t(h+\delta;u)$.
+Integrating the resulting shortfall bound gives
 \begin{equation}\label{eq:descent}
  D_{t+\delta}(\mathsf S_\delta u)+\int_0^\delta c_t(h;u)\,dh\le D_t(u).
 \end{equation}
-For a certified chain take $\delta=\delta_0$. By
-\eqref{eq:cover}, deleting the first arrow leaves all subsequent
-entry sets, commands, transitions and densities valid. Thus
+For a certified plan the retained densities give
 \begin{equation}\label{eq:reuse}
  \mathcal V_{\rm cert}(F^+,T')\le B^-:=B-\int_0^{\delta_0}\xi_0(h)\,dh .
 \end{equation}
-Neither shift requires optimality. For a minimizer, the old cost
-equals its value and the removed integrand bounds the physical
-shortfall, giving \eqref{eq:property}. A violation at a zero
-minimum would incur positive cost by continuity. Nonnegativity
-preserves that level at every update.
-\end{proof}
-We assume locally finite decisions. A cut inside a certified
-segment needs a certificate for its remainder. For the exact
-family at fixed $T$, lower semicontinuity of $c_t$ as a
-supremum of continuous shortfalls gives
-$D^+\mathcal V\le-c_t(0;u^\star)$ by dividing
-\eqref{eq:descent} for a minimizer by $\delta$.
+Choose a primary minimizer. Its cost equals $V(I,T)$.
+The next minimum is at most the suffix cost. The removed
+integrand bounds the physical shortfall by \eqref{eq:gap}
+or \eqref{eq:edge}. This proves \eqref{eq:property} with
+$T'$ on the left. In particular $T'=T$ is admissible.
 
-\emph{Separation without optimality.}
-A brief overlap can have smaller area than a sustained loss
-of margin without contact. Let $Q^-$ denote the suffix peak.
+\emph{Safety of the zero level.} By continuity any strict
+violation of $g\ge d_*$ persists on an interval and gives
+positive cost. Thus zero value implies clearance throughout
+the minimizing maneuver. Nonnegativity and \eqref{eq:property}
+preserve zero across updates.
+\end{proof}
+
+For the exact family, let $b=-\mathcal V(\cdot,T)$ so
+the safe set is $\{b\ge0\}$. Divide \eqref{eq:descent} for
+$u^\star$ by $\delta$ and use suffix feasibility. Since
+$c_t$ is a supremum of continuous shortfalls, it is lower
+semicontinuous. The lower right Dini derivative therefore
+satisfies $D_+ b\ge c_t(0;u^\star)\ge0$ at each decision.
+For finite covers the comparison is \eqref{eq:property}
+at certified boundaries.
+
+\subsection{Preserving Separation with Suboptimal Plans}
+A suboptimal plan still carries an area budget. Yet brief
+overlap can cost less than prolonged loss of margin without
+contact. Let $Q^-$ denote the suffix peak.
 At each update require
 \begin{equation}\label{eq:preserve}
  B^+\le B^-,\qquad Q^-<d_*\ \Longrightarrow\ Q^+<d_* .
 \end{equation}
-Among admitted candidates minimize area, then use
-$J_{\rm nom}$ to break ties. At admission there is no inherited
-restriction. The peak may increase while remaining below $d_*$.
+Rank admitted candidates by area, then $J_{\rm nom}$.
+At admission neither restriction is inherited.
 
 \begin{proposition}[Preservation of positive separation]\label{prop:separation}
-Under Theorem~\ref{thm:shift}, the rule \eqref{eq:preserve}
-always admits the certified suffix. Once an accepted plan or its
+Under the feasibility assumptions of Theorem~\ref{thm:shift},
+the rule \eqref{eq:preserve} always admits the certified suffix. Once an accepted plan or its
 remaining suffix has peak below $d_*$, the vehicles remain
 strictly separated for the rest of the encounter.
 \end{proposition}
@@ -841,14 +967,15 @@ boundary $Q^-\le Q<d_*$, so \eqref{eq:preserve} gives
 $Q^+<d_*$. Induction and terminal invariance prove the claim.
 \end{proof}
 
-This rule can exclude an area minimizer. Giving separation
-lexicographic priority is equivalent when the candidate set
-contains a separating suffix, but can change the choice at
-admission or when $Q^-\ge d_*$. Appendix~\ref{app:budget}
-bounds cumulative shortfall for accepted plans.
+The peak test may exclude an area minimizer but allows
+$Q$ to increase below $d_*$. Appendix~\ref{app:budget}
+bounds cumulative shortfall.
 
-\section{Reduction to Control Directions}\label{sec:reduction}
-\subsection{Eliminating Normals and Shortfall Variables}
+\section{Low-Dimensional Online Optimization}\label{sec:reduction}
+We store the full maneuver to preserve feasibility and
+optimize only corrections to its controls.
+
+\subsection{Eliminating the Distance Dual and Shortfall Variables}
 Consider a hold $i$ of length $\Delta$. For cell $j$, let
 $P_0,P_1$ enclose all target minus ego corner differences
 at its endpoints in common inertial axes. With convex polygons,
@@ -882,34 +1009,27 @@ with zero endpoints. Thus \eqref{eq:edge} admits
  \xi_i(s\Delta)&=\max_j[\min_{n\in\mathcal N_{ij}} q_{ijn}(s)]_+ .
 \end{aligned}
 \end{equation}
-Taking the maximum before integrating permits the worst
-cell to change during the hold. At crossings with zero or
-another polynomial, split the interval. On each piece integrate
-the active quadratic and test its endpoints and stationary
-points for the peak. This gives \eqref{eq:areaPeak} exactly
-for the bound. At simple crossings of persistent smooth pieces,
-the moving endpoint terms in the derivative cancel because
-adjacent values agree. The implementation uses finite differences
-for active positive-area rows.
+The worst cell can change within a hold. Split at polynomial
+crossings and zeros, integrate each active quadratic and
+check endpoints and stationary points for the peak. At
+simple crossings the moving endpoint terms cancel in the
+derivative because adjacent values agree. The implementation
+uses finite differences for active positive-area rows.
 
 \subsection{Correcting the Stored Plan}
-Fix a handoff at $H=N\Delta\le T$ and stack the held commands
-in $U\in\mathbb R^{2N}$. At admission a single velocity-obstacle
-rollout supplies the guide $U_g$. At an update we can use the
-shifted sequence as the guide, including any required terminal
-extension. Let $w_g\in\mathbb R^{2K}$ collect its
-commands at $K$ knots and let $M\in\mathbb R^{N\times K}$ interpolate
-knot corrections linearly between successive endpoints, starting
-from zero correction at the previous input. Write
+For $H=N\Delta\le T$, let $U_g\in\mathbb R^{2N}$ be the
+held commands from a single velocity-obstacle rollout at
+admission or the shifted plan at an update. Sample $U_g$
+at $K$ knots to get $w_g$. Let $M$ linearly interpolate
+knot corrections from zero at the previous input. Set
 \begin{equation}\label{eq:guideCorrection}
  U(w)=U_g+E(w-w_g),\qquad E=M\otimes I_2 .
 \end{equation}
-At $w=w_g$ the entire guide is recovered, even between knots.
-If the hold grid preserves the certified boundaries and the
-horizon contains the suffix, retaining its original certificate
-gives a feasible candidate on any new knot grid by
-Theorem~\ref{thm:shift}. A looser recomputation can lose
-this property. If the guide changes, retain the suffix separately.
+At $w=w_g$ the guide is recovered even between knots.
+By Theorem~\ref{thm:shift}, any new knot grid admits the
+suffix if its certificate, hold boundaries and remaining
+duration are retained. Keep it separately if the guide
+changes. Recomputing a looser bound may lose feasibility.
 
 Let $\bar U$ stack the fixed-cruise CLF commands of
 \eqref{eq:pcbf}, held fixed during the search. For fixed $H$
@@ -943,7 +1063,7 @@ Only $2K$ control variables remain. All uncertainty cells
 share them, but each still requires propagation and clearance
 tests. The nonlinear dynamics keep the problem nonconvex.
 
-\subsection{Which Directions Matter?}
+\subsection{Control Directions Selected by Active Constraints}
 At first detection, linearize the zero-shortfall, physical,
 actuator and terminal constraints to $Ap\le b$. Seek the
 smallest correction in the tracking metric,
@@ -952,10 +1072,9 @@ smallest correction in the tracking metric,
 \]
 In $y=Lp$ coordinates write $Cy\le d$ after normalizing
 nonzero rows of $AL^{-1}$ and scaling the right sides.
-At a feasible projection, $-y$ lies in the cone of active
-normals. A minimal conic representation has independent
-generators, since a dependence lets one coefficient reach
-zero without changing the sum. Thus for a supporting set $S$,
+At the projection $-y$ lies in the cone of active normals.
+A minimal subset $S$ representing $-y$ is independent, since
+a dependence would let one coefficient vanish. Thus
 \[
  p=-L^{-1}C_S^\top\lambda,\qquad
  (C_SC_S^\top)\lambda=-d_S,\qquad\lambda\ge0.
@@ -981,13 +1100,12 @@ optional refinement
  \text{subject to}\quad &f(w_c+P\alpha)\le0 .
 \end{aligned}
 \end{equation}
-Only $r_c$ sensitivity columns enter this search. A candidate
-with positive area may be infeasible for the refinement, so
-we retain it while testing proposals. Nonlinear replay ranks
-admissible proposals by \eqref{eq:knotProgram} with additional
-individual budgets. The reduction is exact only for the local
-projection. Later updates store all commands independently
-of the active basis.
+This search uses $r_c$ sensitivity columns. The reduction
+is exact only for the local projection. Retain positive-area
+candidates when zero shortfall is infeasible. Nonlinear
+replay ranks admissible plans by \eqref{eq:knotProgram} with
+individual budgets. Storing all commands and the certificate
+preserves the suffix even when the search basis changes.
 
 \section{Experiment}\label{sec:experiments}
 
