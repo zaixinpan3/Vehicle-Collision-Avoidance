@@ -4,9 +4,14 @@ classdef terminalSafeSet
         function proof = ellipsoidHandoff(ego,tube,center,radius,shapes,contract,cfg)
             % Conditional neutral model. For each state in terminalDomain
             % [relative ego yaw;vx;vy;r], the caller assumes admissibility
-            % forever and an all-time ego footprint projection <= egoSupport
+            % forever and a footprint projection <= egoSupport + egoSlope*t
             % relative to the handoff ego center along the supplied normal.
             n = contract.normal/norm(contract.normal);
+            slope = 0;
+            if isfield(contract,'egoSlope')
+                slope = contract.egoSlope;
+                validateattributes(slope,{'double'},{'scalar','real','finite','nonnegative'});
+            end
             [lo,hi] = bounds(ego(3:6));
             domain = all(lo>=contract.terminalDomain(:,1) & hi<=contract.terminalDomain(:,2));
             % Check the necessary instantaneous part of the assumed envelope.
@@ -29,7 +34,18 @@ classdef terminalSafeSet
             if prod(tube.curvature)>0
                 travel = min(travel,2/min(abs(tube.curvature)));
             end
-            if isfinite(travel)
+            if slope>0
+                % A straight target must keep up with the moving support
+                % plane even at its least favorable speed and course.
+                loss = Inf;
+                if k==0 && tube.acceleration(1)>=0 && tube.speed(1,end)>0
+                    angleError = abs(angle(exp(1i*(tube.course(end)-atan2(n(2),n(1)))))) ...
+                        +tube.courseRadius(end);
+                    if angleError<pi/2 && tube.speed(1,end)*cos(angleError)>=slope
+                        loss = 0;
+                    end
+                end
+            elseif isfinite(travel)
                 % The circle diameter bounds center displacement only.
                 rotation = pi;
                 if a<0,rotation = min(pi,k*speed^2/(-2*a));end
@@ -42,14 +58,19 @@ classdef terminalSafeSet
                 loss = Inf;
             end
             gap = projection-support-loss-contract.egoSupport;
+            [lb,ub] = nonlinearBicycleModel.inputBounds(cfg);
+            domain = domain && all(lb<=0 & ub>=0);
             proof = struct('valid',domain && isfinite(gap) && gap>=cfg.outputFeedback.clearanceMeters, ...
                 'input',terminalSafeSet.continuationControl(cfg,true),'normal',n, ...
-                'gap',gap,'domain',contract.terminalDomain,'egoSupport',contract.egoSupport);
+                'gap',gap,'domain',contract.terminalDomain,'egoSupport',contract.egoSupport, ...
+                'egoSlope',slope);
         end
 
         function law = directionalLaw(observer,contract,shapes,cfg)
             % One inertial normal for this policy, including all its shifts.
             f = contract.feedback;
+            assert(~isfield(f,'windows') || isfield(f,'neutral'), ...
+                'ellipsoidPcbf:layers','Innovation windows require a ranked policy.');
             h = cfg.controller.sampleTime;
             validateattributes(f.lambda,{'double'},{'scalar','real','finite','>=',h});
             validateattributes(f.eta,{'double'},{'scalar','real','finite','>=',0,'<',1});
@@ -109,6 +130,10 @@ classdef terminalSafeSet
             count = size(law.actions,2);
             ctx = struct('prefix',plan,'law',law,'configuration',cfg, ...
                 'parameterRadius',contract.parameterRadius);
+            if isfield(contract.feedback,'neutral')
+                proof = terminalSafeSet.layeredHandoff(ctx,contract,shapes);
+                return
+            end
             enclose = contract.feedback.enclose;
             proof.images = cell(1,count+1);
             for j = 0:count
@@ -136,6 +161,195 @@ classdef terminalSafeSet
             proof.lastCell = 0;
         end
 
+        function [rows,lower] = innovationRows(center,m,noise,normal,l,offset)
+            % Fixed radar prior, actual measurement noise term epsilon^2/gamma
+            % and one known body axis. offset may include a uniform bound
+            % on heading loss, D_C and the requested contraction threshold.
+            validateattributes(center,{'double'},{'size',[3 1],'finite'});
+            validateattributes(m,{'double'},{'size',[3 3],'real','finite'});
+            assert(issymmetric(m),'ellipsoidPcbf:innovation','Require a symmetric prior shape.');
+            validateattributes(noise,{'double'},{'scalar','real','positive','finite'});
+            validateattributes(normal,{'double'},{'scalar','finite','nonzero'});
+            validateattributes(l,{'double'},{'2d','ncols',3,'real','finite'});
+            validateattributes(offset,{'double'},{'size',[size(l,1) 1],'real','finite'});
+            s = m(1,1)+noise;
+            gain = m(:,1)/s;
+            residual = eye(3)-gain*[1 0 0];
+            posterior = residual*m*residual'+noise*(gain*gain');
+            sigma = vecnorm(chol(posterior)*l.').';
+            c = real(conj(normal/abs(normal))*(l*center))-offset;
+            a = sqrt(s)*(l*gain);
+            rows = [c a a sigma];
+            lower = c-max(vecnorm(chol(m)*l.').',abs(a)+sqrt(eps)*sigma);
+        end
+
+        function intervals = innovationIntervals(rows,threshold,window,floorValue)
+            % Intersect all inequalities on the SAME projected innovation.
+            % Columns bound c from below, a from both sides and sigma above.
+            validateattributes(rows,{'double'},{'2d','ncols',4,'real','finite'});
+            validateattributes(threshold,{'double'},{'size',[size(rows,1) 1],'real','finite'});
+            validateattributes(window,{'double'},{'size',[1 2],'real','finite','>=',-1,'<=',1});
+            validateattributes(floorValue,{'double'},{'scalar','real','finite','>=',0,'<=',1});
+            assert(all(rows(:,2)<=rows(:,3) & rows(:,4)>=0) && window(1)<=window(2), ...
+                'ellipsoidPcbf:innovation','Invalid innovation enclosure.');
+            intervals = window;
+            for k = 1:size(rows,1)
+                % The minimum over an interval of slopes is the smaller
+                % of the two endpoint lines, also for negative innovations.
+                for a = unique(rows(k,2:3))
+                    intervals = terminalSafeSet.restrictInnovation(intervals, ...
+                        rows(k,1)-threshold(k),a,rows(k,4),floorValue);
+                    if isempty(intervals),return;end
+                end
+            end
+        end
+
+        function parts = restrictInnovation(parts,b,a,sigma,floorValue)
+            % Keep the sign condition when squaring. A positive quadratic
+            % removes at most one open interval. Tangencies remain eligible.
+            scale = max(abs([b a sigma]));
+            if scale==0,return;end
+            if ~isfinite(scale),parts = zeros(0,2);return;end
+            b = b/scale;
+            a = a/scale;
+            sigma = sigma/scale;
+            cut = sigma*sqrt(floorValue)-b;
+            if a>0
+                parts(:,1) = max(parts(:,1),cut/a);
+            elseif a<0
+                parts(:,2) = min(parts(:,2),cut/a);
+            elseif cut>0
+                parts = zeros(0,2);
+                return
+            end
+            parts = parts(parts(:,1)<=parts(:,2),:);
+            if isempty(parts) || sigma==0,return;end
+            den = a^2+sigma^2;
+            if den<=b^2,return;end
+            delta = sigma*sqrt(den-b^2);
+            % Recover the root near zero by the product of the roots.
+            numerator = -a*b-delta;
+            if a*b<0,numerator = -a*b+delta;end
+            if numerator==0,parts = zeros(0,2);return;end
+            roots = sort([numerator/den,(b-sigma)*(b+sigma)/numerator]);
+            left = roots(1);
+            right = roots(2);
+            parts = [parts(:,1) min(parts(:,2),left);max(parts(:,1),right) parts(:,2)];
+            parts = parts(parts(:,1)<=parts(:,2),:);
+        end
+
+        function ok = coversInnovations(parts)
+            % Closed intervals must cover both endpoints and every interior
+            % point. Never use a tolerance to bridge a gap.
+            if isempty(parts),ok = false;return;end
+            parts = sortrows(parts,1);
+            ok = parts(1,1)<=-1 && max(parts(:,2))>=1 && ...
+                all(parts(2:end,1)<=cummax(parts(1:end-1,2)));
+        end
+
+        function proof = layeredHandoff(ctx,contract,shapes)
+            % A leaf covers the entire post-action physical image, without
+            % another measurement. Other edges cover observer updates.
+            f = contract.feedback;
+            cfg = ctx.configuration;
+            law = ctx.law;
+            count = size(law.actions,2);
+            windows = repmat([-1 1],count,1);
+            if isfield(f,'windows'),windows = f.windows;end
+            validateattributes(windows,{'double'},{'size',[count 2],'real','finite','>=',-1,'<=',1});
+            assert(all(windows(:,1)<=windows(:,2)) && isa(f.neutral,'function_handle'), ...
+                'ellipsoidPcbf:layers','Invalid action windows or neutral reach map.');
+            ctx.windows = windows;
+            proof = struct('valid',false,'law',law,'lastCell',0,'rank',inf(1,count), ...
+                'windows',windows,'images',{cell(1,count+1)},'leaves',{cell(1,count)});
+            rate = law.h*[cfg.outputFeedback.steeringRateMaximum;cfg.model.brakingRatioRateMaximum];
+            for j = 1:count
+                if ~terminalSafeSet.feedbackHold(law,j,ctx.prefix.root.cfg,ctx.parameterRadius,cfg)
+                    continue
+                end
+                action = law.actions(:,j);
+                if all(abs(action)<=rate)
+                    leaf = f.neutral(ctx,j);
+                    if ~isempty(leaf)
+                        validateattributes(leaf,{'struct'},{'scalar'});
+                        validateattributes(leaf.center,{'double'},{'finite','scalar'});
+                        validateattributes(leaf.radius,{'double'},{'real','finite','nonnegative','scalar'});
+                        witness = terminalSafeSet.ellipsoidHandoff(leaf.ego,leaf.tube, ...
+                            leaf.center,leaf.radius,shapes,contract,cfg);
+                        if witness.valid
+                            proof.rank(j) = 1;
+                            witness.image = leaf;
+                            proof.leaves{j} = witness;
+                            continue
+                        end
+                    end
+                end
+                proof.images{j+1} = f.enclose(ctx,j);
+            end
+            % A pass uses only ranks established before it started.
+            for depth = 2:count
+                previous = proof.rank;
+                for j = find(isinf(previous))
+                    if terminalSafeSet.layerCovered(proof.images{j+1},law.actions(:,j), ...
+                            law.cells,windows,isfinite(previous))
+                        proof.rank(j) = depth;
+                    end
+                end
+                if isequal(proof.rank,previous),break;end
+            end
+            proof.images{1} = f.enclose(ctx,0);
+            proof.valid = terminalSafeSet.layerCovered(proof.images{1},ctx.prefix.inputs(:,end), ...
+                law.cells,windows,isfinite(proof.rank));
+        end
+
+        function covered = layerCovered(images,previous,cells,windows,eligible)
+            covered = false;
+            if isempty(images) || ~any(eligible),return;end
+            for k = 1:numel(images)
+                box = images(k).box;
+                validateattributes(box,{'double'},{'size',[12 2],'real','finite'});
+                if any(box(:,1)>box(:,2)) || any(box(11:12,:)~=previous,'all'),return;end
+                % Every hidden prior family must pass independently.
+                parts = cell(1,numel(eligible));
+                for j = find(eligible)
+                    cellBox = cells(:,:,j);
+                    if any(box(:,2)>cellBox(:,2)) || any(box(4:end,1)<cellBox(4:end,1))
+                        continue
+                    end
+                    needed = box(1:3,1)<cellBox(1:3,1);
+                    if ~any(needed)
+                        parts{j} = windows(j,:);
+                    elseif isfield(images,'rows') && ~isempty(images(k).rows)
+                        rows = images(k).rows;
+                        validateattributes(rows,{'double'},{'size',[3 4],'real','finite'});
+                        parts{j} = terminalSafeSet.innovationIntervals(rows(needed,:), ...
+                            cellBox(needed,1),windows(j,:),eps);
+                    end
+                end
+                if ~terminalSafeSet.coversInnovations(vertcat(parts{:})),return;end
+            end
+            covered = true;
+        end
+
+        function j = layeredCell(proof,point,observer)
+            % Avoid choosing a branch by an unobservable prior label.
+            incoming = proof.images{proof.lastCell+1};
+            boxes = cat(3,incoming.box);
+            j = [];
+            if isempty(terminalSafeSet.feedbackCell(boxes,[point point])),return;end
+            n = complex(point(8),point(9));
+            x = real(conj(n)*observer.normalizedInnovation);
+            ceiling = Inf;
+            if proof.lastCell>0,ceiling = proof.rank(proof.lastCell);end
+            for k = find(proof.rank<ceiling)
+                if proof.rank(k)<ceiling && x>=proof.windows(k,1) && x<=proof.windows(k,2) && ...
+                        ~isempty(terminalSafeSet.feedbackCell(proof.law.cells(:,:,k),[point point]))
+                    j = k;
+                    ceiling = proof.rank(k);
+                end
+            end
+        end
+
         function index = feedbackCell(cells,box)
             % One command must work on the whole box, even at overlaps.
             index = find(all(cells(:,1,:)<=box(:,1) & cells(:,2,:)>=box(:,2),1),1);
@@ -145,13 +359,21 @@ classdef terminalSafeSet
             assert(proof.valid,'ellipsoidPcbf:feedback','Missing invariant policy certificate.');
             law = proof.law;
             point = terminalSafeSet.directionalSummary(observer,yawRate,previous,law);
-            box = [point point];
-            j = terminalSafeSet.feedbackCell(law.cells,box);
-            incoming = proof.images{proof.lastCell+1};
-            assert(~isempty(j) && ~isempty(terminalSafeSet.feedbackCell(incoming,box)), ...
+            if isfield(proof,'rank')
+                j = terminalSafeSet.layeredCell(proof,point,observer);
+            else
+                box = [point point];
+                j = terminalSafeSet.feedbackCell(law.cells,box);
+                incoming = proof.images{proof.lastCell+1};
+                if isempty(terminalSafeSet.feedbackCell(incoming,box)),j = [];end
+            end
+            assert(~isempty(j), ...
                 'ellipsoidPcbf:outsidePolicy','Observation violates the certified information transition.');
             command = law.actions(:,j);
             proof.lastCell = j;
+            if isfield(proof,'rank') && proof.rank(j)==1
+                proof.neutral = proof.leaves{j};
+            end
         end
 
         function valid = feedbackHold(law,j,sensors,parameterRadius,cfg)

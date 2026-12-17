@@ -5051,11 +5051,21 @@ function [result,info] = localEllipsoidStep(request,cfg)
 % and applied input must match the stored plan. Never recenter its proof.
     block = request.block;
     previous = request.previousState;
-    localOfValidateBlock(block,cfg);
     h = cfg.controller.sampleTime;
-    y = block.samples(end);
-    assert(y.time==block.time && y.radarAvailable && ~cfg.controller.enforceRoadBoundaries, ...
-        'ellipsoidPcbf:frame','A synchronized in-range position fix and supported road model are required.');
+    % The last ranked hold already certified entry to a sensor-independent
+    % neutral domain. Keep the last estimate timestamp distinct from time
+    % in this absorbing control mode.
+    neutral = ~isempty(previous) && isempty(previous.storedPlan.inputs) && ...
+        isfield(previous.storedPlan.terminal,'neutral');
+    if neutral
+        validateattributes(block.time,{'double'},{'scalar','real','finite'});
+        validateattributes(block.heldInput,{'double'},{'size',[2 1],'real','finite'});
+    else
+        localOfValidateBlock(block,cfg);
+        y = block.samples(end);
+        assert(y.time==block.time && y.radarAvailable && ~cfg.controller.enforceRoadBoundaries, ...
+            'ellipsoidPcbf:frame','A synchronized in-range position fix and supported road model are required.');
+    end
     stored = [];
     if isempty(previous)
         assert(isscalar(block.samples),'ellipsoidPcbf:initial','Supply one admission reading.');
@@ -5072,17 +5082,21 @@ function [result,info] = localEllipsoidStep(request,cfg)
             [options.positionError;prior.rb;prior.rq],options);
         budget = cfg.outputFeedback.initializationSolveSeconds;
     else
+        lastTime = previous.observer.time;
+        if isfield(previous,'neutralTime'),lastTime = previous.neutralTime;end
         compatible = previous.configuration;
         compatible.outputFeedback.maximumSolveSeconds = cfg.outputFeedback.maximumSolveSeconds;
         assert(previous.kind=="ellipsoidPcbf-v1" && isequaln(compatible,cfg) && ...
             isequaln(request.reference,previous.reference) && ~isfield(block,'ellipsoidPrior') && ...
-            isequal(previous.appliedInput,block.heldInput) && abs(y.time-previous.observer.time-h)<1e-10, ...
+            isequal(previous.appliedInput,block.heldInput) && abs(block.time-lastTime-h)<1e-10, ...
             'ellipsoidPcbf:continuation','The stored certificate does not match this interval.');
         contract = previous.contract;
         observer = previous.observer;
         plan = previous.storedPlan;
         if ~isempty(plan.inputs)
             expected = plan.inputs(:,1);
+        elseif isfield(previous,'neutralTime')
+            expected = plan.terminal.neutral.input;
         elseif isfield(plan.terminal,'law')
             expected = plan.terminal.law.actions(:,plan.terminal.lastCell);
         else
@@ -5092,6 +5106,17 @@ function [result,info] = localEllipsoidStep(request,cfg)
             isequal(plan.originalInputs(:,plan.first:end),plan.inputs) && ...
             size(plan.density,1)==size(plan.inputs,2), ...
             'ellipsoidPcbf:continuation','Stored inputs and executed prefix disagree.');
+        if neutral
+            witness = plan.terminal.neutral;
+            assert(witness.valid,'ellipsoidPcbf:neutral','Missing neutral membership witness.');
+            previous.neutralTime = block.time;
+            previous.appliedInput = witness.input;
+            info = struct('source',"terminalNeutral",'status',"retained",'area',0, ...
+                'peak',0,'pcbfValue',0,'certificate',plan);
+            result = struct('command',witness.input,'inputs',witness.input, ...
+                'state',previous,'prediction',info);
+            return
+        end
         stored = predictiveSafetyGeometry.ellipsoidSuffix(plan);
         frame = y;
         frame.durations = diff([observer.time,block.samples.time]);
@@ -5164,7 +5189,7 @@ function localCheckContract(c,cfg)
     validateattributes(c.parameterRadius,{'double'},{'size',[4 1],'real','finite','nonnegative','<',1});
     validateattributes(c.terminalDomain,{'double'},{'size',[4 2],'real','finite'});
     validateattributes(c.normal,{'double'},{'size',[2 1],'real','finite'});
-    if ~isfield(c,'feedback')
+    if ~isfield(c,'feedback') || isfield(c.feedback,'neutral')
         validateattributes(c.egoSupport,{'double'},{'scalar','real','finite','nonnegative'});
     end
     assert(isfinite(norm(c.normal)) && norm(c.normal)>0 && all(c.terminalDomain(:,1)<=c.terminalDomain(:,2)), ...

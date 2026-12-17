@@ -16,9 +16,12 @@ function [command,predictedInput,prediction,controllerState] = ...
 %   parameterRadius  4x1 fractional tire stiffness and friction radii
 %   terminalDomain   4x2 lower/upper [yaw;vx;vy;r] at prefix handoff
 %   normal           2x1 terminal direction in the decision frame
-%   egoSupport       all-time neutral projection if feedback is absent
-% Without feedback assume admissible neutral dynamics and the stated
-% projection for the entire domain and tire family. Otherwise supply
+%   egoSupport       neutral projection intercept for direct or ranked handoff
+%   egoSlope         optional nonnegative neutral projection slope (default 0)
+% At neutral entry assume admissible dynamics and ego footprint projection
+% <= egoSupport + egoSlope*t from the handoff center for the entire domain
+% and tire family. Positive slopes require straight outgoing targets.
+% For a feedback policy supply
 % contract.feedback with lambda (s), eta, accelerationBound (m/s^2),
 % actions (2xN), cells (12x2xN) and enclose(ctx,j). Each cell contains
 % lower and upper bounds on the following directionalSummary entries
@@ -26,9 +29,10 @@ function [command,predictedInput,prediction,controllerState] = ...
 %   4:7    estimated vx, estimated vy, velocity error radius, gyro rate
 %   8:10   estimated body normal x and y, heading chord error bound
 %   11:12  last applied steering angle and longitudinal ratio
-% The selector uses the first matching cell. The normal is frozen in
+% The normal is frozen in
 % inertial axes using the root heading estimate. ctx contains prefix, law,
-% configuration and parameterRadius. enclose(ctx,0) must return a covering
+% configuration and parameterRadius. For indefinite feedback use the first
+% matching cell. enclose(ctx,0) must return a covering
 % union of 12x2 boxes for ALL prefix-end summaries. For j>0 cover ALL
 % next summaries from cell j under actions(:,j), including the next
 % observer update. Return [] for unknown. Last-input rows must equal
@@ -36,6 +40,23 @@ function [command,predictedInput,prediction,controllerState] = ...
 % validity of all physical bounds are external premises. No single
 % nominal observer rollout can establish them. A failed closure check
 % rejects the policy. A violated transition at execution raises an error.
+%
+% For finite feedback additionally set feedback.neutral(ctx,j). Return
+% [] if unknown, or a scalar struct covering every physical successor
+% after action j, before any new measurement. Supply ego (nrmmSet),
+% tube (target fields as in ellipsoidForecast), center (complex relative
+% center) and radius in the frozen decision axes. feedback.windows is an
+% optional Nx2 array of closed intervals in [-1,1] on the normalized
+% radar innovation projected onto the estimated body normal. Cover all
+% hidden states in each assigned cell and window. ctx.windows includes
+% defaults. In this mode enclose returns [] or a struct array with
+% .box (12x2) and optional .rows (3x4). Each row bounds a summary entry
+% 1:3 by [cLower,aLower,aUpper,sigmaUpper] as in innovationIntervals.
+% Include heading loss in cLower and subtract jerk, stop and threshold
+% terms in row 3. Certify the entire innovation disk for every family.
+% Dispatch by observed summary and projection at decreasing rank.
+% After the final ranked action only kind, time and heldInput are needed
+% to continue in neutral mode. The observer then retains its last fix.
 % Yaw in terminalDomain is relative to the decision frame.
 % Inputs are held exactly. Use one persistent target with configured
 % dimensions. Later blocks omit the prior, span one command hold and use

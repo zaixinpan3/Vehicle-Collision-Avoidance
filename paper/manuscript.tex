@@ -28,19 +28,19 @@ During combined braking and steering, ego rotation and
 acceleration enter the radar measurements used for collision
 avoidance. We estimate relative position, inertial velocity
 difference and target acceleration in rotating ego axes.
-Each innovation updates the estimate and its deterministic
-error ellipsoid. We project this ellipsoid onto future
-positions over a finite control prefix and onto a
-directional position and velocity constraint at each
-subsequent feedback decision. A bound on the projected
-ego acceleration over one hold accounts for coupled tire
-limits. A scalar comparison bounds the loss of separation
-along a fixed axis when the feedback actions are feasible.
-Given a certified invariant information set, the controller
-retains the executable prefix and feedback policy across
-measurement updates. A predictive control barrier function
-then preserves recursive feasibility and two clearance
-levels without optimizer attainment.
+The radar innovation moves the estimated center and
+scales its deterministic error ellipsoid. Keeping these
+effects coupled gives an exact directional bound over
+the normalized innovation disk. For a common projection,
+interval coverage certifies a choice among future actions.
+Starting from a certified neutral continuation, we admit
+feedback actions whose successors all reach earlier layers.
+Each finite layer gives continuous clearance under valid
+motion and sensing bounds. A straight following example
+admits one feedback decision where no common longitudinal
+input can maintain clearance indefinitely. Retaining the
+control prefix and its continuation preserves recursive
+feasibility and two barrier levels without optimality.
 \end{abstract}
 
 \begin{IEEEkeywords}
@@ -173,24 +173,28 @@ a long history \cite{Schweppe1968,BertsekasRhodes1971}.
 Robust output-feedback MPC uses online estimation bounds
 to adapt a prediction tube \cite{KohlerMullerAllgower2021}.
 Sampled-data barrier conditions address motion between
-control updates \cite{BreedenGargPanagou2021}. We use
-one observer shape for two distinct predictions. A finite
-maneuver requires a position enclosure. Its continuation
-requires a lower bound on a projected separation coordinate.
+control updates \cite{BreedenGargPanagou2021}. Causal
+control using purified outputs \cite{BenTalBoydNemirovski2005}
+and backward reachability from invariant sets
+\cite{LiuOzay2022} have precedents in linear systems.
+We study how an ellipsoidal radar update can certify a
+finite choice of actions under coupled vehicle limits.
 \begin{enumerate}
 \item We choose a relative state whose dynamics require
 neither ego jerk nor yaw acceleration. A common feedback
 formula updates the relative and ego estimates. A nilpotent
 comparison bounds the relative error under uniform forcing.
-\item We derive a one-sided sampled feedback condition from
-the joint observer shape and a signed acceleration moment.
-It accounts for intersample motion and a target stop
-(Proposition~\ref{prop:direction}).
-\item We certify a finite maneuver followed by a policy on
-an invariant information set. Retaining both preserves
-feasibility and two clearance levels even when successive
-observer ellipsoids are not nested
-(Theorems~\ref{thm:continuation} and~\ref{thm:shift}).
+\item We retain the dependence between center and shape
+when bounding a directional feedback constraint. A scalar
+innovation test combines this bound with a signed ego
+acceleration moment and a possible target stop
+(Propositions~\ref{prop:innovation} and~\ref{prop:direction}).
+\item We construct finite feedback layers leading to a
+certified neutral continuation. A retained policy preserves
+two clearance levels without nesting successive observer
+ellipsoids (Theorems~\ref{thm:layers} and~\ref{thm:shift}).
+Appendix~\ref{app:example} proves strict enlargement in a
+longitudinal case.
 \end{enumerate}
 Section~\ref{sec:systemDesign} defines the models.
 Sections~\ref{sec:estimator} and~\ref{sec:errors} derive the
@@ -668,6 +672,90 @@ Even with exact heading this sufficient test subtracts
 twice the support radius. A state on the safety boundary
 may therefore fail the next observer-based entry test.
 
+\subsection{Conditional Bounds Over a Radar Innovation}
+Fix a relative radar prior $(\hat X^-,M,K,S)$ and one
+known body axis $m$ of unit length. The normalized
+innovation $\zeta=\nu/\sqrt S$ is planar and $|\zeta|\le1$
+by Theorem~\ref{thm:observer}. For a real row $l$, set
+\[
+ \begin{aligned}
+ x&=m^\top\zeta,\qquad c=m^\top(l\hat X^-),\\
+ a&=\sqrt S\,lK,\qquad \sigma=\sqrt{l\Pi l^\top}.
+ \end{aligned}
+\]
+The relative gain is real. Let $b^+(l)$ be
+\eqref{eq:lowRow} after this update with known heading.
+
+\begin{proposition}[Directional innovation envelope]\label{prop:innovation}
+Over the full innovation disk, the conditional minimum
+of $b^+(l)$ at projection $x\in[-1,1]$ is
+\begin{equation}\label{eq:innovationRow}
+ f_l(x)=c+ax-\sigma\sqrt{\max\{\eta_0,1-x^2\}} .
+\end{equation}
+Its unconditional minimum is
+\begin{equation}\label{eq:innovationMinimum}
+ c-\max\{\sqrt{lMl^\top},\,|a|+\sigma\sqrt{\eta_0}\}.
+\end{equation}
+\end{proposition}
+\begin{proof}
+At fixed $x$ the projected center is $c+ax$. The largest
+posterior radius occurs at $\zeta=xm$ since $|\zeta|\ge|x|$.
+For the unconditional loss maximize the larger of
+$-ax+\sigma\sqrt{1-x^2}$ and $-ax+\sigma\sqrt{\eta_0}$.
+The second maximum is attained at an endpoint. The first
+is $\sqrt{a^2+\sigma^2}$ by Cauchy--Schwarz, attained at
+$x=-a/\sqrt{a^2+\sigma^2}$ unless both coefficients vanish.
+Use $\Pi=M-SKK^\top$ to obtain \eqref{eq:innovationMinimum}.
+\end{proof}
+
+In the zero-floor limit a common action tested against
+the entire disk recovers exactly the support penalty
+$\sqrt{lMl^\top}$. Here $M$ is the inflated shape in
+\eqref{eq:shape}. Compatible histories can occupy a
+strict subset of the disk. In that case the formula is
+a sufficient bound and a fixed action may also benefit
+from restricting the innovations.
+
+For a finite action menu, impose all required rows
+$f_l(x)\ge d_l$ for each action, possibly with different
+thresholds. With $b=c-d_l$ each row is equivalent to
+\begin{equation}\label{eq:innovationCuts}
+ \begin{aligned}
+ b+ax&\ge\sigma\sqrt{\eta_0},\\
+ (a^2+\sigma^2)x^2+2abx+b^2-\sigma^2&\ge0 .
+ \end{aligned}
+\end{equation}
+The first inequality retains the sign lost by squaring.
+For action $j$, intersect the intervals for all its
+rows with its certified observation region to obtain
+$\mathcal S_j$. The coverage test is
+\begin{equation}\label{eq:innovationCover}
+ \bigcup_j\mathcal S_j=[-1,1]
+ \iff \forall x\in[-1,1]\ \exists j:\ x\in\mathcal S_j .
+\end{equation}
+Select a covering action after observing $x$.
+Touching closed endpoints suffice. A gap leaves the
+full disk uncertified.
+
+There is a limit to the gain from switching. If the
+only action-dependent test is $f_l(x)\ge d_j$ for one
+common row, the action with smallest $d_j$ covers the
+union. A strict advantage requires competing restrictions,
+such as clearance and a lower speed limit.
+
+All rows must use the same observable projection. With
+uncertain heading take $m=\hat n_i$ and subtract a uniform
+upper bound on $r_q|l\hat X^+|$ from $c$. Over a prior
+family use a lower bound on the adjusted $c$, an upper
+bound on $\sigma$ and impose both endpoint slopes of an
+interval enclosing $a$. Their minimum gives the
+worst slope for either sign of $x$. Retain both stop branches
+when necessary. Different axes require joint treatment.
+Every selected action must cover all hidden states sharing
+the observed data, including the other sensors and the
+unobserved component of $\zeta$.
+
+\subsection{Sampled Directional Feedback}
 \begin{proposition}[Directional feedback]\label{prop:direction}
 Suppose $\overline M_E(u)$ bounds the ego moment from
 above on the whole compatible hold. For a reference $z_r$
@@ -684,7 +772,7 @@ for $0\le t\le h$,
 \end{equation}
 \end{proposition}
 \begin{proof}
-Insert \eqref{eq:directionStop}--\eqref{eq:momentGuard}
+Insert \eqref{eq:directionStop}, \eqref{eq:lowRow} and \eqref{eq:momentGuard}
 into \eqref{eq:moment}. Integrate the relative acceleration
 lower bound twice and substitute $v_n=(z_n-q_n)/\lambda$
 at the left endpoint. Both coefficients of the initial
@@ -840,47 +928,81 @@ Successor inclusion permits the same argument from the
 next observation, proving the claim by induction.
 \end{proof}
 
-The iteration $K_{j+1}=K_j\cap\operatorname{Pre}(K_j)$
-from $K_0=\mathcal K_0$ removes infeasible states.
-Finite truncation alone gives no closure guarantee.
-One sufficient construction covers an inner region by
-information cells. Assign one action to each cell and
-check the guard and physical limits over the whole cell.
-For example, use \eqref{eq:futureGuard} to enclose the
-three observable tests. Bound the remaining quantities
-including velocity, yaw uncertainty and actuator memory
-jointly with every compatible hidden state.
-Enclose all successors of that action, splitting the
-image if necessary. If every piece lies in a retained
-cell, the union is closed by \eqref{eq:pre}. Resolve overlaps
-by a fixed order. This construction requires a sound
-joint reach enclosure. Bounds on $P_i$ alone cannot
-supply the successor centers.
+\subsection{Finite Feedback Before Neutral Continuation}
+Let $\mathcal B_0$ contain information states with a
+retained certificate for admissible neutral control
+forever, including the transition to zero and continuous
+design clearance. Appendix~\ref{app:terminal} gives a
+sufficient test. Membership may be certified from a
+predicted physical image before any further measurement.
+Define
+\begin{equation}\label{eq:layers}
+ \boxed{\mathcal B_{j+1}=\mathcal B_j\cup
+   [\mathcal K_0\cap\operatorname{Pre}(\mathcal B_j)].}
+\end{equation}
+In this construction $\mathcal R$ includes the successor
+certificate and mode. At a neutral transition it includes
+all possible physical successors without requiring a new
+radar fix. Neutral states need not pass the directional
+guard used to reach them.
+
+\begin{theorem}[Finite feedback handoff]\label{thm:layers}
+Suppose $\mathcal B_0$ is nonempty and retain an
+executable predecessor action for each admitted state.
+Every finite $\mathcal B_j$ is a safe handoff domain.
+With $r(\mathcal I)=\min\{j:\mathcal I\in\mathcal B_j\}$,
+a policy choosing a witness at the least rank ensures
+\begin{equation}\label{eq:rankDrop}
+ r(\mathcal I^+)\le r(\mathcal I)-1\qquad(r(\mathcal I)>0).
+\end{equation}
+It maintains $g\ge d_*$ and enters neutral mode in at
+most $j$ holds from $\mathcal B_j$.
+\end{theorem}
+\begin{proof}
+At rank zero execute the saved neutral law.
+At rank $r>0$, first membership in \eqref{eq:layers}
+requires both $\mathcal K_0$ and a common admissible
+action into $\mathcal B_{r-1}$. Equation~\eqref{eq:interHold}
+gives $q_n(t)\ge D+Mt(h-t)/2$ throughout that action.
+Every successor has smaller rank by the universal
+quantifier in \eqref{eq:pre}. Induction proves the claim.
+\end{proof}
+
+A finite construction assigns one held action to each
+information cell. First admit cells with a certified
+neutral successor. On each subsequent pass admit a cell
+only if all successor observations are covered by cells
+from earlier passes. Apply \eqref{eq:innovationCuts}--\eqref{eq:innovationCover} to
+check coverage on each prior family. Check physical limits,
+\eqref{eq:momentGuard} and subsequent membership over the
+entire assigned region. In overlaps select the lowest
+certified rank using the measured summary and $x$.
+This avoids branching on an unobservable prior label.
+A finite table can give an upper bound on the least
+rank. No convergence to a maximal set is needed.
 
 \subsection{Admissible Maneuvers and Handoff}
-A plan $\pi=(u_0,\ldots,u_{N-1},\mu_f)$ has a common
-prefix followed by the stored policy. Require
+The policy consists of a common prefix, at most $m$
+feedback holds and a neutral continuation,
 \begin{equation}\label{eq:terminalset}
- \mathfrak I(H;\pi)\subseteq\mathcal K_{\rm FB},
- \qquad 0\le H\le T ,
+ \begin{aligned}
+ \pi&=(u_0,\ldots,u_{N-1},\mu_m,\ldots,\mu_1,0),\\
+ \mathfrak I(H;\pi)&\subseteq\mathcal B_m,\qquad 0\le H\le T .
+ \end{aligned}
 \end{equation}
-where $\mathfrak I$ includes every reachable handoff
-information state, including the last command. This
-quantifier covers every future observation up to $H$.
-Theorem~\ref{thm:continuation} then gives zero shortfall
-for all later times. Coverage requires continued sensing
-and valid model bounds on the invariant domain, or a
-certified transition before they expire. A finite radar
-range or a speed cap valid for one preview cannot justify
-an infinite tail. We assume that a realizable certificate
-is available on the claimed domain. We do not establish
-nonemptiness for general tire and sensor limits.
-
-A separately certified neutral continuation is also
-admissible under the conditions in Appendix~\ref{app:terminal}.
-Write $\mathcal K_f$ for the joint states whose information
-component belongs to the invariant domain of the selected
-law. Keep that law and its mode with the certificate.
+Here $\mu_j$ is the selector at rank $j$. Skip unused
+ranks. Require the inclusion for every possible handoff
+history including observer updates and actuator memory.
+$H$ ends the common prefix. The zero-shortfall policy
+starts there even if neutral control starts later.
+Require reliable sensing until the final feedback action
+is selected and valid physical bounds thereafter.
+The independently closed policy of
+Theorem~\ref{thm:continuation} remains an alternative
+when sensing and coverage persist. Write $\mathcal K_f$
+for the joint states covered by the selected handoff law,
+including its mode, rank and witness. For $m=0$ use the
+neutral certificate directly.
 
 Let $\mathcal U_t(T)$ contain policies reaching
 $\mathcal X_t(H;u)\subseteq\mathcal K_f$ with an admissible
@@ -1088,12 +1210,16 @@ optimizer attainment. Every compatible execution satisfies
 \end{equation}
 \end{theorem}
 \begin{proof}
-By \eqref{eq:cover}, both $D_1$ and $\mathcal O_{k+1}$
+During the prefix, \eqref{eq:cover} shows that $D_1$ and $\mathcal O_{k+1}$
 cover $F^+$. Delete the first arrow of \eqref{eq:arrows}.
 All remaining arrows retain their full entry sets.
 Conditioning restricts the handoff branches in
 \eqref{eq:terminalset}, so the same policy remains valid.
-At and after handoff use invariance and zero density.
+After handoff, \eqref{eq:rankDrop} preserves the remaining
+feedback certificate until the neutral witness takes over.
+Both stages have zero density. Once in neutral mode, the
+physical image alone propagates coverage. For a perpetually closed
+selector use Theorem~\ref{thm:continuation} directly.
 
 Let $\xi$ concatenate the segment densities, counting both
 endpoint bounds for the peak. Deletion gives
@@ -1222,16 +1348,18 @@ advance both estimates by \eqref{eq:predict}--\eqref{eq:update}.
 Compute \eqref{eq:forecast} and heading intervals for
 each proposed control on the new cover.
 \item \textbf{Certify.} Verify every transition, actuator
-and state limit, full flow enclosure and terminal
-continuation. Evaluate \eqref{eq:diskGap} and
+and state limit and the full flow enclosure. Check the
+neutral witnesses, then the feedback layers and all
+handoff images in \eqref{eq:terminalset}. Evaluate \eqref{eq:diskGap} and
 \eqref{eq:holdEnvelope}. Set $B=\sum_iB_i$ and $Q=\max_i Q_i^{\rm seg}$.
 Retain only complete certificates.
 \item \textbf{Select and shift.} Add the stored suffix at
 updates. Select by \eqref{eq:knotProgram}. Execute the
 first segment and retain the remaining chain with its
 original boundaries, entry sets, commands, endpoint
-bounds and terminal policy. At and after handoff apply
-$\mu_f$ to each updated information state.
+bounds and policy. At handoff select the least certified
+rank on the observed branch. Repeat until rank zero,
+then execute the neutral law.
 \end{enumerate}
 \smallskip\hrule
 \end{figure}
@@ -1253,20 +1381,20 @@ equivalent to \eqref{eq:preserve}. Admission requires a
 certificate. At an update, a timeout or failed refinement
 leaves the original suffix executable under
 Theorem~\ref{thm:shift}, even if the search grid cannot
-represent it. The stored cell policy needs only a lookup after handoff.
+represent it. A stored selector requires no further solve.
 
 \section{Experiment}\label{sec:experiments}
 
 \section{Conclusion}\label{sec:conclusion}
-The same observation ellipsoid bounds position on a finite
-prefix and the one-step directional constraint under
-feedback. The latter controls loss along a fixed normal
-without requiring the target to track a nominal path.
-Continuous clearance follows from an intersample comparison
-and closure under all compatible observations. A retained
-prefix and policy preserve the barrier on this domain.
-Constructing nonempty invariant regions under realistic
-sensing, actuation and tire limits remains an open problem.
+The common innovation makes future action selection
+tractable along a fixed projection. A finite number of
+feedback decisions can suffice to reach a certified
+neutral continuation, as the longitudinal case shows.
+The shortfall barrier covers the common prefix and the
+entire stored policy. For combined steering and braking,
+the main difficulty remains enclosing the joint physical
+and observer successors tightly enough to certify each
+branch. General nonemptiness remains open.
 \appendices
 \section{Nonlinear Prediction and Stops}\label{app:motion}
 For a moving arc in axes fixed at the left endpoint set
@@ -1329,7 +1457,7 @@ $2(Q_k+3\operatorname{diag}(d_{J,i}^2))$. Absorbed poses
 stay fixed. The jump is outside the smooth jerk bound.
 
 \section{A Sufficient Neutral Terminal Test}\label{app:terminal}
-For the alternative law $\mu_f=0$, take the states with
+For the neutral law $\mu_f=0$, take the states with
 admissible neutral flow and $g(\Phi_s^0(z))\ge d_*$ for
 every $s\ge0$. Flow composition gives invariance. This law
 requires its own proof in place of the directional guard.
@@ -1350,6 +1478,12 @@ $q$ at time $h$ after handoff. The required bound is
  \min_q\inf_{h\ge0}\{\langle n,x_q(h)\rangle-\sigma h\}
  \ge U+d_* .
 \]
+For $\sigma>0$ a straight target with nonnegative acceleration,
+speed at least $V_->0$ and course within $\theta<\pi/2$
+of $n$ suffices if $V_-\cos\theta\ge\sigma$ and the
+initial corner bound holds. Every corner then advances
+at least as fast as the ego projection bound.
+
 For $\sigma=0$ the geometry alone can certify this inequality.
 Suppose the terminal model covers the target path by forward
 travel of arbitrary length at its handoff curvature. For
@@ -1502,6 +1636,84 @@ For exact area minimizers \eqref{eq:descent} gives the
 corresponding bound at decisions with $\mathcal V$ in place
 of $B_{\rm rem}$ and $E=0$.
 
+
+\section{A Strict Feedback Advantage in Straight Following}
+\label{app:example}
+Consider a longitudinal restriction of \eqref{eq:egoDynamics}
+with known common heading, zero steering, zero lateral
+motion and no road load. Both axles share a constant
+$\mu\in[0.75,0.90]$. With $g_0=9.81$ in SI units the
+static loads sum to $mg_0$, so $\dot V_E=\mu g_0\beta_r$.
+Require $V_E>0$ and allow the transitions below.
+Let $V_C\in[1.4,1.5]$ be constant, $V_E(0)\in[0.7,2.2]$,
+and $q_n(0)\ge D+1.2$ for the forward axis and exact
+longitudinal supports. These ranges describe a common
+initial information state. Use $h=\lambda=0.25$ and
+$\eta=1/2$.
+
+No common longitudinal input can maintain clearance
+forever. At the same friction and $V_C=1.4$, the two
+extreme ego speeds remain $1.5$ apart under every common
+input. Positivity of the slower one forces the faster
+one to close at more than $0.1$ indefinitely.
+
+Apply zero input for one hold. Initialize
+$\hat X_0=(\rho_m,0,0)^\top$ with
+$P_0=3\operatorname{diag}(0.01^2,0.8^2,0.001^2)$.
+Indeed $|v_n|\le0.8$ initially, and $a_C=0$.
+The position error is covered by the first radar fix.
+Take exact IMU readings, radar error at most $0.01$ and
+$(\alpha,\beta,\gamma)=(0.5,0.1,0.4)$.
+Straight constant speed gives $Q_0=0$. Substitution of
+$M=2T(h)P_0T(h)^\top$ and $\mathcal R=0.00025$ gives
+\[
+ \begin{aligned}
+ \ell_\eta&=(0.5,0.375,0.09375),\\
+ \sqrt{\Pi_{22}}&\simeq0.11641<0.117,\\
+ \sqrt{\ell_\eta\Pi\ell_\eta^\top}&\simeq0.04839<0.049.
+ \end{aligned}
+\]
+Since $P_1\preceq\Pi$, every compatible reading gives
+$|v_{n,1}-\hat v_{n,1}|\le0.12$. Select one hold by
+\begin{equation}\label{eq:twoActions}
+ \beta_r=\begin{cases}
+ 0 & \hat v_{n,1}\ge0.22,\\
+ -0.45 & \hat v_{n,1}<0.22 .
+ \end{cases}
+\end{equation}
+Here $\hat v_{n,1}=\sqrt S K_2 x$, so a single innovation
+threshold implements the rule. In the first branch
+$v_{n,1}\ge0.10$. In the second, $v_{n,1}<0.34$ gives
+$V_E>1.06$ before braking. The speed loss
+$0.45\mu g_0h$ lies in $[0.8277,0.9933]$ with outward
+rounding. Thus $0<V_E^+\le1.3723<1.4$.
+In either branch the relative speed is nonnegative
+thereafter under zero input. This supplies the neutral
+certificate with ego projection slope $1.4$.
+
+To see the interval cover directly, let
+$y=\sqrt S K_2 x$ and
+$w(x)=\sqrt{\Pi_{22}\max\{\eta_0,1-x^2\}}$.
+Coasting suffices for $y-w(x)\ge0$. Braking suffices
+for $y+w(x)\le0.4$, since then $V_E\ge1$ before braking.
+These opposite velocity tests cover the disk because
+$2w(x)<0.4$. The threshold $0.22$ lies in the overlap
+even at maximum width. The remaining tests below use
+the physical prior over compatible histories.
+
+During the two holds $v_n\ge-0.8$, so $q_n\ge D+0.8$.
+At the feedback decision $q_n\ge D+1$, $z_n\ge D+0.8$
+and $\ell_\eta X_n\ge D/2+0.2$. By \eqref{eq:futureGuard}
+with exact heading, $b_1(\ell_\eta)>D/2+0.102$.
+For both actions $M_E\le0$, $D_C=0$ and $\ddot q_n\ge0$,
+so the intersample acceleration bound is zero. Thus \eqref{eq:momentGuard} holds with
+$z_r=D$ and $d_i=0$. All handoff histories belong to
+$\mathcal B_1$, and a closing history cannot enter
+$\mathcal B_0$ immediately. This strict inclusion uses
+the stated speed-independent longitudinal force and
+positive-speed constraint. The impossibility proof does
+not extend to speed-dependent brake attenuation, rolling
+resistance or a model permitting rest.
 
 \bibliographystyle{IEEEtran}
 \bibliography{references}

@@ -966,10 +966,11 @@ function [state,out] = localEllipsoidStep(state,frame)
     processEgo = 3*diag(drift.^2);
     [state.z,state.pe,gnssRatio] = localFeedback(fe*state.z,fe*state.pe*fe', ...
         processEgo,cfg.egoWeights,frame.position,cfg.positionError,"GNSS");
-    [state.x,state.p,radarRatio] = localFeedback(xMinus,t*state.p*t', ...
+    [state.x,state.p,radarRatio,state.normalizedInnovation] = localFeedback(xMinus,t*state.p*t', ...
         process,cfg.relativeWeights,frame.relativePosition,cfg.radarError,"radar");
     state.time = frame.time;
     out = localEllipsoidOutput(state);
+    out.normalizedInnovation = state.normalizedInnovation;
     out.innovationRatios = [radarRatio;gnssRatio];
     out.nonlinearUsed = used;
     out.jerkErrorBound = bound;
@@ -1084,13 +1085,14 @@ function q = localProcess(h,b1,b2,b3)
     q = 3*h*[q11 q12 q13;q12 q22 q23;q13 q23 b3^2*h];
 end
 
-function [center,shape,ratio] = localFeedback(prediction,transport,process,weights,y,radius,sensor)
+function [center,shape,ratio,normalized] = localFeedback(prediction,transport,process,weights,y,radius,sensor)
     validateattributes(y,{'double'},{'real','finite','size',[2 1]});
     m = transport/weights(1)+process/weights(2);
     noise = radius^2/weights(3);
     s = real(m(1,1))+noise;
     gain = m(:,1)/s;
     innovation = complex(y(1),y(2))-prediction(1);
+    normalized = innovation/sqrt(s);
     ratio = abs(innovation)^2/s;
     if ~isfinite(ratio) || ratio > 1
         error("nrmmEllipsoid:innovation","%s innovation exceeds the assumed bound.",sensor);

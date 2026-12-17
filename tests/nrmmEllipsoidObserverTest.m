@@ -190,6 +190,142 @@ classdef nrmmEllipsoidObserverTest < matlab.unittest.TestCase
             testCase.verifyFalse(proof.valid);
         end
 
+        function radarInnovationRetainsItsDirectionForDispatch(testCase)
+            frame = localFrame();
+            frame.relativePosition(2) = -0.01;
+            [next,out] = onlineNrmmTrackingRuntime("ellipsoidStep",localPrior(),frame);
+            testCase.verifyEqual(next.normalizedInnovation,-1i*sqrt(out.innovationRatios(1)), ...
+                'AbsTol',1e-14);
+            testCase.verifyEqual(out.normalizedInnovation,next.normalizedInnovation);
+            testCase.verifyLessThan(imag(out.normalizedInnovation),0);
+        end
+
+        function movingNeutralPlaneNeedsAnOutgoingSpeedGuarantee(testCase)
+            [~,c,shapes,cfg] = localPolicyFixture();
+            c.terminalDomain = [0 0;0.1 1.4;0 0;0 0];
+            c.egoSupport = 3;
+            c.egoSlope = 1.4;
+            ego = nrmmSet([0;0;0;1;0;0]);
+            tube = struct('speed',[1.4;1.5],'curvature',[0 0],'acceleration',[0 0], ...
+                'yaw',0,'yawRadius',0,'course',0,'courseRadius',0);
+            check = @(t) terminalSafeSet.ellipsoidHandoff(ego,t,12,0.1,shapes,c,cfg);
+            witness = check(tube);
+            testCase.verifyTrue(witness.valid);
+            tube.courseRadius = 0.1;
+            uncertain = check(tube);
+            testCase.verifyFalse(uncertain.valid);
+            tube.courseRadius = 0;
+            tube.acceleration = [-0.1 0];
+            braking = check(tube);
+            testCase.verifyFalse(braking.valid);
+        end
+
+        function windowsAloneCannotCoverAnInteriorGuardFailure(testCase)
+            [plan,c,shapes,cfg] = localLayers();
+            c.feedback.enclose = @localGuardHole;
+            proof = terminalSafeSet.feedbackHandoff(plan,c,shapes,cfg);
+            testCase.verifyEqual(proof.rank,[2 1 1]);
+            testCase.verifyFalse(proof.valid);
+        end
+
+        function futureRowRetainsInnovationAndShapeDependence(testCase)
+            h = 0.25;
+            t = [1 h h^2/2;0 1 h;0 0 1];
+            m = 6*t*diag([0.01 0.8 0.001].^2)*t.';
+            rows = [0 1 0;0.5 0.375 0.09375];
+            [limits,lower] = terminalSafeSet.innovationRows([10;0;0],m,0.01^2/0.4,1,rows,[0;0]);
+            testCase.verifyEqual(limits(:,4),[0.11641348;0.04839402],'AbsTol',1e-8);
+            testCase.verifyEqual(lower,[0;5]-sqrt(diag(rows*m*rows.')),'AbsTol',1e-13);
+            testCase.verifyGreaterThan(lower(1),-abs(limits(1,2))-limits(1,4));
+            coast = terminalSafeSet.innovationIntervals(limits(1,:),0,[-1 1],eps);
+            brake = terminalSafeSet.innovationIntervals(limits(1,:).*[-1 -1 -1 1],-0.4,[-1 1],eps);
+            switchPoint = 0.22/limits(1,2);
+            testCase.verifyLessThan(coast(1,1),switchPoint);
+            testCase.verifyGreaterThan(brake(end,2),switchPoint);
+            testCase.verifyTrue(terminalSafeSet.coversInnovations([coast;brake]));
+        end
+
+        function intervalSolverPreservesSignsFloorsAndGaps(testCase)
+            hole = terminalSafeSet.innovationIntervals([0.6 0 0 1],0,[-1 1],0);
+            testCase.verifyEqual(hole,[-1 -0.8;0.8 1],'AbsTol',1e-14);
+            testCase.verifyFalse(terminalSafeSet.coversInnovations(hole));
+            floorCut = terminalSafeSet.innovationIntervals([0.6 0 0 1],0,[-1 1],0.5);
+            testCase.verifyEmpty(floorCut);
+            negative = terminalSafeSet.innovationIntervals([-2 0 0 1],0,[-1 1],0);
+            testCase.verifyEmpty(negative);
+            testCase.verifyFalse(terminalSafeSet.coversInnovations([-1 0;eps 1]));
+            testCase.verifyTrue(terminalSafeSet.coversInnovations([-1 0;0 1]));
+        end
+
+        function complementaryInnovationsCoverWithoutACommonAction(testCase)
+            plus = terminalSafeSet.innovationIntervals([0.2 1 1 0.1],0,[-1 1],eps);
+            minus = terminalSafeSet.innovationIntervals([0.2 -1 -1 0.1],0,[-1 1],eps);
+            testCase.verifyFalse(terminalSafeSet.coversInnovations(plus));
+            testCase.verifyFalse(terminalSafeSet.coversInnovations(minus));
+            testCase.verifyTrue(terminalSafeSet.coversInnovations([plus;minus]));
+            uncertain = terminalSafeSet.innovationIntervals([0.2 -1 1 0.1],0,[-1 1],eps);
+            testCase.verifyEqual(uncertain,[plus(1) minus(end)],'AbsTol',1e-14);
+        end
+
+        function layersReachNeutralAndUseTheMeasuredInnovation(testCase)
+            [plan,c,shapes,cfg] = localLayers();
+            proof = terminalSafeSet.feedbackHandoff(plan,c,shapes,cfg);
+            testCase.assertTrue(proof.valid);
+            testCase.verifyEqual(proof.rank,[2 1 1]);
+            state = plan.root;
+            state.normalizedInnovation = 0;
+            [first,proof] = terminalSafeSet.feedbackCommand(proof,state,0,[0;0]);
+            state.x(1) = 35;
+            state.normalizedInnovation = -0.5;
+            [left,leaf] = terminalSafeSet.feedbackCommand(proof,state,0,first);
+            state.normalizedInnovation = 0.5;
+            right = terminalSafeSet.feedbackCommand(proof,state,0,first);
+            testCase.verifyEqual(left,c.feedback.actions(:,2));
+            testCase.verifyEqual(right,c.feedback.actions(:,3));
+            testCase.verifyTrue(leaf.neutral.valid);
+            testCase.verifyEqual(leaf.neutral.image.radius,0.1);
+        end
+
+        function incompleteLayerCannotUseCircularOrMissingEvidence(testCase)
+            [plan,c,shapes,cfg] = localLayers();
+            c.feedback.windows(3,1) = eps;
+            proof = terminalSafeSet.feedbackHandoff(plan,c,shapes,cfg);
+            testCase.verifyFalse(proof.valid);
+            c.feedback.neutral = @(ctx,j) [];
+            proof = terminalSafeSet.feedbackHandoff(plan,c,shapes,cfg);
+            testCase.verifyFalse(proof.valid);
+            testCase.verifyTrue(all(isinf(proof.rank)));
+        end
+
+        function neutralLeafNeedsNoFurtherRadarUpdate(testCase)
+            [plan,c,shapes,cfg] = localLayers();
+            proof = terminalSafeSet.feedbackHandoff(plan,c,shapes,cfg);
+            state = plan.root;
+            state.x(1) = 35;
+            state.normalizedInnovation = -0.5;
+            proof.lastCell = 1;
+            [command,plan.terminal] = terminalSafeSet.feedbackCommand(proof,state,0,[0;0]);
+            plan.first = 2;
+            plan.originalInputs = plan.inputs;
+            plan.inputs = zeros(2,0);
+            plan.density = zeros(0,2);
+            previous = struct('kind',"ellipsoidPcbf-v1",'configuration',cfg,'contract',c, ...
+                'observer',state,'storedPlan',plan,'appliedInput',command,'reference',[]);
+            h = cfg.controller.sampleTime;
+            sample = struct('time',h,'position',[0;0],'yawRate',0, ...
+                'acceleration',zeros(2,1),'radarAvailable',false);
+            block = struct('time',h,'samples',sample,'heldInput',command,'kind',"jointSensorBlock-v1");
+            [u,~,info,next] = collisionAvoidanceController(block,[],[],cfg,previous);
+            testCase.verifyEqual(u,[0;0]);
+            testCase.verifyEqual(info.source,"terminalNeutral");
+            block.time = 2*h;
+            block = rmfield(block,'samples');
+            block.heldInput = u;
+            [u,~,info] = collisionAvoidanceController(block,[],[],cfg,next);
+            testCase.verifyEqual(u,[0;0]);
+            testCase.verifyEqual(info.pcbfValue,0);
+        end
+
         function positiveGapCannotReplaceTerminalDomain(testCase)
             state = localPrior();
             state.cfg.curvatureMax = 0;
@@ -242,4 +378,38 @@ function boxes = localPolicyImage(ctx,j,overflow)
     boxes = ctx.law.cells;
     boxes(11:12,:,:) = repmat(ctx.law.actions(:,max(1,j)),1,2,2);
     boxes(1,2,2) = boxes(1,2,2)+overflow*(j>0);
+end
+
+function [plan,c,shapes,cfg] = localLayers()
+    % Abstract transition fixtures for the rank and dispatch checks.
+    [plan,c,shapes,cfg] = localPolicyFixture();
+    c.egoSupport = 5;
+    c.feedback.cells(:,:,3) = c.feedback.cells(:,:,2);
+    c.feedback.actions(:,3) = [0;0];
+    c.feedback.windows = [-1 1;-1 0;0 1];
+    c.feedback.enclose = @localLayerImage;
+    c.feedback.neutral = @localNeutralImage;
+end
+
+function image = localLayerImage(ctx,j)
+    image.box = ctx.law.cells(:,:,1+(j>0));
+    image.box(11:12,:) = repmat(ctx.law.actions(:,max(j,1)),1,2);
+    image.box(3,1) = 0;
+    image.rows = [0 0 0 0;0 0 0 0;2 -0.1 0.1 0.9];
+end
+
+function image = localGuardHole(ctx,j)
+    image = localLayerImage(ctx,j);
+    if j==0
+        % At x=0 the guard is 1.8-0.9, below the entry threshold 1.
+        image.rows(3,:) = [1.8 0 0 0.9];
+    end
+end
+
+function leaf = localNeutralImage(ctx,j)
+    leaf = [];
+    if j==1,return;end
+    tube = struct('speed',[0;0],'curvature',[0 0],'acceleration',[0 0], ...
+        'yaw',0,'yawRadius',0);
+    leaf = struct('ego',ctx.prefix.entries{end},'tube',tube,'center',30,'radius',0.1);
 end
