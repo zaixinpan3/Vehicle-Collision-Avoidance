@@ -83,16 +83,17 @@ $$
 $$
 Conversely, for $V=\|q\|>0$ recover $A=d_B^\top s_B$, $N=(Jd_B)^\top s_B$, $\Omega=N/V$ and $\kappa=N/V^2$. Along (2), $\dot V=A$, $\dot A=\Omega N-\Omega^2 V=0$ and $\dot N=-A\Omega+3A\Omega=2A\Omega$, hence $\dot\kappa=0$. The physical body yaw is $\psi_T=\psi+\operatorname{atan2}(q_y,q_x)-\arcsin(l_T\kappa)$ modulo $2\pi$. Substitution recovers (1), the same relative-position output and the same four body corners for every admissible ego input. These maps give a bijection of moving trajectories on $|l_T\kappa|<1$. At an absorbing stop the pose is supplied by the forward motion law.
 
-## 2. Coupled ego and target observers
+## 2. Admission positions and parallel motion estimation
 
-Equation (2) couples ego and target motion through $q-v$. Filter
-the measured signals in parallel, condition both histories on one
-physical velocity, then intersect their restrictions with the two
-predictions in Section 3. Sections 4 and 5 use the resulting joint
-cover for clearance and the stored-maneuver barrier. This continuous
-design includes the absorbing stop. The manuscript treats the moving
-case through handoff. The current sampled estimator still uses a
-point estimate of ego velocity for transport.
+Fix the ego frame at admission. Each historical observation and
+each forecast corner difference then involves the same translation.
+The baseline filters measurements in parallel, bounds three error
+norms, updates two tables of position projections per motion cell
+and uses the relative table directly in the segment certificate.
+Section 7 gives optional analytical comparisons. The sampled online
+estimator still uses a point velocity for transport. The directional
+certificate and search below describe the theory and have not been
+validated as an online implementation.
 
 At the current time $t$ let $z$ contain the ego and target states, persistent parameters, actuator state and any sensor bias $\eta$. The current joint physical domain imposes $V\ge0$, $|l_T\kappa|<1$ and $\beta=\arcsin(l_T\kappa)$. Relative position, ego position, yaw rate and body-frame inertial acceleration obey
 $$
@@ -105,41 +106,59 @@ $$
 $$
 The current errors $n$ belong to the declared joint sensor error set $\mathcal N$. Use the physical input that generated each observation. The continuous observation model assumes relative position is available throughout the in-range encounter. The compensated relative position is $\rho_m=y_\rho-\hat\eta_\rho$. Its residual $e_\rho=\rho_m-\rho=(\eta_\rho-\hat\eta_\rho)+n_\rho$ has bound $\|e_\rho\|\le\epsilon_\rho$, for example the sum of the bias-compensation and noise bounds. The sensor-frame bias persists throughout the encounter. With $w_E=R_Ev$ the inertial ego velocity, define $p_m,a_m,r_m$ by subtracting the corresponding bias estimates from $y_p,y_a,y_r$. Assume $|p_m-p|\le\epsilon_p$, $|a_m-(\dot v+rJv)|\le\epsilon_a$ and $|r_m-r|\le\epsilon_r$.
 
-### Target position at admission
+### Two immutable positions in their own frames
 
-At admission time $a$ write the joint state as $(\chi,x)$, where
-$x=p_T(a)$ is the target position in inertial coordinates. The hypothesis
-$\chi$ fixes the ego and actuator states, persistent parameters and sensor
-biases, and every target variable except $x$. It includes the body
-heading, speed, tangential acceleration, sideslip and any stop clock.
-Keep every compatible heading at rest. Under the same applied input
-history the ego pose is independent of $x$. Let $d_\chi$ denote the
-target displacement in (1), with $d_\chi(0)=0$. For $\tau\ge a$,
+Set $p_0=p_E(a)$, $R_0=R_E(a)$ and $x=R_0^\top(p_T(a)-p_0)$.
+For $i=E,T$, let $d_i(t)=R_0^\top(p_i(t)-p_i(a))$ and
+$Q_i(t)=R_0^\top R_i(t)$. Write $\Delta=d_E-d_T$. The inertial
+ego position and frozen relative position satisfy
 
 $$
 \begin{aligned}
- p_T(\tau)&=x+d_\chi(\tau-a),\\
- \rho(\tau)&=R_E(\tau)^\top
-                \big(x+d_\chi(\tau-a)-p_E(\tau)\big).
+ p_E&=p_0+R_0 d_E,\qquad p_T=p_0+R_0(x+d_T),\\
+ R_0^\top(p_T-p_E)&=x-\Delta,\qquad \rho=Q_E^\top(x-\Delta).
 \end{aligned}
 \tag{2a}
 $$
 
-After a braking stop $d_\chi$ stays constant. For a target absorbed at
-admission $d_\chi$ vanishes identically. This representation uses the
-forward flow even when the current speed is zero.
+Write $\vartheta$ for all initial variables except $p_0,x$,
+including $R_0$, body velocities and headings, persistent physical
+parameters, actuator memory, sensor biases and stop mode. Different
+labels may have different frames. Use one fixed frame per physical
+history. For prescribed commands, $\dot d_E=Q_E v$ and
+$\dot Q_E=rJQ_E$. With $\tau=t-a$, $d(a)=R_0^\top e(\gamma(a))$,
+$s=\int_0^\tau[V(a)+A u]_+\,du$ for a moving admission and
+$\theta=\kappa s/2$, integrating the course by arc length gives
+
+$$
+ d_T=s\operatorname{sinc}(\theta)R(\theta)d(a),\qquad Q_T=R(2\theta)Q_T(a).
+$$
+
+For positive speed throughout, $s=V(a)\tau+A\tau^2/2$.
+Use $s=0$ for an initially absorbed target and keep its pose.
+Use this same flow for past and future times. The displacements
+and rotations are independent of $p_0,x$ at fixed $\vartheta$.
+Any dependence of a path constraint on absolute position remains
+a separate test. Define $\chi=(\vartheta,p_0)$ when taking sections in $x$.
+
+The compensated GNSS and radar measurements give
+
+$$
+ |p_0-(p_m-R_0d_E)|\le\epsilon_p,\qquad
+ |x-(\Delta+Q_E\rho_m)|\le\epsilon_\rho .
+$$
+
+The first disk is in inertial axes, the second in the admission
+ego frame. Keep the full joint error test with the same bias values
+and generating input. The acceleration and gyro also restrict motion
+directly. A product of marginal disks can lose correlations.
 
 Let $\mathcal C_{\rm pr}(\chi)$ be the section of the admission prior at
 $\chi$. For each observation time $\tau$, let $\mathcal C_\tau(\chi)$
 consist of the positions $x$ whose joint sensor residual lies in
 $\mathcal N$. Use the input that generated each observation and the same
-biases throughout. For example, if $|n_\rho|\le\epsilon$, multiplying
-the residual by $R_E$ gives the disk constraint
-
-$$
- \big|x-\big(p_E+R_E(y_\rho-\eta_\rho)-d_\chi(\tau-a)\big)\big|
- \le\epsilon .
-$$
+biases throughout. For example, $|n_\rho|\le\epsilon$ implies
+$|x-(\Delta+Q_E(y_\rho-\eta_\rho))|\le\epsilon$.
 
 All signals are evaluated at $\tau$.
 For correlated errors use the section of $\mathcal N$ at the ego
@@ -170,6 +189,10 @@ dynamics and sensor bounds cover the encounter. Its current image
 therefore belongs to $\Theta_t$. A hypothesis with $X_t(\chi)=\varnothing$
 stays excluded. The nesting in (2b) compares initial positions at the
 same admission time, while $\Theta_t$ moves with the vehicles.
+Valid observer bounds are consequences of this exact history.
+Their role is to recover restrictions lost during finite enclosure.
+Retaining every exact constraint would make the filter rows
+redundant for determining the posterior.
 
 ### Parallel filters driven by measurements
 
@@ -259,7 +282,7 @@ headings in every maneuver, including a full circle when unresolved.
 
 ### Target motion in a turning frame
 
-Let $d_I=e(\gamma)$ and $d=d_B=R_E^\top d_I$. Constant curvature
+Let $d_I=e(\gamma)$ and $d=d_B=R_E^\top d_I$ on moving arcs. Constant curvature
 gives $\dot d_I=\kappa J\dot p_T$. Hence $d_I-\kappa Jp_T$ is
 constant. For $\kappa\ne0$ it equals $-\kappa J$ times the fixed
 turn center $p_T+Jd_I/\kappa$. For straight motion it is simply
@@ -270,239 +293,44 @@ $$
 $$
 
 Indeed $R_E c=d_I-\kappa Jp_T+\kappa Jp_E$. The cancellation
-uses no division by speed or curvature. Section 3 uses its integral
-between radar observations. Write $\lambda=\lambda_T$, $U=V/\lambda$, $a_*=A/\lambda^2$, $\omega=\kappa U$, $\xi=\kappa a_*$ and $u_v=v/\lambda$. The moving state and its equations become
-
-$$
- X=\operatorname{col}(\rho,Uc,a_*c),\qquad
- \frac{\nabla_r X}{\lambda}=N_3 X-e_1u_v+
- \omega J(e_1\rho+e_2u_v)+\xi e_3 Ju_v,\qquad
- \frac{\dot\omega}{\lambda}=\xi,\quad\dot\xi=0 .
-$$
-
-### One identity generates the conditional rows
-
-For positive speed put
-$(U,a_*)=L(g,\ell)$ with $L>0$, $(g,\ell)=(\cos\phi,\sin\phi)$,
-$g>0$, $k=\kappa L$ and $P=Lc$. Thus $(\omega,\xi)=k(g,\ell)$ and
-$X=\operatorname{col}(\rho,gP,\ell P)$. Freeze the ego axes and
-origin at time $t$. At dimensionless lag $s$ write
-
-$$
- q_t(s)=R_E(t)^\top[p_T^{\rm ext}(t-s/\lambda)-p_E(t)],\qquad q_t(0)=\rho .
-$$
-
-Use the signed backward extension of the moving arc here. It only
-defines ideal moments. The current forward model still absorbs a
-braking target at zero speed. The inertial course minus $\kappa Jp_T$
-is constant, so the past course in these axes is $c+\kappa Jq_t(s)$.
-Since the scaled past speed is $L(g-\ell s)$,
-
-$$
- -q_t'(s)=(g-\ell s)(P+kJq_t(s)).
-$$
-
-For a $C^1$ scalar kernel $f$ write
-$\langle f,q_t\rangle=\int_0^\infty f(s)q_t(s)\,ds$. Assume all
-integrals converge and $f(s)q_t(s)\to0$. Integration by parts gives
-
-$$
- f(0)\rho+\langle f',q_t\rangle-kJ\langle(g-\ell s)f,q_t\rangle
- =P\int_0^\infty(g-\ell s)f(s)\,ds .
-$$
-
-Choose $K_0=0$ and $K_j(s)=s^{j-1}e^{-s}/(j-1)!$ for $j\ge1$.
-Each positive-index kernel has mass one, mean $j$ and value
-$\mathbf1_{\{j=1\}}$ at zero. Since $K_j'=K_{j-1}-K_j$ and
-$sK_j=jK_{j+1}$, the ideal moments $\mathcal Z_j=\langle K_j,q_t\rangle$
-satisfy the following identity with $E=0$. For $z_j=z_j^T(v)$,
-$z_0=\rho_m$ and $h_j=g-j\ell$, write
+uses no division by speed or curvature. Use $\lambda=\lambda_T$,
+$U=V/\lambda$, $a_*=A/\lambda^2$, $\omega=\kappa U$ and
+$\xi=\kappa a_*$. This use of $\xi$ is local to estimation.
+For $j\ge1$ write $z_j=z_j^T(v)$. In the following residual alone
+set $z_0=\rho=Q_E^\top(x-\Delta)$ from the physical candidate.
+The measured input to the first target filter remains $\rho_m$.
 
 $$
 \begin{aligned}
- Y_j(z)&=\mathbf1_{\{j>1\}}z_{j-1}-z_j-kJ(gz_j-j\ell z_{j+1}),\quad j=1,2,3,\\
- Y(z)&=\begin{bmatrix}-1&h_1\\0&h_2\\0&h_3\end{bmatrix}
- \binom{\rho}{P}+E,\qquad E=Y(z)-Y(\mathcal Z).
+ e_j^T={}&z_{j-1}-z_j-(U-ja_*)d\\
+         &-\kappa J\big[U(z_j-\rho)-ja_*(z_{j+1}-\rho)\big],
+          \qquad j=1,2,3 .
 \end{aligned}
+\tag{2c}
 $$
 
-The consecutive offsets contribute $v/\lambda$ to each difference.
-The rotated offsets give the remaining term in
-
-$$
- B_j=I_2+j[\omega-(j+1)\xi]J,\qquad
- E_j=Y_j(q^T)+B_j v/\lambda+\mathbf1_{\{j=1\}}\rho-h_jP .
-$$
-
-Stack the $B_j$ in $B$ and abbreviate $Y(z)$ by $Y$. The companion
-readout follows by changing coordinates,
-
-$$
- S_0=\begin{bmatrix}-1&1&-1\\0&1&-2\\0&1&-3\end{bmatrix},\qquad
- S_0^{-1}=\begin{bmatrix}-1&2&-1\\0&3&-2\\0&1&-1\end{bmatrix},
- \qquad Z=S_0^{-1}Y,\quad E=S_0(Z-X).
-$$
-
-Let $\Delta_j=z_j-z_{j+1}$ for $0\le j\le3$. At zero $(\omega,\xi)$
-the query $Z^0(v)$ has entries $z_1+2\Delta_1-\Delta_2$,
-$3\Delta_1-2\Delta_2$ and $\Delta_1-\Delta_2$.
-
-### Minimum number of shared history moments
-
-**Proposition.** For two independent real $C^1$ kernels fixed across
-hypotheses, evaluate the two history identities exactly for straight
-motion and two nonzero turns with distinct $\ell/g$. Allow arbitrary
-smooth perturbations supported compactly inside $(0,\infty)$.
-In the class of shared planar integrals with scalar kernels, three
-moments are necessary and sufficient if the current fix is available.
-Four are necessary and sufficient when both equations use history alone.
-
-**Proof.** Let $V$ span the two kernels. Subtract the known boundary
-term from each straight readout to isolate the derivative moments.
-Subtracting the straight readout from each turn and inverting the
-two independent rows $k(g,-\ell)$ recovers both the $f$ and $sf$
-moments. Thus the required kernel space is $\mathcal W=V+V'+sV$.
-Independent kernels induce independent functionals since a continuous
-kernel integrating to zero against every allowed perturbation vanishes.
-For nonzero $f$, the functions $f,sf,s^2f$ are independent since a
-polynomial vanishing on an open interval is identically zero. Hence
-$sV\subseteq V$ is impossible and $\dim\mathcal W\ge3$.
-
-For history alone every $f\in V$ vanishes at zero. If
-$\dim\mathcal W=3$, the two-dimensional spaces $V,sV$ share a
-nonzero $sf$ with $f\in V$. Thus $V$ is spanned by $f,sf$ and
-$\mathcal W$ by $f,sf,s^2f$. Now $f'=p(s)f$ for a polynomial
-of degree at most two. Uniqueness with $f(0)=0$ contradicts
-$f\ne0$. The pairs $(K_1,K_2)$ and $(K_2,K_3)$ attain the two
-bounds by the kernel recurrences. $\square$
-
-At fixed $v$ and inertial data the query offsets are known, so the
-same counts apply to radar history perturbations. With the two GNSS
-and two ego stages the alternatives use seven or eight planar states. The first pair alone does not realize all the outputs below.
-
-### Minimum dimension of the conditional filters
-
-Fix the gyro history, present readings, query position and velocity.
-Require exact ego rows at two distinct rotations and the three
-conditional radar rows for straight motion and a turn with
-$\xi\ne0$. Allow independent smooth compactly supported variations
-of past GNSS, acceleration and radar readings on an open interval.
-Any smooth realization of these vector outputs requires sixteen
-real filter states.
-
-Indeed the difference of the two transposed rotations is invertible.
-Differencing the ego outputs recovers $p_E-\pi_j$, hence $\pi_j$
-and $q_j^E$. Straight radar rows give $-z_1,z_1-z_2,z_2-z_3$.
-The turning third row has invertible coefficient $3\xi J$ on $z_4$.
-Thus all four $q_j^T$ are recoverable at the fixed velocity.
-
-With initial data fixed, the derivative of the map from the three
-input histories to $(\pi,q^E,q^T)$ is block lower triangular.
-At physical lag $\tau$, GNSS and radar have respective diagonal
-kernels $\lambda_i K_j(\lambda_i\tau)$, with a known rotation for
-radar. For the acceleration-to-ego block, exponentiating
-$\lambda_E L_2$ gives kernels $1,2+\lambda_E\tau$ multiplied by
-$e^{-\lambda_E\tau}/\lambda_E$ and the same rotation. In each
-block the scalar polynomials are independent on the perturbation
-interval. A linear combination annihilating every test function
-would vanish there, and the rotation is invertible. Thus each
-diagonal block is onto. Acceleration also affects $q^T$, but radar
-can vary that entire stack independently even at equal bandwidths.
-
-Restricting to sixteen perturbations spanning the image gives rank
-sixteen. The derivative of the recovered stacks factors through
-the filter state, proving the lower bound. The eight planar states
-attain it. The result concerns these exact vector queries. It gives
-no lower bound for a feasibility flag alone and excludes prediction,
-label and radius storage.
-
-### Two complementary motion residuals
-
-Eliminate the same planar vector $P$ in adjacent rows. At fixed
-$(v,\phi)$ both tests are affine in the turn parameter,
+The target superscript here corresponds to $C$ in the manuscript.
+With $c=d-\kappa J\rho$ this equals
+$z_{j-1}-z_j-J(\omega z_j-j\xi z_{j+1})-(U-ja_*)c$.
+It uses four measured stages. Its historical derivation is in
+Section 7. No preliminary turn fit is needed. Stack these errors
+in $E$ and put
 
 $$
 \begin{aligned}
- r_{12}&=h_2(Y_1+\rho_m)-h_1Y_2=N_{12}-kJT_{12},\\
- N_{12}&=h_2\Delta_0-h_1\Delta_1,\qquad
- T_{12}=gh_2\Delta_1-2\ell h_1\Delta_2,\\
- r_{23}&=h_3Y_2-h_2Y_3=gZ_3-\ell Z_2=:r_T=N-kJT,\\
- N&=h_3\Delta_1-h_2\Delta_2,\qquad
- T=gh_3\Delta_2-3\ell h_2\Delta_3 .
+ B_j&=I_2+j[\omega-(j+1)\xi]J,\\
+ Y_j(q^T)&=\mathbf1_{\{j>1\}}q_{j-1}^T-q_j^T-J(\omega q_j^T-j\xi q_{j+1}^T).
 \end{aligned}
 $$
 
-Only the first test uses the current fix directly. Both cancel
-translation. The vector $W_L=P+kJ\rho=Ld$ gives $q=\lambda g W_L$
-and $s_B=\lambda^2(\ell I_2+kg^2J)W_L$. Use
-$\hat P=gZ_2+\ell Z_3$ and $Z_1$ for the nominal estimate.
-
-For fixed $(v,\phi)$ with $T\ne0$, resolve $N$ along $T$ and $JT$,
-
-$$
- k_0=\frac{(JT)^\top N}{|T|^2},\qquad S=\frac{T^\top N}{|T|},
- \qquad |r_T|^2=S^2+|T|^2(k-k_0)^2 .
-$$
-
-The current motion bounds give a turn interval. If $V\le\bar V$,
-$|A|\le\bar A$ and $|\kappa|\le\bar\kappa$, then
-
-$$
- |k|\le\bar\kappa
- \sqrt{(\bar V/\lambda)^2+(\bar A/\lambda^2)^2}.
-$$
-
-For the nominal point, project $k_0$ onto this interval intersected
-with the design interval. This minimizes the residual at that angle
-and leaves one scalar to fit. Start at $\phi=0$ and let primes
-denote derivatives with respect to $\phi$. For an interior turn,
-Newton's step is $-S/S'$ with $S'=T^\top(N'-k_0JT')/|T|$.
-At a fixed endpoint, set $D=N'-kJT'$ and take the least-squares
-step $-D^\top r_T/|D|^2$. When $T=0$ all turns give $r_T=N$.
-Use zero for the nominal turn there. The constant historical residual
-alone admits the full interval or excludes it. The fix can still
-constrain the turn. Restrict the angle to
-$[-\pi/2,\pi/2]$ and keep the last improving point if a step
-is undefined or fails to decrease $|r_T|$.
-
-Condition on the true $v$. At ideal straight cruise $\Delta_0=\Delta_1=\Delta_2=Z_2^0\ne0$.
-At $(\phi,k)=(0,0)$ both residuals have Jacobian $-[Z_2^0\;\;JZ_2^0]$. Hence $T=Z_2^0$ and $S'(0)=-|Z_2^0|$.
-The implicit function theorem gives a unique nearby root under
-small perturbations. With an interior turn, Newton's method on
-$S$ converges quadratically from a sufficiently close start.
-On an interval with $|T|\ge\tau>0$, $|S'|\ge m_0>0$ and
-$|k_0'|\le L_0$, suppose $S(\phi_*)=0$. For any pair there with
-$|r_T|\le E$, orthogonality and the mean value theorem give
-
-$$
- |\phi-\phi_*|\le E/m_0,\qquad
- |k-k_0(\phi_*)|\le E/\tau+L_0 E/m_0 .
-$$
-
-This is a local statement. No point fit selects a physical branch
-for the uncertainty calculation.
-
-**A false turn.** Identify $J$ with $i$, fix $\rho=\rho_m=0$,
-normalize $V/\lambda=1$ and set current course to one. For constant
-speed and $\omega_0=1/\sqrt2$, integration of the backward course
-against each $K_j$ gives $z_{j-1}-z_j=(1+i\omega_0)^{-j}$.
-Substituting the false pair $\ell/g=1/4$, $kg=\sqrt2$ gives
-
-$$
- \frac{r_{12}}g=\frac12Y_1-\frac34Y_2=0,\qquad
- \frac{r_T}g=\frac14Y_2-\frac12Y_3=\frac{5-i\sqrt2}{54}.
-$$
-
-The weighted test below excludes this pair for $R_3<2/\sqrt{783}$.
-Thus the fourth moment supplies an additional constraint even with
-perfect measurements. Other physical priors may already exclude
-the false pair. Neither residual promises global identification.
+Write $B,Y(q^T)$ for the respective stacks.
 
 ### Direct sensor forcing and nested bounds
 
 Set $e_p=p_m-p_E$, $e_a=a_m-a_E$, $e_r=r_m-r$. Along a compatible
 physical history, $\nabla_r q_j^i=\nabla_{r_m}q_j^i-e_r Jq_j^i$.
-Subtracting $j a_E/\lambda_i$ gives
+Use $z_0^E=0$ and $z_0^T=\rho_m$ to
+differentiate the measured stages. Subtracting $j a_E/\lambda_i$ gives
 
 $$
  \nabla_r z_j^i(v)=\lambda_i(z_{j-1}^i-z_j^i)-v
@@ -516,8 +344,8 @@ that row from the second cancels the second acceleration term, so
 $$
  \nabla_r U_E=\lambda_E L_2 U_E
  +\lambda_E\binom{-1}{2}R_E^\top e_p
- +\binom{1}{0}e_a/\lambda_E-e_rJ Q_E,\qquad
- Q_E=\operatorname{col}(q_1^E,q_2^E-2q_1^E).
+ +\binom{1}{0}e_a/\lambda_E-e_rJ q_E',\qquad
+ q_E'=\operatorname{col}(q_1^E,q_2^E-2q_1^E).
 $$
 
 For the target write $G=\operatorname{col}(-I_2-\omega J,I_2,0)$.
@@ -528,24 +356,22 @@ $$
 $$
 
 Indeed $\dot\omega=\lambda\xi$ changes the coefficient $j\xi$
-to $(j-1)\xi$ in the preceding row. With
-$h_jP=(U-ja_*)c$ we have
-$\nabla_r(h_jP)=\lambda a_*c+(\omega-j\xi)Jv$.
-These derivatives and $\nabla_r\rho=\lambda gP+\lambda\omega J\rho-v$
-cancel the physical inputs. The first column of the readout is $G$,
-and $Y((j e_a)_j)=-B e_a$. Commutation with $J$ gives the gyro term.
-In particular its lever is the **measured** stack.
+to $(j-1)\xi$ in the preceding row. Use
+$\nabla_r((U-ja_*)c)=\lambda a_*c+(\omega-j\xi)Jv$ and
+$\nabla_r\rho=\lambda U d-v$. Substitution into (2c)
+cancels the physical inputs. The first column acting on the measured
+radar error is $G$. The linear map $Y$ sends $(j e_a)_j$ to
+$-B e_a$ and commutes with $J$, which gives the measured gyro lever.
 
-Put $U_2=U_E$, $e_T=Z-X$ and $U_d=\mathsf D_d E$ for $d=12,3$ with
+Put $U_2=U_E$ and $U_d=\mathsf D_d E$ for $d=12,3$ with
 
 $$
- T_3=\begin{bmatrix}1&0&0\\-2&1&0\\1&-1&1\end{bmatrix},\qquad
  \mathsf D_{12}=[I_2\;\;0],\qquad
- \mathsf D_3=T_3 S_0^{-1}=\begin{bmatrix}-1&2&-1\\2&-1&0\\-1&0&0\end{bmatrix}.
+ \mathsf D_3=\begin{bmatrix}-1&2&-1\\2&-1&0\\-1&0&0\end{bmatrix}.
 $$
 
 Here $\mathsf D_{12}$ selects the first two planar rows. They close
-under $L_2$, while $U_3=T_3 e_T$ and
+under $L_2$, while
 $\mathsf D_3 L_3\mathsf D_3^{-1}=L_3^\top$. The symmetric part of
 either orientation of $L_n$ has sine eigenvectors with eigenvalues
 $-1+\cos(j\pi/(n+1))$, $1\le j\le n$. The frame term is skew.
@@ -557,7 +383,7 @@ where
 $$
 \begin{aligned}
  (\alpha_2,\alpha_{12},\alpha_3)&=(\lambda_E/2,\lambda_T/2,\lambda_T(1-1/\sqrt2)),\\
- \bar d_2&=[\sqrt5\lambda_E\epsilon_p+\epsilon_a/\lambda_E+\epsilon_r\|Q_E\|],\\
+ \bar d_2&=[\sqrt5\lambda_E\epsilon_p+\epsilon_a/\lambda_E+\epsilon_r\|q_E'\|],\\
  \bar d_d&=[\lambda\|\mathsf D_dG\|_2\epsilon_\rho+
  \|\mathsf D_dB\|_2\epsilon_a/\lambda+\epsilon_r\|\mathsf D_d Y(q^T)\|],\quad d=12,3.
 \end{aligned}
@@ -584,672 +410,116 @@ $$
  +\int_{t_0}^t e^{-\alpha_i(t-\tau)}\bar d_i(\tau)\,d\tau .
 $$
 
-### Three conditional disks for the same velocity
-
-Hold the other physical variables fixed. With
-$t_E=q_1^E+R_E^\top(p_E-\pi_1)$ and $s=e_2^E-2e_1^E$ independent of
-$v$, the ego disk is
-
-$$
- \mathcal V_E=\{v: |v-\lambda_E t_E|^2\le\lambda_E^2(R_2^2-|s|^2)\}.
-$$
-
-For $d=12,3$ write $U_d=A_d v+C_d$ with
-$A_d=\mathsf D_d B/\lambda$ and
-$C_d=\mathsf D_d(Y(q^T)+e_1\rho-\operatorname{col}(h_jP)_{j=1}^3)$.
-The positive gains above give
-$A_d^\top A_d=m_{v,d} I_2$, $m_{v,d}=\|\mathsf D_dB\|_2^2/\lambda^2$.
-At $v_d=-A_d^\top C_d/m_{v,d}$ the residual is orthogonal to the
-columns of $A_d$. Completing the square gives
-
-$$
- \mathcal V_d=\{v:m_{v,d}|v-v_d|^2\le R_d^2-\|A_d v_d+C_d\|^2\},
- \qquad v\in\mathcal V_E\cap\mathcal V_{12}\cap\mathcal V_3 .
-$$
-
-A negative right side gives an empty disk. Pairwise overlap is
-insufficient. Require one velocity satisfying all three disks and
-the physical and measurement constraints within its label. The
-products $kv$ prevent inferring joint convexity from the disk
-and interval tests.
-
 ### Absorbing stop
 
-At a hypothesized stop keep the attained pose and use
-$\Pi=\operatorname{diag}(1,0,0)$, $X^+=\Pi X^-=\operatorname{col}(\rho,0,0)$.
-Switch the query to $\omega=\xi=0$ while the measured states remain
-continuous. Thus $Z^+=Z^0(v)$ and
+The pose, velocity and measured stages are continuous at a braking
+stop. Use $U=0$ on both sides and set $a_*=0$ on the absorbed side
+of (2c). Subtract the incoming row at $V=0$ to get
 
 $$
- e_T^+=\Pi e_T^-+Z^0(v)-\Pi Z^-,\qquad
- R_3^+=\|T_3\Pi T_3^{-1}\|_2 R_3^-+\|T_3(Z^0(v)-\Pi Z^-)\| .
+ E^+=E^-+J_s,\qquad (J_s)_j=-j a_*^-
+       [d+\kappa J(z_{j+1}-\rho)],\qquad
+ R_3^+=R_3^-+\|\mathsf D_3 J_s\| .
 $$
 
-Enclose the last term over all possible jumps. After absorption
-$\nabla_r\rho=-v$ and the same full comparison follows directly
-with $E=S_0(Z-X)$ and zero turn coefficients. Use the full disk with
-$C_3=\mathsf D_3(Y(q^T)+e_1\rho)$. Retire the moving pair test on
-that branch. Preserve alternatives with different stopping times.
+Enclose this increment over every possible stop in the cell. The
+stopped rows reduce to $z_{j-1}-z_j$ with physical $z_0=\rho$.
+Since $\nabla_r\rho=-v$, the same full comparison applies with
+$\omega=\xi=0$. Retire the moving pair test on that branch.
+Keep the reached pose, labels and all unresolved stop times.
+This change of readout needs no reset of the measured stages.
 
-## 3. From conditional error to joint prediction
+## 3. Position disks and monotone directional updates
 
-All readouts and projections below are conditional on $v$.
-When velocity is uncertain take the union over compatible velocities
-with their own motion and position restrictions. For moving members
-put $a_{12}=h_1^2+h_2^2>0$, $m_{12}=1+k^2a_{12}$.
+### One calculation for the two positions
 
-### The fix and the first two rows
-
-For fixed $\rho$ the least-squares minimizer is
-$P_*=[h_1(Y_1+\rho)+h_2Y_2]/a_{12}$. The minimum squared error
-is $|h_2(Y_1+\rho)-h_1Y_2|^2/a_{12}$. As $\rho$ varies over
-the fix disk the numerator vector fills a disk about $r_{12}$
-of radius $|h_2|\epsilon_\rho$. Thus the first ball and the radar
-disk alone are jointly feasible exactly when
+At fixed $\vartheta$, use (2a) in the residuals. The ego rows
+are affine in $p_0$ and the target rows in $x$. Before weighting
+their coefficients are
 
 $$
- |r_{12}|\le\sqrt{a_{12}}R_{12}+|h_2|\epsilon_\rho .
+ \partial_{p_0}e_j^E=R_E^\top,\qquad
+ \partial_x e_j^T=(\mathbf1_{\{j=1\}}I_2+(\omega-j\xi)J)Q_E^\top .
+\tag{3}
 $$
 
-There is no singularity at $h_2=0$. This is a quadratic sublevel
-in $k$ for fixed $(v,\phi)$ and a common radius. Use the same line
-projection as for $r_T$ or a constant test if $T_{12}=0$.
-
-For a fixed physical motion $W_L$, let
-$A_j=\mathbf1_{\{j=1\}}I_2+kh_jJ$ and $C_j=Y_j-h_jW_L$.
-Then $E_j=A_j\rho+C_j$ and $\sum_{j=1}^2 A_j^\top A_j=m_{12}I_2$.
-Completing the square gives
-
-$$
- c_{12}=-\frac{\sum_{j=1}^2 A_j^\top C_j}{m_{12}},\qquad
- m_{12}|\rho-c_{12}|^2\le
- \Delta_{12}=R_{12}^2-\sum_{j=1}^2|A_j c_{12}+C_j|^2 .
-$$
-
-A negative budget excludes the motion. Transport the disk to the
-same admission position by (2a).
-
-### One factorization of the weighted target error
-
-Fix a moving pair $(\phi,k)$ and let $y=T_3 Z$. Keep $P=Lc$ as
-the second coordinate. Scalar entries below multiply planar rows.
-The design matrix is independent of $k$,
+Write each weighted stack as $A_y y+b_y$ with $y=p_0$ or $x$.
+Obtain $b_y$ by evaluating at zero, holding motion and filters fixed.
+The ego coefficients are $R_E^\top,-R_E^\top$. For the full target
+stack the three coefficients before the common right factor $Q_E^\top$
+are $-I_2,2I_2+\omega J,-I_2-(\omega-\xi)J$. The first pair uses
+the first two unweighted rows in (3). Since each block is a linear
+combination of $I_2,J$, $A_y^\top A_y=m_i I_2$ with
 
 $$
- T_3X=H_\phi\binom{\rho}{P},\qquad
- H_\phi=\begin{bmatrix}1&0\\-2&g\\1&\ell-g\end{bmatrix},\qquad
- H_\phi^\top H_\phi=\begin{bmatrix}6&\ell-3g\\\ell-3g&a_W\end{bmatrix},
- \qquad a_W=g^2+(g-\ell)^2.
-$$
-
-The cross product of the columns is $q=(g-2\ell,g-\ell,g)^\top$.
-Thus $q^\top y=r_T$ and
-$\nu=|q|^2=6a_W-(3g-\ell)^2>0$. Put
-$(\bar\rho,\bar P)^\top=H_\phi^\dagger y$ and
-$\alpha=(3g-\ell)/a_W$. The least-squares residual is $qr_T/\nu$,
-so $\bar\rho=Z_1-(g-2\ell)r_T/\nu$. By orthogonality, the cost
-is the squared residual plus the Gram form in the deviations from
-the fit. Completing the square gives
-
-$$
- \boxed{\|T_3e_T\|^2=\frac{|r_T|^2}{\nu}
- +\frac{\nu}{a_W}|\rho-\bar\rho|^2
- +a_W|P-\bar P-\alpha(\rho-\bar\rho)|^2.}
-$$
-
-**Turn and position.** Write $\Delta_T=R_3^2-|r_T|^2/\nu$.
-A negative budget excludes the pair. Otherwise minimizing over $P$
-gives the marginal position disk of squared radius $a_W\Delta_T/\nu$
-about $\bar\rho$. Minimizing over the compensated radar disk gives
-the necessary and sufficient test for these two constraints alone,
-
-$$
- F_\phi(k)=\min_{\rho,P:\,|\rho-\rho_m|\le\epsilon_\rho}\|T_3e_T\|^2
- =|r_T|^2/\nu+(\nu/a_W)[|\bar\rho-\rho_m|-\epsilon_\rho]_+^2
- \le R_3^2 .
-$$
-
-Every feasible physical history passes, even with shared radar and
-observer errors. At fixed $(v,\phi)$ the readout and hence $r_T,\bar\rho$
-and $\bar P$ are affine in $k$. Squared distance to a closed convex
-disk is convex. For a common radius the sublevel set on a closed
-turn interval is a closed interval or empty. Each tangent inequality
-$F_\phi(t)+F_\phi'(t)(k-t)\le R_3^2$ is necessary. A turn-dependent
-radius needs a pointwise test or a uniform upper bound. Physical
-cuts and unions over angles or velocities need not preserve convexity.
-
-Intersect this interval with the first-pair interval and the prior.
-The intersection retains the true moving pair whenever both bounds
-cover it. As each projection can choose a different $(\rho,P)$,
-retain the original two constraints on each common hypothesis.
-No independence assumption enters either test.
-
-Without a fix only $|r_T|^2\le\nu R_3^2$ remains. For $T\ne0$ in
-the residual decomposition and a common radius, this is equivalent to
-
-$$
- S^2\le\nu R_3^2,\qquad |k-k_0|\le\sqrt{\nu R_3^2-S^2}/|T|.
-$$
-
-For $T=0$ the residual is $N$ for all turns. Radar can still
-restrict $k$ through $Z_1$. If both slopes vanish the test accepts
-the whole interval or excludes it. The local recovery bound can use
-any uniform upper bound on $\sqrt{\nu}R_3$ for $E$. No test divides
-by $Z_2^0$. Keep every surviving alternative and its position cut.
-
-**Motion and prediction.** Return to $W_L=P+kJ\rho$ only now.
-For $\Delta_T\ge0$ put
-
-$$
- r_\rho^2=a_W\Delta_T/\nu,\quad \sigma_P^2=\Delta_T/a_W,\quad
- M=\alpha I_2+kJ,\quad \bar W_L=\bar P+kJ\bar\rho .
-$$
-
-The entire error ellipsoid has the representation
-
-$$
- \rho=\bar\rho+r_\rho u,\qquad W_L=\bar W_L+r_\rho M u+\sigma_P y,\qquad
- |u|^2+|y|^2\le1 .
-$$
-
-Since $MM^\top=(\alpha^2+k^2)I_2$, the motion image is a disk
-about $\bar W_L$ with squared radius
-$r_\rho^2\|M\|_2^2+\sigma_P^2=m_\rho\Delta_T/\nu$, $m_\rho=6+k^2a_W$.
-For fixed $W_L$, put $w'=W_L-\bar W_L$. Substitution into the
-last two squares gives
-$(\nu/a_W)|\rho-\bar\rho|^2+a_W|w'-M(\rho-\bar\rho)|^2$.
-The position coefficient is $m_\rho I_2$ and its minimizing
-center is $c_0(W_L)=\bar\rho+(a_W/m_\rho)M^\top w'$.
-The minimum of these two terms is $(\nu/m_\rho)|w'|^2$.
-Thus the conditional position radius squared is
-$(\Delta_T-(\nu/m_\rho)|w'|^2)/m_\rho$ whenever nonnegative.
-
-For horizon $h$ put
-
-$$
- b_h=\int_0^{\lambda h}[g+\ell\tau]_+\,d\tau,\quad
- D_{b_h}=\int_0^{b_h}R(kx)\,dx=
- b_h\operatorname{sinc}(kb_h/2)R(kb_h/2).
-$$
-
-Integration of $R'(kx)k=kR(kx)J$ gives $I_2+kD_{b_h}J=R(kb_h)$,
-including at $k=0$. Thus the target center in the current frozen axes is
-
-$$
- \rho+D_{b_h}W_L=R(kb_h)\rho+D_{b_h}P .
-$$
-
-The deviation from the image center is
-$r_\rho(R(kb_h)+\alpha D_{b_h})u+\sigma_P D_{b_h}y$. Both matrices lie
-in the span of $I_2,J$, so the two rows of this map are orthogonal
-and equally long. The image of the error ellipsoid alone is exactly
-the disk
-
-$$
-\begin{aligned}
- m_h&=\bar\rho+D_{b_h}\bar W_L,\\
- R_h^2&=r_\rho^2\|R(kb_h)+\alpha D_{b_h}\|_2^2+\sigma_P^2\|D_{b_h}\|_2^2 .
-\end{aligned}
-$$
-
-This includes $k=0$, $h=0$ and a zero budget. Additional restrictions
-can shrink the image.
-With $\operatorname{ang}(v)=\operatorname{atan2}(v_y,v_x)$ for
-$v\ne0$, the future body heading on the moving branch is
-$\operatorname{ang}(W_L)+kb_h-\arcsin(l_Tk/|W_L|)$.
-Both pose components freeze at a predicted stop. Retain all compatible
-headings on an initially absorbed branch.
-
-**Same physical forecast.** At $g=1$, $\ell=k=0$ condition on the true $v$ and take exact acceleration and frame rate, ideal center readings, and a radar error
-bound $\epsilon_\rho>0$. In units of $\epsilon_\rho$, the steady
-radii are $R=\sqrt{19}/(1-1/\sqrt2)$ and $2\sqrt2$. The position
-and motion deviations $x',p'$ obey $|x'|\le1$ and
-
-$$
- \tfrac32|x'|^2+2|p'-\tfrac32x'|^2\le R^2,\qquad
- \tfrac12|x'|^2+2|p'-\tfrac12x'|^2\le8.
-$$
-
-At $\lambda h=1$ maximize $|x'+p'|$. Align the residual with $x'$.
-For $u=|x'|$ the two support functions are
-$5u/2+\sqrt{(R^2-3u^2/2)/2}$ and
-$3u/2+\sqrt{(8-u^2/2)/2}$. Both derivatives are positive on
-$[0,1]$. The maxima are about $12.988$ and $(3+\sqrt{15})/2
-\approx3.436$. The second maximizer satisfies the weighted bound.
-Keeping both constraints reduces this analytical radius by $73.54\%$.
-This calculation omits the additional joint history shape and
-physical priors. An interval cut alone cannot produce the reduction
-for an already fixed pair.
-
-### Future position and body heading for a general error shape
-
-For the moving branch let $b=\ell/g=A/(\lambda V)$, $o=kg=\kappa V/\lambda$,
-$W=gW_L=Vd/\lambda$, $\sigma_h=b_h/g$ and
-$D_h=\int_0^{\sigma_h}R(ox)\,dx$. Substitution into the center and
-heading formulas above gives the pose in the frozen current axes,
-
-$$
- p_T^{E_t}(h)=\rho+D_h W,\qquad
- \psi_T^{E_t}(h)=\operatorname{ang}(W)+o\sigma_h-\arcsin(l_T o/|W|).
- \tag{2c}
-$$
-
-The new motion coordinate $W$ absorbs $g$. It is the scaled velocity
-$\tilde w=w/\lambda$ in the manuscript's numerical forecast. The
-manuscript uses $W$ for $W_L$ and $D$ for $D_h$ in (2c).
-The conditional state is $X=H\theta$ with
-$\theta=\operatorname{col}(\rho,W)$ and
-
-$$
- H=\begin{bmatrix}
- I_2&0\\ -oJ&I_2\\ -boJ&b I_2
- \end{bmatrix}.
-$$
-
-The first two block rows give full column rank. For fixed $(v,b,o)$
-write $\hat Z=Z$ and let $P$ be a symmetric positive semidefinite
-$6\times6$ shape matrix such that
-
-$$
- \hat Z-H\theta\in P^{1/2}\mathbb B_6 .
- \tag{3}
-$$
-
-Here $\mathbb B_j$ is the Euclidean unit ball in $\mathbb R^j$.
-For example the transformed bound uses
-$P=R_3^2(T_3^{-1}T_3^{-\top})\otimes I_2$.
-Assume that $P$ commutes with simultaneous planar rotations, as
-this example does. Equivalently, each block is of the form
-$A=aI_2+b'J$, as follows by equating the entries in $AJ=JA$.
-Such a block satisfies $AA^\top=(a^2+b'^2)I_2$. Sums, products,
-transposes and inverses where defined preserve the rotation symmetry.
-
-For $P\succ0$, put $M=H^\top P^{-1}H\succ0$,
-$\theta_0=\operatorname{col}(\rho_0,W_0)=M^{-1}H^\top P^{-1}\hat Z$,
-$\Delta=1-\|\hat Z-H\theta_0\|_{P^{-1}}^2$ with $\|v\|_A^2=v^\top Av$.
-The symmetric diagonal blocks of $M$ and its Schur complement
-are scalar multiples of $I_2$. Write
-$M_{11}=m I_2$, $\Gamma_P=M_{12}/m$ and
-$M_{22}-m\Gamma_P^\top\Gamma_P=\nu_P I_2$, where $m,\nu_P>0$.
-Since $H^\top P^{-1}(\hat Z-H\theta_0)=0$, (3) is equivalent to
-
-$$
- m|u_\rho|^2+\nu_P|W-W_0|^2\le\Delta,\qquad
- u_\rho=\rho-\rho_0+\Gamma_P(W-W_0).
-$$
-
-For $\Delta<0$ the section is empty. Otherwise the center
-$\rho+D_h W$ ranges over the disk
-
-$$
- m_h+R_h\mathbb B_2,\qquad
- m_h=\rho_0+D_hW_0,\qquad
- R_h^2=\Delta\big(1/m+\|D_h-\Gamma_P\|_2^2/\nu_P\big).
+ m_2=2,\qquad m_{12}=1+(\omega-\xi)^2+(\omega-2\xi)^2,\qquad
+ m_3=6+\omega^2+(\omega-\xi)^2 .
 \tag{3a}
 $$
 
-Indeed, for each unit $n$ the projection of
-$u_\rho+(D_h-\Gamma_P)(W-W_0)$ attains its upper bound at a
-nonnegative multiple of $\operatorname{col}(n/m,(D_h-\Gamma_P)^\top n/\nu_P)$.
-The bound is independent of $n$ by the block identity above.
-For a general positive definite shape the same projection has
-radius $\sqrt{\Delta\,n^\top L_h M^{-1}L_h^\top n}$ about $m_h$,
-where $L_h=[I_2\;\;D_h]$. Its image can be an ellipse.
-For the companion shape with $R_3>0$, the change of coordinates gives
-$m=m_\rho/R_3^2$, $\nu_P=\nu/(m_\rho g^2 R_3^2)$,
-$\Gamma_P=-a_W (\alpha I_2-kJ)/(g m_\rho)$,
-$W_0=g\bar W_L$, $\rho_0=\bar\rho$ and
-$\Delta=\Delta_T/R_3^2$. Thus (3a) recovers the same disk.
-Physical restrictions can shrink either image. For singular $P$
-require the residual in (3) to lie in $\operatorname{range}P$
-with squared $P^\dagger$-norm at most one. Keep every compatible
-branch, including singular sections and stops.
-
-### Both residuals in the joint error shape
-
-For $b=\ell/g$ and $o=kg$, let $c$ be the block row with
+At $c_y=-A_y^\top b_y/m_i$ the residual is orthogonal to
+the columns of $A_y$. Consequently
 
 $$
- cz=-(1-3b)\Delta_1+(1-2b)\Delta_2+
- oJ\{(1-3b)\Delta_2-3b(1-2b)\Delta_3\}.
-$$
-
-Thus $r_T=-g\,cz$. The moving consistency test and the nominal
-fit use the same coefficients. For a joint shape $P_z$, a compatible
-ideal history must satisfy $c\mathcal Z=0$. Hence $cz$ belongs
-to $(cP_zc^\top)^{1/2}\mathbb B_2$ if the shape covers $z-\mathcal Z$.
-Equivalently test the range and the pseudoinverse quadratic form.
-The condition is exact for this linear section of the error ellipsoid.
-Physical constraints can further restrict it. The angular form stays
-finite as $g$ approaches zero. On an absorbed branch use the stopped
-model and retain the reached pose.
-
-For the first pair, represent $J$ by $i$. Write
-$d_\Delta=(\rho_m-z_1,z_1-z_2,z_2-z_3)^\top$ and let $D$ be
-its coefficient matrix on $z$. With rows
-
-$$
- n=(1-2b,b-1,0),\qquad t=(0,1-2b,2b(b-1)),\quad u=n-io t,
-$$
-
-we have $r_{12}/g=u d_\Delta$. Its ideal value using $\rho$ and
-$\mathcal Z$ is zero. The shape and fix give the necessary condition
-
-$$
- |u d_\Delta|\le\sqrt{u D P_z D^* u^*}+|1-2b|\epsilon_\rho .
-$$
-
-The triangle inequality permits correlated errors. For each fixed
-$v$ (or a uniform enclosure over the velocity cell),
-hold $n,t$ at its central ratio and bound the support by the larger
-value at the endpoints of the incoming $o$ interval, since it is a
-norm of an affine map. Add $(|\delta n|+\sup|o|\,|\delta t|)M$
-for row variation, with componentwise upper bounds on the absolute
-row changes and a column $M\ge |d_\Delta^{\rm ideal}|$. For example
-use $M=|d_\Delta|+|D|\sqrt{\operatorname{diag}P_z}+e_1\epsilon_\rho$
-with componentwise operations. For instance if $b$ is within $r$ of its midpoint,
-use $|\delta n|\le r|n'|+r^2|n''|/2$ and the same formula for $t$,
-with derivatives at the midpoint. The allowance follows by writing the central
-row on measured data as its action on the error plus the row
-difference on the ideal data. This constant allowance yields an
-outer quadratic turn test at fixed $v$. A velocity cell requires
-a bound on the variation of $d_\Delta(v)$ on both sides or the
-union of the conditional tests. For an unbounded ratio use $x=1/b$
-and the polynomial rows $x^2 n(1/x),x^2 t(1/x)$ throughout, including
-their limits at zero. These tests require no inversion of a singular
-shape. An unresolved cut leaves the incoming alternatives available.
-
-Define an ideal reference to bound these coordinates without selecting a point estimate.
-At a moving state put $d=d_B$ and $w=q=Vd$. In frozen ego axes the signed backward extension has $s=V\tau-A\tau^2/2$,
-$$
- d_-=R(-\kappa s)d,\qquad
- h_-=\rho-\int_0^s R(-\kappa x)d\,dx.
-$$
-The integral uses a virtual extension determined by the current
-state. Its signed speed may be negative before admission. To describe
-the same coordinates through braking to rest, augment the target with
-a signed speed clock. Use $(p_T,d_I,\nu,A,\kappa)$ in inertial axes, with $|d_I|=1$,
-$\nu=V>0$ at a moving state, and
-$$
- \dot p_T=[\nu]_+d_I,\quad \dot d_I=\kappa[\nu]_+Jd_I,\quad
- \dot\nu=A,\quad \dot A=\dot\kappa=0 .
-$$
-After braking to rest ($A<0$, $\nu\le0$), $d_I$ keeps the incoming course
-and $d_s=\nu/A$ is the elapsed time since stopping. In the current
-frozen axes put $d=R_E^\top d_I$. The backward position $h_-$ above uses
-$s_-(\tau)=-A[\tau-d_s]_+^2/2$. This follows by integrating
-$[\nu-Au]_+$ from $0$ to $\tau$. The extension is constant up to $d_s$
-and joins the braking arc at the stop. A target at rest throughout has $h_-=\rho$ for all
-$\tau$, and retains every compatible body heading. The augmented flow has the semigroup property. Integrating the clock, speed and course over successive intervals
-gives the same extended state as integrating over their union.
-
-For $j=1,\ldots,4$, let $\lambda>0$ and put $k_j(\tau)=\lambda^j\tau^{j-1}e^{-\lambda\tau}/(j-1)!$ and $\mathcal Z_j=\int_0^\infty k_jh_-d\tau$, $\mathcal Z_0=\rho$. The polynomial travel bound ensures convergence.
-If $p_T^{\rm ext}$ denotes the target trajectory extended as above, then
-$h_-(t,\tau)=R_E(t)^\top(p_T^{\rm ext}(t-\tau)-p_E(t))$.
-Along this extension $(\partial_t+rJ)h_-=-\partial_\tau h_--v$.
-Each kernel has unit mass and $k_j h_-$ vanishes at infinity.
-Integration by parts gives a boundary contribution $k_j(0)\rho$,
-which is $\lambda\rho$ for $j=1$ and zero otherwise. Using
-$k_1'=-\lambda k_1$ and $k_j'=\lambda(k_{j-1}-k_j)$ for $j>1$
-yields the moment dynamics and their measured realization. The same
-identity holds across the braking stop by continuity of the joined
-position histories.
-$$
-\begin{aligned}
- \nabla_r \mathcal Z_j&=\lambda(\mathcal Z_{j-1}-\mathcal Z_j)-v,\\
- \nabla_r z_j&=\lambda(z_{j-1}-z_j)-v+j e_a/\lambda-e_r Jq_j^T,\quad z_0=\rho_m .
-\end{aligned}
-$$
-Only the fixed-dimensional states are propagated. The integral defines the ideal coordinates against which the observer error is measured.
-
-On a moving arc the change of variable $s=\lambda\tau$ recovers
-the generating identity of Section 2. At an absorbing stop the
-history remains continuous. Switch the conditional state by the
-jump rule and retain the pose instead of imposing a moving residual.
-
-**The metric under a change of coordinates.** Identify planar vectors
-with complex numbers and let $A$ be the conditional linear readout of
-the four moments at a fixed moving pair. Since $A\mathcal Z=X$, a
-Hermitian joint error shape $P_z$ gives
-
-$$
- z-\mathcal Z\in P_z^{1/2}\mathbb B_{\mathbb C^4}
- \quad\Longrightarrow\quad
- T_3 e_T\in T_3 A P_z^{1/2}\mathbb B_{\mathbb C^4}.
-$$
-
-The shape in (3) can therefore be the real representation of
-$A P_z A^*$. The least scalar radius containing the entire transformed
-image is $\|T_3 A P_z^{1/2}\|_2$. A uniform upper bound on this norm
-suffices in the weighted turn test. The corresponding first-pair
-radius is $\|(S_0 A)_{1:2}P_z^{1/2}\|_2$. Direct row projection
-can retain anisotropy and the fourth moment restriction. When
-the shape supplies the cuts, no separate comparison radius needs
-to be carried for the pair.
-
-For any outer ellipsoid of $(\rho,W)$ in the scaled coordinates of
-(2c), write $m=(m_1,m_2)$ for its center and $S$ for its Hermitian
-shape. The position image must meet the fix disk, requiring
-$|m_1-\rho_m|\le\sqrt{S_{11}}+\epsilon_\rho$. Enlarge this allowance
-by any separate position remainder. For $S_{11}>0$, define
-$G=S_{21}/S_{11}$ and $\sigma^2=S_{22}-|S_{21}|^2/S_{11}$.
-The row $[-G,1]$ has squared support $\sigma^2$, including for
-rank-deficient shapes. Substitution into (2c) gives the simultaneous
-outer disk
-
-$$
- \left|\rho+D_h W-\big(\rho_m+D_h[m_2+G(\rho_m-m_1)]\big)\right|
- \le |1+D_hG|\epsilon_\rho+|D_h|\sigma .
-$$
-
-Here the complex $D_h$ represents the planar similarity in (2c).
-For a varying cell add $\sup|D_h-D_{\rm ref}|\sup|W|$ to the
-bound evaluated at $D_{\rm ref}$. Use only valid projections when
-the division is unresolved. These are necessary restrictions on a
-label. They may tighten its forecast without changing its input,
-handoff, or the requirement to intersect with the stored prediction.
-The disk is an outer bound since the two terms can share error.
-
-### Direct projection on a separating normal
-
-Take the same fixed ellipsoid and fix disk. Write $r=\sqrt{S_{11}}>0$,
-$D=D_h$, $p=m_1+Dm_2$, $C=1+DG$, $a=r|C|$, $b=|D|\sigma$.
-A triangular square root gives exactly
-
-$$
- \rho=m_1+ru,\quad W=m_2+rGu+\sigma y,\quad
- |u|^2+|y|^2\le1 .
-$$
-
-For the companion ellipsoid above, the change $W=gW_L$ gives
-$m_1=\bar\rho$, $m_2=g\bar W_L$, $r=r_\rho$,
-$G=g(\alpha+ik)$ and $\sigma=g\sigma_P$, with $D_h=D_{b_h}/g$.
-The two forecasts share a map, each with its own error bound.
-
-For a unit normal $n$ use $\langle n,z\rangle=\Re(\bar n z)$.
-If $a>0$, put $x=\langle n,Cru\rangle/a$. The fix implies
-
-$$
- d=\langle n,C(\rho_m-m_1)\rangle,\qquad
- I=[-1,1]\cap[(d-|C|\epsilon_\rho)/a,(d+|C|\epsilon_\rho)/a].
-$$
-
-Since $x\in I$ and $|y|\le\sqrt{1-x^2}$, the projected center
-is bounded below by $\langle n,p\rangle+ax-b\sqrt{1-x^2}$.
-Minimizing this convex expression on a nonempty interval gives
-
-$$
- x_*=\Pi_I\left(-a/\sqrt{a^2+b^2}\right),\qquad
- L(n)=\langle n,p\rangle+ax_*-b\sqrt{1-x_*^2}.
-$$
-
-The unrestricted minimizer follows by Cauchy–Schwarz, including $b=0$.
-When $C=0$ the position term vanishes and $\langle n,p\rangle-b$
-suffices. For $S_{11}=0$ the position is fixed and the direct disk
-suffices. An empty interval excludes only the hypotheses covered by that test. An unresolved
-intersection or division must retain a valid outer bound.
-
-Removing the interval cut gives the direct disk lower support.
-On the interval $ax\ge d-|C|\epsilon_\rho$ and the other term is at
-least $-b$, giving the radar disk lower support. Thus $L(n)$ dominates
-both for this same ellipsoid. If $\rho_m=m_1$, choosing
-$u=x_*\bar C n/|C|$ and, for $D\ne0$,
-$y=-\sqrt{1-x_*^2}\,\bar D n/|D|$ attains the bound when $C\ne0$.
-For $C=0$ take $u=0$ in the concentric case. An eccentric disk can
-constrain the discarded transverse coordinate. No claim of equality
-extends to additional physical constraints or a union of motion cells.
-
-For a cell with half-widths $\delta_b,\delta_o$, set $\tau=\lambda h$
-and $\sigma_h=\int_0^\tau[1+bs]_+\,ds$ at its nominal normalized
-acceleration $b$ from (2c). The positive part is 1-Lipschitz, so the
-arc variation is at most $\tau^2\delta_b/2$, even across a stop.
-Vary the integration limit first and the turn rate on the nominal arc
-second. Since $|e^{i\theta}-e^{i\phi}|\le|\theta-\phi|$,
-
-$$
- \sup|\Delta D|\le(\tau^2\delta_b+\sigma_h^2\delta_o)/2 .
-$$
-
-Subtract this bound times $\sup|W|$ from $L(n)$. Take the
-minimum over cells and compatible velocities and include the stationary fix projection
-on an absorbed branch. Add the least projected rotated corner and
-subtract the greatest projected ego corner including pose error.
-Take the larger endpoint bound at a common dual normal only when
-both bounds hold on the entire entry set. To use the sharper radar
-projection, retain its joint restrictions in that set and transport
-them with the same label and clock. If only a box survives, use its
-full support. For example, along a unit diagonal the minimum over
-the unit disk is $-1$ while its bounding square permits $-\sqrt{2}$.
-
-### Propagation of the joint history shape
-
-In complex coordinates $J$ acts as $i$ and $^*$ denotes the
-conjugate transpose. Along a compatible velocity history let
-$e_z=z^T(v)-\mathcal Z$, $A_z=\lambda L_4$ and
-$\mathbf j=(1,2,3,4)^\top$. Subtraction gives
-
-$$
- \dot e_z=(A_z-ir I_4)e_z+d_z,\qquad
- d_z=\lambda e_1 e_\rho+\mathbf j e_a/\lambda-i e_r q^T .
-$$
-
-Use a Hermitian bound $P_z\succeq e_z e_z^*$, equivalently
-$|c e_z|^2\le cP_z c^*$ for every row $c$. With $q_j^T=\rho_m$
-at admission, suppose the extension has backward travel bounded by
-$V_{\max}\tau+A_{\max}\tau^2/2$ and $|v|\le v_{\max}$.
-Integrating against $k_j$ and including the query offset gives
-
-$$
- |e_{z,j}|\le t_j=\epsilon_\rho+(V_{\max}+v_{\max})j/\lambda+
- A_{\max}j(j+1)/(2\lambda^2),\qquad
- P_z=4\operatorname{diag}(t_1^2,\ldots,t_4^2).
-$$
-
-Cauchy–Schwarz proves the bound. For an initial shift $d$ use
-$2(P_z+dd^*)$ or enclose the shifted rows directly. Over each
-interval take $G_z\succeq d_zd_z^*$, for example
-
-$$
- G_z=3\left(\lambda^2\epsilon_\rho^2 e_1e_1^*
-   +\epsilon_a^2\mathbf j\mathbf j^*/\lambda^2+
-    \epsilon_r^2 Q\right),\qquad Q\succeq q^T(q^T)^* .
-$$
-
-One may use $Q=[\|q^T\|^2]I_4$. This bound allows correlated
-errors. Common rotation cancels from the derivative of $e_z e_z^*$.
-Young's inequality gives
-$d_z e_z^*+e_z d_z^*\preceq\mu e_z e_z^*+G_z/\mu$.
-Thus $\dot P_z=A_zP_z+P_zA_z^*+\mu P_z+G_z/\mu$
-preserves the bound by variation of constants. With $\mu=\lambda/2$,
-$F(s)=\exp(A_z s)$ and constant $G_z$ over a step $h$,
-
-$$
- P_z^+=e^{\mu h}F(h)P_z F(h)^*
-       +\mu^{-1}\int_0^h e^{\mu s}F(s)G_z F(s)^*\,ds .
-$$
-
-Include interpolation and integration errors in any sampled
-enclosure. The shape needs no jump at a braking stop because
-both moment stacks are continuous. The conditional state readout
-still jumps. Propagate the reached pose and the full post-jump
-comparison, preserving the actual braking history. A fictitious
-constant past would generally violate the shape bound.
-
-### From a filter state to a position constraint
-
-The exact posterior is useful for specifying coverage. Computing it
-would require intersecting a continuum of observations. Moreover, an
-observer driven by those observations cannot remove any member of
-that exact posterior under the stated bounds. Its role is to retain
-information lost when a finite representation encloses the posterior.
-
-For fixed motion the target position enters the three rows through
-a single block column $L_\rho$. Write $X=j+L_\rho\rho$ with
-
-$$
- j=\operatorname{col}(0,Ud,a_*d),\qquad
- L_\rho=\operatorname{col}(I_2,-\omega J,-\xi J).
-$$
-
-After absorption take $j=0$, $\omega=\xi=0$, $Z=Z^0(v)$ and the
-post-jump radius. Define
-
-$$
-\begin{aligned}
- w&=T_3(Z-j),\qquad
- b_\rho=T_3 L_\rho=\begin{bmatrix}
- I_2\\-2I_2-\omega J\\ I_2+(\omega-\xi)J
- \end{bmatrix},\\
- b_\rho^\top b_\rho&=m_\rho I_2,\qquad
- m_\rho=6+\omega^2+(\omega-\xi)^2,\\
- c&=b_\rho^\top w/m_\rho,\qquad
- \Delta_\rho=R_3^2-\|w-b_\rho c\|^2 .
-\end{aligned}
+ \|U_i\|^2=m_i|y-c_y|^2+\|A_y c_y+b_y\|^2,\qquad
+ \|U_i\|\le R_i\ \Longleftrightarrow\
+ |y-c_y|^2\le r_y^2=\frac{R_i^2-\|A_y c_y+b_y\|^2}{m_i}.
 \tag{3b}
 $$
 
-The two columns are perpendicular and equally long because
-$J^\top=-J$ and $J^\top J=I_2$. Since $b_\rho^\top(w-b_\rho c)=0$,
-the Pythagorean identity gives
-$\|T_3(Z-X)\|^2=\|w-b_\rho c\|^2+m_\rho|\rho-c|^2$. A negative
-$\Delta_\rho$ excludes the motion. Otherwise the **exact section of
-the transformed error ball** is
+Negative $r_y^2$ excludes this hypothesis, and zero gives a singleton.
+Together with the two sensor disks, this gives two disks for $p_0$
+and three for $x$ on a moving label. The full stopped row uses
+$m_3=6$. The reduction is exact at the same candidate $v$ and
+motion. Keep the physical, joint sensor and label restrictions.
+
+### Fixed directional memory
+
+Choose a finite symmetric spanning set $\mathcal N_d$ of unit
+directions. For cell $j$ store separate lower bounds $b_j^p,b_j^x$
+in inertial and admission axes. Initialize from the prior. For each
+position $y$ write $P_j^y=\{y:n^\top y\ge b_j^y(n), n\in\mathcal N_d\}$.
+With finite bounds the polygons are bounded by the spanning pairs.
+For each new disk apply
 
 $$
- |x-(p_E+R_E c-d_\chi(t-a))|\le\sqrt{\Delta_\rho/m_\rho}.
+ \boxed{b_j^{y,+}(n)=\max\{b_j^{y,-}(n),\underline l_j^y(n)\}},
+ \qquad \underline l_j^y(n)\le\inf_{\vartheta\in j:\,r_y^2\ge0}
+                  (n^\top c_y-r_y).
 \tag{3c}
 $$
 
-On a moving branch this is the conditional section above, with
-$c=c_0(W_L)$ and
-$\Delta_\rho=\Delta_T-(\nu/m_\rho)|W_L-\bar W_L|^2$ using
-$\nu=(g-2\ell)^2+(g-\ell)^2+g^2$. The projection and the fixed-motion
-sections use one error budget. This is a constraint in the same
-coordinates as (2b). It needs no
-point inversion, division by speed or choice of a root of $r_T$.
-At zero radius it can give a singleton. A braking target keeps the
-displacement and heading reached at its own stop. The companion
-bound alone suffices here. A valid additional moment shape can
-supply another constraint.
+Every member in the disk has projection at least $n^\top c_y-r_y$.
+If $|c_y-\hat c|\le e$ and $r_y\le\bar r$ over the surviving cell,
+$n^\top\hat c-e-\bar r$ suffices. Use outward bounds. An unresolved
+test leaves the previous value. Prove emptiness on the entire cell
+before pruning. A child inherits the parent bounds in the same
+coordinates. Keep incompatible histories as alternatives.
+
+**First monotonicity.** Within a label $b_j^{y,+}\ge b_j^{y,-}$,
+so $P_j^{y,+}\subseteq P_j^{y,-}$ and every compatible member remains.
+The storage requirement is $2|\mathcal N_d|$ numbers per cell for the two position
+tables, independent of history length. Other state constraints,
+the number of labels and the stored maneuver have separate storage
+costs. These lower bounds can be weaker than the true lower supports
+of the disk intersection.
 
 ### A causal comparison on one observation interval
 
 Use locally finite decision times with $t_0=a$. Motion, observer error
 and clearance are bounded over continuous time. Cover a compact
-admission prior by finitely many labelled cells. One cell stores a
-box $Y$ for current ego and actuator states, persistent parameters
-and biases, a box $K$ for **admission** target motion (including
-heading and mode), a planar box $P$ for $x$, radii $R_2,R_3$
-and, on moving branches, $R_{12}$ or a covering joint shape. Retain
-physical restrictions and correlations by label. A cell can cover a
-continuum of motions. Never interpret its center as the only motion.
+admission prior by finitely many labelled cells. Each cell retains
+a joint enclosure of motion, $R_0$, current displacements, actuator
+memory, persistent parameters and biases, the immutable admission
+data and the two position tables. Carry $R_2,R_3$ and $R_{12}$ on
+moving branches. Keep $R_2,R_3$ at rest. The center of a cell
+cannot stand for every member.
 
 Initialize the shared stages from known data, for example
 $\pi_j=p_m$, $q_j^E=0$, $q_j^T=\rho_m$. Enclose residual bias
 errors in each cell. Evaluate $[\|U_i\|]$ over the entire prior,
 including the candidate velocity offsets, to initialize $R_i$
-for $i=2,3$ and also $12$ on moving branches. On moving branches a history shape
-can supply both target bounds by the readout norms above. At admission
+for $i=2,3$ and also $12$ on moving branches. At admission
 apply the tests below with $R_i^-=R_i$ and the stopped query
 for any initially absorbed member. The initial heading set can
 be the whole circle.
@@ -1269,7 +539,7 @@ enclosures. The continuous measurement model remains sufficient.
 
 Write $[f]$ for any computable upper bound on a real quantity over
 these incoming enclosures and the interval. Suppress the cell index.
-Use the direct sensor bounds in Section 2, enclosing $Q_E$,
+Use the direct sensor bounds in Section 2, enclosing $q_E'$,
 $Y(q^T)$ and the gain matrices over this whole interval.
 For a fixed measured stack these forcing norms are convex in
 $(\omega,\xi)$ because each argument is affine. A common bound
@@ -1289,76 +559,20 @@ estimate. For $P_3$ include all possible forcing before and
 after a stop. Apply the pair test only to the moving part or
 retain the union when modes cannot be separated.
 
-If a moving member can stop in this interval, set
-$A_J=\max(1,\|T_3\Pi T_3^{-1}\|)$ and
-$J_*=[\|T_3(Z^0(v)-\Pi Z^-)\|]$ over possible jumps. Otherwise take
-$A_J=1$, $J_*=0$. A uniform endpoint radius is
+If a member can stop in this interval set
+$J_*=[\|\mathsf D_3 J_s\|]$ over possible jumps, otherwise set
+$J_*=0$. A uniform endpoint radius is
 
 $$
- R_3^-=A_J P_3(\delta)+J_* .
+ R_3^-=P_3(\delta)+J_* .
 \tag{3e}
 $$
 
-At a stop time $s$ the jump acts on $P_3(s)$. Subsequent decay
-multiplies the additive term by at most one. Multiplying even the
-post-stop forcing by $A_J\ge1$ gives (3e), which also covers
-nonstopping members. There is at most one jump per physical history.
-Here the superscript on $R_i^-$ means before endpoint conditioning,
-including any jump at the endpoint.
-
-### Two positions constrain one turn
-
-In a common inertial frame take two target positions separated by
-$\tau>0$. Their difference $\Delta p=p_T(t)-p_T(t-\tau)$ cancels the
-admission translation in (2a). Integrating the identity from Section 2
-gives $d_I(t)-d_I(t-\tau)=\kappa J\Delta p$. Let $s$ be the distance
-traveled and $\theta=\kappa s/2$ the signed half-angle. By (1),
-
-$$
- \Delta p=s\,\operatorname{sinc}(\theta)R(-\theta)d_I(t).
-$$
-
-This also holds after a braking stop with the reached course held
-fixed. Suppose a bound $|\kappa|s\le\bar\phi\le\pi$ covers the whole
-arc. For $l=|\Delta p|>0$ the same angle determines both course and travel,
-
-$$
- \sin\theta=\kappa l/2,\qquad
- \gamma(t)=\operatorname{ang}(\Delta p)+\theta\pmod{2\pi},\qquad
- s=l/\operatorname{sinc}(\theta).
-$$
-
-Enclose the length by $L=[l_-,l_+]$, the bearing by an arc $C$,
-and the curvature by $K_\kappa$. Include the errors in transporting
-both observations to the same axes and origin. Since sine is monotone
-on the half-angle interval, all compatible angles lie in
-
-$$
- \mathcal H=[-\bar\phi/2,\bar\phi/2]\cap
- \arcsin\big((K_\kappa L/2)\cap[-1,1]\big).
-$$
-
-For nonempty $\mathcal H$ set $h_-=\min_{\theta\in\mathcal H}|\theta|$,
-$h_+=\max_{\theta\in\mathcal H}|\theta|$.
-The sinc function decreases with $|\theta|$ there, so
-
-$$
- \gamma(t)\in C+\mathcal H\pmod{2\pi}\quad(l_->0),\qquad
- s\in\left[\frac{l_-}{\operatorname{sinc}(h_-)},
-           \frac{l_+}{\operatorname{sinc}(h_+)}\right].
-$$
-
-For the same inputs this interval for $\theta$ is contained in the
-one from the yaw rate alone. It can shrink both the course arc and
-the travel interval. On a still-moving history $s/\tau=V(t)-A\tau/2$.
-This gives a linear constraint on speed and acceleration. A stopped history keeps
-its own stopping time and reached pose. A chord compatible with zero
-length supplies no bearing. If a turn beyond $\pi$ remains possible,
-omit this inverse test and keep the forward model. An unresolved
-intersection must retain all alternatives, including both components
-of a disconnected circular intersection. These are consequences of
-the same measurements as (2b) and can recover restrictions lost in
-a finite cover without introducing a new measurement.
+There is at most one stop jump per physical history. The
+increment enters the comparison multiplied by a factor at most
+one. Adding its full bound therefore covers all stop times,
+including a jump at the endpoint. Here $R_i^-$ denotes the
+radius before conditioning.
 
 ### The first prediction is the next prior
 
@@ -1367,7 +581,7 @@ variables in the state, transported unchanged, and interpret each cell
 at its current time by (2a). The accepted plan already provides
 a cover $D_1$ of the successors $\Phi_\delta^u(F)$ under its
 first segment. After earlier updates a fresh propagation
-$D_{\rm in}=Y^-\times K\times P$ from the current cell may be
+$D_{\rm in}$ from the current cell may be
 tighter. Keep both in the update
 
 $$
@@ -1380,54 +594,30 @@ $$
 $$
 
 Here and below take intersections within matching labels and the
-union over alternatives. In particular the immutable coordinates
-$K,P$ cannot widen on a shift. The final three factors
-are outer tests for the joint sensors and the ego and target
-constraints. At admission use the prior for both predictions.
+union over alternatives. The last three factors are valid
+outer tests for the sensors and the ego and target rows. At
+admission use the prior in place of both predictions.
 
-1. Use the generating input, the same persistent biases and the
-   same $v$ for all tests. Intersect the predicted state with
-   the gyro, GNSS, force and joint sensor constraints. Apply
-   $\|U_E\|\le R_2^-$ and the target bounds with their incoming
-   radii. In particular $|p_m-b_1-R_E m_{E,1}|\le\epsilon_p+R_2^-$
-   restricts heading when $m_{E,1}\ne0$. Intersect the conditional
-   velocity disks inside the label. Include all remaining physical
-   constraints. A failed test at the center cannot reject the cell.
-2. On a moving branch first exclude any turn section proved
-   incompatible throughout with the first-pair test or the weighted
-   test $F_\phi(k)\le (R_3^-)^2$, or by disjoint outer position disks.
-   The position cuts have the form
-   $|x-(p_E+R_E y-d_\chi)|\le r$. For the radar marginal use
-   $(y,r)=(y_\rho-\eta_\rho,\epsilon)$ and for the observer use
-   $(c,\sqrt{\Delta_\rho/m_\rho})$ from (3c) with $R_3^-$.
-   Include $(c_{12},\sqrt{\Delta_{12}/m_{12}})$ with $R_{12}^-$
-   for the same moving hypothesis when using the scalar comparisons.
-   In the product already restricted by $D_1\cap D_{\rm in}$,
-   enclose each inertial center in $C_i$ and its radius by $r_i^+$.
-   For the position box $P$ of that intersection the update is
+1. Test the joint measurements, force balance and input transition
+   at the same body velocity and persistent biases. Use the
+   propagated gyro and heading set. Keep unresolved alternatives.
+2. Convert each sensor or observer disk to (3c) with incoming radii.
+   Keep constraints on $p_0$ separate from constraints on $x$.
+   Retain joint state restrictions and both predictions explicitly.
+   Increasing the position bounds alone need not constrain the
+   other coordinates of the next entry set.
+3. After the cuts, tighten each applicable radius by
 
-   $$
-    P^+=P\cap\bigcap_i
-                     (C_i+[-r_i^+,r_i^+]^2).
-   \tag{3g}
-   $$
+$$
+ R_i^+=\min(R_i^-,[\|U_i\|]_{\rm retained}).
+\tag{3g}
+$$
 
-   Use upper bounds on the budgets and positive lower bounds
-   on their respective weights. A strictly negative upper bound excludes the branch.
-   For correlated errors keep the joint test or use valid marginals.
-   The cuts share data and require no independence assumption.
-   Within the same label the chord constraint above can also restrict
-   the motion variables. Every compatible history obeys it by (1).
-   Enclose a union of alternative modes inside its parent or retain
-   separate children. Never intersect mutually exclusive alternatives.
-3. On the retained boxes $Y^+,K^+,P^+$ repeat the initialization
-   bounds and take $R_i^+=\min(R_i^-,[\|U_i\|]_{\rm retained})$
-   for each applicable comparison. Use these radii and the retained
-   joint cells as the incoming data for (3d) on the next interval.
+Both arguments independently bound every compatible error.
 
 These operations use outward enclosures. An undecided inequality
-leaves its input box intact. For example, on a smooth flow slice of
-length $s$, a box $D$ with $Y+[0,s]f(D,u)\subset\operatorname{int}D$
+leaves its input cell intact. For example, on a smooth flow slice
+of length $s$ starting in $Y$, a box $D$ with $Y+[0,s]f(D,u)\subset\operatorname{int}D$
 encloses the path by first exit, and $Y+s f(D,u)$ encloses the endpoint.
 Use the input range on the slice. The same argument applies to the
 measured filters with bounded driving data. Failure to enclose a flow
@@ -1438,8 +628,8 @@ of the bound. An empty family signals inconsistency.
 by $\Theta_t^{\rm ex}$. Assume covering initial cells and radii, valid
 dynamics and sensor bounds, outward enclosures and the first inclusion
 in (3f). Each compatible history has a retained cell with
-$\|U_E\|\le R_2$, $\|T_3e_T\|\le R_3$ and, on moving branches,
-$\|\mathsf D_{12}E\|\le R_{12}$ with the same physical velocity.
+$\|U_i\|\le R_i$ for all applicable stacks, with the same
+physical velocity, motion history and pair of admission positions.
 In particular,
 
 $$
@@ -1447,17 +637,14 @@ $$
 \tag{3h}
 $$
 
-**Proof.** Follow the history from its initial cell. The incoming
-sensor and filter enclosures bound every forcing term in (3d)
-before conditioning. The pair comparison applies until a stop. For the
-shape alternative, the two row tests follow from the common
-history enclosure and the fix bound.
-Equation (3e) covers every possible stop time. The physical velocity
-therefore belongs to all applicable disks and satisfies the force
-test. Hence the history passes the observer tests, including (3c), and its persistent biases pass the
-sensor test. Both predictions contain its image. Both arguments in the
-minimum for each new radius bound the retained error, closing the
-induction. The last inclusion follows from (3f). $\square$
+**Proof.** Follow one compatible history from its covering prior.
+The incoming sensor and stage enclosures bound the direct forcing
+in (3d). Equation (3e) covers a possible stop. Hence the two
+positions satisfy all applicable disks and inherited half-planes.
+The update (3c) preserves those positions. Its biases and motion
+pass the joint sensor test and both predictions cover its current
+state. Equation (3g) closes the induction. The final inclusion
+uses the full intersection (3f). $\square$
 
 This statement concerns the computed sets. For the exact family,
 write $\mathcal X_t(h;u)=\Phi_h^u(\Theta_t^{\rm ex})$ and
@@ -1507,38 +694,54 @@ $$
 \tag{6}
 $$
 
-### One normal for all compatible positions
+### Clearance from the relative-position table
 
-Fix $\chi$, the common input $u$ and the forecast time $\tau=t+h$.
-By (2a), the rectangles meet when $p_E+R_E e=x+d_\chi(\tau-a)+R_T c$
-for some $e\in B_E$, $c\in B_T$. Equivalently $x$ lies in the polygon
-
-$$
- Z_\chi=p_E-d_\chi(\tau-a)+\big(R_E B_E\oplus(-R_T B_T)\big)
-$$
-
-with poses evaluated at $\tau$. Put $Z=Z_\chi$ and
-$\ell_n(x)=\langle n,x\rangle-h_Z(n)$. By rigid motion invariance
-of (5), the signed clearance is $\max_{|n|=1}\ell_n(x)$.
-For a fixed motion let $\mu_\chi,r_\chi$ denote the center and radius
-in (3c) at the decision time. For every surviving $x$ in this disk
-and every unit $n$,
+Fix $\chi$, the common input and the prediction time $t+h$. In the
+admission frame the footprints are $d_E+Q_EB_E$ and $x+d_T+Q_TB_T$.
+They meet exactly when $x$ belongs to
 
 $$
- g(\Phi_h^u(z_t(\chi,x)))\ge
- \langle n,\mu_\chi\rangle-h_{Z_\chi}(n)-r_\chi .
+ Z_\chi=\Delta+(Q_E B_E\oplus(-Q_T B_T)),\qquad
+ h_{Z_\chi}(n)=n^\top\Delta+h_{B_E}(Q_E^\top n)+h_{B_T}(-Q_T^\top n).
 $$
 
-The least projection over the disk occurs at $\mu_\chi-r_\chi n$.
-Ego velocity uncertainty enters both $R_3$ and $R_{12}$.
-For either conditional disk the radius gives the exact projection
-loss over that disk.
-Intersecting with other constraints can reduce the loss. An outer
-box can extend beyond the disk and needs its own bound as in (10c).
-By (3h), along the proposed input the actual clearance is at least
-$G_t(h;u)$, which is at least $\inf_{z\in F}g(\Phi_h^u(z))$ for
-$\Theta_t=\Theta_t^{\rm ex}$.
+A centered rectangle with half-length $l$ and half-width $w$
+has support $h_B(n)=l|n_1|+w|n_2|$. For
+$\ell_n(x)=n^\top x-h_{Z_\chi}(n)$, rotating (5) gives
+$g=\max_{|n|=1}\ell_n(x)$. The support formula evaluates each
+rectangle term exactly without auxiliary distance multipliers.
 
+For a single motion the directional bound reads
+
+$$
+ b_j^x(n)-n^\top\Delta-h_{B_E}(Q_E^\top n)-h_{B_T}(-Q_T^\top n).
+$$
+
+For cell $j$ and direction $n\in\mathcal N_d$, let
+$\bar H_j(h,n)$ enclose $h_{Z_\chi}(n)$ from above on the entire
+forecast from that cell, including displacement and attitude
+uncertainty. Transport the original relative-position bounds
+unchanged with that label until new information arrives. Then
+
+$$
+ g_j(h,n)=b_j^x(n)-\bar H_j(h,n),\qquad
+ \underline g(h)=\min_j\max_{n\in\mathcal N_d}g_j(h,n)
+ \le \inf_{z\in F} g(\Phi_h^u(z))\le G_t(h;u).
+$$
+
+Indeed each represented $x$ satisfies every stored half-plane.
+The last inequality uses (3h) for the exact family. This ordering
+of extrema allows a separate direction per cell and one common
+command across all cells. It does not optimize over directions
+independently for each member. Separate extrema, finite directions
+and outer approximation may all lower the certificate. At fixed
+motion forecasts a stronger lower projection can only improve or
+leave unchanged the corresponding directional bound.
+
+### Benchmark with all unit normals
+
+For comparison use exact sections and the entire unit circle.
+Put $Z=Z_\chi$.
 For a nonempty closed position set $A$, compare
 
 $$
@@ -1796,28 +999,34 @@ be verified from **all** of its entry cover, including any excess
 introduced by enclosing the preceding flow. This condition makes
 the interval certificates compose.
 
-**From a cell to a clearance bound.** For a unit inertial normal
-$n$, the least projection for a fixed motion and position box $P$
-is $-h_P(-n)-h_{Z_\chi}(n)$ by (6a). For a whole cell $j$ and
-interval $I$ enclose each target minus ego corner difference
-$x+d_\chi+R_Tc_\ell-p_E-R_Ee_k$ using the propagated $Y$, admission
-motion $K$ and retained $P$. A box with center $q$ and half-widths
-$r_1,r_2$ gives the lower projection
-$\langle n,q\rangle-r_1|n_1|-r_2|n_2|$. Minimize over corner
-pairs to get $b_{j,I}(n)$, or use (15). A sufficient common density is
+**Two endpoint values per segment.** For each cell $j$ of
+$D_i$ compute $g_{ij,m}(n)$ from Section 4 at both endpoints
+$m\delta_i$, $m=0,1$, using bounds valid for every member of
+the entry cell. Use one direction on the entire segment,
 
 $$
- \xi_I\ge0,\qquad |n_{j,I}|=1,\qquad
- b_{j,I}(n_{j,I})+\xi_I\ge d_*\quad\text{for every }j.
+ n_{ij}\in\arg\max_{n\in\mathcal N_d}\min_{m=0,1}g_{ij,m}(n).
+$$
+
+Require absolutely continuous velocities of the target minus ego
+corner differences and a uniform bound $A_{ij}$ on their acceleration
+norms almost everywhere. Use (14)–(15) below. With
+$\varepsilon_{ij}=A_{ij}\delta_i^2/8$ set
+
+$$
+\begin{aligned}
+ \xi_{im}&=\max_j[d_*-g_{ij,m}(n_{ij})+\varepsilon_{ij}]_+,\\
+ \xi_i(s\delta_i)&=(1-s)\xi_{i0}+s\xi_{i1},\qquad 0\le s\le1,\\
+ B_i&=\delta_i(\xi_{i0}+\xi_{i1})/2,\qquad Q_i^{\rm seg}=\max(\xi_{i0},\xi_{i1}).
+\end{aligned}
 \tag{10c}
 $$
 
-The unit dual variables range over the entire circle. This is a
-sufficient check on a plan for (5)–(8a). By (5) it
-bounds the pointwise worst deficit even if the worst label changes
-inside $I$. Taking a maximum after integration over separate labels
-could miss such switches. Sharing a direction over a cell and time
-interval can be conservative even under (13).
+The chord argument in Section 6 proves (10b) for clearance.
+Taking endpoint maxima before interpolation covers switches of
+the worst compatible motion. It can overestimate shortfall.
+Only the two scalars are needed to reconstruct the density.
+Keep the controls, segment times, entry sets and terminal witness.
 
 **Closed-loop law.** Store the measured filters, labelled cells and
 radii, and a certified chain starting at $F\subseteq D_0$. Require
@@ -1828,15 +1037,16 @@ invariant subset by the rolling inequalities and a lower bound on
 handoff. Append the invariant self-transition
 $K_f\xrightarrow[\delta]{0,\,0}K_f$ for any $\delta>0$.
 One may carry a certified invariant subset instead. After handoff
-store that membership with the current boxes. Intersecting the
-boxes with this inherited condition needs no new infinite rollout.
-Use the whole boxes for new proposals if necessary.
+store that membership with the current cells. Intersecting the
+cells with this inherited condition needs no new infinite rollout.
+Use the full entry sets when certifying new proposals.
 
 Require nonnegative densities and positive segment durations.
 With current time and labels understood, define
 $\mathcal V_{\rm cert}(F,T)$ as the infimum of the integrated
 common density over these chains. For (10c) the area is
-$\sum_I|I|\xi_I$. The chain covers $\Theta_t^{\rm ex}$, so
+$B=\sum_i B_i$ and $Q=\max_i Q_i^{\rm seg}$, counting both bounds
+at a shared endpoint. Set $B=Q=0$ for immediate handoff. The chain covers $\Theta_t^{\rm ex}$, so
 $\mathcal V(\Theta_t^{\rm ex},T)\le\mathcal V_{\rm cert}(F,T)$.
 The interval bounds and terminal test can increase this upper value.
 
@@ -1872,6 +1082,8 @@ $$
  =V_s(F,\pi)-\Lambda(s(\pi)-s^-)\le V_s(F,\pi).
 $$
 
+**Second monotonicity.** Combining the suffix inequality with (10)
+for one segment gives $V_s(F^+,\pi^+)+B_0\le V_s(F,\pi)$.
 The removed density dominates the realized shortfall by (10b).
 Combine with (10) to obtain (10d). Zero score implies zero area.
 By continuity, any strict violation for a represented state would
@@ -1911,6 +1123,25 @@ $\{b\ge0\}$ and $D_+ b\ge c_t(0;u^\star)$. The comparison restarts
 at each optimum and allows zero instantaneous decrease at positive
 value. The finite-cover result only compares certified boundaries.
 $\square$
+
+### Four-step predictive safety filter
+
+1. **Filter.** Apply the parallel sensor recursions and bound the
+   incoming errors. At admission initialize from the prior.
+2. **Intersect.** Test joint motion and sensor constraints, update
+   both directional tables by (3c) and use (3f) within each label.
+3. **Certify.** Use a single planner-generated reference at admission
+   and prefer the stored remainder at subsequent updates. For a fixed
+   interpolation matrix $M$ on each grid propose held commands
+   $U=U_{\rm ref}+M\Delta u$ by nonlinear search. Share the same
+   corrections across all motion cells. Check the full dynamics,
+   actuators, physical transitions, (10a)–(10c) and invariant handoff.
+   The fixed-cruise tracking reference is independent of this guide.
+4. **Select and shift.** Apply (10e), equivalently compare
+   $(\mathbf1_{\{Q\ge d_*\}},B,J_{\rm nom})$. Execute the first
+   segment, retain the original certified remainder, and use the
+   continuation at handoff. Search failures and timeouts leave that
+   chain available. Admission still requires a first certificate.
 
 ### Preserving positive separation across updates
 
@@ -2065,7 +1296,9 @@ $$
 
 The normal in $\widetilde G_t$ is optimized over the unit circle
 separately for each $\chi,h,u$. Only the positions within one
-section share it. Let $\widetilde D_t$ use $\widetilde G_t$ in (8)
+section share it. Neither result below guarantees exactness for
+a finite table, an enlarged position set or the two-endpoint
+certificate. Let $\widetilde D_t$ use $\widetilde G_t$ in (8)
 with the same admissible plans, terminal set and continuation.
 
 **Theorem (Exactness under separation priority).** Let $Q_t^{\rm ex}$
@@ -2171,152 +1404,48 @@ $c\ge s$. The boundary in that quadrant consists of the two stated
 segments with outward normals $(c,s)$ and $(s,c)$. Their half-planes
 determine the sign, including the collinear case $c=s$. $\square$
 
-This evaluates the full dual (5). Keeping only the face projections
+This evaluates the full unit-circle support expression (5). Keeping only the face projections
 can underestimate exterior distance near a corner.
-
-### From conditional errors to vertex errors
-
-Work in axes fixed at each initial ego pose. Common translation and
-yaw errors cancel. At fixed $(b,o)$ use the rotation-symmetric
-shape $P\succ0$ and the coordinates of (3a).
-Fix a moving speed with $r_W=V/\lambda>|l_T o|$. Then
-$\beta=\arcsin(l_T o/r_W)$ on the physical branch. For the initial
-relative heading vector $s=R_{ET}e_x$, set $A_W=r_W R(\beta)$.
-Then $W=A_Ws$ and the initial corner offset is
-$R_{ET}c_\ell=\mathcal F(c_\ell)s$. Each target corner follows
-
-$$
-\begin{aligned}
- p_{T,\ell}(h)&=\rho_0+\Gamma_P W_0+u_\rho+C_\ell(h)s,\\
- C_\ell(h)&=(D_h-\Gamma_P)A_W+R(o\sigma_h)\mathcal F(c_\ell).
-\end{aligned}
-$$
-
-This expression freezes at a predicted stop and never divides a
-corner offset by speed.
-
-**Lemma (Corner projections at fixed speed).**
-Before additional physical restrictions, the convex hull of the
-joint $(u_\rho,s)$ slice is
-$$
-\begin{aligned}
- |s|&\le1,\qquad |u_\rho|^2\le \alpha+2\chi_c^\top s,\\
- \alpha&=\frac{\Delta-\nu_P(r_W^2+|W_0|^2)}{m},
- \qquad \chi_c=\frac{\nu_P A_W^\top W_0}{m}.
-\end{aligned}
-\tag{14}
-$$
-Thus it gives the exact support of every affine corner projection.
-
-**Proof.**
-Expand $|A_Ws-W_0|^2$ using $|s|=1$ before relaxing the circle.
-The displayed set is convex. At fixed $u_\rho$ any interior heading
-in the unit disk lies on a chord of constant $\chi_c^\top s$. Both endpoints
-are feasible unit headings. If $\chi_c=0$ any chord through the point
-works. This proves the reverse inclusion.
-$\square$
-
-For unit $n$, the support of corner $c_\ell$ is
-$\langle n,\rho_0+\Gamma_P W_0\rangle$ plus
-$$
- \inf_{\lambda_c>0}\left\{\lambda_c \alpha+\frac{1}{4\lambda_c}
-                  +|C_\ell(h)^\top n+2\lambda_c\chi_c|\right\}.
-$$
-Indeed, dualize the quadratic constraint in (14)
-with multiplier $\lambda_c$. Maximizing over $u_\rho$ gives
-$1/(4\lambda_c)$ and maximizing over the unit disk gives the Euclidean norm.
-If $\alpha+2|\chi_c|>0$, strict feasibility gives equality by convex duality.
-If $\alpha+2|\chi_c|=0$, then $u_\rho=0$ and the limit $\lambda_c\to\infty$ gives the
-support. A negative sum excludes the slice. Every positive multiplier
-gives an upper bound.
-For uncertain parameters take an upper bound over all compatible
-slices. Further physical constraints can reduce this support.
-Already stopped targets retain all compatible poses. For singular
-or unresolved sections one may use the following separate bounds.
-
-Fix a nominal target center $\hat p_T(h)$ and heading $\hat\psi_T(h)$
-in these axes. Each nonempty disk in (3a) contributes a
-center error bound $|m_h-\hat p_T(h)|+R_h$. Take a uniform upper bound
-$r_T(h)$ over all compatible pairs, including the distances to every
-compatible stopped center and the images for singular cases. Let
-$\omega_T(h)$ bound circular heading error using (2c) on
-the same physical family and the retained headings at rest. With $w(\alpha)=2\sin(\min(\pi,\alpha)/2)$,
-the target vertex $c_\ell$ has position error at most
-
-$$
- a_\ell^T(h)=r_T(h)+|c_\ell|w(\omega_T(h)).
-$$
-
-For a lower projection along $n$, take the larger of the nominal
-projection minus this allowance and the negative support along $-n$
-whenever both cover the same family.
-
-For the ego, collect body velocity, yaw rate, actuator states and
-persistent parameters in a real vector $Y$ with field $f_Y$.
-Let $e=Y-\hat Y$ and bound $\|e(0)\|\le e_0$. For the same input,
-a uniform one-sided bound
-
-$$
- e^\top(f_Y(Y,u)-f_Y(\hat Y,u))\le\alpha(h)\|e\|^2
-$$
-
-gives $\|e(h)\|\le e_0\exp(\int_0^h\alpha(s)\,ds)$ by differentiation
-of the squared norm. On a smooth domain containing the connecting
-segments, the mean-value formula permits any upper bound on
-$\lambda_{\max}((A+A^\top)/2)$, $A=D_Y f_Y$. This bound must hold throughout the forecast. Let $b_v,b_r$ bound the velocity and yaw-rate errors
-by projecting this ball and put $\omega_E(h)=\int_0^h b_r(s)\,ds$.
-Integrating the difference of rotated velocities gives the allowance
-for an ego vertex $e_j$,
-
-$$
-\begin{aligned}
- a_j^E(h)={}&\int_0^h\big(b_v(s)+|\hat v(s)|w(\omega_E(s))\big)\,ds\\
-            &+|e_j|w(\omega_E(h)).
-\end{aligned}
-$$
 
 ### Clearance over an interval
 
-In these axes write $D_{j\ell}=p_T+R_Tc_\ell-p_E-R_Ee_j$ for the
-corner differences. Then (5) gives
-$g=\max_{|n|=1}\min_{j,\ell}\langle n,D_{j\ell}\rangle$.
-At both endpoints $m$ of $I=[a,b]$ let $b_m(n)$ be a continuous
-lower bound on these projections for all pairs and motions. One may
-subtract the upper ego projection from the lower target projection.
-
-Assume absolutely continuous vertex velocities with
-$|\ddot D_{j\ell}|\le M_I$ almost everywhere, uniformly over $\Theta_t$.
-One may sum the rigid-body bounds $|\ddot p|+|c|(|\dot r|+r^2)$ for
-the corresponding corners. Split at velocity jumps. Each projection
-differs from its chord by at most $M_I(h-a)(b-h)/2$ by integration
-of the second derivative bound. Thus throughout $I$,
+In the admission frame write
+$D_{k\ell}=x-\Delta+Q_Tc_\ell-Q_Ee_k$ for the difference of a
+target and an ego corner. Equation (5) gives
+$g=\max_{|n|=1}\min_{k,\ell} n^\top D_{k\ell}$.
+For each body corner $c$ with angular rate $\Omega$, differentiating
+$p+R c$ twice bounds its acceleration by
+$|\ddot p|+|c|(|\dot\Omega|+\Omega^2)$. Thus a sufficient $A_{ij}$ is
 
 $$
- G_t(h;u)\ge\underline G_I=
- \max_{|n|=1}\min_{m\in\{a,b\}}b_m(n)-M_I(b-a)^2/8 .
+ \sup\left(|\nabla_r v|+a_E(|\dot r|+r^2)
+ +\sqrt{A^2+(\kappa V^2)^2}
+ +a_T(|\kappa A|+(\kappa V)^2)\right),
+\tag{14}
+$$
+
+where $a_E,a_T$ in this section denote corner
+radii. Take the supremum over the full cell and interval. Use zero
+target terms after an absorbing stop. Velocity is continuous at
+that stop. Split at any actual velocity jumps.
+
+For any pair set $f(s)=n_{ij}^\top D_{k\ell}(t_i+s\delta_i)$.
+Then $f(s)+A_{ij}\delta_i^2 s(1-s)/2$ is concave since its second
+derivative is nonpositive almost everywhere and its derivative
+is absolutely continuous. It lies above its endpoint chord. Thus
+
+$$
+ f(s)\ge(1-s)g_{ij,0}(n_{ij})+s g_{ij,1}(n_{ij})
+       -A_{ij}\delta_i^2/8 .
 \tag{15}
 $$
 
-This gives $\xi_t=[d_*-\underline G_I]_+$ on each interval before
-handoff. Sharing a direction across different motions or times can
-underestimate clearance even when each motion is safe.
-
-Let $n_H$ maximize the minimum endpoint projection in (15). Both
-endpoint projections at $n_H$ are at least their minimum and
-$s(1-s)\le1/4$ for $s\in[0,1]$. Therefore the pointwise chord
-shortfall at $n_H$ is bounded by $[d_*-\underline G_I]_+$.
-Whenever the pointwise minimum includes that direction, imposing
-the same constant upper bound again leaves the density unchanged.
-
-For nominal corner differences $\widehat D_{j\ell}(m)$ with endpoint
-errors $a_m=\max_j a_j^E(m)+\max_\ell a_\ell^T(m)$ one can take
-$b_m(n)=\min_{j,\ell}\langle n,\widehat D_{j\ell}(m)\rangle-a_m$.
-Using the larger error at both endpoints gives the same bound as
-taking the convex hull of the two nominal difference polygons and
-subtracting $\varepsilon_I=\max(a_a,a_b)+M_I(b-a)^2/8$ from its
-least projection before maximizing. The nominal chord has position
-error at most $\varepsilon_I$ since the projection bound holds in
-all directions.
+The same lower bound holds for the minimum over pairs and therefore
+for the signed clearance. Convexity of the positive part bounds
+shortfall by the chord of the inflated endpoint shortfalls for the
+cell. Maximizing each endpoint over cells proves (10c). Independently
+maximizing the two endpoints over directions would break this proof.
+No polynomial intersection is required.
 
 ### Clearance rate in relative coordinates
 
@@ -2342,25 +1471,6 @@ The second bound uses $\omega=0$, with $a_E,a_T$ the
 maximum corner radii and $\dot p_T=\Omega=0$ at an absorbing stop.
 Any trial rotation gives an upper bound. A common rigid rotation
 contributes zero at its own angular rate.
-
-For an interval of length $\delta$ with the acceleration bound
-$M_I$ in (15), let $\widehat D_m$ denote
-the nominal vertex differences at $m=a,b$. For each pair let $U$ be a
-constant velocity with $|\dot D-U|\le E$ throughout the interval.
-A sufficient rate for each fixed $\omega$ is
-$$
- L_I(\omega)=\max_{j,\ell,\,m\in\{a,b\}}|U-\omega J\widehat D_m|
-          +E+|\omega|\varepsilon_I .
-$$
-Here $U,\widehat D_m$ carry the suppressed indices $j,\ell$.
-The nominal chord interpolates the endpoint terms and its position
-error is at most $\varepsilon_I$. Two choices give this bound.
-For $U=(\widehat D_b-\widehat D_a)/\delta$, use
-$E=(a_a+a_b)/\delta+M_I\delta/2$ since the velocity differs from
-its average by at most
-$(M_I/\delta)\int_I|h-s|\,ds\le M_I\delta/2$ for $h\in I$.
-For an initial velocity estimate $U$ with error $e_a$, use
-$E=e_a+M_I\delta$ by integration. The smaller bound remains valid.
 
 Taking the positive part preserves a Lipschitz bound, as does a
 supremum over a family with the same bound. On intervals of certified
@@ -2560,3 +1670,533 @@ The admissible ego continuation and projection bound must hold over
 the entire cell, including any lateral and yaw uncertainty.
 This sufficient test applies only to these terminal cells. The other
 continuations above remain available for nonbraking targets.
+
+## 7. Optional analysis of the shared history
+
+Sections 2–5 only need the physical rows, scalar comparisons and
+directional tables. The following identities explain the stage
+count and provide alternative projections for a comparison with
+a more elaborate observer. They impose no additional admission test.
+Here $g$ is a trigonometric component, distinct from clearance.
+
+### One identity generates the conditional rows
+
+For positive speed put
+$(U,a_*)=L(g,\ell)$ with $L>0$, $(g,\ell)=(\cos\phi,\sin\phi)$,
+$g>0$, $k=\kappa L$ and $P=Lc$. Thus $(\omega,\xi)=k(g,\ell)$ and
+$X=\operatorname{col}(\rho,gP,\ell P)$. Freeze the ego axes and
+origin at time $t$. At dimensionless lag $s$ write
+
+$$
+ q_t(s)=R_E(t)^\top[p_T^{\rm ext}(t-s/\lambda)-p_E(t)],\qquad q_t(0)=\rho .
+$$
+
+Use the signed backward extension of the moving arc here. It only
+defines ideal moments. The current forward model still absorbs a
+braking target at zero speed. The inertial course minus $\kappa Jp_T$
+is constant, so the past course in these axes is $c+\kappa Jq_t(s)$.
+Since the scaled past speed is $L(g-\ell s)$,
+
+$$
+ -q_t'(s)=(g-\ell s)(P+kJq_t(s)).
+$$
+
+For a $C^1$ scalar kernel $f$ write
+$\langle f,q_t\rangle=\int_0^\infty f(s)q_t(s)\,ds$. Assume all
+integrals converge and $f(s)q_t(s)\to0$. Integration by parts gives
+
+$$
+ f(0)\rho+\langle f',q_t\rangle-kJ\langle(g-\ell s)f,q_t\rangle
+ =P\int_0^\infty(g-\ell s)f(s)\,ds .
+$$
+
+Choose $K_0=0$ and $K_j(s)=s^{j-1}e^{-s}/(j-1)!$ for $j\ge1$.
+Each positive-index kernel has mass one, mean $j$ and value
+$\mathbf1_{\{j=1\}}$ at zero. Since $K_j'=K_{j-1}-K_j$ and
+$sK_j=jK_{j+1}$, the ideal moments $\mathcal Z_j=\langle K_j,q_t\rangle$
+satisfy the following identity with $E=0$. For $z_j=z_j^T(v)$,
+$h_j=g-j\ell$, write
+
+$$
+\begin{aligned}
+ Y_j(z)&=\mathbf1_{\{j>1\}}z_{j-1}-z_j-kJ(gz_j-j\ell z_{j+1}),\quad j=1,2,3,\\
+ Y(z)&=\begin{bmatrix}-1&h_1\\0&h_2\\0&h_3\end{bmatrix}
+ \binom{\rho}{P}+E,\qquad E=Y(z)-Y(\mathcal Z).
+\end{aligned}
+$$
+
+The consecutive offsets contribute $v/\lambda$ to each difference.
+The rotated offsets give the remaining term in
+
+$$
+ B_j=I_2+j[\omega-(j+1)\xi]J,\qquad
+ E_j=Y_j(q^T)+B_j v/\lambda+\mathbf1_{\{j=1\}}\rho-h_jP .
+$$
+
+Stack the $B_j$ in $B$ and abbreviate $Y(z)$ by $Y$. The companion
+readout follows by changing coordinates,
+
+$$
+ S_0=\begin{bmatrix}-1&1&-1\\0&1&-2\\0&1&-3\end{bmatrix},\qquad
+ S_0^{-1}=\begin{bmatrix}-1&2&-1\\0&3&-2\\0&1&-1\end{bmatrix},
+ \qquad Z=S_0^{-1}Y,\quad E=S_0(Z-X).
+$$
+
+Here $E$ is exactly (2c) because $h_jP=(U-ja_*)c$.
+In these auxiliary coordinates let $e_T=Z-X$ (a stack, distinct
+from the rows $e_j^T$) and define
+
+$$
+ T_3=\begin{bmatrix}1&0&0\\-2&1&0\\1&-1&1\end{bmatrix},\qquad
+ T_3 e_T=\mathsf D_3 E.
+$$
+
+For **measured differences only**, take $z_0=\rho_m$ instead of
+the physical $\rho$ used in (2c). Let $\Delta_j=z_j-z_{j+1}$ for $0\le j\le3$. At zero $(\omega,\xi)$
+the query $Z^0(v)$ has entries $z_1+2\Delta_1-\Delta_2$,
+$3\Delta_1-2\Delta_2$ and $\Delta_1-\Delta_2$.
+
+### Minimum number of shared history moments
+
+**Proposition.** For two independent real $C^1$ kernels fixed across
+hypotheses, evaluate the two history identities exactly for straight
+motion and two nonzero turns with distinct $\ell/g$. Allow arbitrary
+smooth perturbations supported compactly inside $(0,\infty)$.
+In the class of shared planar integrals with scalar kernels, three
+moments are necessary and sufficient if the current fix is available.
+Four are necessary and sufficient when both equations use history alone.
+
+**Proof.** Let $V$ span the two kernels. Subtract the known boundary
+term from each straight readout to isolate the derivative moments.
+Subtracting the straight readout from each turn and inverting the
+two independent rows $k(g,-\ell)$ recovers both the $f$ and $sf$
+moments. Thus the required kernel space is $\mathcal W=V+V'+sV$.
+Independent kernels induce independent functionals since a continuous
+kernel integrating to zero against every allowed perturbation vanishes.
+For nonzero $f$, the functions $f,sf,s^2f$ are independent since a
+polynomial vanishing on an open interval is identically zero. Hence
+$sV\subseteq V$ is impossible and $\dim\mathcal W\ge3$.
+
+For history alone every $f\in V$ vanishes at zero. If
+$\dim\mathcal W=3$, the two-dimensional spaces $V,sV$ share a
+nonzero $sf$ with $f\in V$. Thus $V$ is spanned by $f,sf$ and
+$\mathcal W$ by $f,sf,s^2f$. Now $f'=p(s)f$ for a polynomial
+of degree at most two. Uniqueness with $f(0)=0$ contradicts
+$f\ne0$. The pairs $(K_1,K_2)$ and $(K_2,K_3)$ attain the two
+bounds by the kernel recurrences. $\square$
+
+At fixed $v$ and inertial data the query offsets are known, so the
+same counts apply to radar history perturbations. With the two GNSS
+and two ego stages the alternatives use seven or eight planar states. The first pair alone does not realize all the outputs below.
+
+### Minimum dimension of the conditional filters
+
+Fix the gyro history, present readings, query position and velocity.
+Require exact ego rows at two distinct rotations and the three
+conditional radar rows for straight motion and a turn with
+$\xi\ne0$. Allow independent smooth compactly supported variations
+of past GNSS, acceleration and radar readings on an open interval.
+Any smooth realization of these vector outputs requires sixteen
+real filter states.
+
+Indeed the difference of the two transposed rotations is invertible.
+Differencing the ego outputs recovers $p_E-\pi_j$, hence $\pi_j$
+and $q_j^E$. Straight radar rows give $-z_1,z_1-z_2,z_2-z_3$.
+The turning third row has invertible coefficient $3\xi J$ on $z_4$.
+Thus all four $q_j^T$ are recoverable at the fixed velocity.
+
+With initial data fixed, the derivative of the map from the three
+input histories to $(\pi,q^E,q^T)$ is block lower triangular.
+At physical lag $\tau$, GNSS and radar have respective diagonal
+kernels $\lambda_i K_j(\lambda_i\tau)$, with a known rotation for
+radar. For the acceleration-to-ego block, exponentiating
+$\lambda_E L_2$ gives kernels $1,2+\lambda_E\tau$ multiplied by
+$e^{-\lambda_E\tau}/\lambda_E$ and the same rotation. In each
+block the scalar polynomials are independent on the perturbation
+interval. A linear combination annihilating every test function
+would vanish there, and the rotation is invertible. Thus each
+diagonal block is onto. Acceleration also affects $q^T$, but radar
+can vary that entire stack independently even at equal bandwidths.
+
+Restricting to sixteen perturbations spanning the image gives rank
+sixteen. The derivative of the recovered stacks factors through
+the filter state, proving the lower bound. The eight planar states
+attain it. The result concerns these exact vector queries. It gives
+no lower bound for a feasibility flag alone and excludes prediction,
+label and radius storage.
+
+### Two complementary motion residuals
+
+Eliminate the same planar vector $P$ in adjacent rows. At fixed
+$(v,\phi)$ both tests are affine in the turn parameter,
+
+$$
+\begin{aligned}
+ r_{12}&=h_2(Y_1+\rho_m)-h_1Y_2=N_{12}-kJT_{12},\\
+ N_{12}&=h_2\Delta_0-h_1\Delta_1,\qquad
+ T_{12}=gh_2\Delta_1-2\ell h_1\Delta_2,\\
+ r_{23}&=h_3Y_2-h_2Y_3=gZ_3-\ell Z_2=:r_T=N-kJT,\\
+ N&=h_3\Delta_1-h_2\Delta_2,\qquad
+ T=gh_3\Delta_2-3\ell h_2\Delta_3 .
+\end{aligned}
+$$
+
+Only the first test uses the current fix directly. Both cancel
+translation. The vector $W_L=P+kJ\rho=Ld$ gives $q=\lambda g W_L$
+and $s_B=\lambda^2(\ell I_2+kg^2J)W_L$. Use
+$\hat P=gZ_2+\ell Z_3$ and $Z_1$ for the nominal estimate.
+
+For fixed $(v,\phi)$ with $T\ne0$, resolve $N$ along $T$ and $JT$,
+
+$$
+ k_0=\frac{(JT)^\top N}{|T|^2},\qquad S=\frac{T^\top N}{|T|},
+ \qquad |r_T|^2=S^2+|T|^2(k-k_0)^2 .
+$$
+
+The current motion bounds give a turn interval. If $V\le\bar V$,
+$|A|\le\bar A$ and $|\kappa|\le\bar\kappa$, then
+
+$$
+ |k|\le\bar\kappa
+ \sqrt{(\bar V/\lambda)^2+(\bar A/\lambda^2)^2}.
+$$
+
+For the nominal point, project $k_0$ onto this interval intersected
+with the design interval. This minimizes the residual at that angle
+and leaves one scalar to fit. Start at $\phi=0$ and let primes
+denote derivatives with respect to $\phi$. For an interior turn,
+Newton's step is $-S/S'$ with $S'=T^\top(N'-k_0JT')/|T|$.
+At a fixed endpoint, set $D=N'-kJT'$ and take the least-squares
+step $-D^\top r_T/|D|^2$. When $T=0$ all turns give $r_T=N$.
+Use zero for the nominal turn there. The constant historical residual
+alone admits the full interval or excludes it. The fix can still
+constrain the turn. Restrict the angle to
+$[-\pi/2,\pi/2]$ and keep the last improving point if a step
+is undefined or fails to decrease $|r_T|$.
+
+Condition on the true $v$. At ideal straight cruise $\Delta_0=\Delta_1=\Delta_2=Z_2^0\ne0$.
+At $(\phi,k)=(0,0)$ both residuals have Jacobian $-[Z_2^0\;\;JZ_2^0]$. Hence $T=Z_2^0$ and $S'(0)=-|Z_2^0|$.
+The implicit function theorem gives a unique nearby root under
+small perturbations. With an interior turn, Newton's method on
+$S$ converges quadratically from a sufficiently close start.
+On an interval with $|T|\ge\tau>0$, $|S'|\ge m_0>0$ and
+$|k_0'|\le L_0$, suppose $S(\phi_*)=0$. For any pair there with
+$|r_T|\le E$, orthogonality and the mean value theorem give
+
+$$
+ |\phi-\phi_*|\le E/m_0,\qquad
+ |k-k_0(\phi_*)|\le E/\tau+L_0 E/m_0 .
+$$
+
+This is a local statement. No point fit selects a physical branch
+for the uncertainty calculation.
+
+**A false turn.** Identify $J$ with $i$, fix $\rho=\rho_m=0$,
+normalize $V/\lambda=1$ and set current course to one. For constant
+speed and $\omega_0=1/\sqrt2$, integration of the backward course
+against each $K_j$ gives $z_{j-1}-z_j=(1+i\omega_0)^{-j}$.
+Substituting the false pair $\ell/g=1/4$, $kg=\sqrt2$ gives
+
+$$
+ \frac{r_{12}}g=\frac12Y_1-\frac34Y_2=0,\qquad
+ \frac{r_T}g=\frac14Y_2-\frac12Y_3=\frac{5-i\sqrt2}{54}.
+$$
+
+The weighted test below excludes this pair for $R_3<2/\sqrt{783}$.
+Thus the fourth moment supplies an additional constraint even with
+perfect measurements. Other physical priors may already exclude
+the false pair. Neither residual promises global identification.
+
+### Three conditional disks for the same velocity
+
+Hold the other physical variables fixed. With
+$t_E=q_1^E+R_E^\top(p_E-\pi_1)$ and $s=e_2^E-2e_1^E$ independent of
+$v$, the ego disk is
+
+$$
+ \mathcal V_E=\{v: |v-\lambda_E t_E|^2\le\lambda_E^2(R_2^2-|s|^2)\}.
+$$
+
+For $d=12,3$ write $U_d=A_d v+C_d$ with
+$A_d=\mathsf D_d B/\lambda$ and
+$C_d=\mathsf D_d(Y(q^T)+e_1\rho-\operatorname{col}(h_jP)_{j=1}^3)$.
+The positive gains above give
+$A_d^\top A_d=m_{v,d} I_2$, $m_{v,d}=\|\mathsf D_dB\|_2^2/\lambda^2$.
+At $v_d=-A_d^\top C_d/m_{v,d}$ the residual is orthogonal to the
+columns of $A_d$. Completing the square gives
+
+$$
+ \mathcal V_d=\{v:m_{v,d}|v-v_d|^2\le R_d^2-\|A_d v_d+C_d\|^2\},
+ \qquad v\in\mathcal V_E\cap\mathcal V_{12}\cap\mathcal V_3 .
+$$
+
+A negative right side gives an empty disk. Pairwise overlap is
+insufficient. Require one velocity satisfying all three disks and
+the physical and measurement constraints within its label. The
+products $kv$ prevent inferring joint convexity from the disk
+and interval tests.
+
+All readouts and projections below are conditional on $v$.
+When velocity is uncertain take the union over compatible velocities
+with their own motion and position restrictions. For moving members
+put $a_{12}=h_1^2+h_2^2>0$, $m_{12}=1+k^2a_{12}$.
+
+### The fix and the first two rows
+
+For fixed $\rho$ the least-squares minimizer is
+$P_*=[h_1(Y_1+\rho)+h_2Y_2]/a_{12}$. The minimum squared error
+is $|h_2(Y_1+\rho)-h_1Y_2|^2/a_{12}$. As $\rho$ varies over
+the fix disk the numerator vector fills a disk about $r_{12}$
+of radius $|h_2|\epsilon_\rho$. Thus the first ball and the radar
+disk alone are jointly feasible exactly when
+
+$$
+ |r_{12}|\le\sqrt{a_{12}}R_{12}+|h_2|\epsilon_\rho .
+$$
+
+There is no singularity at $h_2=0$. This is a quadratic sublevel
+in $k$ for fixed $(v,\phi)$ and a common radius. Use the same line
+projection as for $r_T$ or a constant test if $T_{12}=0$.
+
+For a fixed physical motion $W_L$, let
+$A_j=\mathbf1_{\{j=1\}}I_2+kh_jJ$ and $C_j=Y_j-h_jW_L$.
+Then $E_j=A_j\rho+C_j$ and $\sum_{j=1}^2 A_j^\top A_j=m_{12}I_2$.
+Completing the square gives
+
+$$
+ c_{12}=-\frac{\sum_{j=1}^2 A_j^\top C_j}{m_{12}},\qquad
+ m_{12}|\rho-c_{12}|^2\le
+ \Delta_{12}=R_{12}^2-\sum_{j=1}^2|A_j c_{12}+C_j|^2 .
+$$
+
+A negative budget excludes the motion. Transport the disk to the
+same admission position by (2a).
+
+### One factorization of the weighted target error
+
+Fix a moving pair $(\phi,k)$ and let $y=T_3 Z$. Keep $P=Lc$ as
+the second coordinate. Scalar entries below multiply planar rows.
+The design matrix is independent of $k$,
+
+$$
+ T_3X=H_\phi\binom{\rho}{P},\qquad
+ H_\phi=\begin{bmatrix}1&0\\-2&g\\1&\ell-g\end{bmatrix},\qquad
+ H_\phi^\top H_\phi=\begin{bmatrix}6&\ell-3g\\\ell-3g&a_W\end{bmatrix},
+ \qquad a_W=g^2+(g-\ell)^2.
+$$
+
+The cross product of the columns is $q=(g-2\ell,g-\ell,g)^\top$.
+Thus $q^\top y=r_T$ and
+$\nu=|q|^2=6a_W-(3g-\ell)^2>0$. Put
+$(\bar\rho,\bar P)^\top=H_\phi^\dagger y$ and
+$\alpha=(3g-\ell)/a_W$. The least-squares residual is $qr_T/\nu$,
+so $\bar\rho=Z_1-(g-2\ell)r_T/\nu$. By orthogonality, the cost
+is the squared residual plus the Gram form in the deviations from
+the fit. Completing the square gives
+
+$$
+ \boxed{\|T_3e_T\|^2=\frac{|r_T|^2}{\nu}
+ +\frac{\nu}{a_W}|\rho-\bar\rho|^2
+ +a_W|P-\bar P-\alpha(\rho-\bar\rho)|^2.}
+$$
+
+**Turn and position.** Write $\Delta_T=R_3^2-|r_T|^2/\nu$.
+A negative budget excludes the pair. Otherwise minimizing over $P$
+gives the marginal position disk of squared radius $a_W\Delta_T/\nu$
+about $\bar\rho$. Minimizing over the compensated radar disk gives
+the necessary and sufficient test for these two constraints alone,
+
+$$
+ F_\phi(k)=\min_{\rho,P:\,|\rho-\rho_m|\le\epsilon_\rho}\|T_3e_T\|^2
+ =|r_T|^2/\nu+(\nu/a_W)[|\bar\rho-\rho_m|-\epsilon_\rho]_+^2
+ \le R_3^2 .
+$$
+
+Every feasible physical history passes, even with shared radar and
+observer errors. At fixed $(v,\phi)$ the readout and hence $r_T,\bar\rho$
+and $\bar P$ are affine in $k$. Squared distance to a closed convex
+disk is convex. For a common radius the sublevel set on a closed
+turn interval is a closed interval or empty. Each tangent inequality
+$F_\phi(t)+F_\phi'(t)(k-t)\le R_3^2$ is necessary. A turn-dependent
+radius needs a pointwise test or a uniform upper bound. Physical
+cuts and unions over angles or velocities need not preserve convexity.
+
+Intersect this interval with the first-pair interval and the prior.
+The intersection retains the true moving pair whenever both bounds
+cover it. As each projection can choose a different $(\rho,P)$,
+retain the original two constraints on each common hypothesis.
+No independence assumption enters either test.
+
+Without a fix only $|r_T|^2\le\nu R_3^2$ remains. For $T\ne0$ in
+the residual decomposition and a common radius, this is equivalent to
+
+$$
+ S^2\le\nu R_3^2,\qquad |k-k_0|\le\sqrt{\nu R_3^2-S^2}/|T|.
+$$
+
+For $T=0$ the residual is $N$ for all turns. Radar can still
+restrict $k$ through $Z_1$. If both slopes vanish the test accepts
+the whole interval or excludes it. The local recovery bound can use
+any uniform upper bound on $\sqrt{\nu}R_3$ for $E$. No test divides
+by $Z_2^0$. Keep every surviving alternative and its position cut.
+
+**Motion and prediction.** Return to $W_L=P+kJ\rho$ only now.
+For $\Delta_T\ge0$ put
+
+$$
+ r_\rho^2=a_W\Delta_T/\nu,\quad \sigma_P^2=\Delta_T/a_W,\quad
+ M=\alpha I_2+kJ,\quad \bar W_L=\bar P+kJ\bar\rho .
+$$
+
+The entire error ellipsoid has the representation
+
+$$
+ \rho=\bar\rho+r_\rho u,\qquad W_L=\bar W_L+r_\rho M u+\sigma_P y,\qquad
+ |u|^2+|y|^2\le1 .
+$$
+
+Since $MM^\top=(\alpha^2+k^2)I_2$, the motion image is a disk
+about $\bar W_L$ with squared radius
+$r_\rho^2\|M\|_2^2+\sigma_P^2=m_\rho\Delta_T/\nu$, $m_\rho=6+k^2a_W$.
+For fixed $W_L$, put $w'=W_L-\bar W_L$. Substitution into the
+last two squares gives
+$(\nu/a_W)|\rho-\bar\rho|^2+a_W|w'-M(\rho-\bar\rho)|^2$.
+The position coefficient is $m_\rho I_2$ and its minimizing
+center is $c_0(W_L)=\bar\rho+(a_W/m_\rho)M^\top w'$.
+The minimum of these two terms is $(\nu/m_\rho)|w'|^2$.
+Thus the conditional position radius squared is
+$(\Delta_T-(\nu/m_\rho)|w'|^2)/m_\rho$ whenever nonnegative.
+
+For horizon $h$ put
+
+$$
+ b_h=\int_0^{\lambda h}[g+\ell\tau]_+\,d\tau,\quad
+ D_{b_h}=\int_0^{b_h}R(kx)\,dx=
+ b_h\operatorname{sinc}(kb_h/2)R(kb_h/2).
+$$
+
+Integration of $R'(kx)k=kR(kx)J$ gives $I_2+kD_{b_h}J=R(kb_h)$,
+including at $k=0$. Thus the target center in the current frozen axes is
+
+$$
+ \rho+D_{b_h}W_L=R(kb_h)\rho+D_{b_h}P .
+$$
+
+The deviation from the image center is
+$r_\rho(R(kb_h)+\alpha D_{b_h})u+\sigma_P D_{b_h}y$. Both matrices lie
+in the span of $I_2,J$, so the two rows of this map are orthogonal
+and equally long. The image of the error ellipsoid alone is exactly
+the disk
+
+$$
+\begin{aligned}
+ m_h&=\bar\rho+D_{b_h}\bar W_L,\\
+ R_h^2&=r_\rho^2\|R(kb_h)+\alpha D_{b_h}\|_2^2+\sigma_P^2\|D_{b_h}\|_2^2 .
+\end{aligned}
+$$
+
+This includes $k=0$, $h=0$ and a zero budget. Additional restrictions
+can shrink the image.
+With $\operatorname{ang}(v)=\operatorname{atan2}(v_y,v_x)$ for
+$v\ne0$, the future body heading on the moving branch is
+$\operatorname{ang}(W_L)+kb_h-\arcsin(l_Tk/|W_L|)$.
+Both pose components freeze at a predicted stop. Retain all compatible
+headings on an initially absorbed branch.
+
+**Same physical forecast.** At $g=1$, $\ell=k=0$ condition on the true $v$ and take exact acceleration and frame rate, ideal center readings, and a radar error
+bound $\epsilon_\rho>0$. In units of $\epsilon_\rho$, the steady
+radii are $R=\sqrt{19}/(1-1/\sqrt2)$ and $2\sqrt2$. The position
+and motion deviations $x',p'$ obey $|x'|\le1$ and
+
+$$
+ \tfrac32|x'|^2+2|p'-\tfrac32x'|^2\le R^2,\qquad
+ \tfrac12|x'|^2+2|p'-\tfrac12x'|^2\le8.
+$$
+
+At $\lambda h=1$ maximize $|x'+p'|$. Align the residual with $x'$.
+For $u=|x'|$ the two support functions are
+$5u/2+\sqrt{(R^2-3u^2/2)/2}$ and
+$3u/2+\sqrt{(8-u^2/2)/2}$. Both derivatives are positive on
+$[0,1]$. The maxima are about $12.988$ and $(3+\sqrt{15})/2
+\approx3.436$. The second maximizer satisfies the weighted bound.
+Keeping both constraints reduces this analytical radius by $73.54\%$.
+This calculation omits the additional joint history shape and
+physical priors. An interval cut alone cannot produce the reduction
+for an already fixed pair.
+
+### Propagation of the joint history shape
+
+For this comparison, define the physical-lag history from the
+same signed backward extension on moving arcs. At rest append
+the constant attained pose to the actual incoming history.
+Specifically, after a braking stop with elapsed rest time $d_s$,
+the distance traveled over the past $\tau$ is
+$-A[\tau-d_s]_+^2/2$. An initially stationary history may be
+taken constant if the initial error enclosure covers that choice.
+For $h_-(t,\tau)=R_E(t)^\top(p_T^{\rm ext}(t-\tau)-p_E(t))$
+we have $(\partial_t+rJ)h_-=-\partial_\tau h_- -v$.
+Integrating this identity against $\lambda K_j(\lambda\tau)$
+and using the kernel recurrence gives
+$\nabla_r\mathcal Z_j=\lambda(\mathcal Z_{j-1}-\mathcal Z_j)-v$
+with $\mathcal Z_0=\rho$. This holds through braking by continuity.
+
+In complex coordinates $J$ acts as $i$ and $^*$ denotes the
+conjugate transpose. Along a compatible velocity history let
+$e_z=z^T(v)-\mathcal Z$, $A_z=\lambda L_4$ and
+$\mathbf j=(1,2,3,4)^\top$. Subtraction gives
+
+$$
+ \dot e_z=(A_z-ir I_4)e_z+d_z,\qquad
+ d_z=\lambda e_1 e_\rho+\mathbf j e_a/\lambda-i e_r q^T .
+$$
+
+Use a Hermitian bound $P_z\succeq e_z e_z^*$, equivalently
+$|c e_z|^2\le cP_z c^*$ for every row $c$. With $q_j^T=\rho_m$
+at admission, suppose the extension has backward travel bounded by
+$V_{\max}\tau+A_{\max}\tau^2/2$ and $|v|\le v_{\max}$.
+Integrating against $k_j$ and including the query offset gives
+
+$$
+ |e_{z,j}|\le t_j=\epsilon_\rho+(V_{\max}+v_{\max})j/\lambda+
+ A_{\max}j(j+1)/(2\lambda^2),\qquad
+ P_z=4\operatorname{diag}(t_1^2,\ldots,t_4^2).
+$$
+
+Cauchy–Schwarz proves the bound. For an initial shift $d$ use
+$2(P_z+dd^*)$ or enclose the shifted rows directly. Over each
+interval take $G_z\succeq d_zd_z^*$, for example
+
+$$
+ G_z=3\left(\lambda^2\epsilon_\rho^2 e_1e_1^*
+   +\epsilon_a^2\mathbf j\mathbf j^*/\lambda^2+
+    \epsilon_r^2 Q\right),\qquad Q\succeq q^T(q^T)^* .
+$$
+
+One may use $Q=[\|q^T\|^2]I_4$. This bound allows correlated
+errors. Common rotation cancels from the derivative of $e_z e_z^*$.
+Young's inequality gives
+$d_z e_z^*+e_z d_z^*\preceq\mu e_z e_z^*+G_z/\mu$.
+Thus $\dot P_z=A_zP_z+P_zA_z^*+\mu P_z+G_z/\mu$
+preserves the bound by variation of constants. With $\mu=\lambda/2$,
+$F(s)=\exp(A_z s)$ and constant $G_z$ over a step $h$,
+
+$$
+ P_z^+=e^{\mu h}F(h)P_z F(h)^*
+       +\mu^{-1}\int_0^h e^{\mu s}F(s)G_z F(s)^*\,ds .
+$$
+
+Include interpolation and integration errors in any sampled
+enclosure. The shape needs no jump at a braking stop because
+both moment stacks are continuous. The conditional state readout
+still jumps. Propagate the reached pose and the full post-jump
+comparison, preserving the actual braking history. A fictitious
+constant past would generally violate the shape bound.
+
+
+For a moving query let $A_Y$ denote the linear map $Y$ above.
+Since $E=A_Y e_z$, the bounds
+$\|\mathsf D_d A_Y P_z^{1/2}\|_2$ for $d=12,3$ cover the two
+target norms. Enclose over the entire cell before substituting
+them into (3b). A stronger auxiliary constraint can only be used
+for clearance if the stored entry sets retain that restriction.
+The basic update does not require $P_z$.
