@@ -5055,8 +5055,7 @@ function [result,info] = localEllipsoidStep(request,cfg)
     % The last ranked hold already certified entry to a sensor-independent
     % neutral domain. Keep the last estimate timestamp distinct from time
     % in this absorbing control mode.
-    neutral = ~isempty(previous) && isempty(previous.storedPlan.inputs) && ...
-        isfield(previous.storedPlan.terminal,'neutral');
+    neutral = ~isempty(previous) && isfield(previous.storedPlan.terminal,'neutral');
     if neutral
         validateattributes(block.time,{'double'},{'scalar','real','finite'});
         validateattributes(block.heldInput,{'double'},{'size',[2 1],'real','finite'});
@@ -5093,22 +5092,43 @@ function [result,info] = localEllipsoidStep(request,cfg)
         contract = previous.contract;
         observer = previous.observer;
         plan = previous.storedPlan;
-        if ~isempty(plan.inputs)
-            expected = plan.inputs(:,1);
-        elseif isfield(previous,'neutralTime')
+        predictive = isfield(plan.terminal,'envelope');
+        if isfield(previous,'neutralTime')
             expected = plan.terminal.neutral.input;
+        elseif predictive && plan.terminal.lastCell>0
+            expected = plan.terminal.law.actions(:,plan.terminal.lastCell);
+        elseif ~isempty(plan.inputs)
+            expected = plan.inputs(:,1);
         elseif isfield(plan.terminal,'law')
             expected = plan.terminal.law.actions(:,plan.terminal.lastCell);
         else
             expected = plan.terminal.input;
         end
-        assert(isequal(expected,block.heldInput) && ...
-            isequal(plan.originalInputs(:,plan.first:end),plan.inputs) && ...
-            size(plan.density,1)==size(plan.inputs,2), ...
+        if predictive && ~isfield(previous,'neutralTime')
+            depth = numel(plan.terminal.envelope);
+            if plan.terminal.lastCell>0
+                depth = plan.terminal.rank(plan.terminal.lastCell);
+                if neutral,depth = 1;end
+            else
+                expected = plan.originalInputs;
+            end
+            consistent = size(plan.density,1)==depth && isequal(plan.inputs,expected);
+        else
+            consistent = isequal(plan.originalInputs(:,plan.first:end),plan.inputs) && ...
+                size(plan.density,1)==size(plan.inputs,2);
+        end
+        assert(isequal(expected,block.heldInput) && consistent, ...
             'ellipsoidPcbf:continuation','Stored inputs and executed prefix disagree.');
         if neutral
             witness = plan.terminal.neutral;
             assert(witness.valid,'ellipsoidPcbf:neutral','Missing neutral membership witness.');
+            if predictive
+                plan.inputs = zeros(2,0);
+                plan.first = 2;
+                plan.density = zeros(0,2);
+                previous.storedPlan = plan;
+                previous.pcbfValue = 0;
+            end
             previous.neutralTime = block.time;
             previous.appliedInput = witness.input;
             info = struct('source',"terminalNeutral",'status',"retained",'area',0, ...
@@ -5117,12 +5137,12 @@ function [result,info] = localEllipsoidStep(request,cfg)
                 'state',previous,'prediction',info);
             return
         end
-        stored = predictiveSafetyGeometry.ellipsoidSuffix(plan);
         frame = y;
         frame.durations = diff([observer.time,block.samples.time]);
         frame.yawRate = [block.samples.yawRate];
         frame.acceleration = [block.samples.acceleration];
         observer = onlineNrmmTrackingRuntime("ellipsoidStep",observer,frame);
+        stored = predictiveSafetyGeometry.ellipsoidSuffix(plan,observer,y.yawRate,block.heldInput);
         budget = cfg.outputFeedback.maximumSolveSeconds;
     end
     if isfield(y,'radarPositionErrorMeters') && ~isempty(y.radarPositionErrorMeters)
@@ -5131,7 +5151,12 @@ function [result,info] = localEllipsoidStep(request,cfg)
     end
     best = stored;
     info = struct('solver',"casadiIpoptEllipsoidPcbf",'source',"suffix",'status',"deadline");
-    if isempty(stored) || (~isempty(stored.inputs) && toc(request.callTimer)<budget)
+    if ~isempty(stored) && isfield(stored.terminal,'envelope')
+        info.source = "feedbackBranch";
+    end
+    atHandoff = ~isempty(stored) && isfield(stored.terminal,'envelope') && ...
+        stored.terminal.rank(stored.terminal.lastCell)<=stored.terminal.seedDepth;
+    if isempty(stored) || (~atHandoff && ~isempty(stored.inputs) && toc(request.callTimer)<budget)
         try
             data = localEllipsoidData(observer,y.yawRate,contract,cfg,request);
             if ~isempty(stored)
@@ -5145,6 +5170,12 @@ function [result,info] = localEllipsoidStep(request,cfg)
                     if isempty(inputs),continue;end
                     fresh = localEllipsoidCertificate(data,inputs,angles,cfg);
                     if isempty(fresh),continue;end
+                    if isfield(fresh.terminal,'lossByDepth')
+                        % Finite table diagnostic across fresh roots only.
+                        losses = fresh.terminal.lossByDepth;
+                        if isfield(info,'lossByDepth'),losses = min(losses,info.lossByDepth);end
+                        info.lossByDepth = losses;
+                    end
                     if isempty(best) || predictiveSafetyGeometry.ellipsoidBetter(fresh,best,data.nominal,cfg)
                         best = fresh;
                         info.source = "fresh";
@@ -5189,6 +5220,11 @@ function localCheckContract(c,cfg)
     validateattributes(c.parameterRadius,{'double'},{'size',[4 1],'real','finite','nonnegative','<',1});
     validateattributes(c.terminalDomain,{'double'},{'size',[4 2],'real','finite'});
     validateattributes(c.normal,{'double'},{'size',[2 1],'real','finite'});
+    if isfield(c,'feedback') && isfield(c.feedback,'maxLoss')
+        assert(isfield(c.feedback,'neutral'),'ellipsoidPcbf:layers', ...
+            'Predictive feedback requires a neutral successor certificate.');
+        validateattributes(c.feedback.maxLoss,{'double'},{'scalar','real','finite','nonnegative'});
+    end
     if ~isfield(c,'feedback') || isfield(c.feedback,'neutral')
         validateattributes(c.egoSupport,{'double'},{'scalar','real','finite','nonnegative'});
     end
@@ -5203,6 +5239,8 @@ end
 function data = localEllipsoidData(state,yawRate,c,cfg,request)
     o = onlineNrmmTrackingRuntime("ellipsoidOutput",state);
     count = c.steps;
+    data.branching = isfield(c,'feedback') && isfield(c.feedback,'maxLoss');
+    if data.branching,count = 1;end
     data.time = (0:count)*cfg.controller.sampleTime;
     data.target = predictiveSafetyGeometry.ellipsoidForecast(state,data.time);
     data.initial = [zeros(3,1);real(o.v);imag(o.v);yawRate];
@@ -5283,6 +5321,8 @@ function [inputs,angles,status] = localEllipsoidSearch(data,cfg,seconds)
     % Necessary handoff-domain conditions guide the nominal search.
     % Acceptance still requires the full terminal image and infinite tail.
     domain = data.contract.terminalDomain;
+    % The first feedback boundary need not be a neutral handoff.
+    if data.branching,domain = repmat([-Inf Inf],4,1);end
     problem = struct('x',variables,'f',h*sum(slack(:))/2, ...
         'g',[vertcat(constraints{:});change(:);x(3:6)]);
     options = struct('print_time',false,'error_on_fail',false, ...
@@ -5387,7 +5427,11 @@ function plan = localEllipsoidCertificate(data,inputs,angles,cfg)
         'normals',normals,'inputs',inputs,'density',density, ...
         'scope',"conditional real-arithmetic enclosure, floating point unverified");
     if feedback
+        plan.rootYawRate = data.initial(6);
         plan.terminal = terminalSafeSet.feedbackHandoff(plan,c,data.shapes,cfg);
+        if data.branching && plan.terminal.valid
+            plan.density = repmat(plan.terminal.envelope,1,2);
+        end
     else
         plan.terminal = terminalSafeSet.ellipsoidHandoff(ego,tube,center(end),positionRadius(end), ...
             data.shapes,c,cfg);

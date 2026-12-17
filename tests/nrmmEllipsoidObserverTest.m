@@ -326,6 +326,129 @@ classdef nrmmEllipsoidObserverTest < matlab.unittest.TestCase
             testCase.verifyEqual(info.pcbfValue,0);
         end
 
+        function conditionalRadiusClosesTheVelocityGap(testCase)
+            h = 0.25;
+            t = [1 h h^2/2;0 1 h;0 0 1];
+            radar = 0.01757;
+            m = 6*t*diag([radar 0.8 0.001].^2)*t.';
+            [rows,~] = terminalSafeSet.innovationRows([10;0;0],m,radar^2/0.4,1, ...
+                [0 1 0;0.5 0.375 0.09375],[0;0]);
+            v = rows(1,:);
+            c = (1.4-0.45*0.9*9.81*h)/2;
+            x = c/v(2);
+            brake = v.*[-1 -1 -1 1];
+            coastRegion = terminalSafeSet.innovationIntervals(v,0,[x 1],0.01);
+            brakeRegion = terminalSafeSet.innovationIntervals(brake,-2*c+0.00069,[-1 x],0.01);
+            fixed = [terminalSafeSet.innovationIntervals(v,0,[-1 1],1); ...
+                terminalSafeSet.innovationIntervals(brake,-2*c,[-1 1],1)];
+            testCase.verifyFalse(terminalSafeSet.coversInnovations(fixed));
+            testCase.verifyTrue(terminalSafeSet.coversInnovations([brakeRegion;coastRegion]));
+            testCase.verifyEqual(c-v(4)*sqrt(1-x^2),0.00069237,'AbsTol',1e-8);
+            testCase.verifyGreaterThan(0.2-2*rows(2,4),0.0305);
+        end
+
+        function earlierHandoffSurvivesAndMoreHoldsCanReduceLoss(testCase)
+            [plan,c,shapes,cfg] = localBranching();
+            c.steps = 2;
+            short = terminalSafeSet.feedbackHandoff(plan,c,shapes,cfg);
+            c.steps = 5;
+            longer = terminalSafeSet.feedbackHandoff(plan,c,shapes,cfg);
+            testCase.assertTrue(short.valid && longer.valid);
+            testCase.verifyEqual(short.lossByDepth(2),0.08,'AbsTol',1e-12);
+            testCase.verifyEqual(longer.lossByDepth(1:2),short.lossByDepth);
+            testCase.verifyEqual(longer.lossByDepth(3:5),[0.03 0.03 0.03],'AbsTol',1e-12);
+            testCase.verifyEqual(longer.envelope,[0;0.03;0.03],'AbsTol',1e-12);
+        end
+
+        function zeroLossTerminalLayersDoNotConsumeThePredictionBudget(testCase)
+            [plan,c,shapes,cfg] = localBranching();
+            c.steps = 1;
+            c.feedback.cells(2,1,2) = 20;
+            c.feedback.terminalSteps = 1;
+            tooShort = terminalSafeSet.feedbackHandoff(plan,c,shapes,cfg);
+            c.feedback.terminalSteps = 2;
+            enough = terminalSafeSet.feedbackHandoff(plan,c,shapes,cfg);
+            testCase.verifyFalse(tooShort.valid);
+            testCase.assertTrue(enough.valid);
+            testCase.verifyEqual(enough.lossByDepth,0);
+            testCase.verifyEqual(enough.envelope,zeros(3,1));
+            testCase.verifyEqual(enough.rank,[2 1 1 Inf]);
+        end
+
+        function areaRankingAndMinimumPeakHaveDifferentWitnesses(testCase)
+            [plan,c,shapes,cfg] = localBranching();
+            law = terminalSafeSet.directionalLaw(plan.root,c,shapes,cfg);
+            c.feedback.cells(2,1,2) = law.threshold-0.05;
+            proof = terminalSafeSet.feedbackHandoff(plan,c,shapes,cfg);
+            testCase.assertTrue(proof.valid);
+            testCase.verifyEqual(proof.lossByDepth(3),0.05,'AbsTol',1e-12);
+            testCase.verifyEqual(proof.envelope,[0;0.08],'AbsTol',1e-12);
+        end
+
+        function positiveLossLeafCanBypassUnusedTerminalRanks(testCase)
+            [plan,c,shapes,cfg] = localBranching();
+            c.steps = 2;
+            c.feedback.terminalSteps = 1;
+            c.feedback.cells(2,1,3) = c.feedback.cells(2,1,2);
+            plan.terminal = terminalSafeSet.feedbackHandoff(plan,c,shapes,cfg);
+            testCase.assertTrue(plan.terminal.valid);
+            plan.density = repmat(plan.terminal.envelope,1,2);
+            state = plan.root;
+            state.normalizedInnovation = 0;
+            next = predictiveSafetyGeometry.ellipsoidSuffix(plan,state,0,plan.inputs);
+            testCase.verifyTrue(next.terminal.neutral.valid);
+            testCase.verifyEqual(next.density,[0.08 0.08],'AbsTol',1e-12);
+        end
+
+        function measuredBranchCanOnlyReduceRemainingLoss(testCase)
+            [plan,c,shapes,cfg] = localBranching();
+            plan.terminal = terminalSafeSet.feedbackHandoff(plan,c,shapes,cfg);
+            testCase.assertTrue(plan.terminal.valid);
+            plan.density = repmat(plan.terminal.envelope,1,2);
+            state = plan.root;
+            state.normalizedInnovation = 0;
+            next = predictiveSafetyGeometry.ellipsoidSuffix(plan,state,0,plan.inputs);
+            state.x(1) = 35;
+            state.normalizedInnovation = 0.5;
+            leaf = predictiveSafetyGeometry.ellipsoidSuffix(next,state,0,next.inputs);
+            testCase.verifyLessThan(sum(next.density,'all'),sum(plan.density(2:end,:),'all'));
+            testCase.verifyEqual(leaf.density,[0 0]);
+            testCase.verifyTrue(leaf.terminal.neutral.valid);
+            testCase.verifyEqual(leaf.inputs,c.feedback.actions(:,3));
+        end
+
+        function allObservationsMustPassTheSameLossBudget(testCase)
+            [plan,c,shapes,cfg] = localBranching();
+            c.feedback.maxLoss = 0.02;
+            failed = terminalSafeSet.feedbackHandoff(plan,c,shapes,cfg);
+            testCase.verifyFalse(failed.valid);
+            c.feedback.maxLoss = 0.04;
+            c.feedback.windows(3,1) = eps;
+            missing = terminalSafeSet.feedbackHandoff(plan,c,shapes,cfg);
+            testCase.verifyFalse(missing.valid);
+        end
+
+        function deadlineKeepsAPositiveLossBranchExecutable(testCase)
+            [plan,c,shapes,cfg] = localBranching();
+            cfg.outputFeedback.maximumSolveSeconds = eps;
+            plan.root.cfg.yawRateError = 0;
+            plan.root.cfg.accelerationError = 0;
+            plan.terminal = terminalSafeSet.feedbackHandoff(plan,c,shapes,cfg);
+            testCase.assertTrue(plan.terminal.valid);
+            plan.density = repmat(plan.terminal.envelope,1,2);
+            previous = struct('kind',"ellipsoidPcbf-v1",'configuration',cfg,'contract',c, ...
+                'observer',plan.root,'storedPlan',plan,'appliedInput',plan.inputs,'reference',[]);
+            h = cfg.controller.sampleTime;
+            fix = struct('time',h,'position',[10*h;0],'relativePosition',[25;0], ...
+                'yawRate',0,'acceleration',zeros(2,1),'radarAvailable',true);
+            block = struct('time',h,'samples',fix,'heldInput',plan.inputs,'kind',"jointSensorBlock-v1");
+            [command,~,info,state] = collisionAvoidanceController(block,[],[],cfg,previous);
+            testCase.verifyEqual(info.source,"feedbackBranch");
+            testCase.verifyEqual(command,c.feedback.actions(:,1));
+            testCase.verifyEqual(state.storedPlan.terminal.rank(state.storedPlan.terminal.lastCell),2);
+            testCase.verifyEqual(info.pcbfValue,h*0.03,'AbsTol',1e-12);
+        end
+
         function positiveGapCannotReplaceTerminalDomain(testCase)
             state = localPrior();
             state.cfg.curvatureMax = 0;
@@ -389,6 +512,33 @@ function [plan,c,shapes,cfg] = localLayers()
     c.feedback.windows = [-1 1;-1 0;0 1];
     c.feedback.enclose = @localLayerImage;
     c.feedback.neutral = @localNeutralImage;
+end
+
+function [plan,c,shapes,cfg] = localBranching()
+    % Synthetic observation boxes. A direct exit costs 0.08 m while the
+    % two-hold route has one branch costing 0.03 m and one costing zero.
+    [plan,c,shapes,cfg] = localLayers();
+    plan.rootYawRate = 0;
+    plan.previous = [0;0];
+    plan.originalInputs = plan.inputs;
+    plan.first = 1;
+    plan.forecast = predictiveSafetyGeometry.ellipsoidForecast(plan.root,[0 cfg.controller.sampleTime]);
+    plan.center = [25 25];
+    plan.radius = [1 1];
+    c.steps = 3;
+    c.feedback.maxLoss = 0.1;
+    law = terminalSafeSet.directionalLaw(plan.root,c,shapes,cfg);
+    c.feedback.cells(:,:,4) = c.feedback.cells(:,:,1);
+    c.feedback.cells(1,1,4) = law.distance-0.08;
+    c.feedback.cells(2,1,2) = law.threshold-0.03;
+    c.feedback.actions(:,4) = [0;0];
+    c.feedback.windows(4,:) = [-1 1];
+    c.feedback.enclose = @localBranchImage;
+end
+
+function image = localBranchImage(ctx,j)
+    image = localLayerImage(ctx,j);
+    image.box(2,1) = 20;
 end
 
 function image = localLayerImage(ctx,j)

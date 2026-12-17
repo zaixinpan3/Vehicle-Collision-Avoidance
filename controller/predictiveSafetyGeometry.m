@@ -1,9 +1,20 @@
 classdef predictiveSafetyGeometry
     %predictiveSafetyGeometry Target prediction, uncertainty tubes and polygon geometry.
     methods (Static)
-        function stored = ellipsoidSuffix(stored)
+        function stored = ellipsoidSuffix(stored,observer,yawRate,previous)
             % Keep the original frame, root, entry sets, normals and handoff.
-            if ~isempty(stored.inputs)
+            if isfield(stored,'terminal') && isfield(stored.terminal,'envelope')
+                % The first row is spent. Resolve only the next observable
+                % branch and retain the remaining rank bounds on its subtree.
+                [stored.inputs,stored.terminal] = terminalSafeSet.feedbackCommand( ...
+                    stored.terminal,observer,yawRate,previous);
+                j = stored.terminal.lastCell;
+                depth = stored.terminal.rank(j);
+                if isfield(stored.terminal,'neutral'),depth = 1;end
+                stored.density = stored.density(2:depth+1,:);
+                stored.density(1,:) = stored.terminal.loss(j);
+                stored.first = stored.first+1;
+            elseif ~isempty(stored.inputs)
                 stored.inputs = stored.inputs(:,2:end);
                 stored.density = stored.density(2:end,:);
                 stored.first = stored.first+1;

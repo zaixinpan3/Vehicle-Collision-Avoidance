@@ -55,6 +55,19 @@ function [command,predictedInput,prediction,controllerState] = ...
 % Include heading loss in cLower and subtract jerk, stop and threshold
 % terms in row 3. Certify the entire innovation disk for every family.
 % Dispatch by observed summary and projection at decreasing rank.
+% Set feedback.maxLoss (nonnegative meters) to apply these selectors
+% from the first future fix. steps then counts the current hold and all
+% later holds before handoff. Optional feedback.terminalSteps (default 0)
+% allows that many certified zero-loss holds between handoff and neutral
+% entry, independently of steps. The optimizer proposes one
+% command. enclose(ctx,0) covers its immediate successors. Keep the same
+% table, bounds and actions when comparing depths. Row 3 still uses the
+% unshifted threshold. Each cell is charged its local required loss.
+% prediction.lossByDepth, when present, bounds the best loss found for
+% each budget among fresh roots. Inf means no witness at that depth.
+% prediction.peak and area refer to the selected policy. predictedInput
+% contains only the current command when later commands are contingent.
+% Omit maxLoss for the original prefix followed by zero-loss feedback.
 % After the final ranked action only kind, time and heldInput are needed
 % to continue in neutral mode. The observer then retains its last fix.
 % Yaw in terminalDomain is relative to the decision frame.

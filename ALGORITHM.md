@@ -1,4 +1,4 @@
-# Predictive collision avoidance with ellipsoidal estimation and feedback continuation
+# Predictive collision avoidance with ellipsoidal estimation and feedback at every step
 
 ## 1. Problem and physical dynamics
 
@@ -99,8 +99,9 @@ prior selects the sampled observer and the certificate path described
 here. Existing callers without that prior retain their original
 conditioning path. The sampled implementation assumes compensated
 measurements, bounded hold errors, known target dimensions, exact held
-commands and a supplied continuation contract. A feedback policy requires
-covering handoff and successor images. The separately certified
+commands and a supplied continuation contract. The predictive feedback mode uses the current command as the
+only common hold. Its finite table requires covering handoff and
+successor images. The earlier common-prefix mode remains available. The separately certified
 neutral law also supplies the seed of the finite feedback construction. The following
 proofs require covering arithmetic throughout. Ordinary floating-point
 evaluation alone does not establish those premises.
@@ -566,8 +567,7 @@ Neither bound requires independence.
 
 ### One-sided prediction with future measurements
 
-The disk from the position forecast covers a common control
-prefix. Beyond that prefix a policy can respond to new
+Apply the forecast disk to one hold. The next command can use new
 measurements. Even a perfect future estimate need not
 follow today's nominal trajectory. In
 $X_i-\bar X_i=(X_i-\hat X_i)+(\hat X_i-\bar X_i)$,
@@ -812,9 +812,7 @@ Online error bounds also enter robust output-feedback tube MPC
 For invariance between control updates see
 [Breeden, Garg and Panagou](https://arxiv.org/abs/2103.03677).
 Here (3e) uses a single projection of the joint error for a held
-nonlinear command. Only the continuation uses future feedback in the
-finite-prefix design. Equation (3g) extends to multiple feedback stages
-under its stronger uniform feasibility hypothesis.
+nonlinear command. Each new observation can select the next command.
 
 ### A Fresh Cover and a Retained Certificate
 
@@ -842,7 +840,8 @@ hold time, conditioned on the observed prefix.
 Suppose the prior, models, sensor bounds, enclosure
 arithmetic and stored prediction cover every compatible
 execution. At admission set $F=\mathcal O_0$. After a
-certified prefix $\delta$, define
+certified prefix $\delta$, let $D_1$ denote the predicted
+cover assigned to the observed branch. Define
 
 $$
  z_{\rm true}(t+\delta)\in\Theta_{t+\delta}
@@ -865,7 +864,7 @@ Restricting histories and composing flows gives
 $\square$
 The intersection is a proof device. Each plan is checked
 on its own complete cover. The fresh ellipsoid need not
-lie inside the old prediction. The stored chain keeps its
+lie inside the old prediction. The stored policy keeps its
 original bounds even when revalidation on the fresh cover
 would fail.
 
@@ -1033,32 +1032,189 @@ This avoids branching on an unobservable prior label.
 A finite table can give an upper bound on the least
 rank. No convergence to a maximal set is needed.
 
-### Admissible Maneuvers and Handoff
+### Feedback From the First Prediction Step
 
-The policy consists of a common prefix, at most $m$
-feedback holds and a neutral continuation,
+The current command is common to all hidden states.
+At the next sample a new measurement can select a
+different command. Keep the same inertial axis, support
+bound, acceleration bound $M$, $\lambda$ and $\eta$ on the certified region.
+For $\Delta\ge0$ in meters let $\mathcal K_\Delta$ require
+admissibility and, for every compatible state,
 
 $$
- \begin{aligned}
- \pi&=(u_0,\ldots,u_{N-1},\mu_m,\ldots,\mu_1,0),\\
- \mathfrak I(H;\pi)&\subseteq\mathcal B_m,\qquad 0\le H\le T .
- \end{aligned}
+ q_n\ge D-\Delta,\qquad z_n\ge z_*-\Delta .
+\tag{6f}
+$$
+
+Let $\mathcal U_\Delta(\mathcal I)$ contain admissible
+holds satisfying the acceleration and support bounds
+and the shifted guard
+
+$$
+ \overline M_E(u)\le b_i(\ell_\eta)-D_C
+                  -(1-\eta)(z_*-\Delta).
+\tag{6g}
+$$
+
+Solving these three scalar tests for the least nonnegative
+loss at a given action gives
+
+$$
+\begin{aligned}
+ \delta_u=\max\bigg\{&0,\ D-b_i((1,0,0)),\\
+ &z_*-b_i((1,\lambda,0)),\\
+ &\frac{\overline M_E(u)+D_C-b_i(\ell_\eta)}{1-\eta}+z_*\bigg\}.
+\end{aligned}
+\tag{6h}
+$$
+
+Only the three directional tests admit this relaxation.
+Tire, transition, flow and sensing requirements still apply.
+
+
+**One loss bound per hold.**
+From $\mathcal K_\Delta$, a hold in $\mathcal U_\Delta$
+satisfies
+
+$$
+\begin{aligned}
+ z_{n,+}&\ge\eta z_{n,i}+(1-\eta)(z_*-\Delta),\\
+ q_n(t)&\ge D-\Delta+Mt(h-t)/2,\quad 0\le t\le h .
+\end{aligned}
+\tag{6i}
+$$
+
+Thus $g(t)\ge d_*-\Delta$ and the endpoint obeys the
+same physical bounds (6f).
+
+**Proof.**
+Use (3e) with $z_r=z_*-\Delta$ and
+$d_i=0$. In (3f) the weights on $q_n,z_n$
+are nonnegative and sum to one. Substitute
+(6f) and $z_*=D+\lambda hM/2$.
+Subtract the two footprint supports.
+$\square$
+
+The physical endpoint alone does not certify membership
+of the next information state. Its observer cover may
+include extra states.
+Accordingly let $\operatorname{Pre}_\Delta$ use
+$\mathcal U_\Delta$ in (6c) and retain the
+universal successor test. Fix a certified terminal
+layer $\mathcal B_m$ independently of $\Delta$ and $N$.
+Define
+
+$$
+\boxed{\begin{aligned}
+ \mathcal C_0(\Delta)&=\mathcal B_m,\\
+ \mathcal C_{j+1}(\Delta)&=\mathcal C_j(\Delta)\cup
+ \big[\mathcal K_\Delta\cap
+ \operatorname{Pre}_\Delta(\mathcal C_j(\Delta))\big].
+\end{aligned}}
+\tag{6j}
+$$
+
+The initial action must work before the next measurement.
+Thereafter, for each compatible observation there must be
+one executable action for the entire indistinguishable
+family. Store these selectors. For a common projection use
+(3d.4)--(3d.5) at
+each node with the thresholds in (6f)
+and (6g). Check the remaining restrictions
+and successor membership on every assigned region.
+
+For a fixed table, take uniform bounds in (6h) over each cell.
+Freeze the zero-loss seed and the successor images. Only the resulting
+local loss values can change cell eligibility. At each threshold retain
+a shortest certified transfer. Upper-bound its density at each depth
+by the largest loss among the remaining ranks. This can include
+unreachable cells. The smallest peak in this finite search is an
+upper bound on (6k) for the corresponding budget of holds.
+
+### Horizon Monotonicity
+
+Count at most $N$ holds before transfer to $\mathcal B_m$.
+For a fixed information state define
+
+$$
+ \Delta_N^\star(\mathcal I)=
+ \inf\{\Delta\ge0:\mathcal I\in\mathcal C_N(\Delta)\},
+ \qquad \inf\varnothing=+\infty .
+\tag{6k}
+$$
+
+
+**Horizon monotonicity.**
+Under valid joint coverage and executable witnesses,
+membership in $\mathcal C_N(\Delta)$ guarantees a causal
+policy with $g(t)\ge d_*-\Delta$ continuously and design
+clearance from handoff onward. Furthermore,
+
+$$
+ \boxed{\Delta_{N+1}^\star(\mathcal I)\le
+        \Delta_N^\star(\mathcal I).}
+\tag{6l}
+$$
+
+If finite at any depth, these values converge to a
+finite nonnegative limit.
+
+**Proof.**
+At depth zero use the finite feedback handoff theorem. At first
+membership of positive depth $j$, the stored action gives
+(6i) and sends every successor to
+$\mathcal C_{j-1}(\Delta)$. Induct on $j$. Earlier
+handoff remains available in (6j), so
+the feasible loss sets in (6k) are nested
+as $N$ increases. Take infima and use monotone convergence.
+$\square$
+
+Increasing $\Delta$ also preserves membership by induction
+if the same witnesses and covers are retained. Retaining all shorter certificates suffices for
+horizon monotonicity in a finite search. No attainment is assumed, even
+at the limit. This metric concerns the prescribed guards.
+The peak of a policy selected by area need not decrease.
+The limit is the infimum over the union of finite-depth
+families. A policy that never reaches the terminal domain
+may lie outside this union. Compare arbitrary depths before
+fixing the online scoring horizon $T$.
+
+Under uniform process bounds, include the initial frames
+in $P_i\preceq\bar P$. If the model errors and stop term
+also have uniform bounds, the one-hold radius satisfies
+
+$$
+ R_{p,i}(h)\le\sqrt{L(h)\bar P L(h)^\top}
+ +\bar B_E h^2/2+\bar B_C h^3/6+\bar R_J(h).
+$$
+
+The right side is independent of depth. Future centers
+may still spread. The successor tests establish action
+availability. Nesting itself also applies to open-loop
+families that permit early transfer. Feedback changes which
+policies can be certified at a given depth.
+
+### Admissible Maneuvers and Handoff
+
+Write a policy with latest handoff $H\le Nh$ as
+
+$$
+\begin{aligned}
+ \pi&=(u_0,\mu_1(\mathcal I_1),\ldots,
+             \mu_{N-1}(\mathcal I_{N-1}),\pi_f),\\
+ \mathfrak I(H;\pi)&\subseteq\mathcal B_m,\qquad Nh\le T .
+\end{aligned}
 \tag{7}
 $$
 
-Here $\mu_j$ is the selector at rank $j$. Skip unused
-ranks. Require the inclusion for every possible handoff
-history including observer updates and actuator memory.
-$H$ ends the common prefix. The zero-shortfall policy
-starts there even if neutral control starts later.
-Require reliable sensing until the final feedback action
-is selected and valid physical bounds thereafter.
-The independently closed policy of
-the feedback continuation theorem remains an alternative
-when sensing and coverage persist. Write $K_f$
-for the joint states covered by the selected handoff law,
-including its mode, rank and witness. For $m=0$ use the
-neutral certificate directly.
+Use $\pi_f$ from the first certified transfer on each
+branch, including immediate transfer. Require membership
+for all histories, retaining actuator memory and the
+terminal mode. The independently invariant law in
+the feedback continuation theorem can also serve as a fixed
+seed under persistent sensing. For the neutral seed take
+$m=0$. Let $K_f$ be the joint states covered by
+the chosen terminal law with its witness.
 
 Related constructions include the causal output policies of
 [Ben-Tal, Boyd and Nemirovski](https://www.web.stanford.edu/~boyd/papers/pur_out_control.html)
@@ -1077,11 +1233,11 @@ target stop.
 
 ## 5. A barrier for the stored maneuver
 
-Fix a common handoff bound $T>0$ and design clearance $d_*>0$ for the entire encounter. Write $\mathcal U_t(T)$ for the common admissible prefixes followed
+Fix a common handoff bound $T>0$ and design clearance $d_*>0$ for the entire encounter. Write $\mathcal U_t(T)$ for the causal admissible policies followed
 by their causal terminal laws. Require $\mathcal X_t(H;u)\subseteq K_f$
 for some $H\in[0,T]$, with (7) in feedback mode. Check the initial
 transition and every possible handoff transition. Invariance allows
-execution beyond $H$ without extending the open-loop prefix.
+execution beyond $H$ without extending the charged part of the policy.
 Following the predictive control barrier function (PCBF) construction of
 [Huang et al.](https://arxiv.org/abs/2502.08400), define the
 accumulated shortfall and its optimal value,
@@ -1107,7 +1263,7 @@ $$
 $$
 
 For scoring only, $u_{\rm sc}$ is the common prefix padded with
-zero commands to $T$. This fixes the comparison before the future
+zero commands to $T$. For a branching policy use the current hold and zero padding. This fixes the comparison before the future
 measurements are known. Execute the certified policy at handoff.
 The nominal cost breaks ties among area minimizers in this benchmark.
 The controller ranks the finite set of eligible certificates by (10e)
@@ -1256,32 +1412,37 @@ The endpoint bounds cover switches of the worst compatible motion and can overes
 Only the two scalars are needed to reconstruct the density.
 Keep the controls, segment times, entry sets and terminal witness.
 
-**Closed-loop law.** Store the sampled observers and a certified chain starting at $F\subseteq D_0$. Require
-$\sum_i\delta_i=H\le T$ and $D_N\subseteq K_f$ with a common
-admissible handoff. For example, Section 6 supplies a sufficient
-invariant subset by the rolling inequalities and a lower bound on
-(17) for every member. An inconclusive tail bound cannot certify
-handoff. Append the invariant self-transition
-$K_f\xrightarrow[h]{\mu_f,\,0}K_f$ at each feedback boundary.
-In a partial hold keep the applied command and the remaining time.
-One may carry a certified invariant subset instead. After handoff
-retain the terminal membership witness under the certified law.
-Use the full entry sets when certifying new proposals.
+**Branch certificates.** At each depth $i$ use (10a) at every
+reachable information node $a\in\mathcal N_i$. The root covers $F$.
+For every compatible measurement the endpoint in (10b) must be in
+the assigned child cover. The child action is common to all hidden
+states sharing the observation. Store the domains, selectors, entry
+sets, timing and witnesses. A single chain is a special case.
+Set $H\le Nh\le T$ to the latest handoff and pad branches reaching
+the terminal policy early with zero shortfall. With nonnegative node
+bounds and positive hold times use
 
-Require nonnegative densities and positive segment durations.
-With the current time and persistent parameters understood, define
-$\mathcal V_{\rm cert}(F,T)$ as the infimum of the integrated
-common density over these chains. For (10c) the area is
-$B=\sum_i B_i$ and $Q=\max_i Q_i^{\rm seg}$, counting both bounds
-at a shared endpoint. Set $B=Q=0$ for immediate handoff. The chain covers $\Theta_t$, so
+$$
+ \xi_i(t)=\sup_{a\in\mathcal N_i}\xi_{i,a}(t),\qquad
+ B=\sum_i\int_0^h\xi_i(t)\,dt,\qquad Q=\max_i\sup_{0\le t\le h}\xi_i(t).
+ \tag{10c.1}
+$$
+
+The maximizing branch can change within the hold. Use integrable envelopes. A larger certified
+envelope also works. For (6j) use the constant bound $\Delta$ or a
+smaller verified loss from (6h) or (10c). This gives $Q\le\Delta$,
+$B\le Nh\Delta\le T\Delta$. A table may use the largest local loss
+among all cells whose ranks remain possible at that depth.
+At immediate handoff $B=Q=0$. Append the zero-density terminal law
+and retain its witness. Denote the infimum of $B$ over these policies
+by $\mathcal V_{\rm cert}(F,T)$. Then (10b) implies
 $\mathcal V(\Theta_t,T)\le\mathcal V_{\rm cert}(F,T)$.
-The interval bounds and terminal test can increase this upper value.
 
 ### The stored-plan barrier and the optimal values
 
 **Theorem (Stored maneuver).** Under (3h), admissibility under
 restriction, continuous footprint motion and a realizable invariant
-handoff under (7) or an independently closed selector, take one certified chain at admission. Retain its
+handoff under (7) or an independently closed selector, take one certified policy at admission. Retain its
 executable suffix, including the original entry sets and witnesses.
 At locally finite certified boundaries the augmented state
 $I=(F,\pi)$ has the trajectory-wise barrier $V_s$ of (10).
@@ -1296,21 +1457,21 @@ $$
 
 **Proof.** Apply the first segment, $\delta=\delta_0$. The fresh cover and the original entry set both contain every
 compatible history. Equation (3h) gives
-$\Theta_{t+\delta}\subseteq F^+\subseteq D_1$. Delete the first
-arrow. Every remaining arrow retains its full entry set, so (10b)
+$\Theta_{t+\delta}\subseteq F^+\subseteq D_1$. Retain the subtree selected by the observation. Every remaining arrow retains its full entry set, so (10b)
 and the terminal check still hold. The suffix fits any horizon
 $T'\ge[H-\delta]_+$. At or after handoff use the invariant
 self-transition. In the finite construction retain the current rank,
-the remaining selectors and the neutral witness. The observed prefix
+the remaining selectors and the neutral witness. In neutral mode the physical image alone propagates coverage. The observed prefix
 only removes possible branches. By (6e) the remaining rank decreases
-at each feedback hold until neutral mode, with zero shortfall in both
+at each feedback hold after transfer until neutral mode, with zero shortfall in both
 stages. Thus search can fail without invalidating the plan.
 Deleting a prefix removes area $I_\delta=\int_0^\delta\xi_t(h)\,dh$
-and cannot raise the peak. Hence $B^-=B-I_\delta$, $Q^-\le Q$ and
+and cannot raise the peak. Conditioning can reduce the remaining
+suprema in (10c.1) further. Hence $B^-\le B-I_\delta$, $Q^-\le Q$ and
 
 $$
  V_s(F^+,\pi^-)+I_\delta
- =V_s(F,\pi)-\Lambda(s(\pi)-s^-)\le V_s(F,\pi).
+ \le V_s(F,\pi)-\Lambda(s(\pi)-s^-)\le V_s(F,\pi).
 $$
 
 Combining the suffix inequality with (10)
@@ -1333,8 +1494,8 @@ infimum is attained at each decision and apply a corresponding
 minimizer. Then its value alone satisfies (9a) at the allowed
 updates. Attainment for one family does not imply it for the other.
 
-**Proof.** For a minimum-area chain, suffix feasibility gives
-$\mathcal V_{\rm cert}(F^+,T)\le B^-=\mathcal V_{\rm cert}(F,T)-I_\delta$.
+**Proof.** For a minimum-area policy, suffix feasibility gives
+$\mathcal V_{\rm cert}(F^+,T)\le B^-\le\mathcal V_{\rm cert}(F,T)-I_\delta$.
 This uses the area of the original suffix regardless of the online
 replacement policy. For an exact minimizer
 $u^\star$ take $\xi_t=c_t$ in (9), obtaining
@@ -1359,19 +1520,17 @@ $\square$
 
 1. **Observe.** Initialize from covering priors or preintegrate and
    update both centers and shapes as in Section 2.
-2. **Predict.** Freeze the current ego axes for new plans. Compute
-   the Section 3 radii and heading intervals over each candidate.
-3. **Certify.** Use a single planner-generated reference at admission
-   and prefer the stored remainder at subsequent updates. Propose held
-   commands and continuous unit normals by nonlinear search. Check
-   the full dynamics,
-   actuators, physical transitions, (10a)–(10c) and invariant handoff.
-   The fixed-cruise tracking reference is independent of this guide.
-4. **Select and shift.** Apply (10e), equivalently compare
-   $(\mathbf1_{\{Q\ge d_*\}},B,J_{\rm nom})$. Execute the first
-   segment, retain the original certified remainder, and use the
-   stored selector on each new observation after handoff. At rank zero use the certified neutral law. Search failures and timeouts leave that
-   chain available. Admission still requires a first certificate.
+2. **Predict.** Propose a current held command from one planner guide
+   at admission or the stored branch at later decisions. At each node
+   enclose one hold and the next observation when required.
+3. **Certify.** Work backwards from the terminal policy. Check (6g),
+   full physical admissibility and observation coverage at every node.
+   Compute (10c.1) over the branches. Retain shorter witnesses.
+4. **Select and shift.** Include the stored subtree and use (10e).
+   Execute one command and condition on the new observation. Keep
+   the original witnesses independently of any fresh proposal. A
+   failed search leaves the certified branch executable. At handoff
+   execute the terminal selector. Admission requires a first certificate.
 
 ### Preserving positive separation across updates
 
@@ -1455,7 +1614,7 @@ $$
 
 **Proof.** Flow composition and coverage give a feasible exact suffix
 at any time. Between changes $\dot C\le\xi$ and
-$\dot B_{\rm rem}=-\xi$ almost everywhere. At updates $C$ is continuous.
+$\dot B_{\rm rem}=-\xi$ almost everywhere. At updates $C$ is continuous. Conditioning can only reduce the remaining area.
 Sum the integrated inequalities and positive jumps. By (10f) the sum
 has at most one nonzero term and vanishes for a separating admission.
 $E$ is only an analysis quantity. $\square$
@@ -1917,3 +2076,87 @@ the stated speed-independent longitudinal force and
 positive-speed constraint. The impossibility proof does
 not extend to speed-dependent brake attenuation, rolling
 resistance or a model permitting rest.
+
+#### Effect of the Innovation on the Radius
+
+Keep this longitudinal model and the two actions. Now
+set the radar bound and initial position radius to
+$0.01757$ m and take $\eta_0=0.01$. With the same weights,
+$M=2T(h)P_0T(h)^\top$, $S=M_{11}+0.01757^2/0.4$,
+
+$$
+ a=M_{21}/\sqrt S,\qquad
+ \sigma=\sqrt{M_{22}-a^2},\qquad
+ w(x)=\sigma\sqrt{\max\{\eta_0,1-x^2\}} .
+$$
+
+The maximum speed loss is $0.9932625$ m/s. Set
+$2c=1.4-0.9932625=0.4067375$ and $x_*=c/a$.
+Coast if $ax\ge c$ and brake otherwise.
+The sufficient tests are $ax-w(x)\ge0$ for coasting
+and $ax+w(x)<2c$ for braking. The strict sign ensures
+positive ego speed. Their better margin is
+
+$$
+ m(x)=c+|ax-c|-w(x).
+$$
+
+Direct substitution, with bounds rounded outward, gives
+
+$$
+\begin{aligned}
+ 1.948966&<a<1.948967,\\
+ 0.203788&<\sigma<0.203789,\\
+ 0.104346&<x_*<0.104348,\\
+ 0.202676&<w(x_*)<0.202677.
+\end{aligned}
+$$
+
+For $x<0$, $m(x)\ge2c-\sigma>m(x_*)$.
+On $[0,x_*]$ the floor is inactive and
+$\sigma x_*/\sqrt{1-x_*^2}<a$, so $m$ decreases.
+For $x\ge x_*$ the radius is nonincreasing and $m$
+increases. Hence the entire disk has margin
+
+$$
+ \min_{[-1,1]}m=c-w(x_*)>0.000691\ {\rm m/s}.
+$$
+
+Both actions pass at the switch. A closed interval test
+can reserve $0.00069$ m/s on the strict braking side.
+The physical approach bound still holds, and
+$\sqrt{\ell_\eta\Pi\ell_\eta^\top}<0.084722$ leaves
+more than $0.0305$ m in the moment guard.
+
+Replacing $w(x)$ by $\sigma$ makes the margin at $x_*$
+equal to $c-\sigma<-0.000419$ m/s. This projection is
+compatible even with exact fixes by taking
+$v_n=x_*\sqrt S/h$ in the initial range. The gap concerns
+these two sufficient tests. Other uses of the physical
+prior may certify additional actions.
+
+#### Handoff depth for the same initial family
+
+With the neutral seed $m=0$, both radar bounds also give
+a strict depth comparison for this initial information
+state. Take $M=0$ for the lower acceleration test.
+The initial position and $z_n$ exceed $D$ for all
+compatible states. In the first coast hold,
+$\sqrt{\ell_\eta P_0\ell_\eta^\top}<0.520$ m. Hence
+
+$$
+ b_0(\ell_\eta)\ge D/2+(1.2-0.01757)/2-0.520>D/2 .
+$$
+
+Here $D_C=M_E=0$. The first hold therefore satisfies
+(6g) with zero loss. The observation then
+selects the second action as proved above. With at most
+one hold, every branch must instead use zero input
+thereafter. This would give a common longitudinal
+sequence, already ruled out by the speed argument for
+any finite loss. Thus
+
+$$
+ \Delta_1^\star(\mathcal I_0)=+\infty,\qquad
+ \Delta_N^\star(\mathcal I_0)=0\quad(N\ge2).
+$$

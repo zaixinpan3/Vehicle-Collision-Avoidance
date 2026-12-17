@@ -121,10 +121,14 @@ classdef terminalSafeSet
             % information cell under its action. Each 12x2 page bounds
             % directionalSummary in row order. Soundness of this supplied
             % reach map, including sensing availability, is a premise.
+            assert(~isfield(contract.feedback,'maxLoss') || isfield(contract.feedback,'neutral'), ...
+                'ellipsoidPcbf:layers','Predictive feedback requires a neutral successor certificate.');
             law = terminalSafeSet.directionalLaw(plan.root,contract,shapes,cfg);
             proof = struct('valid',false,'law',law);
             [lo,hi] = bounds(plan.entries{end}(3:6));
-            if any(lo<contract.terminalDomain(:,1) | hi>contract.terminalDomain(:,2))
+            % A one-step branching root need not yet meet the neutral domain.
+            if ~isfield(contract.feedback,'maxLoss') && ...
+                    any(lo<contract.terminalDomain(:,1) | hi>contract.terminalDomain(:,2))
                 return
             end
             count = size(law.actions,2);
@@ -263,10 +267,47 @@ classdef terminalSafeSet
             proof = struct('valid',false,'law',law,'lastCell',0,'rank',inf(1,count), ...
                 'windows',windows,'images',{cell(1,count+1)},'leaves',{cell(1,count)});
             rate = law.h*[cfg.outputFeedback.steeringRateMaximum;cfg.model.brakingRatioRateMaximum];
-            for j = 1:count
-                if ~terminalSafeSet.feedbackHold(law,j,ctx.prefix.root.cfg,ctx.parameterRadius,cfg)
-                    continue
+            branching = isfield(f,'maxLoss');
+            limit = 0;
+            if branching
+                limit = f.maxLoss;
+                validateattributes(limit,{'double'},{'scalar','real','finite','nonnegative'});
+                validateattributes(contract.steps,{'double'},{'scalar','integer','positive', ...
+                    '<=',cfg.controller.maximumHorizonSteps});
+                % The root has one known observation and one held command.
+                plan = ctx.prefix;
+                validateattributes(plan.inputs,{'double'},{'size',[2 1],'real','finite'});
+                root = law;
+                point = terminalSafeSet.directionalSummary(plan.root,plan.rootYawRate,plan.previous,law);
+                root.cells = [point point];
+                root.actions = plan.inputs;
+                [~,rootLoss] = terminalSafeSet.feedbackHold(root,1,plan.root.cfg,ctx.parameterRadius,cfg);
+                if rootLoss>limit,return;end
+                proof.seedDepth = 0;
+                if isfield(f,'terminalSteps')
+                    validateattributes(f.terminalSteps,{'double'},{'scalar','integer','nonnegative','finite'});
+                    proof.seedDepth = min(count,f.terminalSteps);
                 end
+                proof.loss = inf(1,count);
+                proof.lossByDepth = inf(1,contract.steps);
+                % Early transfer directly from the root needs no future fix.
+                if all(abs(plan.inputs)<=rate)
+                    witness = terminalSafeSet.ellipsoidHandoff(plan.entries{end},plan.forecast, ...
+                        plan.center(end),plan.radius(end),shapes,contract,cfg);
+                    if witness.valid
+                        proof.valid = true;
+                        proof.neutral = witness;
+                        proof.lossByDepth(:) = rootLoss;
+                        proof.envelope = rootLoss;
+                        return
+                    end
+                end
+                if contract.steps==1 && proof.seedDepth==0,return;end
+            end
+            for j = 1:count
+                [~,loss] = terminalSafeSet.feedbackHold(law,j,ctx.prefix.root.cfg,ctx.parameterRadius,cfg);
+                if loss>limit,continue;end
+                if branching,proof.loss(j) = loss;end
                 action = law.actions(:,j);
                 if all(abs(action)<=rate)
                     leaf = f.neutral(ctx,j);
@@ -277,7 +318,6 @@ classdef terminalSafeSet
                         witness = terminalSafeSet.ellipsoidHandoff(leaf.ego,leaf.tube, ...
                             leaf.center,leaf.radius,shapes,contract,cfg);
                         if witness.valid
-                            proof.rank(j) = 1;
                             witness.image = leaf;
                             proof.leaves{j} = witness;
                             continue
@@ -286,20 +326,78 @@ classdef terminalSafeSet
                 end
                 proof.images{j+1} = f.enclose(ctx,j);
             end
-            % A pass uses only ranks established before it started.
-            for depth = 2:count
-                previous = proof.rank;
-                for j = find(isinf(previous))
-                    if terminalSafeSet.layerCovered(proof.images{j+1},law.actions(:,j), ...
-                            law.cells,windows,isfinite(previous))
-                        proof.rank(j) = depth;
+            proof.images{1} = f.enclose(ctx,0);
+            if branching
+                proof = terminalSafeSet.predictiveLayers(proof,plan.inputs,rootLoss, ...
+                    cfg.outputFeedback.clearanceMeters);
+            else
+                proof.rank = terminalSafeSet.growLayers(proof,true(1,count),count);
+                proof.valid = terminalSafeSet.layerCovered(proof.images{1},ctx.prefix.inputs(:,end), ...
+                    law.cells,windows,isfinite(proof.rank));
+            end
+        end
+
+        function rank = growLayers(proof,eligible,depthLimit,seed)
+            % A pass uses only witnesses established before it started.
+            law = proof.law;
+            rank = inf(size(eligible));
+            offset = 0;
+            if nargin==4
+                rank = seed;
+                offset = proof.seedDepth;
+            end
+            for depth = 1:min(depthLimit,numel(eligible))
+                previous = rank;
+                for j = find(eligible & isinf(previous))
+                    if ~isempty(proof.leaves{j}) || terminalSafeSet.layerCovered(proof.images{j+1},law.actions(:,j), ...
+                            law.cells,proof.windows,isfinite(previous))
+                        rank(j) = offset+depth;
                     end
                 end
-                if isequal(proof.rank,previous),break;end
+                if isequal(rank,previous),break;end
             end
-            proof.images{1} = f.enclose(ctx,0);
-            proof.valid = terminalSafeSet.layerCovered(proof.images{1},ctx.prefix.inputs(:,end), ...
-                law.cells,windows,isfinite(proof.rank));
+        end
+
+        function proof = predictiveLayers(proof,command,rootLoss,margin)
+            % Fixed table and root. Only the local guard thresholds can
+            % change eligibility as Delta grows. First freeze the zero-loss
+            % layers B_m independently of the horizon and trial loss.
+            n = numel(proof.lossByDepth);
+            m = proof.seedDepth;
+            seed = terminalSafeSet.growLayers(proof,proof.loss==0,m);
+            levels = unique(max(rootLoss,proof.loss(isfinite(proof.loss))));
+            best = [Inf Inf];
+            for delta = levels(:).'
+                rank = terminalSafeSet.growLayers(proof,proof.loss<=delta,n-1,seed);
+                for depth = unique(rank(isfinite(rank)))
+                    if ~terminalSafeSet.layerCovered(proof.images{1},command, ...
+                            proof.law.cells,proof.windows,rank<=depth)
+                        continue
+                    end
+                    % Retain the shortest witness for this threshold. At
+                    % hold i the rank is at most depth+1-i. Include every
+                    % cell of that rank or lower, including early exits.
+                    envelope = zeros(depth+1,1);
+                    envelope(1) = rootLoss;
+                    for i = 1:depth
+                        envelope(1+i) = max([0 proof.loss(rank<=depth+1-i)]);
+                    end
+                    peak = max(envelope);
+                    % Entries at ranks 1:m have zero density. Retain those
+                    % rows for dispatch without charging the terminal holds.
+                    charged = 1+max(0,depth-m);
+                    proof.lossByDepth(charged:end) = min(proof.lossByDepth(charged:end),peak);
+                    key = [peak>=margin sum(envelope)];
+                    if key(1)<best(1) || (key(1)==best(1) && key(2)<best(2))
+                        best = key;
+                        proof.rank = rank;
+                        proof.rank(rank>depth) = Inf;
+                        proof.envelope = envelope;
+                        proof.valid = true;
+                    end
+                    break
+                end
+            end
         end
 
         function covered = layerCovered(images,previous,cells,windows,eligible)
@@ -371,16 +469,17 @@ classdef terminalSafeSet
                 'ellipsoidPcbf:outsidePolicy','Observation violates the certified information transition.');
             command = law.actions(:,j);
             proof.lastCell = j;
-            if isfield(proof,'rank') && proof.rank(j)==1
+            if isfield(proof,'rank') && ~isempty(proof.leaves{j})
                 proof.neutral = proof.leaves{j};
             end
         end
 
-        function valid = feedbackHold(law,j,sensors,parameterRadius,cfg)
+        function [valid,loss] = feedbackHold(law,j,sensors,parameterRadius,cfg)
             % Verify the full cell before admitting the policy. Enclose the
             % signed acceleration in the fixed inertial direction throughout
             % the physical hold, including rotation after the sample.
             valid = false;
+            loss = Inf;
             l = law.cells(:,1,j);
             u = law.cells(:,2,j);
             h = cfg.controller.sampleTime;
@@ -389,7 +488,7 @@ classdef terminalSafeSet
             [lb,ub] = nonlinearBicycleModel.inputBounds(cfg);
             ub(1) = cfg.outputFeedback.steeringMaximum;
             lb(1) = -ub(1);
-            if l(1)<law.distance || l(2)<law.threshold || l(6)<0 || l(10)<0 || ...
+            if l(6)<0 || l(10)<0 || ...
                     any(action<lb | action>ub | action-l(11:12)>rate | u(11:12)-action>rate)
                 return
             end
@@ -416,7 +515,12 @@ classdef terminalSafeSet
             nh = min(1,u(8:9)+chord);
             if any(nl>nh),return;end
             upper = sum(max([nl.*al,nl.*ah,nh.*al,nh.*ah],[],2));
-            valid = law.moment*upper<=l(3) && law.targetBound+upper<=law.accelerationBound;
+            if ~isfinite(upper) || law.targetBound+upper>law.accelerationBound,return;end
+            % Row 3 already subtracts D_C and (1-eta)*zStar. A single
+            % loss relaxes both entry rows and the moment guard.
+            loss = max([0,law.distance-l(1),law.threshold-l(2), ...
+                (law.moment*upper-l(3))/(1-law.eta)]);
+            valid = loss==0;
         end
 
         function ok = admissibleSlab(lo,hi,cfg)
