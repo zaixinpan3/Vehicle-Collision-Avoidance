@@ -537,6 +537,47 @@ classdef geometricObserverTest < matlab.unittest.TestCase
             end
         end
 
+        function bothResidualsKeepNoisyMovingArcsInEveryChart(test)
+            for a=[-1.5,0,1.5]
+                for k=[-.008,.008]
+                    [s,d]=localArc(.1,a,k,-.4);
+                    b=a/(.1*d.bandwidth);o=.1*k/d.bandwidth;
+                    err=[.002+.001i;-.003+.001i;-.002i;.004];
+                    s.P=err*err';s.z=s.z+[real(err).';imag(err).'];
+                    s.fix=s.fix+[.003;.004];s.fixRadius=.005;
+                    data=jordanMomentConsistency.coefficients(s.z,s.P);
+                    for prior={[b;b],[-Inf;Inf]}
+                        [~,~,boxes,count]=jordanMomentConsistency.project(data,prior{1},[-1;1],s);
+                        box=boxes(:,1:count);
+                        test.verifyTrue(any(box(1,:)<=b & b<=box(2,:) & box(3,:)<=o & o<=box(4,:)));
+                    end
+                end
+            end
+        end
+
+        function currentFixNarrowsTurnsWhenLaterMomentsAreUncertain(test)
+            % Unit scaled speed, straight course. Only z3 and z4 have error.
+            s=struct('z',[-1:-1:-4;zeros(1,4)],'fix',[0;0],'fixRadius',.01, ...
+                'P',diag([0,0,4,4]));
+            data=jordanMomentConsistency.coefficients(s.z,s.P);
+            [~,outer]=jordanMomentConsistency.project(data,[0;0],[-1;1]);
+            [~,inner]=jordanMomentConsistency.project(data,[0;0],[-1;1],s);
+            test.verifyEqual(outer,[-1;1]);
+            test.verifyEqual(inner,[-.01;.01],AbsTol=3e-6);
+            test.verifyLessThanOrEqual(inner(1),0);
+            test.verifyGreaterThanOrEqual(inner(2),0);
+        end
+
+        function currentFixRulesOutAnInconsistentHistoryEvenWithNoTurn(test)
+            [s,~]=localArc(8,0,0,0);
+            s.fix(2)=s.fix(2)+.1;
+            data=jordanMomentConsistency.coefficients(s.z,s.P);
+            [~,~,~,withoutFix]=jordanMomentConsistency.project(data,[0;0],[0;0]);
+            [~,~,~,withFix]=jordanMomentConsistency.project(data,[0;0],[0;0],s);
+            test.verifyGreaterThan(withoutFix,0);
+            test.verifyEqual(withFix,0);
+        end
+
         function complexMomentProjectionAttainsItsRadiusAtSingularShape(test)
             q=[.3,-1.2,.8,0];p=[0,.45,-.6,.7];o=-.27;
             H=[.1,-.3;.4,.8;.7,-.1;.15,-.5];P=H*H.';

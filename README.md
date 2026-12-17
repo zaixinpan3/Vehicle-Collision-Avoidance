@@ -33,16 +33,24 @@ into the ego stage.
 
 The radar stage removes the target turn from the course derivative
 by subtracting $\kappa J\rho$ from the course vector, where $J$ rotates
-a planar vector by 90 degrees counterclockwise. Three consecutive
-differences of the four radar stages cancel a common translation.
+a planar vector by 90 degrees counterclockwise. A
+[single integral identity](ALGORITHM.md#one-identity-generates-the-conditional-rows)
+gives three conditional rows. The first two use the current radar
+fix to test motion. The last two test it using only the four stored
+moments. Both residuals cancel a common translation and may have
+correlated errors.
 For each motion angle, projection onto a line segment gives the nominal
 turn. The current speed, acceleration and curvature bounds limit the
 segment before the position and velocity readout. A local search from
 straight cruise stops when the residual ceases to decrease or the step
 vanishes. The default limit is ten evaluations.
-Intersecting the line with the error disk gives the compatible turn
-interval. The controller uses the same residual coefficients with the
-joint error shape. The point fit cannot rule out alternative courses
+The controller projects the historical residual through the joint
+moment shape. It then restricts each surviving turn interval using
+the first two rows, the same shape and the current fix bound. The
+forecast uses both tests and retains the full four-moment enclosure.
+Rebuild local observer binaries with `addpath('scripts'); buildNrmmObserverKernel`
+after changing these readouts.
+The point fit cannot rule out alternative courses
 or absorbing stops. The controller intersects the forecast with
 measurements and preserves the accepted control tail.
 

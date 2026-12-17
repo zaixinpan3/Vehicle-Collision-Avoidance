@@ -225,7 +225,54 @@ classdef covariantHighGain
             delta=[x(2)-2*x(3);x(2)-3*x(3);x(4)];
         end
 
-        function interval=radarTurns(moments,phi,prior,radius,fix,fixRadius)
+        function rows=historyRows(z,g,ell)
+            % Column pair for Y_j(k) = rows(j,1) + k*rows(j,2).
+            j=(1:3).';
+            rows=[[0;z(1:2)]-z(1:3),-1i*(g*z(1:3)-ell*j.*z(2:4))];
+        end
+
+        function next=advancePairRadius(previous,pole,seconds,omegaMax,velocityGain, ...
+                radarError,velocityError,yawError,readoutBound)
+            % Moving branch. Supply suprema over the entire incoming cell
+            % and step, including velocityGain >= sqrt(1+k^2*(h1^2+h2^2)).
+            arguments
+                previous (1,1) double {mustBeReal,mustBeFinite,mustBeNonnegative}
+                pole (1,1) double {mustBeReal,mustBeFinite,mustBePositive}
+                seconds (1,1) double {mustBeReal,mustBeFinite,mustBeNonnegative}
+                omegaMax (1,1) double {mustBeReal,mustBeFinite,mustBeNonnegative}
+                velocityGain (1,1) double {mustBeReal,mustBeFinite,mustBeGreaterThanOrEqual(velocityGain,1)}
+                radarError (1,1) double {mustBeReal,mustBeFinite,mustBeNonnegative}
+                velocityError (1,1) double {mustBeReal,mustBeFinite,mustBeNonnegative}
+                yawError (1,1) double {mustBeReal,mustBeFinite,mustBeNonnegative}
+                readoutBound (1,1) double {mustBeReal,mustBeFinite,mustBeNonnegative}
+            end
+            rate=pole/2;
+            forcing=pole*hypot(sqrt(2),omegaMax)*radarError+velocityGain*velocityError+yawError*readoutBound;
+            next=exp(-rate*seconds)*previous-expm1(-rate*seconds)*forcing/rate;
+        end
+
+        function [center,squaredRadius]=pairPosition(moments,phi,k,motion,radius)
+            % Exact moving section of the first two rows at W=L*d.
+            arguments
+                moments (4,1) double {mustBeFinite}
+                phi (1,1) double {mustBeReal,mustBeFinite}
+                k (1,1) double {mustBeReal,mustBeFinite}
+                motion (1,1) double {mustBeFinite}
+                radius (1,1) double {mustBeReal,mustBeFinite,mustBeNonnegative}
+            end
+            assert(abs(phi)<pi/2,'The moving chart requires positive speed.');
+            g=cos(phi);ell=sin(phi);h=g-ell*[1;2];
+            rows=covariantHighGain.historyRows(moments,g,ell);
+            c=rows(1:2,:)*[1;k]-h*motion;
+            a=[1;0]+1i*k*h;
+            m=real(a'*a);
+            center=-(a'*c)/m;
+            % A negative budget is an empty section. Avoid subtracting two
+            % large squared positions when the residual is small.
+            squaredRadius=(radius^2-norm(c+a*center)^2)/m;
+        end
+
+        function interval=radarTurns(moments,phi,prior,radius,fix,fixRadius,pairRadius)
             % Outer interval for a common T3 radius on a moving angle slice.
             % Complex coordinates encode the four shared planar filter states.
             arguments
@@ -235,21 +282,27 @@ classdef covariantHighGain
                 radius (1,1) double {mustBeReal,mustBeFinite,mustBeNonnegative}
                 fix (1,1) double {mustBeFinite}
                 fixRadius (1,1) double {mustBeReal,mustBeFinite,mustBeNonnegative}
+                pairRadius (1,1) double {mustBeReal,mustBeNonnegative} = Inf
             end
             assert(abs(phi)<pi/2 && prior(1)<=prior(2),'Invalid moving slice.');
             g=cos(phi);ell=sin(phi);
             a=g^2+(g-ell)^2;
             nu=a+(g-2*ell)^2;
-            delta=-diff(moments);
-            [n,t]=jordanMomentConsistency.residualBasis(delta);
-            % Each two-entry row contains the constant and linear terms in k.
-            residual=[[g ell]*n,-1i*[g^2 g*ell ell^2]*t];
-            position=[moments(1)-fix+2*delta(1)-delta(2), ...
-                1i*(g*(delta(1)-delta(2))+ell*(3*delta(3)-delta(2)))];
+            rows=covariantHighGain.historyRows(moments,g,ell);
+            h=g-ell*(1:3).';
+            residual=h(3)*rows(2,:)-h(2)*rows(3,:);
+            position=[-1 2 -1]*rows-[fix,0];
             offset=position-(g-2*ell)/nu*residual;
             interval=prior;
             scale=1+radius+fixRadius+abs(fix)+(1+max(abs(prior)))*sum(abs(moments));
             pad=256*eps*scale^2;
+            if isfinite(pairRadius)
+                r=h(2)*(rows(1,:)+[fix,0])-h(1)*rows(2,:);
+                limit=norm(h(1:2))*pairRadius+abs(h(2))*fixRadius;
+                interval=jordanMomentConsistency.quadraticHull(abs(r(2))^2, ...
+                    2*real(conj(r(1))*r(2)),abs(r(1))^2-limit^2-pad,prior(1),prior(2));
+                if interval(1)>interval(2),return;end
+            end
             % Each tangent underestimates the convex cost. Unfinished cuts
             % still contain the entire sublevel set, including tangencies.
             for iteration=1:24
@@ -334,14 +387,15 @@ classdef covariantHighGain
         function [rho,q,a,residual]=readout(origin,delta,pole,turnLimit,iterations)
             [n,k]=jordanMomentConsistency.residualBasis(delta);
             [g,h,turn,residual]=covariantHighGain.fitMotion(n,k,turnLimit,iterations);
-            % F and G contain only differences. A common translation
-            % affects rho through B1 and cancels from velocity and acceleration.
-            omega=g*turn;xi=h*turn;
-            F=delta(1)-1i*omega*delta(2);
-            G=delta(2)-3i*xi*delta(3);
-            offset=1i*(omega*n(1)+xi*(3*delta(3)-delta(2)));
-            rho=origin+offset;
-            w=(3*g+h)*F-(2*g+h)*G+1i*turn*(3*delta(1)+offset);
+            % Reconstruct the four moments relative to B1. Only the
+            % position readout needs the common translation restored.
+            z1=delta(2)-2*delta(1);
+            z=[z1;z1-cumsum(delta)];
+            rows=covariantHighGain.historyRows(z,g,h);
+            y=rows(:,1)+turn*rows(:,2);
+            estimate=[-1 2 -1;0 3 -2;0 1 -1]*y;
+            rho=origin+estimate(1);
+            w=g*estimate(2)+h*estimate(3)+1i*turn*estimate(1);
             q=pole*g*w;
             a=pole^2*(h+1i*g^2*turn)*w;
         end
@@ -533,7 +587,7 @@ classdef covariantHighGain
             turnRange=[-omegaMax;omegaMax];
             data=jordanMomentConsistency.coefficients(s.z,s.P);
             [bPrior,oPrior]=jordanMomentConsistency.prior(l,limits,omegaMax);
-            [br,orr,cells,cellCount]=jordanMomentConsistency.project(data,bPrior,oPrior);
+            [br,orr,cells,cellCount]=jordanMomentConsistency.project(data,bPrior,oPrior,s);
             if br(1)<=br(2) && orr(1)<=orr(2)
                 turnRange=l*orr;
                 zr=jordanMomentConsistency.product(br,orr);

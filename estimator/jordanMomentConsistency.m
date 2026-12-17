@@ -186,7 +186,7 @@ classdef jordanMomentConsistency
             % All positions remain in the gauge of the synchronized fixes.
             [bp,op]=jordanMomentConsistency.prior(l,limits,omegaMax);
             data=jordanMomentConsistency.coefficients(s.z,s.P);
-            [~,~,boxes,count]=jordanMomentConsistency.project(data,bp,op);
+            [~,~,boxes,count]=jordanMomentConsistency.project(data,bp,op,s);
             z=complex(s.z(1,1:4),s.z(2,1:4)).';P=s.P(1:4,1:4);
             origin=z(1);z=z-origin;
             cellTemplate=struct('pair',zeros(2,1),'width',zeros(2,1),'center',complex(zeros(2,1)), ...
@@ -396,10 +396,48 @@ classdef jordanMomentConsistency
             if lo<=hi,hull=[lo;hi];end
         end
 
-        function [bHull,oHull,cells,countCells]=project(data,bPrior,oPrior)
+        function interval=pairTurns(d,gram,envelope,fixRadius,x,r,reciprocal,prior)
+            % r12/g = (n-i*o*t)*[fix-z1; z1-z2; z2-z3] at o=k*g.
+            % In a reciprocal cell multiply both sides by (1/b)^2.
+            if reciprocal
+                n=[x*x-2*x,x-x*x,0];t=[0,x*x-2*x,2-2*x];
+                dn=[2*x-2,1-2*x,0];dt=[0,2*x-2,-2];
+                ddn=[1,1,0];ddt=[0,1,0];
+            else
+                n=[1-2*x,x-1,0];t=[0,1-2*x,2*x*(x-1)];
+                dn=[-2,1,0];dt=[0,-2,4*x-2];
+                ddn=zeros(1,3);ddt=[0,0,2];
+            end
+            % Cover coefficient variation on the ideal differences. The
+            % midpoint row support is convex in o, so use both endpoints.
+            o=max(abs(prior));
+            variation=r*(abs(dn)+r*ddn+o*(abs(dt)+r*ddt))*envelope;
+            row=n-1i*prior*t;
+            support=max(real(sum((row*gram).*conj(row),2)));
+            scale=1+(abs(n)+o*abs(t))*envelope+variation;
+            pad=512*eps*scale^2;
+            bound=sqrt(max(0,support)+pad)+abs(n(1))*fixRadius+variation;
+            a=n*d;c=-1i*(t*d);
+            interval=prior;
+            if isfinite(bound) && isfinite(pad) && isfinite(a) && isfinite(c)
+                interval=jordanMomentConsistency.quadraticHull(abs(c)^2, ...
+                    2*real(conj(a)*c),abs(a)^2-bound^2-pad,prior(1),prior(2));
+            end
+        end
+
+        function [bHull,oHull,cells,countCells]=project(data,bPrior,oPrior,s)
             % Direct b cells and reciprocal cells cover both unbounded tails.
             % Multiplication by (1/b)^4 preserves the polynomial inequality.
             cells=zeros(4,48);countCells=0;
+            if nargin>3
+                % Retain joint moment uncertainty. No independence between
+                % the current fix and the filter history is required.
+                z=complex(s.z(1,1:3),s.z(2,1:3)).';
+                d=-diff([complex(s.fix(1),s.fix(2));z]);
+                D=[-1 0 0;1 -1 0;0 1 -1];
+                gram=D*s.P(1:3,1:3)*D.';
+                envelope=abs(d)+abs(D)*sqrt(max(0,real(diag(s.P(1:3,1:3)))))+[s.fixRadius;0;0];
+            end
             Q=data.quadratic;bHull=[Inf;-Inf];oHull=[Inf;-Inf];
             for chart=1:3
                 coeff=Q;
@@ -429,6 +467,14 @@ classdef jordanMomentConsistency
                     lower=center-spread;upper=center+spread;
                     neg=jordanMomentConsistency.quadraticHull(lower(1),upper(2),lower(3),oPrior(1),min(0,oPrior(2)));
                     pos=jordanMomentConsistency.quadraticHull(lower(1),lower(2),lower(3),max(0,oPrior(1)),oPrior(2));
+                    if nargin>3
+                        if neg(1)<=neg(2)
+                            neg=jordanMomentConsistency.pairTurns(d,gram,envelope,s.fixRadius,x,r,chart~=1,neg);
+                        end
+                        if pos(1)<=pos(2)
+                            pos=jordanMomentConsistency.pairTurns(d,gram,envelope,s.fixRadius,x,r,chart~=1,pos);
+                        end
+                    end
                     rates=[min(neg(1),pos(1));max(neg(2),pos(2))];
                     if rates(1)>rates(2),continue;end
                     if chart~=1

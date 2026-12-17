@@ -29,10 +29,12 @@ The numerical notes below include those additional cases.
   and specifies the sensor outputs.
 - Section III estimates ego heading and velocity first. The radar observer
   uses that velocity to recover target motion. All motion hypotheses
-  share eight planar filter states.
+  share eight planar filter states. Integration against the cascade
+  kernels gives one conditional readout and two motion residuals.
 - Section IV completes the square in position and the covariant motion
-  coordinate. One identity gives the radar turn test, conditional position
-  and joint forecast. Theorem 1 shows that the updated cover stays inside
+  coordinate. The first two error rows form a closed subsystem. Both
+  turn tests and conditional disks apply to the same motion and fix.
+  Theorem 1 shows that the updated cover stays inside
   the first prediction.
 - Section V derives the convex distance dual for fixed poses and extends
   it to signed clearance in overlap. Each feasible maneuver carries a
@@ -45,7 +47,9 @@ The numerical notes below include those additional cases.
   Tracking includes the neutral tail across different handoff times.
 - Sections VIII (Experiment) and IX (Conclusion) are empty.
 
-Appendices A–E cover filter dimension, local motion recovery, a terminal
+Appendices A–E cover the three- and four-moment lower bounds,
+smooth realization dimension, local recovery, a false turn rejected by
+the fourth moment, a straight-cruise forecast comparison, a terminal
 projection test for straight and turning paths, the single possible positive area
 jump, and common-normal exactness for separation and area objectives.
 Appendix F gives the heading and measurement updates. Appendix G connects
@@ -72,12 +76,32 @@ through the absorbing stop.
 
 `covariantHighGain.radarTurns` takes the four complex moments, a fixed
 motion angle, a bounded turn prior, a common companion radius and a
-radar disk. Each endpoint tangent cuts the interval from outside.
+radar disk. An optional seventh argument supplies the first-pair
+radius. With that radius the method intersects both intervals.
+Each endpoint tangent cuts the weighted interval from outside.
 The iteration limit may leave extra turns. A reversed interval means
 the slice was excluded. The tests use seed 20261216 for 10,000 direct
 constrained least-squares comparisons, including equality at the
 minimum cost. A separate case has a constant residual and a moving
 position center.
+
+`covariantHighGain.historyRows` returns constant and linear columns
+in turn. `advancePairRadius` integrates the scalar inequality for a
+constant forcing bound over one moving step. `pairPosition` gives the
+conditional center and squared radius for fixed motion. The tests use
+1,000 random sections with seed 20261217 and the exact false-turn example.
+The analytical reduction of 73.54% uses the joint constraints in
+Appendix B at a fixed motion. It does not measure a change in the
+sampled controller.
+
+For sampled data, `jordanMomentConsistency.project` with the current
+state bounds both residuals directly on the propagated history shape.
+The three-argument form isolates the history-only comparison. For each
+ratio cell, the first-pair row variation follows from its quadratic
+Taylor expansion. The support at the midpoint uses both endpoints of
+each prior turn segment. Both the decoder and forecast use this cut.
+Rebuild locally generated kernels with `addpath('scripts'); buildNrmmObserverKernel`
+before comparing native and MATLAB runs.
 
 ### Direct projection in Section VII and Appendix G
 

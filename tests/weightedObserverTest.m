@@ -7,6 +7,77 @@ classdef weightedObserverTest < matlab.unittest.TestCase
     end
 
     methods (Test)
+        function nestedRowsPreserveTheCompanionDynamics(test)
+            S=[-1 1 -1;0 1 -2;0 1 -3];
+            F=[-3 1 0;-3 0 1;-1 0 0];
+            test.verifyEqual(S*F,(-eye(3)+diag([1,1],-1))*S);
+            test.verifyEqual([-1 2 -1;2 -1 0;-1 0 0]*S,[1 0 0;-2 1 0;1 -1 1]);
+            % Differentiate the readout along the measured cascade at an
+            % arbitrary instant. omega changes at lambda*xi.
+            z=[2+1i;4i;-3;1-3i];phi=.3;k=-.7;g=cos(phi);ell=sin(phi);
+            h=g-ell*(1:3).';pole=6;rho=1+2i;p=3-1i;v=2i;
+            dr=-.05;dv=.2+.1i;noise=-.03i;
+            rows=covariantHighGain.historyRows(z,g,ell);
+            y=rows*[1;k];e=y+[rho;0;0]-h*p;
+            dz=pole*([rho+noise;z(1:3)]-z)-v-dv-1i*dr*z;
+            dy=covariantHighGain.historyRows(dz,g,ell)*[1;k]-1i*pole*k*ell*z(1:3);
+            dx=pole*(g*(p+1i*k*rho))-v;
+            dE=dy+[dx;0;0]-pole*ell*p-1i*k*h*v;
+            expected=pole*[-e(1);e(1)-e(2);e(2)-e(3)]+ ...
+                pole*[-1-1i*k*g;1;0]*noise+([1;0;0]+1i*k*h)*dv-1i*dr*y;
+            test.verifyEqual(dE,expected,AbsTol=1e-12);
+        end
+
+        function fourthMomentRejectsAFalseTurnAcceptedByTheFirstPair(test)
+            z=-cumsum((1+1i/sqrt(2)).^(-(1:4).'));
+            phi=atan(1/4);g=cos(phi);k=sqrt(2)/g;
+            y=covariantHighGain.historyRows(z,g,sin(phi))*[1;k];
+            test.verifyEqual(y(1)/2-3*y(2)/4,0,AbsTol=1e-14);
+            test.verifyEqual(y(2)/4-y(3)/2,(5-1i*sqrt(2))/54,AbsTol=1e-14);
+            interval=covariantHighGain.radarTurns(z,phi,[k;k],.99*2/sqrt(783),0,0,0);
+            test.verifyGreaterThan(interval(1),interval(2));
+            truth=1/sqrt(2);
+            test.verifyEqual(covariantHighGain.radarTurns(z,0,[truth;truth],0,0,0,0),[truth;truth]);
+        end
+
+        function firstPairTightensTheTurnIntervalAndHandlesZeroSecondCoefficient(test)
+            z=[-1;-2;-3;-4];
+            outer=covariantHighGain.radarTurns(z,0,[-1;1],10,0,.1);
+            inner=covariantHighGain.radarTurns(z,0,[-1;1],10,0,.1,.2);
+            test.verifyEqual(outer,[-1;1]);
+            test.verifyEqual(inner,[-1;1]*(sqrt(2)*.2+.1),AbsTol=1e-9);
+            % At h2=0 the first row can fit any fix. Y2=0 is decisive.
+            interval=covariantHighGain.radarTurns(zeros(4,1),atan(.5),[-1;1],100,3,0,0);
+            test.verifyEqual(interval,[-1;1]);
+            empty=covariantHighGain.radarTurns(z,atan(.5),[0;0],100,0,0,0);
+            test.verifyGreaterThan(empty(1),empty(2));
+        end
+
+        function pairRadiusAndPositionMatchDirectBounds(test)
+            step=@covariantHighGain.advancePairRadius;
+            r=step(1,6,.25,0,1,1,0,0,0);
+            test.verifyEqual(r,exp(-.75)+2*sqrt(2)*(1-exp(-.75)),AbsTol=1e-14);
+            limit=step(0,6,100,0,1,1,0,0,0);
+            test.verifyEqual(1.5+sqrt((limit^2-.5)/2),(3+sqrt(15))/2,AbsTol=1e-14);
+            stream=RandStream('mt19937ar','Seed',20261217);
+            worst=0;
+            for j=1:1000
+                phi=pi*(rand(stream)-.5);k=4*rand(stream)-2;
+                z=randn(stream,4,1)+1i*randn(stream,4,1);
+                w=randn(stream)+1i*randn(stream);
+                rho=randn(stream)+1i*randn(stream);
+                g=cos(phi);ell=sin(phi);h=g-ell*[1;2];
+                y=covariantHighGain.historyRows(z,g,ell)*[1;k];
+                e=y(1:2)+[rho;0]-h*(w-1i*k*rho);
+                [c,r2]=covariantHighGain.pairPosition(z,phi,k,w,norm(e));
+                worst=max(worst,abs(r2-abs(c-rho)^2));
+                err=.1i;
+                turns=covariantHighGain.radarTurns(z,phi,[k;k],100,rho+err,abs(err),norm(e));
+                if turns(1)>turns(2),test.assertFail('Lost a feasible pair.');end
+            end
+            test.verifyLessThan(worst,1e-11);
+        end
+
         function straightProjectionPreservesTheRadarCut(test)
             disk=covariantHighGain.weightedSection([3;5;0],0,0,1,0);
             test.verifyEqual(disk.futureCenter,3,AbsTol=1e-14);
