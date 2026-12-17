@@ -1,4 +1,4 @@
-# Output-feedback collision avoidance of two rectangles with sampled ellipsoidal estimation
+# Predictive collision avoidance with ellipsoidal estimation and feedback continuation
 
 ## 1. Problem and physical dynamics
 
@@ -99,7 +99,9 @@ prior selects the sampled observer and the certificate path described
 here. Existing callers without that prior retain their original
 conditioning path. The sampled implementation assumes compensated
 measurements, bounded hold errors, known target dimensions, exact held
-commands and a supplied neutral continuation contract. The following
+commands and a supplied continuation contract. A feedback policy requires
+covering handoff and successor images. The separately certified
+neutral law remains available for contracts without a feedback policy. The following
 proofs require covering arithmetic throughout. Ordinary floating-point
 evaluation alone does not establish those premises.
 
@@ -301,6 +303,13 @@ $\square$
 Uniform physical bounds on range, relative speed and jerk
 error suffice if used to cap the corresponding estimates.
 Finite per-step bounds alone do not imply this hypothesis.
+For a reachable family with $P_k\preceq\bar P_k$ and
+$Q_k\preceq\bar Q_k$, form $\bar M$ by the shape prediction
+at these upper bounds with the same noise radius. Taking
+$G$ equal to the gain of $\bar M$ in the comparison above
+gives $P_{k+1}\preceq\Pi(\bar M)$ for every innovation.
+This prediction requires a process bound over the entire
+family and gives no bound on center displacement.
 
 ### Ego Motion and Target Recovery
 
@@ -555,6 +564,161 @@ has radius $R_\rho+\tau R_v+R_E$ plus the displacement
 bound. Use the smaller valid disk with its own center.
 Neither bound requires independence.
 
+### One-sided prediction with future measurements
+
+The disk from the position forecast covers a common control
+prefix. Beyond that prefix a policy can respond to new
+measurements. Even a perfect future estimate need not
+follow today's nominal trajectory. In
+$X_i-\bar X_i=(X_i-\hat X_i)+(\hat X_i-\bar X_i)$,
+the observer bounds only the first difference.
+We instead propagate a lower bound on separation.
+
+Fix a unit inertial normal $n$ for the continuation and
+write $q_n=n^\top(p_C-p_E)$, $v_n=\dot q_n$ and
+$a_n=n^\top\ddot p_C$. All projections use this same
+physical axis. For a sample period $h>0$ choose a lookahead
+$\lambda\ge h$ and $0\le\eta<1$. Set
+
+$$
+ z_n=q_n+\lambda v_n,\qquad c_h=\lambda h+h^2/2 .
+\tag{3a}
+$$
+
+Subscripts $i$ and $+$ below denote the current and
+next sample. Project the frozen-frame identity and its first
+derivative and add them with weights $1,\lambda$. With
+$X_n=(q_n,v_n,a_n)^\top$ this gives
+
+$$
+\begin{aligned}
+ z_{n,+}-\eta z_{n,i}&=\ell_\eta X_{n,i}-M_E(u)+M_C,\\
+ \ell_\eta&=(1-\eta,\lambda(1-\eta)+h,c_h),\\
+ M_E(u)&=\int_0^h(\lambda+h-t)n^\top\ddot p_E(t)\,dt,\\
+ M_C&=\int_{(0,h]} c_{h-t}\,d a_n(t).
+\end{aligned}
+\tag{3b}
+$$
+
+Use local time and right-continuous acceleration.
+The continuous part of $d a_n$ is projected inertial
+jerk times $dt$. At an absorbing stop the acceleration
+jump has magnitude at most $\bar A$. Since $c_t$ increases,
+
+$$
+ |M_C|\le D_C=J_m(\lambda h^2/2+h^3/6)+\chi_s\bar A c_h ,
+\tag{3c}
+$$
+
+where $\chi_s=1$ unless a stop in the hold is excluded.
+The velocity remains continuous at the stop.
+
+Represent $n$ in the current body frame by its estimated
+unit vector $\hat n_i=R(\hat\psi_{E,i})^\top n$, using
+the normalized heading output. The true vector differs
+by at most $r_q$. For a real row $l$ define
+
+$$
+ b_i(l)=\hat n_i^\top(l\hat X_i)-r_q|l\hat X_i|
+                  -\sqrt{lP_i l^\top}.
+\tag{3d}
+$$
+
+Here the complex number $l\hat X_i$ denotes a planar
+vector. Project the estimation error along the true unit
+axis and use the chord bound on the center. This proves
+$lX_{n,i}\ge b_i(l)$, with no independence assumption.
+
+**Lemma (Future guard bounds).** On a reachable family suppose
+$P_i\preceq\bar P_i$, $r_q\le r_*$, $|lX_i|\le U_l$ and
+$lX_{n,i}\in[L_l,H_l]$. With $\sigma_l=\sqrt{l\bar P_i l^\top}$,
+every compatible measurement satisfies
+
+$$
+ L_l-2\sigma_l-2r_*(U_l+\sigma_l)\le b_i(l)\le H_l .
+\tag{3d.1}
+$$
+
+**Proof.** The true projection differs from the projected estimate
+by at most $\sigma_l+r_q|l\hat X_i|$. Equation (3d) subtracts the
+actual support and heading allowance once more. Apply the triangle
+inequality $|l\hat X_i|\le U_l+\sigma_l$. The upper bound follows
+from $b_i(l)\le lX_{n,i}$. $\square$
+
+Apply (3d.1) to the position, safety coordinate and moment rows.
+For the last row include all possible stop allowances in (3c).
+Even with exact heading this sufficient test pays twice the support
+radius. Physical boundary membership alone does not guarantee that
+a fresh observation passes an entry test.
+
+**Directional feedback.**
+Suppose $\overline M_E(u)$ bounds the ego moment from
+above on the whole compatible hold. For a reference $z_r$
+and allowance $d_i\ge0$, require
+
+$$
+ \boxed{\overline M_E(u)\le b_i(\ell_\eta)-D_C-(1-\eta)z_r+d_i.}
+\tag{3e}
+$$
+
+Then every covered successor satisfies
+$z_{n,+}\ge\eta z_{n,i}+(1-\eta)z_r-d_i$.
+If $\ddot q_n\ge-M$ almost everywhere, $M\ge0$, then
+for $0\le t\le h$,
+
+$$
+ q_n(t)\ge(1-t/\lambda)q_{n,i}+(t/\lambda)z_{n,i}-Mt^2/2 .
+\tag{3f}
+$$
+
+**Proof.**
+Insert (3c)–(3e)
+into (3b). Integrate the relative acceleration
+lower bound twice and substitute $v_n=(z_n-q_n)/\lambda$
+at the left endpoint. Both coefficients of the initial
+coordinates are nonnegative throughout the hold.
+$\square$
+
+For the nonlinear bicycle, enclose the held flow as in
+Section 3. Rotate its body acceleration
+through every compatible yaw. If $A^+$ bounds this
+signed projection from above throughout the hold, use
+$\overline M_E=c_h A^+$ and $M\ge\max(0,L_C+A^+)$.
+A negative $A^+$ credits motion away from the target.
+The same input must satisfy the tire, state and transition
+limits throughout. This test requires no inverse tire map.
+
+For varying references and gains, start a scalar reference
+at a certified lower bound on $z_{n,0}$ and update it by
+$\bar z_{i+1}=\eta_i\bar z_i+(1-\eta_i)z_{r,i}$.
+Whenever a causal action enforces (3e)
+at every reachable information state, induction gives
+$z_{n,i}\ge\bar z_i-R_i$ with $R_0=0$ and
+
+$$
+\begin{aligned}
+ R_{i+1}&=\eta_i R_i+d_i,\\
+ R_i&\le\bar\eta^iR_0+
+              (1-\bar\eta^i)\bar d/(1-\bar\eta)
+\end{aligned}
+\tag{3g}
+$$
+
+for $0\le\eta_i\le\bar\eta<1$ and $0\le d_i\le\bar d$.
+Iterate (3f) with these lower bounds.
+The estimate controls only a one-sided loss. It gives
+neither transverse tracking nor clearance for arbitrary
+references. A change of axis requires new entry bounds.
+
+Online error bounds also enter robust output-feedback tube MPC
+[Köhler, Müller and Allgöwer](https://arxiv.org/abs/2105.03427).
+For invariance between control updates see
+[Breeden, Garg and Panagou](https://arxiv.org/abs/2103.03677).
+Here (3e) uses a single projection of the joint error for a held
+nonlinear command. Only the continuation uses future feedback in the
+finite-prefix design. Equation (3g) extends to multiple feedback stages
+under its stronger uniform feasibility hypothesis.
+
 ### A Fresh Cover and a Retained Certificate
 
 Let $\Theta_t$ be the complete states compatible with the
@@ -569,6 +733,13 @@ $\mathcal X_t(h;u)=\Phi_h^u(\Theta_t)$ and the stored
 first endpoint cover by $D_1$. Express both covers at the
 same physical time and in common coordinates, retaining
 the original frame of each certificate.
+Include the observer memory and sampling phase in the
+joint state. In set images $\Phi_h^u$ takes the union
+over compatible future measurements and updates. In a
+pointwise expression it denotes any such realization,
+and extrema include all branches. For a causal policy
+$\mathsf S_\delta u$ retains its memory and the remaining
+hold time, conditioned on the observed prefix.
 
 **Joint coverage.**
 Suppose the prior, models, sensor bounds, enclosure
@@ -581,7 +752,7 @@ $$
  \subseteq F^+=D_1\cap\mathcal O_{k+1}\subseteq D_1 .\tag{3h}
 $$
 
-For the exact family and $(\mathsf S_\delta u)(h)=u(h+\delta)$,
+For the exact family and the restricted policy,
 
 $$
  \mathcal X_{t+\delta}(h;\mathsf S_\delta u)\subseteq\mathcal X_t(h+\delta;u).\tag{4}
@@ -628,7 +799,7 @@ Inside, the largest disk centered at $\rho$ contained in $Z$ has radius
 $\min_{|n|=1}(h_Z(n)-\langle n,\rho\rangle)$. Thus $g$ is positive
 outside, zero at contact and negative in overlap.
 
-For a common input $u$, define the worst compatible clearance
+For a common policy $u$, define the worst compatible clearance
 
 $$
  G_t(h;u)=\inf_{z\in\Theta_t}g(\Phi_h^u(z)).
@@ -656,42 +827,114 @@ each feasible dual normal supplies a lower bound by (5). The full
 circle is available. Separate yaw intervals and the model-error radii
 may lose correlations, even when the initial ellipsoid image is exact.
 
-### Terminal continuation
+### A terminal policy on information states
 
-At handoff both commands are zero, $u_f=0$. Let $\mathcal A_f$ be the
-states admitting that handoff and a unique admissible zero-input
-trajectory for all future times, including actuator constraints.
-For a fixed design clearance $d_*>0$, define
+Let $\mathcal I$ contain the observer centers and shapes,
+gyro reading, actuator memory, fixed normal and all
+information needed to specify the compatible joint states,
+sensor histories and parameter ranges. Use a common upper
+bound $\bar b_n$ on both rectangle supports summed along
+$n,-n$ throughout each terminal hold. Set
 
 $$
- K_f=\{z\in\mathcal A_f:g(\Phi_h^0(z))\ge d_*
-                                      \text{ for all }h\ge0\}.
+ D=d_*+\bar b_n,\qquad z_*=D+\lambda hM/2 .
+\tag{6b}
+$$
+
+Let $\mathcal K_0$ require admissibility and $q_n\ge D$,
+$z_n\ge z_*$ for every compatible state. Sufficient
+entry tests are $b_i((1,0,0))\ge D$ and
+$b_i((1,\lambda,0))\ge z_*$. Let $\mathcal U_g(\mathcal I)$
+contain the admissible holds satisfying (3e)
+with $z_r=z_*$ and $d_i=0$, including the acceleration and
+support bounds. Denote by $\mathcal R(\mathcal I,u)$ all
+successor information states under compatible physical
+motions, sensor readings and observer updates. Define
+
+$$
+ \operatorname{Pre}(K)=
+ \{\mathcal I:\exists u\in\mathcal U_g(\mathcal I),\
+             \mathcal R(\mathcal I,u)\subseteq K\}.
+\tag{6c}
+$$
+
+One command must serve all states indistinguishable at
+the decision. Future commands may depend on later readings.
+
+**Feedback continuation.**
+Suppose a nonempty $\mathcal K_{\rm FB}\subseteq\mathcal K_0$
+admits an executable selector $\mu_f$ witnessing
+$\mathcal K_{\rm FB}\subseteq\operatorname{Pre}(\mathcal K_{\rm FB})$.
+Then applying $\mu_f(\mathcal I_i)$ each sample maintains
+$g\ge d_*$ continuously from every member.
+
+**Proof.**
+The directional feedback proposition gives $z_{n,+}\ge z_*$
+and $q_n(t)\ge D+Mt(h-t)/2\ge D$ on the hold.
+Subtract the support bound in (5).
+Successor inclusion permits the same argument from the
+next observation, proving the claim by induction.
+$\square$
+
+The iteration $K_{j+1}=K_j\cap\operatorname{Pre}(K_j)$
+from $K_0=\mathcal K_0$ removes infeasible states.
+Finite truncation alone gives no closure guarantee.
+One sufficient construction covers an inner region by
+information cells. Assign one action to each cell and
+check the guard and physical limits over the whole cell.
+Enclose all successors of that action, splitting the
+image if necessary. If every piece lies in a retained
+cell, the union is closed by (6c). Resolve overlaps
+by a fixed order. This construction requires a sound
+joint reach enclosure. For example, (3d.1) bounds the observable
+tests. A cell must also account for velocity and heading uncertainty,
+the previous command and every possible hidden state consistent with
+its observable coordinates. Bounds on $P_i$ alone cannot
+supply the successor centers.
+
+### Admissible Maneuvers and Handoff
+
+A plan $\pi=(u_0,\ldots,u_{N-1},\mu_f)$ has a common
+prefix followed by the stored policy. Require
+
+$$
+ \mathfrak I(H;\pi)\subseteq\mathcal K_{\rm FB},
+ \qquad 0\le H\le T ,
 \tag{7}
 $$
 
-Since $\Phi_h^0\Phi_s^0=\Phi_{h+s}^0$ and admissibility passes to
-suffixes, $\Phi_s^0(K_f)\subseteq K_f$. This
-continuation assumes a realizable zero command and coverage by the
-terminal model, including the target law and absorbing stop.
-If a simpler terminal model is used, we assume its handoff set
-maps into admissible physical states and that its continuation
-preserves this relation and the clearance for every compatible
-state. Section 6 constructs an invariant subset for the stated rolling dynamics.
+where $\mathfrak I$ includes every reachable handoff
+information state, including the last command. This
+quantifier covers every future observation up to $H$.
+The feedback continuation theorem then gives zero shortfall
+for all later times. Coverage requires continued sensing
+and valid model bounds on the invariant domain, or a
+certified transition before they expire. A finite radar
+range or a speed cap valid for one preview cannot justify
+an infinite tail. We assume that a realizable certificate
+is available on the claimed domain. We do not establish
+nonemptiness for general tire and sensor limits.
+
+A separately certified neutral continuation is also
+admissible under the conditions in Section 6.
+Write $K_f$ for the joint states whose information
+component belongs to the invariant domain of the selected
+law. Keep that law and its mode with the certificate.
+
+For a neutral policy use the domain of admissible states with
+$g(\Phi_s^0(z))\ge d_*$ for all $s\ge0$. Flow composition gives
+invariance of this domain. Its validity is independent of (3e).
+A simpler terminal model must cover every true continuation and
+preserve the handoff relation, including actuator memory and any
+target stop.
 
 ## 5. A barrier for the stored maneuver
 
-Fix a common handoff bound $T>0$ and design clearance $d_*>0$ for the entire encounter. Write $\mathcal U_t(T)$ for the common admissible inputs on
-$[0,\infty)$ for which some $H\in[0,T]$ satisfies
-
-$$
- \mathcal X_t(H;u)\subseteq K_f,\qquad u(h)=0\quad(h\ge H).
-$$
-
-State, tire and actuator constraints include the initial and terminal
-input transitions for every compatible state. By terminal invariance,
-this extension has the same feasible prefixes on $[0,T]$ as the
-condition $\mathcal X_t(T;u)\subseteq K_f$ with admissible
-handoff at $T$.
+Fix a common handoff bound $T>0$ and design clearance $d_*>0$ for the entire encounter. Write $\mathcal U_t(T)$ for the common admissible prefixes followed
+by their causal terminal laws. Require $\mathcal X_t(H;u)\subseteq K_f$
+for some $H\in[0,T]$, with (7) in feedback mode. Check the initial
+transition and every possible handoff transition. Invariance allows
+execution beyond $H$ without extending the open-loop prefix.
 Following the predictive control barrier function (PCBF) construction of
 [Huang et al.](https://arxiv.org/abs/2502.08400), define the
 accumulated shortfall and its optimal value,
@@ -712,10 +955,13 @@ tracking the prescribed path and fixed cruise speed, the ideal area benchmark is
 $$
  \underset{u\in\mathcal U_t(T)}{\operatorname{lex\,min}}
    \ \big(D_t(u),J_{\rm nom}(u)\big),\qquad
- J_{\rm nom}(u)=\int_0^T\|u(h)-\bar u_t(h)\|_{W_u}^2\,dh,\quad W_u\succ0 .
+ J_{\rm nom}(u)=\int_0^T\|u_{\rm sc}(h)-\bar u_t(h)\|_{W_u}^2\,dh,\quad W_u\succ0 .
 \tag{8a}
 $$
 
+For scoring only, $u_{\rm sc}$ is the common prefix padded with
+zero commands to $T$. This fixes the comparison before the future
+measurements are known. Execute the certified policy at handoff.
 The nominal cost breaks ties among area minimizers in this benchmark.
 The controller ranks the finite set of eligible certificates by (10e)
 below. Its guarantee starts from a single feasible plan.
@@ -728,7 +974,7 @@ cover the corresponding shift uses (3h) at certified boundaries,
 as proved in (10d) below.
 
 **Proof.** Execute a prefix of duration $\delta$ of any feasible $u$.
-The shift $\mathsf S_\delta u$ is zero from $[H-\delta]_+$ onward.
+The shift $\mathsf S_\delta u$ retains the terminal policy from $[H-\delta]_+$ onward.
 By (4) and terminal invariance it is feasible
 for any new horizon $T'\ge[H-\delta]_+$.
 Taking the infimum over the smaller forecast in (4) gives
@@ -859,7 +1105,7 @@ $$
 $$
 
 The chord argument in Section 6 proves (10b) for clearance.
-The endpoint bounds cover switches of the worst compatible motion. It can overestimate shortfall.
+The endpoint bounds cover switches of the worst compatible motion and can overestimate shortfall.
 Only the two scalars are needed to reconstruct the density.
 Keep the controls, segment times, entry sets and terminal witness.
 
@@ -869,7 +1115,8 @@ admissible handoff. For example, Section 6 supplies a sufficient
 invariant subset by the rolling inequalities and a lower bound on
 (17) for every member. An inconclusive tail bound cannot certify
 handoff. Append the invariant self-transition
-$K_f\xrightarrow[\delta]{0,\,0}K_f$ for any $\delta>0$.
+$K_f\xrightarrow[h]{\mu_f,\,0}K_f$ at each feedback boundary.
+In a partial hold keep the applied command and the remaining time.
 One may carry a certified invariant subset instead. After handoff
 retain the terminal membership witness under the certified law.
 Use the full entry sets when certifying new proposals.
@@ -887,7 +1134,7 @@ The interval bounds and terminal test can increase this upper value.
 
 **Theorem (Stored maneuver).** Under (3h), admissibility under
 restriction, continuous footprint motion and a realizable invariant
-handoff (7), take one certified chain at admission. Retain its
+handoff under (7) or the invariant neutral law, take one certified chain at admission. Retain its
 executable suffix, including the original entry sets and witnesses.
 At locally finite certified boundaries the augmented state
 $I=(F,\pi)$ has the trajectory-wise barrier $V_s$ of (10).
@@ -972,7 +1219,7 @@ $\square$
 4. **Select and shift.** Apply (10e), equivalently compare
    $(\mathbf1_{\{Q\ge d_*\}},B,J_{\rm nom})$. Execute the first
    segment, retain the original certified remainder, and use the
-   continuation at handoff. Search failures and timeouts leave that
+   stored selector on each new observation after handoff. Search failures and timeouts leave that
    chain available. Admission still requires a first certificate.
 
 ### Preserving positive separation across updates
@@ -1001,7 +1248,7 @@ There is no hard area cap across a transition into separation.
 Compare $J_{\rm nom}$ on the full common interval in (8a). For a
 constant command $U_i$ on a hold $I_i$ of length $\Delta_i$, put
 $\bar U_i=\Delta_i^{-1}\int_{I_i}\bar u_t(h)\,dh$. Expand the square
-using the zero continuation after handoff to get
+using the scoring convention in (8a) to get
 
 $$
  J_{\rm nom}=\int_0^T\|\bar u_t\|_{W_u}^2\,dh+

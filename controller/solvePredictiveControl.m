@@ -5081,8 +5081,13 @@ function [result,info] = localEllipsoidStep(request,cfg)
         contract = previous.contract;
         observer = previous.observer;
         plan = previous.storedPlan;
-        expected = plan.terminal.input;
-        if ~isempty(plan.inputs),expected = plan.inputs(:,1);end
+        if ~isempty(plan.inputs)
+            expected = plan.inputs(:,1);
+        elseif isfield(plan.terminal,'law')
+            expected = plan.terminal.law.actions(:,plan.terminal.lastCell);
+        else
+            expected = plan.terminal.input;
+        end
         assert(isequal(expected,block.heldInput) && ...
             isequal(plan.originalInputs(:,plan.first:end),plan.inputs) && ...
             size(plan.density,1)==size(plan.inputs,2), ...
@@ -5135,8 +5140,14 @@ function [result,info] = localEllipsoidStep(request,cfg)
     score = area+h*cfg.controller.maximumHorizonSteps*margin*(peak>=margin);
     commands = best.inputs;
     if isempty(commands)
-        commands = best.terminal.input;
-        info.source = "terminal";
+        if isfield(best.terminal,'law')
+            [commands,best.terminal] = terminalSafeSet.feedbackCommand( ...
+                best.terminal,observer,y.yawRate,block.heldInput);
+            info.source = "terminalFeedback";
+        else
+            commands = best.terminal.input;
+            info.source = "terminal";
+        end
     end
     info.area = area;
     info.peak = peak;
@@ -5153,9 +5164,11 @@ function localCheckContract(c,cfg)
     validateattributes(c.parameterRadius,{'double'},{'size',[4 1],'real','finite','nonnegative','<',1});
     validateattributes(c.terminalDomain,{'double'},{'size',[4 2],'real','finite'});
     validateattributes(c.normal,{'double'},{'size',[2 1],'real','finite'});
-    validateattributes(c.egoSupport,{'double'},{'scalar','real','finite','nonnegative'});
+    if ~isfield(c,'feedback')
+        validateattributes(c.egoSupport,{'double'},{'scalar','real','finite','nonnegative'});
+    end
     assert(isfinite(norm(c.normal)) && norm(c.normal)>0 && all(c.terminalDomain(:,1)<=c.terminalDomain(:,2)), ...
-        'ellipsoidPcbf:contract','Invalid neutral continuation contract.');
+        'ellipsoidPcbf:contract','Invalid terminal continuation contract.');
     limits = [c.observer.positionError;c.observer.accelerationError; ...
         c.observer.yawRateError;c.observer.radarError];
     assert(all(limits>=cfg.outputFeedback.noiseBounds), ...
@@ -5235,8 +5248,9 @@ function [inputs,angles,status] = localEllipsoidSearch(data,cfg,seconds)
         constraints{j} = vertcat(rows{:});
         x = next;
     end
-    change = [u,zeros(2,1)]-[data.previous,u];
-    limits = repmat(rate,1,count+1);
+    change = [u(:,1)-data.previous,u(:,2:end)-u(:,1:end-1)];
+    if ~isfield(data.contract,'feedback'),change = [change,-u(:,end)];end
+    limits = repmat(rate,1,size(change,2));
     [lo,hi] = nonlinearBicycleModel.inputBounds(cfg);
     hi(1) = cfg.outputFeedback.steeringMaximum;
     lo(1) = -hi(1);
@@ -5274,12 +5288,13 @@ function plan = localEllipsoidCertificate(data,inputs,angles,cfg)
     plan = [];
     count = size(inputs,2);
     h = cfg.controller.sampleTime;
-    control = terminalSafeSet.continuationControl(cfg,true);
+    feedback = isfield(data.contract,'feedback');
     rate = h*[cfg.outputFeedback.steeringRateMaximum;cfg.model.brakingRatioRateMaximum];
     [lower,upper] = nonlinearBicycleModel.inputBounds(cfg);
     upper(1) = cfg.outputFeedback.steeringMaximum;
     lower(1) = -upper(1);
-    commands = [inputs,control];
+    commands = inputs;
+    if ~feedback,commands = [inputs,terminalSafeSet.continuationControl(cfg,true)];end
     if any(~isfinite(commands) | commands<lower | commands>upper,'all') || ...
             any(abs(diff([data.previous,commands],1,2))>rate,'all')
         return
@@ -5309,9 +5324,7 @@ function plan = localEllipsoidCertificate(data,inputs,angles,cfg)
             [lo,hi] = bounds(motion.slab);
             maximum = max(abs(lo),abs(hi));
             % The continuous hold proof excludes a discrete ego rest reset.
-            if lo(4)<=cfg.model.brakeHoldSpeed/5 || hi(4)>cfg.model.speedMaximum || ...
-                    maximum(5)>min(cfg.model.lateralVelocityMaximum,lo(4)*tan(cfg.model.sideslipMaximum)) || ...
-                    maximum(6)>cfg.model.yawRateMaximum
+            if ~terminalSafeSet.admissibleSlab(lo,hi,cfg)
                 return
             end
             field = nrmmJointEnclosure("field",motion.slab,command,parameters,cfg);
@@ -5342,12 +5355,17 @@ function plan = localEllipsoidCertificate(data,inputs,angles,cfg)
             positionRadius(nodes),yaw(:,nodes),spread(:,nodes),data.shapes,normals(:,i), ...
             h,egoBound+targetBound,cfg.outputFeedback.clearanceMeters);
     end
-    terminal = terminalSafeSet.ellipsoidHandoff(ego,tube,center(end),positionRadius(end), ...
-        data.shapes,c,cfg);
-    if ~terminal.valid || any(~isfinite(density),'all'),return;end
+    if any(~isfinite(density),'all'),return;end
     plan = struct('root',observer,'previous',data.previous,'originalInputs',inputs, ...
         'first',1,'entries',{entries},'times',observer.time+data.time, ...
         'forecast',tube,'center',center,'radius',positionRadius,'yaw',yaw,'spread',spread, ...
-        'normals',normals,'inputs',inputs,'density',density,'terminal',terminal, ...
+        'normals',normals,'inputs',inputs,'density',density, ...
         'scope',"conditional real-arithmetic enclosure, floating point unverified");
+    if feedback
+        plan.terminal = terminalSafeSet.feedbackHandoff(plan,c,data.shapes,cfg);
+    else
+        plan.terminal = terminalSafeSet.ellipsoidHandoff(ego,tube,center(end),positionRadius(end), ...
+            data.shapes,c,cfg);
+    end
+    if ~plan.terminal.valid,plan = [];end
 end

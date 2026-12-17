@@ -17,6 +17,8 @@ classdef predictiveSafetyGeometry
             index = find(a~=b,1);
             better = ~isempty(index) && a(index)<b(index);
             function value = key(plan)
+                % Zero padding is only for comparing prefixes on a common
+                % cruise grid. A terminal policy uses future measurements.
                 u = zeros(size(nominal));
                 u(:,1:size(plan.inputs,2)) = plan.inputs;
                 tracking = (u-nominal)./[cfg.outputFeedback.steeringMaximum;1];

@@ -104,6 +104,92 @@ classdef nrmmEllipsoidObserverTest < matlab.unittest.TestCase
                 'ellipsoidPcbf:contract');
         end
 
+        function contractionUsesJointShapeAndAbsorbingJump(testCase)
+            [plan,c,shapes,cfg] = localPolicyFixture();
+            state = plan.root;
+            state.x(2) = -10;
+            state.p = [0.04 -0.01 0;-0.01 0.02 0;0 0 0.02];
+            law = terminalSafeSet.directionalLaw(state,c,shapes,cfg);
+            out = onlineNrmmTrackingRuntime("ellipsoidOutput",state);
+            point = terminalSafeSet.directionalSummary(state,0,[0;0],law);
+            h = cfg.controller.sampleTime;
+            row = [0.5 0.5+h h+h^2/2];
+            expected = (1-out.headingChord)*(row*state.x)-sqrt(row*state.p*row.') ...
+                -law.jerkLoss-state.cfg.targetAccelerationMax*row(3)-0.5*law.threshold;
+            testCase.verifyEqual(point(3),expected,'AbsTol',1e-12);
+        end
+
+        function validHoldAloneCannotEstablishClosure(testCase)
+            [plan,c,shapes,cfg] = localPolicyFixture();
+            c.feedback.enclose = @(ctx,j) localPolicyImage(ctx,j,1);
+            proof = terminalSafeSet.feedbackHandoff(plan,c,shapes,cfg);
+            testCase.verifyFalse(proof.valid);
+            testCase.verifyNotEmpty(proof.images{1});
+        end
+
+        function feedbackFollowsTheObservedCellAndRetainsItsAxis(testCase)
+            [plan,c,shapes,cfg] = localPolicyFixture();
+            proof = terminalSafeSet.feedbackHandoff(plan,c,shapes,cfg);
+            testCase.assertTrue(proof.valid);
+            [first,proof] = terminalSafeSet.feedbackCommand(proof,plan.root,0,[0;0]);
+            testCase.verifyEqual(first,c.feedback.actions(:,1));
+            next = plan.root;
+            next.x(1) = 35;
+            [second,proof] = terminalSafeSet.feedbackCommand(proof,next,0,first);
+            testCase.verifyEqual(second,c.feedback.actions(:,2));
+            next.z(3) = 1i;
+            testCase.verifyError(@() terminalSafeSet.feedbackCommand(proof,next,0,second), ...
+                'ellipsoidPcbf:outsidePolicy');
+        end
+
+        function exhaustedPrefixUsesCurrentReadingWithoutSolving(testCase)
+            [plan,c,shapes,cfg] = localPolicyFixture();
+            plan.root.cfg.yawRateError = 0;
+            plan.root.cfg.accelerationError = 0;
+            plan.root.x(1) = 35;
+            plan.first = 1;
+            plan.originalInputs = plan.inputs;
+            plan.density = [0 0];
+            plan.terminal = terminalSafeSet.feedbackHandoff(plan,c,shapes,cfg);
+            testCase.assertTrue(plan.terminal.valid);
+            previous = struct('kind',"ellipsoidPcbf-v1",'configuration',cfg,'contract',c, ...
+                'observer',plan.root,'storedPlan',plan,'appliedInput',[0;0],'reference',[]);
+            h = cfg.controller.sampleTime;
+            fix = struct('time',h,'position',[10*h;0],'relativePosition',[35;0], ...
+                'yawRate',0,'acceleration',zeros(2,1),'radarAvailable',true);
+            block = struct('time',h,'samples',fix,'heldInput',[0;0],'kind',"jointSensorBlock-v1");
+            [command,~,prediction,state] = collisionAvoidanceController(block,[],[],cfg,previous);
+            testCase.verifyEqual(prediction.source,"terminalFeedback");
+            testCase.verifyEqual(command,c.feedback.actions(:,2));
+            testCase.verifyEqual(state.pcbfValue,0);
+            testCase.verifyEmpty(state.storedPlan.inputs);
+        end
+
+        function rejectsInfeasibleDirectionalMomentAndShortLookahead(testCase)
+            [plan,c,shapes,cfg] = localPolicyFixture();
+            c.feedback.cells(3,1,1) = -20;
+            proof = terminalSafeSet.feedbackHandoff(plan,c,shapes,cfg);
+            testCase.verifyFalse(proof.valid);
+            c.feedback.lambda = cfg.controller.sampleTime/2;
+            testCase.verifyError(@() terminalSafeSet.directionalLaw(plan.root,c,shapes,cfg), ...
+                'MATLAB:notGreaterEqual');
+        end
+
+        function cannotAdmitAnUncoveredOrUnexecutablePolicy(testCase)
+            [plan,c,shapes,cfg] = localPolicyFixture();
+            unknown = c;
+            unknown.feedback.enclose = @(ctx,j) [];
+            proof = terminalSafeSet.feedbackHandoff(plan,unknown,shapes,cfg);
+            testCase.verifyFalse(proof.valid);
+            wide = c;
+            wide.feedback.cells(6,2,1) = 20;
+            proof = terminalSafeSet.feedbackHandoff(plan,wide,shapes,cfg);
+            testCase.verifyFalse(proof.valid);
+            cfg.model.brakingRatioRateMaximum = 0.01;
+            proof = terminalSafeSet.feedbackHandoff(plan,c,shapes,cfg);
+            testCase.verifyFalse(proof.valid);
+        end
+
         function positiveGapCannotReplaceTerminalDomain(testCase)
             state = localPrior();
             state.cfg.curvatureMax = 0;
@@ -127,4 +213,33 @@ end
 function frame = localFrame()
     frame = struct('time',0.1,'durations',[0.04 0.06],'position',[1;0], ...
         'relativePosition',[25;0],'acceleration',zeros(2),'yawRate',[0 0]);
+end
+
+function [plan,c,shapes,cfg] = localPolicyFixture()
+    % Synthetic interface boxes for unit tests only. They make no claim
+    % about reachable observer histories for a physical encounter.
+    cfg = collisionAvoidanceControllerConfig();
+    plan.root = localPrior();
+    plan.root.pe = 1e-10*eye(3);
+    plan.entries = {nrmmSet([0;0;0;10;0;0])};
+    plan.inputs = zeros(2,1);
+    shapes = repmat([2;1;0;0],1,2);
+    c.normal = [1;0];
+    c.terminalDomain = [-1 1;0 15;-1 1;-1 1];
+    c.parameterRadius = zeros(4,1);
+    f.lambda = 1;
+    f.eta = 0.5;
+    f.accelerationBound = 25;
+    f.actions = [0 0;0 0.01];
+    f.cells = [20 30;20 40;1 25;10 10;0 0;0 0.0002;0 0;1 1;0 0;0 0.02;0 0;0 0.01];
+    f.cells(:,:,2) = f.cells;
+    f.cells(1,:,2) = [30 40];
+    f.enclose = @(ctx,j) localPolicyImage(ctx,j,0);
+    c.feedback = f;
+end
+
+function boxes = localPolicyImage(ctx,j,overflow)
+    boxes = ctx.law.cells;
+    boxes(11:12,:,:) = repmat(ctx.law.actions(:,max(1,j)),1,2,2);
+    boxes(1,2,2) = boxes(1,2,2)+overflow*(j>0);
 end

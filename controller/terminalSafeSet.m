@@ -47,6 +47,163 @@ classdef terminalSafeSet
                 'gap',gap,'domain',contract.terminalDomain,'egoSupport',contract.egoSupport);
         end
 
+        function law = directionalLaw(observer,contract,shapes,cfg)
+            % One inertial normal for this policy, including all its shifts.
+            f = contract.feedback;
+            h = cfg.controller.sampleTime;
+            validateattributes(f.lambda,{'double'},{'scalar','real','finite','>=',h});
+            validateattributes(f.eta,{'double'},{'scalar','real','finite','>=',0,'<',1});
+            validateattributes(f.accelerationBound,{'double'},{'scalar','real','finite','nonnegative'});
+            validateattributes(f.actions,{'double'},{'2d','nrows',2,'nonempty','real','finite'});
+            validateattributes(f.cells,{'double'},{'size',[12 2 size(f.actions,2)],'real','finite'});
+            assert(all(f.cells(:,1,:)<=f.cells(:,2,:),'all') && isa(f.enclose,'function_handle'), ...
+                'ellipsoidPcbf:feedback','Require ordered cells and a joint reach enclosure.');
+            o = onlineNrmmTrackingRuntime("ellipsoidOutput",observer);
+            n = contract.normal/norm(contract.normal);
+            law.normal = o.heading*complex(n(1),n(2));
+            law.lambda = f.lambda;
+            law.eta = f.eta;
+            law.accelerationBound = f.accelerationBound;
+            law.distance = cfg.outputFeedback.clearanceMeters ...
+                +predictiveSafetyGeometry.rotationSupport(shapes(:,1),0,pi,n.') ...
+                +predictiveSafetyGeometry.rotationSupport(shapes(:,2),0,pi,-n.');
+            law.threshold = law.distance+f.lambda*h*f.accelerationBound/2;
+            law.h = h;
+            law.moment = f.lambda*h+h^2/2;
+            law.rows = [1 0 0;1 f.lambda 0;1-f.eta f.lambda*(1-f.eta)+h law.moment];
+            c = observer.cfg;
+            a = c.targetAccelerationMax;
+            omega = c.curvatureMax*c.targetSpeedMax;
+            lateral = omega*c.targetSpeedMax;
+            law.targetBound = hypot(a,lateral);
+            law.jerkLoss = omega*hypot(3*a,lateral)*(f.lambda*h^2/2+h^3/6);
+            law.cells = f.cells;
+            law.actions = f.actions;
+        end
+
+        function summary = directionalSummary(observer,yawRate,previous,law)
+            % Enclose the axis rotation separately from the joint row support.
+            o = onlineNrmmTrackingRuntime("ellipsoidOutput",observer);
+            n = conj(o.heading)*law.normal;
+            nominal = law.rows*observer.x;
+            support = vecnorm(chol(observer.p)*law.rows.').';
+            low = real(conj(n)*nominal)-o.headingChord*abs(nominal)-support;
+            a = observer.cfg.targetAccelerationMax;
+            stop = a*law.moment*(o.speedLower<=a*law.h);
+            low(3) = low(3)-law.jerkLoss-stop-(1-law.eta)*law.threshold;
+            summary = [low;real(o.v);imag(o.v);o.rv;yawRate;real(n);imag(n);o.headingChord;previous];
+        end
+
+        function proof = feedbackHandoff(plan,contract,shapes,cfg)
+            % enclose(ctx,0) covers every possible terminal observation.
+            % enclose(ctx,j) covers every successor from the entire jth
+            % information cell under its action. Each 12x2 page bounds
+            % directionalSummary in row order. Soundness of this supplied
+            % reach map, including sensing availability, is a premise.
+            law = terminalSafeSet.directionalLaw(plan.root,contract,shapes,cfg);
+            proof = struct('valid',false,'law',law);
+            [lo,hi] = bounds(plan.entries{end}(3:6));
+            if any(lo<contract.terminalDomain(:,1) | hi>contract.terminalDomain(:,2))
+                return
+            end
+            count = size(law.actions,2);
+            ctx = struct('prefix',plan,'law',law,'configuration',cfg, ...
+                'parameterRadius',contract.parameterRadius);
+            enclose = contract.feedback.enclose;
+            proof.images = cell(1,count+1);
+            for j = 0:count
+                if j==0
+                    applied = plan.inputs(:,end);
+                else
+                    applied = law.actions(:,j);
+                    if ~terminalSafeSet.feedbackHold(law,j,plan.root.cfg,contract.parameterRadius,cfg)
+                        return
+                    end
+                end
+                images = enclose(ctx,j);
+                if isempty(images),return;end
+                validateattributes(images,{'double'},{'size',[12 2 NaN],'real','finite'});
+                for k = 1:size(images,3)
+                    box = images(:,:,k);
+                    if any(box(:,1)>box(:,2)) || any(box(11:12,:)~=applied,'all') || ...
+                            isempty(terminalSafeSet.feedbackCell(law.cells,box))
+                        return
+                    end
+                end
+                proof.images{j+1} = images;
+            end
+            proof.valid = true;
+            proof.lastCell = 0;
+        end
+
+        function index = feedbackCell(cells,box)
+            % One command must work on the whole box, even at overlaps.
+            index = find(all(cells(:,1,:)<=box(:,1) & cells(:,2,:)>=box(:,2),1),1);
+        end
+
+        function [command,proof] = feedbackCommand(proof,observer,yawRate,previous)
+            assert(proof.valid,'ellipsoidPcbf:feedback','Missing invariant policy certificate.');
+            law = proof.law;
+            point = terminalSafeSet.directionalSummary(observer,yawRate,previous,law);
+            box = [point point];
+            j = terminalSafeSet.feedbackCell(law.cells,box);
+            incoming = proof.images{proof.lastCell+1};
+            assert(~isempty(j) && ~isempty(terminalSafeSet.feedbackCell(incoming,box)), ...
+                'ellipsoidPcbf:outsidePolicy','Observation violates the certified information transition.');
+            command = law.actions(:,j);
+            proof.lastCell = j;
+        end
+
+        function valid = feedbackHold(law,j,sensors,parameterRadius,cfg)
+            % Verify the full cell before admitting the policy. Enclose the
+            % signed acceleration in the fixed inertial direction throughout
+            % the physical hold, including rotation after the sample.
+            valid = false;
+            l = law.cells(:,1,j);
+            u = law.cells(:,2,j);
+            h = cfg.controller.sampleTime;
+            action = law.actions(:,j);
+            rate = h*[cfg.outputFeedback.steeringRateMaximum;cfg.model.brakingRatioRateMaximum];
+            [lb,ub] = nonlinearBicycleModel.inputBounds(cfg);
+            ub(1) = cfg.outputFeedback.steeringMaximum;
+            lb(1) = -ub(1);
+            if l(1)<law.distance || l(2)<law.threshold || l(6)<0 || l(10)<0 || ...
+                    any(action<lb | action>ub | action-l(11:12)>rate | u(11:12)-action>rate)
+                return
+            end
+            spread = [u(6);u(6);sensors.yawRateError];
+            low = [zeros(3,1);l([4 5 7])-spread];
+            high = [zeros(3,1);u([4 5 7])+spread];
+            ego = nrmmSet((low+high)/2,diag((high-low)/2));
+            parameters = nrmmSet(zeros(4,1),[zeros(4,6),diag(parameterRadius)]);
+            options = struct('maximumStep',min(0.001,h/cfg.outputFeedback.validationSubsteps));
+            try
+                motion = nrmmJointEnclosure("exactPlant",ego,nrmmSet(action),parameters,cfg,h,options);
+            catch exception
+                if startsWith(string(exception.identifier),["nrmmJointEnclosure:","nrmmSet:"])
+                    return
+                end
+                rethrow(exception)
+            end
+            [lo,hi] = bounds(motion.slab);
+            if ~terminalSafeSet.admissibleSlab(lo,hi,cfg),return;end
+            [al,ah] = bounds(motion.acceleration);
+            % |R(psi)-I| <= min(2,|psi|). Include the observer heading chord.
+            chord = min(2,u(10)+max(abs([lo(3),hi(3)])));
+            nl = max(-1,l(8:9)-chord);
+            nh = min(1,u(8:9)+chord);
+            if any(nl>nh),return;end
+            upper = sum(max([nl.*al,nl.*ah,nh.*al,nh.*ah],[],2));
+            valid = law.moment*upper<=l(3) && law.targetBound+upper<=law.accelerationBound;
+        end
+
+        function ok = admissibleSlab(lo,hi,cfg)
+            maximum = max(abs(lo),abs(hi));
+            ok = lo(4)>cfg.model.brakeHoldSpeed/5 && hi(4)<=cfg.model.speedMaximum && ...
+                maximum(5)<=min(cfg.model.lateralVelocityMaximum,lo(4)*tan(cfg.model.sideslipMaximum)) && ...
+                maximum(6)<=cfg.model.yawRateMaximum;
+        end
+
         function input=movingControl(cfg)
             gain=nonlinearBicycleModel.tireAccelerationGain(cfg);
             trim=nonlinearBicycleModel.roadLoad(cfg.referenceSpeed,cfg)/(cfg.vehicle.m*gain);

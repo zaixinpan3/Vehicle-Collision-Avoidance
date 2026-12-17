@@ -14,12 +14,30 @@ function [command,predictedInput,prediction,controllerState] = ...
 %   observer         nrmmEllipsoidConfig with validated error and motion limits
 %   steps            integer proposal length in controller holds
 %   parameterRadius  4x1 fractional tire stiffness and friction radii
-%   terminalDomain   4x2 lower/upper [yaw;vx;vy;r] at neutral handoff
+%   terminalDomain   4x2 lower/upper [yaw;vx;vy;r] at prefix handoff
 %   normal           2x1 terminal direction in the decision frame
-%   egoSupport       all-time upper footprint projection from handoff center
-% Membership assumes admissible neutral dynamics and the stated projection
-% for the entire domain and tire family. Yaw is relative to the decision
-% frame. Inputs are held exactly. Use one persistent target with configured
+%   egoSupport       all-time neutral projection if feedback is absent
+% Without feedback assume admissible neutral dynamics and the stated
+% projection for the entire domain and tire family. Otherwise supply
+% contract.feedback with lambda (s), eta, accelerationBound (m/s^2),
+% actions (2xN), cells (12x2xN) and enclose(ctx,j). Each cell contains
+% lower and upper bounds on the following directionalSummary entries
+%   1:3    lower position, lower safety coordinate, allowed ego moment
+%   4:7    estimated vx, estimated vy, velocity error radius, gyro rate
+%   8:10   estimated body normal x and y, heading chord error bound
+%   11:12  last applied steering angle and longitudinal ratio
+% The selector uses the first matching cell. The normal is frozen in
+% inertial axes using the root heading estimate. ctx contains prefix, law,
+% configuration and parameterRadius. enclose(ctx,0) must return a covering
+% union of 12x2 boxes for ALL prefix-end summaries. For j>0 cover ALL
+% next summaries from cell j under actions(:,j), including the next
+% observer update. Return [] for unknown. Last-input rows must equal
+% the applied command. Joint coverage, continued sensor availability and
+% validity of all physical bounds are external premises. No single
+% nominal observer rollout can establish them. A failed closure check
+% rejects the policy. A violated transition at execution raises an error.
+% Yaw in terminalDomain is relative to the decision frame.
+% Inputs are held exactly. Use one persistent target with configured
 % dimensions. Later blocks omit the prior, span one command hold and use
 % successive IMU readings for the intervals ending at their timestamps.
 % Include holding and persistent bias errors in the sensor bounds. Supply
