@@ -11,7 +11,10 @@ function [command,predictedInput,prediction,controllerState] = ...
 % world ego velocity and heading phasor. rs,ra,rb,rq are positive covering
 % radii in SI units. Positions initialize from the compensated raw fixes.
 % prior.contract supplies the following fields for the full encounter.
-%   observer         nrmmEllipsoidConfig with validated error and motion limits
+%   observer         offline nrmmInvariantDesign table for this period
+% Prepare nrmmEllipsoidConfig(h) with covering motion and sensor bounds,
+% lambda and eta as in feedback. Pass it to nrmmInvariantDesign with
+% [radarError;rs;ra], [positionError;rb;rq] and the desired alpha grid.
 %   steps            integer proposal length in controller holds
 %   parameterRadius  4x1 fractional tire stiffness and friction radii
 %   terminalDomain   4x2 lower/upper [yaw;vx;vy;r] at prefix handoff
@@ -35,7 +38,8 @@ function [command,predictedInput,prediction,controllerState] = ...
 % matching cell. enclose(ctx,0) must return a covering
 % union of 12x2 boxes for ALL prefix-end summaries. For j>0 cover ALL
 % next summaries from cell j under actions(:,j), including the next
-% observer update. Return [] for unknown. Last-input rows must equal
+% observer update. Cover the phase, both scales and heading chord over
+% all histories in each cell. Return [] for unknown. Last-input rows must equal
 % the applied command. Joint coverage, continued sensor availability and
 % validity of all physical bounds are external premises. No single
 % nominal observer rollout can establish them. A failed closure check
@@ -52,6 +56,9 @@ function [command,predictedInput,prediction,controllerState] = ...
 % defaults. In this mode enclose returns [] or a struct array with
 % .box (12x2) and optional .rows (3x4). Each row bounds a summary entry
 % 1:3 by [cLower,aLower,aUpper,sigmaUpper] as in innovationIntervals.
+% Use the scheduled M, noise, budget = alpha*tau + (1-alpha) and
+% innovationFloor in terminalSafeSet.innovationRows. The projection
+% uses nu/sqrt(S*budget). Enclose these coefficients over each family.
 % Include heading loss in cLower and subtract jerk, stop and threshold
 % terms in row 3. Certify the entire innovation disk for every family.
 % Dispatch by observed summary and projection at decreasing rank.

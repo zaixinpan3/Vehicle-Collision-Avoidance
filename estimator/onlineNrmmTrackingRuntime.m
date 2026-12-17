@@ -1,11 +1,14 @@
 function varargout = onlineNrmmTrackingRuntime(action, varargin)
-% GNSS/IMU and radar tracking. The independent ellipsoidal observer uses
+% GNSS/IMU and radar tracking. Prepare cfg offline using nrmmInvariantDesign.
+% The invariant ellipsoid observer uses
 % ellipsoidInitialize(time,X,rX,Z,rZ,cfg), [state,out]=ellipsoidStep(state,frame)
 % and ellipsoidOutput(state).
 % Sampled set-membership observer in SI units. Complex x+iy denotes a plane.
 % X = [relative position; inertial velocity difference; target acceleration]
 % in current ego axes. Z = [ego position; inertial velocity; heading phasor]
 % in world axes. Initial radii cover the three component errors separately.
+% state.pe is the 2x2 translation shape. headingRadius bounds the separate
+% heading disk. state.phase indexes the NEXT gains for both estimates.
 % frame.time is the endpoint of the completed interval. position and
 % relativePosition are current GNSS and radar columns (2x1). acceleration
 % (2xN) and yawRate (1xN) describe consecutive measured IMU holds of
@@ -912,22 +915,17 @@ function state = localEllipsoidInitialize(time,x,rx,z,rz,cfg)
     for name = ["nonlinear","allowStop"]
         validateattributes(cfg.(name),{'logical'},{'scalar'});
     end
-    for name = ["relativeWeights","egoWeights"]
-        weights = cfg.(name);
-        validateattributes(weights,{'double'},{'real','vector','numel',3,'finite','positive'});
-        if abs(sum(weights)-1) > 8*eps
-            error("nrmmEllipsoid:weights","The three positive weights must sum to one.");
-        end
-        cfg.(name) = weights/sum(weights);
-    end
+    inputs = rmfield(cfg,intersect(fieldnames(cfg),{'radar','gnss','designInputs','rearDistance'}));
+    assert(isfield(cfg,'designInputs') && isequaln(inputs,cfg.designInputs), ...
+        'nrmmEllipsoid:design','Prepare a matching offline table with nrmmInvariantDesign.');
+    assert(all(3*rx.^2<=diag(cfg.radar.prior)) && all(2*rz(1:2).^2<=diag(cfg.gnss.prior)), ...
+        'nrmmEllipsoid:prior','Admission error exceeds the scheduled initial shape.');
     if cfg.curvatureMax*cfg.rearDistance >= 1
         error("nrmmEllipsoid:sideslip","Require rearDistance * curvatureMax < 1.");
     end
-    state = struct('time',time,'x',x,'p',3*diag(rx.^2), ...
-        'z',z,'pe',3*diag(rz.^2),'cfg',cfg);
-    if any(~isfinite([state.p;state.pe]),'all') || any([diag(state.p);diag(state.pe)]<=0)
-        error("nrmmEllipsoid:prior","Initial shapes must be finite and positive definite.");
-    end
+    state = struct('time',time,'x',x,'p',3*diag(rx.^2),'z',z, ...
+        'pe',2*diag(rz(1:2).^2),'headingRadius',rz(3),'cfg',cfg, ...
+        'phase',1,'tau',1,'egoTau',1);
     localEllipsoidOutput(state);
 end
 
@@ -935,6 +933,9 @@ function [state,out] = localEllipsoidStep(state,frame)
     cfg = state.cfg;
     validateattributes(frame.time,{'double'},{'scalar','real','finite','>',state.time});
     h = frame.time-state.time;
+    assert(abs(h-cfg.sampleTime)<=32*eps(max(1,abs(frame.time))), ...
+        'nrmmEllipsoid:period','The gain schedule requires its design period.');
+    h = cfg.sampleTime;
     [theta,i0,i1,m] = localPreintegrate(frame,h,state.time);
     rotation = exp(1i*theta);
     ea = cfg.accelerationError;
@@ -949,25 +950,29 @@ function [state,out] = localEllipsoidStep(state,frame)
     old = localEllipsoidOutput(state);
     jump = cfg.allowStop && old.speedLower <= h*aMax;
     [c,bound,used] = localCorrection(old,h,jMax,er,cfg.nonlinear && ~jump);
+    if bound>cfg.radar.jerkBound
+        [c,bound,used] = localCorrection(old,h,jMax,er,false);
+    end
     t = [1 h h^2/2;0 1 h;0 0 1];
     xMinus = conj(rotation)*(t*state.x-[i1;i0;0]+c);
     rate = lc+m+ea;
     u0 = abs(state.x(2))+old.rx(2);
     u = u0+h*rate;
     d = abs(state.x(1))+old.rx(1)+h*u0+h^2*rate/2;
-    process = localProcess(h,er*d,ea+er*u,bound+er*lc);
-    if jump
-        % One acceleration jump at an unknown absorbing stop.
-        impulse = aMax*[h^2/2;h;1];
-        process = 2*(process+3*diag(impulse.^2));
-    end
-    fe = [1 h i1;0 1 i0;0 0 rotation];
-    drift = [h^2*ea/2+h^3*m*er/6;h*ea+h^2*m*er/2;h*er];
-    processEgo = 3*diag(drift.^2);
-    [state.z,state.pe,gnssRatio] = localFeedback(fe*state.z,fe*state.pe*fe', ...
-        processEgo,cfg.egoWeights,frame.position,cfg.positionError,"GNSS");
-    [state.x,state.p,radarRatio,state.normalizedInnovation] = localFeedback(xMinus,t*state.p*t', ...
-        process,cfg.relativeWeights,frame.relativePosition,cfg.radarError,"radar");
+    % The heading set is propagated independently of GNSS translation.
+    chord = min(2,old.headingChord+h*er);
+    assert((er==0 || (d<=cfg.rangeMax && u<=cfg.relativeSpeedMax)) && ...
+        bound<=cfg.radar.jerkBound && ea+m*chord<=cfg.gnss.accelerationBound, ...
+        'nrmmEllipsoid:domain','Hold exceeds the offline disturbance envelope.');
+    zMinus = [state.z(1)+h*state.z(2);state.z(2)]+old.heading*[i1;i0];
+    phase = state.phase;
+    [translation,state.pe,state.egoTau,gnssRatio] = localFeedback(zMinus, ...
+        cfg.gnss,phase,state.egoTau,frame.position,cfg.innovationFloor,"GNSS");
+    state.z = [translation;rotation*old.heading];
+    state.headingRadius = chord;
+    [state.x,state.p,state.tau,radarRatio,state.normalizedInnovation] = ...
+        localFeedback(xMinus,cfg.radar,phase,state.tau,frame.relativePosition,cfg.innovationFloor,"radar");
+    state.phase = min(phase+1,numel(cfg.radar.phase));
     state.time = frame.time;
     out = localEllipsoidOutput(state);
     out.normalizedInnovation = state.normalizedInnovation;
@@ -982,7 +987,10 @@ function out = localEllipsoidOutput(state)
     out.x = state.x;
     out.p = state.p;
     out.rx = sqrt(diag(state.p));
-    out.rz = sqrt(real(diag(state.pe)));
+    out.rz = [sqrt(diag(state.pe));state.headingRadius];
+    out.tau = state.tau;
+    out.egoTau = state.egoTau;
+    out.nextPhase = state.phase;
     out.egoPosition = state.z(1);
     out.relativePosition = state.x(1);
     out.relativeVelocity = state.x(2);
@@ -1031,7 +1039,7 @@ function out = localEllipsoidOutput(state)
 end
 
 function [v,rv,heading,chord] = localVelocity(state)
-    r = sqrt(real(diag(state.pe)));
+    r = [sqrt(diag(state.pe));state.headingRadius];
     lengthQ = abs(state.z(3));
     if abs(1-lengthQ) > r(3)
         error("nrmmEllipsoid:heading","The heading disk misses the unit circle.");
@@ -1076,39 +1084,22 @@ function [theta,i0,i1,m] = localPreintegrate(frame,h,start)
     end
 end
 
-function q = localProcess(h,b1,b2,b3)
-    q11 = b1^2*h+b2^2*h^3/3+b3^2*h^5/20;
-    q12 = b2^2*h^2/2+b3^2*h^4/8;
-    q13 = b3^2*h^3/6;
-    q22 = b2^2*h+b3^2*h^3/3;
-    q23 = b3^2*h^2/2;
-    q = 3*h*[q11 q12 q13;q12 q22 q23;q13 q23 b3^2*h];
-end
-
-function [center,shape,ratio,normalized] = localFeedback(prediction,transport,process,weights,y,radius,sensor)
+function [center,shape,tau,ratio,normalized] = localFeedback(prediction,design,phase,tau,y,floorValue,sensor)
     validateattributes(y,{'double'},{'real','finite','size',[2 1]});
-    m = transport/weights(1)+process/weights(2);
-    noise = radius^2/weights(3);
-    s = real(m(1,1))+noise;
-    gain = m(:,1)/s;
+    step = design.phase(phase);
+    alpha = design.weights(1);
+    budget = alpha*tau+(1-alpha);
     innovation = complex(y(1),y(2))-prediction(1);
-    normalized = innovation/sqrt(s);
-    ratio = abs(innovation)^2/s;
-    if ~isfinite(ratio) || ratio > 1
+    normalized = innovation/sqrt(step.s*budget);
+    ratio = abs(normalized)^2;
+    if ~isfinite(ratio) || ratio>1
         error("nrmmEllipsoid:innovation","%s innovation exceeds the assumed bound.",sensor);
     end
-    center = prediction+gain*innovation;
-    % Joseph form preserves symmetry near an informative measurement.
-    residual = eye(3)-gain*[1 0 0];
-    piPlus = residual*m*residual'+noise*(gain*gain');
-    shape = max(eps,1-ratio)*(piPlus+piPlus')/2;
-    if ~all(isfinite(shape),'all') || ~all(isfinite(center))
-        error("nrmmEllipsoid:nonfinite","Unrepresentable observer update.");
-    end
-    [~,flag] = chol(shape);
-    if flag ~= 0
-        error("nrmmEllipsoid:singular","Shape lost positive definiteness.");
-    end
+    center = prediction+step.gain*innovation;
+    tau = budget*max(floorValue,1-ratio);
+    shape = tau*step.pi;
+    assert(isfinite(tau) && tau>0 && all(isfinite(center)) && all(isfinite(shape),'all'), ...
+        'nrmmEllipsoid:nonfinite','Unrepresentable observer update.');
 end
 
 function [c,bound,used] = localCorrection(old,h,jMax,er,enabled)

@@ -90,6 +90,7 @@ classdef terminalSafeSet
                 +predictiveSafetyGeometry.rotationSupport(shapes(:,2),0,pi,-n.');
             law.threshold = law.distance+f.lambda*h*f.accelerationBound/2;
             law.h = h;
+            law.innovationFloor = observer.cfg.innovationFloor;
             law.moment = f.lambda*h+h^2/2;
             law.rows = [1 0 0;1 f.lambda 0;1-f.eta f.lambda*(1-f.eta)+h law.moment];
             c = observer.cfg;
@@ -165,7 +166,7 @@ classdef terminalSafeSet
             proof.lastCell = 0;
         end
 
-        function [rows,lower] = innovationRows(center,m,noise,normal,l,offset)
+        function [rows,lower] = innovationRows(center,m,noise,normal,l,offset,budget,floorValue)
             % Fixed radar prior, actual measurement noise term epsilon^2/gamma
             % and one known body axis. offset may include a uniform bound
             % on heading loss, D_C and the requested contraction threshold.
@@ -176,15 +177,19 @@ classdef terminalSafeSet
             validateattributes(normal,{'double'},{'scalar','finite','nonzero'});
             validateattributes(l,{'double'},{'2d','ncols',3,'real','finite'});
             validateattributes(offset,{'double'},{'size',[size(l,1) 1],'real','finite'});
+            if nargin<7,budget = 1;end
+            if nargin<8,floorValue = 0.01;end
+            validateattributes(budget,{'double'},{'scalar','real','finite','positive'});
+            validateattributes(floorValue,{'double'},{'scalar','real','>=',0,'<=',1});
             s = m(1,1)+noise;
             gain = m(:,1)/s;
             residual = eye(3)-gain*[1 0 0];
             posterior = residual*m*residual'+noise*(gain*gain');
-            sigma = vecnorm(chol(posterior)*l.').';
+            sigma = sqrt(budget)*vecnorm(chol(posterior)*l.').';
             c = real(conj(normal/abs(normal))*(l*center))-offset;
-            a = sqrt(s)*(l*gain);
+            a = sqrt(s*budget)*(l*gain);
             rows = [c a a sigma];
-            lower = c-max(vecnorm(chol(m)*l.').',abs(a)+sqrt(eps)*sigma);
+            lower = c-max(sqrt(budget)*vecnorm(chol(m)*l.').',abs(a)+sqrt(floorValue)*sigma);
         end
 
         function intervals = innovationIntervals(rows,threshold,window,floorValue)
@@ -333,7 +338,7 @@ classdef terminalSafeSet
             else
                 proof.rank = terminalSafeSet.growLayers(proof,true(1,count),count);
                 proof.valid = terminalSafeSet.layerCovered(proof.images{1},ctx.prefix.inputs(:,end), ...
-                    law.cells,windows,isfinite(proof.rank));
+                    law.cells,windows,isfinite(proof.rank),law.innovationFloor);
             end
         end
 
@@ -350,7 +355,7 @@ classdef terminalSafeSet
                 previous = rank;
                 for j = find(eligible & isinf(previous))
                     if ~isempty(proof.leaves{j}) || terminalSafeSet.layerCovered(proof.images{j+1},law.actions(:,j), ...
-                            law.cells,proof.windows,isfinite(previous))
+                            law.cells,proof.windows,isfinite(previous),law.innovationFloor)
                         rank(j) = offset+depth;
                     end
                 end
@@ -371,7 +376,7 @@ classdef terminalSafeSet
                 rank = terminalSafeSet.growLayers(proof,proof.loss<=delta,n-1,seed);
                 for depth = unique(rank(isfinite(rank)))
                     if ~terminalSafeSet.layerCovered(proof.images{1},command, ...
-                            proof.law.cells,proof.windows,rank<=depth)
+                            proof.law.cells,proof.windows,rank<=depth,proof.law.innovationFloor)
                         continue
                     end
                     % Retain the shortest witness for this threshold. At
@@ -400,7 +405,7 @@ classdef terminalSafeSet
             end
         end
 
-        function covered = layerCovered(images,previous,cells,windows,eligible)
+        function covered = layerCovered(images,previous,cells,windows,eligible,floorValue)
             covered = false;
             if isempty(images) || ~any(eligible),return;end
             for k = 1:numel(images)
@@ -421,7 +426,7 @@ classdef terminalSafeSet
                         rows = images(k).rows;
                         validateattributes(rows,{'double'},{'size',[3 4],'real','finite'});
                         parts{j} = terminalSafeSet.innovationIntervals(rows(needed,:), ...
-                            cellBox(needed,1),windows(j,:),eps);
+                            cellBox(needed,1),windows(j,:),floorValue);
                     end
                 end
                 if ~terminalSafeSet.coversInnovations(vertcat(parts{:})),return;end

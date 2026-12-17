@@ -9,6 +9,132 @@ classdef nrmmEllipsoidObserverTest < matlab.unittest.TestCase
     end
 
     methods (Test)
+        function offlineChannelsAndTerminalInclusion(testCase)
+            state = localPrior();
+            table = state.cfg.radar;
+            testCase.verifySize(table.weights,[1 6]);
+            testCase.verifyGreaterThan(min(table.weights),0);
+            testCase.verifyEqual(sum(table.weights),1,'AbsTol',1e-14);
+            testCase.verifyLessThanOrEqual(max(eig(table.phase(end).pi,table.invariant)),1);
+            testCase.verifyLessThanOrEqual(max(eig(table.phase(end-1).pi,table.invariant)),1);
+            testCase.verifySize(state.cfg.gnss.invariant,[2 2]);
+        end
+
+        function physicalMomentsReproduceSteadyDesign(testCase)
+            c = nrmmEllipsoidConfig(.25);
+            c.lambda = .25;
+            c.radarError = .01757;
+            c.rangeMax = 10;
+            c.relativeSpeedMax = 15;
+            c.targetAccelerationMax = 0;
+            c.targetSpeedMax = 10;
+            c.curvatureMax = sqrt(.001);
+            c.transitionSteps = 30;
+            c = nrmmInvariantDesign(c,[c.radarError;.8;.001],[.04;.1;.01],[.4 .5124]);
+            r = c.radar;
+            h = c.sampleTime;
+            t = [1 h h^2/2;0 1 h;0 0 1];
+            b3 = 1+c.yawRateError*sqrt(10);
+            q1 = diag([(.02*h)^2 0 0]);
+            q2 = .06^2*[h^4/3 h^3/2 0;h^3/2 h^2 0;0 0 0];
+            q3 = b3^2*[h^6/20 h^5/8 h^4/6;h^5/8 h^4/3 h^3/2;h^4/6 h^3/2 h^2];
+            w = r.weights;
+            m = t*r.invariant*t.'/w(1)+q1/w(2)+q2/w(3)+q3/w(4);
+            s = m(1,1)+c.radarError^2/w(5);
+            rows = [1 0 0;1 h 0;1 3*h 3*h^2];
+            testCase.verifyEqual(r.phase(end).m,m,'AbsTol',1e-11);
+            testCase.verifyEqual(r.phase(end).gain,m(:,1)/s,'AbsTol',1e-11);
+            testCase.verifyEqual(r.directionRadii,sqrt(diag(rows*r.invariant*rows.')),'AbsTol',1e-12);
+            testCase.verifyLessThan(max(r.directionRadii),.42);
+        end
+
+        function fixedGainMatchesUnforcedInformationEquation(testCase)
+            c = nrmmEllipsoidConfig(.25);
+            c.yawRateError = 0;
+            c.accelerationError = 0;
+            c.targetAccelerationMax = 0;
+            c.curvatureMax = 0;
+            c.imuAccelerationMax = 0;
+            c.transitionSteps = 0;
+            c = nrmmInvariantDesign(c,1e-5*ones(3,1),1e-5*ones(3,1));
+            expected = c.radarError^2*[1.75 4.5 4;4.5 33 40;4 40 64];
+            testCase.verifyEqual(c.radar.invariant,expected,'AbsTol',1e-8);
+            testCase.verifyEqual(c.radar.phase.gain,[.875;2.25;2],'AbsTol',1e-7);
+        end
+
+        function staleBoundsCannotReuseTheOfflineTable(testCase)
+            state = localPrior();
+            c = state.cfg;
+            c.radarError = 2*c.radarError;
+            testCase.verifyError(@() onlineNrmmTrackingRuntime("ellipsoidInitialize",0, ...
+                state.x,[.1;.1;.1],state.z,[.03;.1;.01],c),'nrmmEllipsoid:design');
+        end
+
+        function unforcedTransitionPreservesInitialVelocityInformation(testCase)
+            c = nrmmEllipsoidConfig(0.25);
+            c.radarError = 0.01812;
+            c.accelerationError = 0;
+            c.yawRateError = 0;
+            c.targetAccelerationMax = 0;
+            c.curvatureMax = 0;
+            c.imuAccelerationMax = 0;
+            c = nrmmInvariantDesign(c,[c.radarError;.8;.001],[.04;.1;.01]);
+            testCase.verifyEqual(c.radar.weights,[.5 .5]);
+            testCase.verifyEqual(sqrt(c.radar.phase(1).pi(2,2)),.203891924864,'AbsTol',1e-10);
+            testCase.verifyLessThan(c.radar.inflation,1.05);
+            testCase.verifyGreaterThan(c.radar.inflation,1);
+        end
+
+        function nonunitBudgetControlsGainProjectionAndFloor(testCase)
+            state = localPrior();
+            state.tau = .5;
+            state.headingRadius = 2;
+            state.phase = numel(state.cfg.radar.phase);
+            step = state.cfg.radar.phase(end);
+            budget = 1-state.cfg.radar.weights(1)/2;
+            frame = localFrame();
+            frame.relativePosition(2) = sqrt(step.s*budget)*.999;
+            [next,out] = onlineNrmmTrackingRuntime("ellipsoidStep",state,frame);
+            [rows,~] = terminalSafeSet.innovationRows(state.x,step.m,step.noise,1i, ...
+                [0 1 0],0,budget,state.cfg.innovationFloor);
+            testCase.verifyEqual(out.normalizedInnovation,.999i,'AbsTol',1e-13);
+            testCase.verifyEqual(out.tau,budget*state.cfg.innovationFloor,'AbsTol',1e-14);
+            testCase.verifyEqual(next.phase,state.phase);
+            testCase.verifyEqual(next.p,out.tau*step.pi,'AbsTol',1e-14);
+            testCase.verifyEqual(imag(next.x(2))-out.rx(2), ...
+                rows(2)*.999-rows(4)*sqrt(state.cfg.innovationFloor),'AbsTol',1e-12);
+        end
+
+        function rejectsContradictionBeforeApplyingFloor(testCase)
+            state = localPrior();
+            state.tau = .1;
+            frame = localFrame();
+            frame.relativePosition(2) = .9*sqrt(state.cfg.radar.phase(1).s);
+            testCase.verifyError(@() onlineNrmmTrackingRuntime("ellipsoidStep",state,frame), ...
+                'nrmmEllipsoid:innovation');
+        end
+
+        function zeroExcitationLeavesGyroUncertainty(testCase)
+            state = localPrior();
+            [~,out] = onlineNrmmTrackingRuntime("ellipsoidStep",state,localFrame());
+            testCase.verifyEqual(out.headingChord,state.headingRadius+.05*state.cfg.yawRateError,'AbsTol',1e-14);
+            testCase.verifyEqual(out.nextPhase,2);
+        end
+
+        function rejectsWrongPeriodBeforeUsingScheduledGain(testCase)
+            frame = localFrame();
+            frame.time = .1;
+            testCase.verifyError(@() onlineNrmmTrackingRuntime("ellipsoidStep",localPrior(),frame), ...
+                'nrmmEllipsoid:period');
+        end
+
+        function rejectsOutsideDesignRange(testCase)
+            state = localPrior();
+            state.x(1) = state.cfg.rangeMax;
+            testCase.verifyError(@() onlineNrmmTrackingRuntime("ellipsoidStep",state,localFrame()), ...
+                'nrmmEllipsoid:domain');
+        end
+
         function projectionRetainsSignedCrossTerms(testCase)
             state = localPrior();
             state.p = [4 -1 0.3;-1 2 -0.2;0.3 -0.2 1];
@@ -21,7 +147,7 @@ classdef nrmmEllipsoidObserverTest < matlab.unittest.TestCase
         function headingNormalizationDoesNotAlterInternalState(testCase)
             state = localPrior();
             state.z(3) = 0;
-            state.pe(3,3) = 1;
+            state.headingRadius = 1;
             out = onlineNrmmTrackingRuntime("ellipsoidOutput",state);
             testCase.verifyEqual(out.headingChord,2);
             testCase.verifyEqual(state.z(3),0);
@@ -42,7 +168,7 @@ classdef nrmmEllipsoidObserverTest < matlab.unittest.TestCase
             state = localPrior();
             [next,out] = onlineNrmmTrackingRuntime("ellipsoidStep",state,localFrame());
             testCase.verifyEqual(next.x,state.x,'AbsTol',1e-14);
-            testCase.verifyEqual(next.z,[1;10;1],'AbsTol',1e-14);
+            testCase.verifyEqual(next.z,[0.5;10;1],'AbsTol',1e-14);
             testCase.verifyEqual(out.innovationRatios,[0;0],'AbsTol',1e-14);
             testCase.verifyGreaterThan(min(eig(next.p)),0);
             testCase.verifyGreaterThan(min(eig(next.pe)),0);
@@ -144,8 +270,6 @@ classdef nrmmEllipsoidObserverTest < matlab.unittest.TestCase
 
         function exhaustedPrefixUsesCurrentReadingWithoutSolving(testCase)
             [plan,c,shapes,cfg] = localPolicyFixture();
-            plan.root.cfg.yawRateError = 0;
-            plan.root.cfg.accelerationError = 0;
             plan.root.x(1) = 35;
             plan.first = 1;
             plan.originalInputs = plan.inputs;
@@ -233,8 +357,8 @@ classdef nrmmEllipsoidObserverTest < matlab.unittest.TestCase
             t = [1 h h^2/2;0 1 h;0 0 1];
             m = 6*t*diag([0.01 0.8 0.001].^2)*t.';
             rows = [0 1 0;0.5 0.375 0.09375];
-            [limits,lower] = terminalSafeSet.innovationRows([10;0;0],m,0.01^2/0.4,1,rows,[0;0]);
-            testCase.verifyEqual(limits(:,4),[0.11641348;0.04839402],'AbsTol',1e-8);
+            [limits,lower] = terminalSafeSet.innovationRows([10;0;0],m,0.01^2/0.5,1,rows,[0;0],1,eps);
+            testCase.verifyEqual(limits(:,4),[0.11294941;0.04629364],'AbsTol',1e-8);
             testCase.verifyEqual(lower,[0;5]-sqrt(diag(rows*m*rows.')),'AbsTol',1e-13);
             testCase.verifyGreaterThan(lower(1),-abs(limits(1,2))-limits(1,4));
             coast = terminalSafeSet.innovationIntervals(limits(1,:),0,[-1 1],eps);
@@ -329,22 +453,22 @@ classdef nrmmEllipsoidObserverTest < matlab.unittest.TestCase
         function conditionalRadiusClosesTheVelocityGap(testCase)
             h = 0.25;
             t = [1 h h^2/2;0 1 h;0 0 1];
-            radar = 0.01757;
+            radar = 0.01812;
             m = 6*t*diag([radar 0.8 0.001].^2)*t.';
-            [rows,~] = terminalSafeSet.innovationRows([10;0;0],m,radar^2/0.4,1, ...
+            [rows,~] = terminalSafeSet.innovationRows([10;0;0],m,radar^2/0.5,1, ...
                 [0 1 0;0.5 0.375 0.09375],[0;0]);
             v = rows(1,:);
             c = (1.4-0.45*0.9*9.81*h)/2;
             x = c/v(2);
             brake = v.*[-1 -1 -1 1];
             coastRegion = terminalSafeSet.innovationIntervals(v,0,[x 1],0.01);
-            brakeRegion = terminalSafeSet.innovationIntervals(brake,-2*c+0.00069,[-1 x],0.01);
+            brakeRegion = terminalSafeSet.innovationIntervals(brake,-2*c+0.00058,[-1 x],0.01);
             fixed = [terminalSafeSet.innovationIntervals(v,0,[-1 1],1); ...
                 terminalSafeSet.innovationIntervals(brake,-2*c,[-1 1],1)];
             testCase.verifyFalse(terminalSafeSet.coversInnovations(fixed));
             testCase.verifyTrue(terminalSafeSet.coversInnovations([brakeRegion;coastRegion]));
-            testCase.verifyEqual(c-v(4)*sqrt(1-x^2),0.00069237,'AbsTol',1e-8);
-            testCase.verifyGreaterThan(0.2-2*rows(2,4),0.0305);
+            testCase.verifyEqual(c-v(4)*sqrt(1-x^2),0.00058989,'AbsTol',1e-8);
+            testCase.verifyGreaterThan(0.2-2*rows(2,4),0.0328);
         end
 
         function earlierHandoffSurvivesAndMoreHoldsCanReduceLoss(testCase)
@@ -431,8 +555,6 @@ classdef nrmmEllipsoidObserverTest < matlab.unittest.TestCase
         function deadlineKeepsAPositiveLossBranchExecutable(testCase)
             [plan,c,shapes,cfg] = localBranching();
             cfg.outputFeedback.maximumSolveSeconds = eps;
-            plan.root.cfg.yawRateError = 0;
-            plan.root.cfg.accelerationError = 0;
             plan.terminal = terminalSafeSet.feedbackHandoff(plan,c,shapes,cfg);
             testCase.assertTrue(plan.terminal.valid);
             plan.density = repmat(plan.terminal.envelope,1,2);
@@ -464,13 +586,17 @@ classdef nrmmEllipsoidObserverTest < matlab.unittest.TestCase
 end
 
 function state = localPrior()
-    cfg = nrmmEllipsoidConfig();
+    persistent table
+    if isempty(table)
+        table = nrmmInvariantDesign(nrmmEllipsoidConfig(0.05),[.1;.1;.1],[.03;.1;.01]);
+    end
+    cfg = table;
     state = onlineNrmmTrackingRuntime("ellipsoidInitialize",0,[25;0;0], ...
         [0.1;0.1;0.1],[0;10;1],[0.03;0.1;0.01],cfg);
 end
 
 function frame = localFrame()
-    frame = struct('time',0.1,'durations',[0.04 0.06],'position',[1;0], ...
+    frame = struct('time',0.05,'durations',[0.02 0.03],'position',[0.5;0], ...
         'relativePosition',[25;0],'acceleration',zeros(2),'yawRate',[0 0]);
 end
 
@@ -478,8 +604,18 @@ function [plan,c,shapes,cfg] = localPolicyFixture()
     % Synthetic interface boxes for unit tests only. They make no claim
     % about reachable observer histories for a physical encounter.
     cfg = collisionAvoidanceControllerConfig();
-    plan.root = localPrior();
-    plan.root.pe = 1e-10*eye(3);
+    persistent prior
+    if isempty(prior)
+        c0 = nrmmEllipsoidConfig();
+        c0.yawRateError = 0;
+        c0.accelerationError = 0;
+        c0.imuAccelerationMax = 0;
+        rx = [.1;.1;.1];
+        rz = [1e-5;1e-5;1e-5];
+        c0 = nrmmInvariantDesign(c0,rx,rz);
+        prior = onlineNrmmTrackingRuntime("ellipsoidInitialize",0,[25;0;0],rx,[0;10;1],rz,c0);
+    end
+    plan.root = prior;
     plan.entries = {nrmmSet([0;0;0;10;0;0])};
     plan.inputs = zeros(2,1);
     shapes = repmat([2;1;0;0],1,2);

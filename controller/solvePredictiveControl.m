@@ -5072,6 +5072,7 @@ function [result,info] = localEllipsoidStep(request,cfg)
         contract = prior.contract;
         localCheckContract(contract,cfg);
         options = contract.observer;
+        assert(options.sampleTime==h,'ellipsoidPcbf:period','Observer and control holds must match.');
         options.rearDistance = cfg.target.rearAxleDistance;
         assert(options.allowStop,'ellipsoidPcbf:stop','The controller requires absorbing stop coverage.');
         observer = onlineNrmmTrackingRuntime("ellipsoidInitialize",y.time, ...
