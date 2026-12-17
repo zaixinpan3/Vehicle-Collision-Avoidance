@@ -27,12 +27,14 @@
 A collision avoidance maneuver must remain feasible as new
 measurements change the estimated motion of the other vehicle.
 We consider targets that remain in motion until terminal
-handoff. Radar measurements and observer bounds constrain
-a common initial target position. Eight planar filter states
-serve all motion hypotheses. A history integral yields two
-complementary tests of target motion. Nested error bounds give
-convex turn intervals and joint constraints on position and motion.
-Intersecting each update with the stored prediction preserves
+handoff. Two changes of variables remove the unknown target
+speed from the course dynamics and ego velocity from the
+filter dynamics. Eight planar states filter measured signals
+in parallel. Ego and target histories constrain the same
+body velocity through three conditional disks. At fixed ego
+velocity and target acceleration-to-speed ratio, two radar
+residuals restrict the feasible turns. Successive fixes constrain a common initial target
+position. Intersecting each update with the stored prediction preserves
 the remaining maneuver. We combine accumulated clearance shortfall
 and certified separation in a scalar predictive control barrier
 function. Its zero level guarantees the design clearance, and a
@@ -175,14 +177,14 @@ position, body acceleration, yaw rate, and target relative position. The main
 contributions are as follows.
 
 \begin{enumerate}
-\item A covariant change of variables eliminates the unknown
-target speed from the course dynamics. Eight planar filter
-states serve all acceleration and curvature hypotheses.
-One history identity gives two motion residuals and explains
-why two independent equations using history alone require
-four shared radar moments in the fixed-kernel class.
-Nested error bounds propagate ego velocity uncertainty
-into both turn tests and the conditional position constraints.
+\item We derive parallel filters driven by GNSS, acceleration,
+yaw rate and radar. A covariant cancellation removes the target
+speed. A stage-dependent translation removes ego velocity
+from the filters. Both histories then constrain one physical
+velocity. We derive three conditional velocity disks, direct
+sensor error bounds and two complementary turn tests.
+Appendix~\ref{app:memory} establishes the filter dimension
+for the specified conditional readouts.
 \item Successive measurements and observer restrictions constrain
 the same initial target position. Their intersection gives
 conditional signed clearances for rectangular vehicles.
@@ -293,81 +295,71 @@ and velocity $w=V_Cd$, the two vehicle models give
 \begin{equation}\label{eq:relativeMotion}
  \nabla_r\rho=w-v,\qquad \nabla_r d=\kappa_C Jw .
 \end{equation}
-Radar thus reveals relative motion. To recover target
-velocity in the radar frame, we first estimate $v$.
+The velocity $v$ in \eqref{eq:relativeMotion} is unknown.
+We retain it as a physical variable shared by both vehicles.
 
-\section{Ego and Target Vehicle Observers}\label{sec:estimator}
-\subsection{Ego Heading and Velocity from GNSS and Inertial Data}
-The identity $\ddot p_E=R_Ea_E$ lets us drive a second-order
-observer with measured acceleration. We filter $a_m$ in
-body axes and apply heading at the output, avoiding any
-assumption of zero jerk or zero yaw acceleration.
-
-Let $N_n$ have ones on its first superdiagonal and zeros
-elsewhere. Scalar matrices mix planar rows, and $e_j$ denotes
-a coordinate column. With row scaling by filter bandwidth
-$\lambda$, set $L_2=(2,1)^\top$, $L_3=(3,3,1)^\top$ and
-$F_n=N_n-L_ne_1^\top$. We realize the conditional high-gain law
-and its shared filters as
-\begin{align}
- \mathcal D\hat X&=N_n\hat X+u_{\rm obs}+L_n(y-\hat X_1),\label{eq:chain}\\
- \mathcal D y_j&=y_{j-1}-y_j-\gamma.\label{eq:cascade}
-\end{align}
-Here $\mathcal D=\lambda^{-1}\nabla_{r_m}$ in body axes and
-$\lambda^{-1}d/dt$ in inertial axes.
-
-For the ego state $X_E=\operatorname{col}(p_E,R_Ev/\lambda_E)$
-the scaled dynamics are
-$\dot X_E/\lambda_E=N_2 X_E+e_2R_Ea_E/\lambda_E^2$.
-Run two stages of \eqref{eq:cascade} with $\gamma=0$ on
-$\pi_0=p_m$ in world axes and two on $\eta_0=a_m/\lambda_E^2$
-in body axes. Form
-\begin{equation}\label{eq:egoChain}
-\begin{aligned}
- b&=\operatorname{col}(2\pi_1-\pi_2,\pi_1-\pi_2),\\
- m&=\operatorname{col}(\eta_2,\eta_1+\eta_2).
-\end{aligned}
-\end{equation}
-Substitution gives $\dot b=\lambda_E(F_2b+L_2p_m)$ and
-$\nabla_{r_m}m=\lambda_E F_2m+e_2a_m/\lambda_E$.
-Thus $b+R_E m$ satisfies \eqref{eq:chain} with an exact gyro.
-Its first row gives $p_m-b_1=R_E m_1$ at zero error.
-We correct the integrated gyro heading by the negative
-angular gradient of $\frac12|p_m-b_1-\hat R_E m_1|^2$,
-normalized as in \eqref{eq:align}. In straight cruise $m_1$
-may vanish. Appendix~\ref{app:alignment} gives a second cue
-and bounds the error when alignment is unresolved.
-With $\hat R_E=R(\hat\psi_E)$ and $\hat s=\hat R_E e_x$ we obtain
-\begin{equation}\label{eq:egoReadout}
- \hat p_E=b_1+\hat R_E m_1,\qquad
- \hat v=\lambda_E(\hat R_E^\top b_2+m_2).
-\end{equation}
-
-\subsection{Target Motion from Radar and Estimated Ego Velocity}
+\section{Parallel Filtering and Joint Conditioning}\label{sec:estimator}
+\subsection{Eliminating the Two Unknown Velocities}
 Equation~\eqref{eq:relativeMotion} contains the unknown $w$
 in both derivatives. Subtracting $\kappa_C J$ times the
 first relation from the second eliminates it exactly,
 \begin{equation}\label{eq:cancel}
  c=d-\kappa_C J\rho,\qquad \nabla_r c=\kappa_C Jv .
 \end{equation}
-For each candidate curvature only the ego velocity drives
-$c$. We can therefore use \eqref{eq:egoReadout} directly
-without differentiating the radar measurement.
+A second cancellation removes $v$ from the filters.
+Consider an ideal history stage in moving axes with
+$\nabla_r z_j=\lambda(z_{j-1}-z_j)-v$. Translate it by
+$q_j=z_j+c_jv/\lambda$, with $c_0=0$. Since
+$\nabla_r v=a_E$, the coefficient of $v$ in $\nabla_r q_j$
+is $c_j-c_{j-1}-1$. Hence $c_j=j$ is the unique choice
+within this class.
 
-Write $\lambda=\lambda_T$,
-$U=V_C/\lambda$, $a_*=A_C/\lambda^2$, $u_v=v/\lambda$,
-$\omega=\kappa_C U$, and $\xi=\kappa_C a_*$. For
-$X=\operatorname{col}(\rho,Uc,a_*c)$ we obtain
-\begin{equation}\label{eq:targetChain}
+\subsection{Eight Planar Filter States}
+Use fixed positive bandwidths $\lambda_E,\lambda_T$.
+Filter the compensated signals in parallel,
+\begin{equation}\label{eq:cascade}
+\boxed{\begin{aligned}
+ \dot\pi_j&=\lambda_E(\pi_{j-1}-\pi_j),\\
+ \nabla_{r_m}q_j^i&=\lambda_i(q_{j-1}^i-q_j^i)
+                      +\tfrac{j}{\lambda_i}a_m,\quad i=E,T .
+\end{aligned}}
+\end{equation}
+Use two GNSS stages with $\pi_0=p_m$, two ego stages
+with $q_0^E=0$ and four target stages with $q_0^T=\rho_m$.
+The chains operate in parallel and need no heading
+or velocity estimate. For a candidate body velocity form
+\begin{equation}\label{eq:conditionalStages}
+ z_j^i(v)=q_j^i-\tfrac{j}{\lambda_i}v .
+\end{equation}
+All hypotheses query the same eight states. Use a common
+causal bias compensation and retain its residual uncertainty.
+
+\subsection{Ego Compatibility}
+For each proposed pose and velocity let
+\begin{equation}\label{eq:egoChain}
+ e_j^E=z_j^E(v)+R_E^\top(p_E-\pi_j),\qquad j=1,2 .
+\end{equation}
+Both rows compare the same motion in different axes.
+The weighted error and its bound are
+\begin{equation}\label{eq:egoReadout}
+ U_E=\binom{e_1^E}{e_2^E-2e_1^E},\qquad \|U_E\|\le R_2 .
+\end{equation}
+Only the first row depends on $v$. The second constrains
+pose even when velocity is unresolved. The dynamics give
+the additional sensor test
+\begin{equation}\label{eq:forceTest}
 \begin{aligned}
- \lambda^{-1}\nabla_r X={}&N_3 X-e_1u_v\\
- &+\omega J(e_1\rho+e_2u_v)+\xi e_3 Ju_v,\\
- \dot\omega/\lambda={}&\xi,\qquad \dot\xi=0 .
+ |a_m-\mathcal A(v,r,u)|&\le\epsilon_a,\\
+ \mathcal A(v,r,u)&=\tfrac{R(\delta)F_f+F_r-F_d(v_x)e_x}{m}.
 \end{aligned}
 \end{equation}
+Use the forces, parameters and applied input of the same
+hypothesis. Appendix~\ref{app:heading} derives the metric
+and describes heading recovery in straight cruise.
 
 \subsection{One Identity for the Radar History}
-Write $(U,a_*)=L(g,\ell)$, where $L>0$,
+Set $\lambda=\lambda_T$, $U=V_C/\lambda$ and
+$a_*=A_C/\lambda^2$. Write $(U,a_*)=L(g,\ell)$, where $L>0$,
 $(g,\ell)=(\cos\phi,\sin\phi)$ and $g>0$. Put $P=Lc$,
 $k=\kappa_C L$, so $(\omega,\xi)=k(g,\ell)$.
 Freeze the axes and origin at the current ego pose. At
@@ -395,20 +387,27 @@ $K_j'=K_{j-1}-K_j$, $sK_j=jK_{j+1}$.
 Let $\mathcal Z_j=\langle K_j,q\rangle$. The derivative
 uses the preceding moment and acceleration requires the next.
 
-Run four stages of \eqref{eq:cascade} with $z_0=\rho_m$ and
-$\gamma=\hat v/\lambda$. For $j=1,2,3$ let $h_j=g-j\ell$
-and form
+Write $z_j=z_j^T(v)$ and $z_0=\rho_m$. For $j=1,2,3$
+let $h_j=g-j\ell$. For any four-row argument $z$ use
 \begin{equation}\label{eq:targetFilter}
  Y_j=\mathbf1_{\{j>1\}}z_{j-1}-z_j-kJ(gz_j-j\ell z_{j+1}).
 \end{equation}
 Since $K_j(0)=\mathbf1_{\{j=1\}}$, \eqref{eq:lagTest} gives
 \begin{equation}\label{eq:momentRows}
- Y=\begin{bmatrix}-1&h_1\\0&h_2\\0&h_3\end{bmatrix}
+ Y(z)=\begin{bmatrix}-1&h_1\\0&h_2\\0&h_3\end{bmatrix}
  \binom{\rho}{P}+E,\qquad E=Y(z)-Y(\mathcal Z).
 \end{equation}
-Only the readout depends on the hypothesis. No history
-before detection is required to initialize the measured stages.
-The initial error set must cover the unknown ideal moments.
+By linearity in \eqref{eq:conditionalStages},
+\begin{equation}\label{eq:velocityRows}
+\begin{aligned}
+ B_j&=I_2+j[\omega-(j+1)\xi]J,\\
+ Y_j(z)&=Y_j(q^T)+B_jv/\lambda,\\
+ E_j&=Y_j(z)+\mathbf1_{\{j=1\}}\rho-h_jP .
+\end{aligned}
+\end{equation}
+Indeed the difference of adjacent offsets contributes
+$I_2$, and the two rotated offsets give the coefficient of
+$J$. We abbreviate $Y(z)$ by $Y$ below.
 
 For the companion coordinates $X=\operatorname{col}(\rho,gP,\ell P)$
 use $Y=S_0Z$, so $E=S_0(Z-X)$, with
@@ -416,7 +415,7 @@ use $Y=S_0Z$, so $E=S_0(Z-X)$, with
  S_0=\begin{bmatrix}-1&1&-1\\0&1&-2\\0&1&-3\end{bmatrix},
  \quad S_0^{-1}=\begin{bmatrix}-1&2&-1\\0&3&-2\\0&1&-1\end{bmatrix}.
 \end{equation}
-Write $B=Z(0,0)$ in $(\omega,\xi)$ coordinates.
+Write $Z^0=Z(0,0)$ at fixed $v$ in $(\omega,\xi)$ coordinates.
 Appendix~\ref{app:memory} establishes the moment and state
 counts under their respective readout assumptions.
 
@@ -430,7 +429,7 @@ Eliminate the common vector $P$ in adjacent rows,
 \end{equation}
 The first test uses the current fix and three stages.
 The second uses four stages and no direct fix. For fixed
-$\phi$ both residuals are affine in $k$. In particular, with
+$(v,\phi)$ both residuals are affine in $k$. In particular, with
 $\Delta_j=z_j-z_{j+1}$, $0\le j\le3$,
 \[
 \begin{aligned}
@@ -440,7 +439,7 @@ $\Delta_j=z_j-z_{j+1}$, $0\le j\le3$,
  T_\phi&=gh_3\Delta_2-3\ell h_2\Delta_3 .
 \end{aligned}
 \]
-The nominal fit uses $r_T$ and $\hat P=gZ_2+\ell Z_3$.
+A conditional point fit uses $r_T$ and $\hat P=gZ_2+\ell Z_3$.
 Physically $W=P+kJ\rho=L d$ gives $w=\lambda g W$ and
 $f=R_E^\top\ddot p_C=\lambda^2(\ell I_2+kg^2J)W$.
 When $T_\phi\ne0$, the closest point on the line has coordinate
@@ -450,86 +449,125 @@ $k_0$ and signed perpendicular error $S$,
 \end{equation}
 Orthogonality gives $|r_T|^2=S^2+|T_\phi|^2(k-k_0)^2$.
 Appendix~\ref{app:recovery} examines recovery near straight cruise.
-To retain all motions compatible with noisy readings we
-must bound the residual induced by both observers.
+The uncertainty set retains every compatible alternative.
 
 \section{Joint Estimation Error Bounds}\label{sec:errors}
-\subsection{From Ego Velocity Error to Target Error}
-All four radar stages use the same velocity estimate.
-Write $e_E=b+R_E m-X_E$ and $e_T=Z-X$ at the true parameters.
-For the target, apply $\mathcal D+1$ to \eqref{eq:targetFilter}
-using $\dot\omega/\lambda=\xi$, $\dot\xi=0$. The derivative
-of $\omega$ reduces $j\xi$ to $(j-1)\xi$ in the preceding
-row. Multiplying by $S_0^{-1}$ gives \eqref{eq:chain} with
-input $-e_1\hat u_v+\omega J(e_1\rho_m+e_2\hat u_v)+\xi e_3J\hat u_v$.
-Subtracting \eqref{eq:targetChain} gives the same error form
-as for the ego chain,
+\subsection{Direct Sensor Forcing}
+Let $e_p=p_m-p_E$, $e_a=a_m-a_E$ and $e_r=r_m-r$.
+Along a physical history, \eqref{eq:cascade} gives
 \begin{equation}\label{eq:conditionalError}
- \dot e=\lambda F_n e-r_fJe+d_n ,
+\begin{aligned}
+ \nabla_r z_j^i(v)={}&\lambda_i(z_{j-1}^i-z_j^i)-v\\
+ &+\tfrac{j}{\lambda_i}e_a-e_rJq_j^i .
+\end{aligned}
 \end{equation}
-where $(n,\lambda,r_f)=(2,\lambda_E,0)$ or $(3,\lambda_T,r)$.
-Let row $j+1$ of $T_n$ be $e_1^\top(F_n+I_n)^j$ for $0\le j<n$.
-Since $(F_n+I_n)^n=0$, this unit triangular matrix gives
-$T_nF_nT_n^{-1}=N_n-I_n$. The skew frame term contributes
-zero to the norm derivative and the symmetric part of $N_n$
-has largest eigenvalue $\cos(\pi/(n+1))$. Hence for a covering
-initial radius and $\bar d_n\ge\|T_n d_n\|$,
+Let $N_n$ have ones on its first superdiagonal and zeros
+elsewhere, and $L_n=N_n^\top-I_n$. Scalar matrices mix
+planar rows. Since $\nabla_r(R_E^\top p_E)=v$, the origin
+term cancels in \eqref{eq:egoChain}. Subtracting twice
+the first equation from the second yields
+\begin{equation}\label{eq:egoFlow}
+\begin{aligned}
+ \nabla_r U_E={}&\lambda_E L_2 U_E+
+ \lambda_E\binom{-1}{2}R_E^\top e_p\\
+ &+\binom{1}{0}e_a/\lambda_E-e_rJQ_E,\\
+ Q_E={}&\operatorname{col}(q_1^E,q_2^E-2q_1^E).
+\end{aligned}
+\end{equation}
+
+Stack the $B_j$ in $B$ and put
+$G=\operatorname{col}(-I_2-\omega J,I_2,0)$. Then
+\begin{equation}\label{eq:targetFlow}
+ \nabla_r E=\lambda L_3 E+\lambda G e_\rho
+       -B e_a/\lambda-e_r JY(q^T).
+\end{equation}
+To verify this identity, differentiate \eqref{eq:targetFilter}
+using $\dot\omega=\lambda\xi$, $\dot\xi=0$. The derivative
+of $\omega$ changes $j\xi$ to $(j-1)\xi$ in the preceding
+row. Since $h_jP=(U-ja_*)c$, \eqref{eq:cancel} gives
+$\nabla_r(h_jP)=\lambda a_*c+(\omega-j\xi)Jv$.
+These terms and $\nabla_r\rho=\lambda gP+\lambda\omega J\rho-v$
+cancel the physical inputs. The first two rows receive
+the radar error. The map $Y$ sends the stack $(j e_a)_j$
+to $-B e_a$ and commutes with $J$, giving the last two
+terms of \eqref{eq:targetFlow}.
+
+\subsection{Nested Error Bounds}
+Use $e_T=Z-X$ and
+\[
+ T_3=\begin{bmatrix}1&0&0\\-2&1&0\\1&-1&1\end{bmatrix},
+ \quad \mathsf D_3=T_3 S_0^{-1},\quad
+ \mathsf D_{12}=[I_2\;\;0] .
+\]
+Here $\mathsf D_{12}$ selects the first two planar rows.
+Write $U_d=\mathsf D_d E$ for $d\in\{12,3\}$. Thus
+$U_3=T_3 e_T$. The first two rows close under $L_2$,
+and $\mathsf D_3 L_3\mathsf D_3^{-1}=L_3^\top$.
+In each case the symmetric part has largest eigenvalue
+$-1+\cos(\pi/(n+1))$ for $n$ rows. The frame term is
+skew. With $i=2,12,3$ and respective row counts $2,2,3$,
+a covering initial radius gives
 \begin{equation}\label{eq:radius}
- \|T_ne\|\le R_n,\quad
- \dot R_n=-\lambda\big(1-\cos\tfrac{\pi}{n+1}\big)R_n+\bar d_n .
+ \|U_i\|\le R_i,\quad
+ \dot R_i=-\lambda_i'(1-\cos\tfrac{\pi}{n+1})R_i+\bar d_i,
 \end{equation}
-Take bounds over each incoming cell and the whole observation
-interval before using the next measurement. Let $[f]$ denote
-such an upper bound. With $\zeta=[|\hat s-s_E|]\le2$,
-$e_2^\top T_2^{-1}=(1,1)$ gives
-\begin{equation}\label{eq:egoVelocityBound}
- |\hat v-v|\le E_v=\lambda_E(\sqrt2[R_2]+[|b_2|]\zeta).
-\end{equation}
-Substituting $E_v$ for the velocity error in the target
-dynamics gives the following coupled bounds,
+where $U_2=U_E$, $\lambda_2'=\lambda_E$ and
+$\lambda_{12}'=\lambda_3'=\lambda_T$. Let brackets bound
+the incoming cell throughout the observation interval.
+Equations~\eqref{eq:egoFlow} and \eqref{eq:targetFlow} give
 \begin{equation}\label{eq:forcing}
 \begin{aligned}
- \bar d_2&=\sqrt5\lambda_E\epsilon_p+\epsilon_a/\lambda_E+
-                  \epsilon_r[\|T_2m\|],\\
- \bar d_3&=\big[\lambda_T\sqrt{19+6\omega^2}\epsilon_\rho+
-                  \sqrt{m_\rho}\,E_v+\epsilon_r\|T_3Z\|\big].
+ \bar d_2&=\big[\sqrt5\lambda_E\epsilon_p+\epsilon_a/\lambda_E+
+                  \epsilon_r\|Q_E\|\big],\\
+ \bar d_d&=\big[\lambda\|\mathsf D_dG\|_2\epsilon_\rho+
+      \|\mathsf D_d B\|_2\epsilon_a/\lambda\\
+ &\qquad+\epsilon_r\|\mathsf D_dY(q^T)\|\big],\quad d=12,3 .
 \end{aligned}
 \end{equation}
-Indeed $T_2L_2=(2,-1)^\top$. The radar noise enters through
-$\lambda_T(T_3L_3\otimes I_2+\omega T_3e_1\otimes J)$,
-whose columns have squared length $\lambda_T^2(19+6\omega^2)$
-and are perpendicular. The velocity error enters through
-$-b_\rho$ with $b_\rho=T_3\operatorname{col}(I_2,-\omega J,-\xi J)$
-and $b_\rho^\top b_\rho=m_\rho I_2$. Thus
-$m_\rho=6+\omega^2+(\omega-\xi)^2$.
+Here $\|\mathsf D_dG\|_2^2$ is $2+\omega^2$ or $19+6\omega^2$,
+respectively. Similarly,
+\[
+\begin{aligned}
+ \|\mathsf D_{12}B\|_2^2&=2+(\omega-2\xi)^2+4(\omega-3\xi)^2,\\
+ \|\mathsf D_3 B\|_2^2&=2+(\omega-2\xi)^2+8\xi^2 .
+\end{aligned}
+\]
+Each block $aI_2+bJ$ has Gram matrix
+$(a^2+b^2)I_2$, so the squared gains add across rows.
+The target forcing uses measured signals and their error
+bounds directly.
 
-\subsection{A Closed Pair of Error Equations}
-By \eqref{eq:momentBasis}, $S_0 F_3 S_0^{-1}=N_3^\top-I_3$.
-The first two rows close even when the third is uncertain.
-Use subscripts $12$ for these rows. For
-$e_\rho=\rho_m-\rho$, $e_v=\hat v-v$ and $e_r=r_m-r$,
-multiplying \eqref{eq:conditionalError} by $S_0$ gives
-\begin{equation}\label{eq:pairError}
+\subsection{Three Disks for One Body Velocity}
+Fix the other physical variables. Put
+$t_E=q_1^E+R_E^\top(p_E-\pi_1)$ and $s=e_2^E-2e_1^E$.
+Equation~\eqref{eq:egoReadout} gives
+\[
+ \mathcal V_E=\{v:|v-\lambda_E t_E|^2
+       \le\lambda_E^2(R_2^2-|s|^2)\}.
+\]
+For $d=12,3$, write $U_d=A v+C$ with $A=\mathsf D_d B/\lambda$
+and $C=\mathsf D_d(Y(q^T)+e_1\rho-\operatorname{col}(h_jP)_{j=1}^3)$,
+where $e_1$ is the first coordinate column.
+Since each block of $A$ is a planar similarity or zero,
+$A^\top A=m_v I_2$ with $m_v=\|\mathsf D_d B\|_2^2/\lambda^2>0$.
+Completing the square gives
+\begin{equation}\label{eq:velocityDisks}
 \begin{aligned}
- \nabla_r E_{12}
- &={}\lambda(N_2^\top-I_2)E_{12}-e_rJY_{12}\\
- &\quad+\lambda\binom{-I_2-\omega J}{I_2}e_\rho
-       +\binom{I_2+kh_1J}{kh_2J}e_v .
+ v_d&=-A^\top C/m_v,\\
+ \mathcal V_d&=\{v:m_v|v-v_d|^2\le R_d^2-\|A v_d+C\|^2\},\\
+ v&\in\mathcal V_E\cap\mathcal V_{12}\cap\mathcal V_3 .
 \end{aligned}
 \end{equation}
-Set $a_{12}=h_1^2+h_2^2>0$, $m_{12}=1+k^2a_{12}$.
-The two input matrices have orthogonal columns of equal
-length since $J^\top=-J$. The symmetric part of the row
-dynamics has largest eigenvalue $-\lambda/2$. Thus a
-covering initial radius gives $\|E_{12}\|\le R_{12}$ with
-\begin{equation}\label{eq:pairRadius}
-\begin{aligned}
- \dot R_{12}={}&-\tfrac{\lambda}{2}R_{12}
-   +\big[\lambda\sqrt{2+\omega^2}\epsilon_\rho\\
- &\qquad+\sqrt{m_{12}}E_v+\epsilon_r\|Y_{12}\|\big].
-\end{aligned}
-\end{equation}
-For fixed $\rho$, the minimizing $P$ is
+Indeed $A^\top(A v_d+C)=0$. A negative budget gives an
+empty disk. Require a common point satisfying the physical
+constraints as well. Pairwise disk intersections alone do
+not suffice. The product $kv$ precludes a general claim of
+joint convexity.
+
+\subsection{Turn Tests Conditional on Velocity}
+Fix $v,\phi$ and put $a_{12}=h_1^2+h_2^2>0$ and
+$m_{12}=1+k^2a_{12}$.
+For the first two rows at fixed $\rho$, the minimizing $P$ is
 $[h_1(Y_1+\rho)+h_2Y_2]/a_{12}$. The minimum squared
 error is $|h_2(Y_1+\rho)-h_1Y_2|^2/a_{12}$. Minimizing
 over the fix disk therefore gives the exact test for this
@@ -539,12 +577,11 @@ pair of constraints,
 \end{equation}
 This includes $h_2=0$. No division by either $h_j$ is needed.
 
-\subsection{Motion and Position Consistent with Radar}
-The original metric follows from \eqref{eq:momentBasis},
+The three-row metric follows from \eqref{eq:momentBasis},
 \[
  T_3 e_T=\begin{bmatrix}-1&2&-1\\2&-1&0\\-1&0&0\end{bmatrix}E .
 \]
-Keep $P=Lc$ for the fit. At fixed $\phi$, the turn $k$
+Keep $P=Lc$ for the fit. At fixed $(v,\phi)$, the turn $k$
 affects the readout $y=T_3 Z$ while the matrix of the
 physical state stays fixed,
 \begin{equation}\label{eq:observer}
@@ -560,7 +597,7 @@ Scalar entries act on planar rows. Put
 \end{aligned}
 \end{equation*}
 \begin{proposition}[Weighted error identity]\label{prop:weighted}
-For each $(\phi,k)$,
+For each $(v,\phi,k)$,
 \begin{equation}\label{eq:motionBall}
 \boxed{\begin{aligned}
  \|T_3 e_T\|^2
@@ -568,7 +605,7 @@ For each $(\phi,k)$,
  &\quad+a_W|P-\bar P-\alpha(\rho-\bar\rho)|^2 .
 \end{aligned}}
 \end{equation}
-For a common radius $R_3$, the turns compatible with the
+At fixed $(v,\phi)$ and common $R_3$, the turns compatible with the
 error bound and radar disk alone form an interval, possibly
 empty, given by $F_\phi(k)\le R_3^2$ with
 \begin{equation}\label{eq:radarTurn}
@@ -594,7 +631,7 @@ Both $r_T$ and $\bar\rho$ are affine in $k$ by
 is convex, proving the interval claim.
 \end{proof}
 
-At fixed $\phi$ use common covering radii on each turn cell.
+At fixed $(v,\phi)$ use common covering radii on each turn cell.
 Intersect the intervals from \eqref{eq:pairTurn} and
 \eqref{eq:radarTurn} with the prior. The result is convex
 and retains every compatible turn. The two projections may
@@ -613,8 +650,8 @@ $\bar W=\bar P+kJ\bar\rho$ and $M=\alpha I_2+kJ$.
 Equation~\eqref{eq:motionBall} gives the entire ellipsoid,
 \begin{equation}\label{eq:jointFactor}
 \begin{aligned}
- \rho&=\bar\rho+r_\rho u,\qquad W=\bar W+r_\rho Mu+\sigma_P v,\\
- |u|^2&+|v|^2\le1 .
+ \rho&=\bar\rho+r_\rho u,\qquad W=\bar W+r_\rho Mu+\sigma_P y,\\
+ |u|^2&+|y|^2\le1 .
 \end{aligned}
 \end{equation}
 Since $MM^\top=(\alpha^2+k^2)I_2$, the motion disk about
@@ -636,7 +673,7 @@ Thus its image under \eqref{eq:jointFactor} is a disk with
  R_h^2&=r_\rho^2\|R(kb_h)+\alpha D_h\|_2^2+\sigma_P^2\|D_h\|_2^2 .
 \end{aligned}
 \end{equation}
-Indeed the maps of $u,v$ lie in the span of $I_2,J$, so
+Indeed the maps of $u,y$ lie in the span of $I_2,J$, so
 the combined map has orthogonal rows of equal length.
 This disk is exact for the error ellipsoid alone. Each
 physical member has body heading
@@ -719,16 +756,21 @@ variables as labels, and $\mathcal X_t(h;u)=\Phi_h^u(\Theta_t)$.
 Cover the compact prior by finitely many cells. On each
 update retain both the stored first prediction $D_1$ and a
 fresh enclosure $D_{\rm in}$ of the applied flow. Within each
-label intersect with outer sensor and observer constraints,
-including \eqref{eq:admissionDisk}, then take the union,
+label test the joint measurements $C_{\rm sens}$ and the ego
+and target constraints $C_E,C_T$ with one velocity. Include
+\eqref{eq:forceTest}, \eqref{eq:velocityDisks} and both
+conditional position disks. Take the union over labels,
 \begin{equation}\label{eq:boxCut}
 \begin{aligned}
  \Phi_\delta^u(F)&\subseteq D_1\cap D_{\rm in},\\
- F^+&=D_1\cap D_{\rm in}\cap C_{\rm sens}\cap C_{\rm obs}.
+ F^+&=D_1\cap D_{\rm in}\cap C_{\rm sens}\cap C_E\cap C_T .
 \end{aligned}
 \end{equation}
-Here $F$ covers $\Theta_t$. Use the predicted radii $R_n^-$
-and $R_{12}^-$ for the cuts. Each may then be tightened
+Here $F$ covers $\Theta_t$. Filter once, condition on common
+states and intersect using the predicted radii $R_i^-$.
+Initialize each radius over the full prior cell, including
+the velocity offsets in \eqref{eq:conditionalStages}. After a cut,
+each may be tightened
 by an upper bound on its error norm over the retained cell.
 Appendix~\ref{app:cuts} gives explicit cuts.
 
@@ -747,11 +789,11 @@ $(\mathsf S_\delta u)(h)=u(h+\delta)$ satisfy
 \end{equation}
 \end{theorem}
 \begin{proof}
-Follow one compatible history. Equation~\eqref{eq:radius}
-bounds the ego error, hence \eqref{eq:egoVelocityBound} and
-\eqref{eq:forcing} together with \eqref{eq:pairRadius} bound
-both target error norms through the next observation. The history
-passes every cut with its original biases. Both predictions
+Follow one compatible history. Equations~\eqref{eq:radius}
+and \eqref{eq:forcing} cover all three error norms until the
+next observation. Its physical velocity satisfies all three
+disks, and its pose and applied input satisfy the dynamics.
+Thus it passes every cut with its original biases. Both predictions
 contain its image and all updated radii
 cover its errors, closing induction. For the exact family,
 \eqref{eq:positionSet} and flow composition give
@@ -832,8 +874,9 @@ $X=X_t(\chi)$ is
 \end{equation}
 For the disk \eqref{eq:admissionDisk} of center $\mu_\chi$ and
 radius $r_\chi$, the first term is $\langle n,\mu_\chi\rangle-r_\chi$.
-Thus the ego velocity error in \eqref{eq:egoVelocityBound}
-propagates through both radii into the projected clearance.
+Each common velocity restricts the position section through
+both radar bounds. Take the worst clearance over all
+surviving velocities.
 If a computed enclosure extends beyond the disk, use its
 full support. For convex $X$ a common normal is exact at
 positive worst clearance.
@@ -1316,62 +1359,50 @@ outputs and allows a smooth state realization.
 
 \subsection{Realization of the Conditional Outputs}
 \begin{proposition}[Minimum filter dimension]\label{prop:memory}
-Fix the frame rate, origin velocity and current readings.
-Allow independent smooth perturbations of the GNSS,
-acceleration and radar histories on an earlier open interval.
-Suppose a smooth filter must return $b+Rm$ at two distinct
-headings and $Z$ for straight motion and a turn with $\xi\ne0$.
-The smallest common state for these exact readouts has
-16 real coordinates.
+Fix the gyro history and current readings. Allow independent
+smooth perturbations of past GNSS, acceleration and radar
+signals on an open interval. Require exact ego rows
+\eqref{eq:egoChain} at two distinct headings and $Y(z)$ for
+straight motion and one turn with $\xi\ne0$, at fixed query
+position and velocity. A smooth realization requires at
+least sixteen real filter states.
 \end{proposition}
 \begin{proof}
-First recover the stored vectors. Subtracting the ego estimates
-at $R_a$ and $R_b$ gives $(R_b-R_a)m$. Distinct planar rotations
-have an invertible difference, so we recover $m$, then $b$,
-then all four ego stages by \eqref{eq:egoChain}.
+The difference of two distinct planar rotations is
+invertible. Differencing the ego rows thus recovers each
+$p_E-\pi_j$, then $q_j^E$. Straight rows give
+$-z_1,z_1-z_2,z_2-z_3$. The last turning row has coefficient
+$3\xi J$ on $z_4$, so all $q_j^T$ follow from
+\eqref{eq:conditionalStages}.
 
-For radar, $B_3=\Delta_1-\Delta_2$ and
-$B_2=3\Delta_1-2\Delta_2$. These determine both differences,
-and $B_1$ then gives $z_1,z_2,z_3$. The turn supplies the
-missing vector through
-\begin{equation*}
- Z_2-B_2=-\omega J(3\Delta_2+z_3)+6\xi J\Delta_3 .
-\end{equation*}
-The coefficient of $z_4$ in this row is $-6\xi J$.
-Both changes of basis in \eqref{eq:egoChain} have unit absolute
-determinant, as does the map from $(z_1,z_2,z_3)$ to $B$.
-Thus the map from the eight stages to the two ego estimates,
-$B$ and $Z_2(\omega,\xi)$ has absolute determinant
-\begin{equation*}
- [6\xi\det(R_b-R_a)]^2>0 .
-\end{equation*}
+For fixed initial data the variations of these eight
+states depend linearly on the three signal histories.
+At lag $\tau$, the GNSS and radar kernels are
+$\lambda_i K_j(\lambda_i\tau)$, up to the known rotation
+for radar. The acceleration kernels for the two ego rows
+are $1,2+\lambda_E\tau$ times $e^{-\lambda_E\tau}/\lambda_E$
+and the same rotation. These follow by exponentiating
+$L_n$. Each family is independent on the perturbation
+interval by polynomial independence. Thus each diagonal
+block maps onto its entire planar stack. Acceleration
+also drives $q^T$, but arbitrary radar variations span
+that stack independently. The triangular map therefore
+has rank sixteen even for equal bandwidths.
 
-It remains to show that the stages can vary independently.
-Express input perturbations in inertial axes to remove the
-prescribed rotation. At lag $\tau$ the kernel of stage $j$ is
-$\lambda e^{-\lambda\tau}(\lambda\tau)^{j-1}/(j-1)!$.
-Within each cascade these kernels are linearly independent
-on any open interval. A linear combination that integrates to
-zero against every smooth perturbation supported there must
-vanish there. Thus past inputs can vary all 16 coordinates
-independently. The derivative of the selected outputs with
-respect to those variations has rank 16. It factors through
-the common state, so that state needs at least 16 coordinates.
-The eight planar stages attain the bound.
+Restrict to sixteen perturbations spanning the image.
+The derivative of the recovered stacks factors through
+the realization state, proving the bound. Equation~\eqref{eq:cascade}
+attains it. This counts exact vector readouts only and
+excludes prediction and uncertainty storage.
 \end{proof}
-When the ego stage supplies the origin velocity smoothly,
-the derivative is block triangular with the same diagonal
-blocks because radar leaves the ego estimates fixed.
-The count excludes heading, predictor and uncertainty states.
-Recovering the filter state need not identify the true motion.
 
 \section{Motion Recovery and Prediction}\label{app:recovery}
 \subsection{Local Recovery of Acceleration and Turn}
-At ideal straight cruise $\Delta_0=\Delta_1=\Delta_2=B_2\ne0$.
+Condition on the true $v$. At ideal straight cruise $\Delta_0=\Delta_1=\Delta_2=Z_2^0\ne0$.
 At $(\phi,k)=(0,0)$ both residuals have derivative
-$-[B_2\;\;JB_2]$. Acceleration and turn thus act in
+$-[Z_2^0\;\;JZ_2^0]$. Acceleration and turn thus act in
 perpendicular directions even when the target never turns.
-In \eqref{eq:profile}, $T_\phi=B_2$ and $S'(0)=-|B_2|$.
+In \eqref{eq:profile}, $T_\phi=Z_2^0$ and $S'(0)=-|Z_2^0|$.
 The implicit function theorem gives a unique nearby root
 for small perturbations of the filter values. When $k_0$ is interior to the turn interval,
 $S'=T_\phi^\top(N'-k_0JT_\phi')/|T_\phi|$. Newton's method on $S$
@@ -1408,10 +1439,10 @@ whenever $R_3$ is smaller. This compares algebraic tests.
 Physical priors or earlier fixes may also exclude the pair.
 
 \subsection{Forecast Bounds in the Same Units}
-Consider straight cruise with exact ego velocity and yaw
+Consider straight cruise at the true $v$ with exact acceleration and yaw
 rate, ideal central readings and radar bound $\epsilon_\rho>0$.
 In units of $\epsilon_\rho$ the steady comparison radii in
-\eqref{eq:radius} and \eqref{eq:pairRadius} are
+\eqref{eq:radius} and \eqref{eq:forcing} are
 $R=\sqrt{19}/(1-1/\sqrt2)$ and $2\sqrt2$. For position
 and motion deviations $x',p'$ in the same units, the fix
 imposes $|x'|\le1$. The two bounds respectively give
@@ -1746,76 +1777,50 @@ Reassess exactness after each update. The area benchmark
 uses \eqref{eq:exact}. Theorem~\ref{thm:sepExact} requires
 no rate bound.
 
-\section{Heading and Measurement Updates}\label{app:alignment}
-\subsection{Heading Alignment}
-Write $\mathcal F(v)=[v\;\;Jv]$, so $R_Ev=\mathcal F(v)s_E$.
-With exact measurements and zero filter error, the same
-rotation aligns two pairs of vectors,
-\begin{equation*}
- p_m-b_1=R_E m_1,\quad b_2=R_E c_v,\quad c_v=v/\lambda_E-m_2 .
-\end{equation*}
-The second pair matters in straight cruise, when $m$ may
-vanish. If the prior resolves $e_x^\top c_v>0$ and supplies a
-lateral velocity estimate $v_y^p$, set
-\begin{equation*}
- y_b=v_y^p/\lambda_E-e_y^\top m_2,\qquad
- b_v=\big(\sqrt{[|b_2|^2-y_b^2]_+},y_b\big)^\top .
-\end{equation*}
-With $k_\psi,\sigma>0$, align the pairs on the unit circle,
-\begin{equation}\label{eq:align}
+\section{Joint Measurement Updates}\label{app:heading}
+\subsection{Ego Metric and Heading Information}
+To compare with a two-stage acceleration cascade let
+$\eta_0=a_m/\lambda_E^2$ and
+$\nabla_{r_m}\eta_j=\lambda_E(\eta_{j-1}-\eta_j)$.
+Then $q_1^E=\eta_1$ and $q_2^E=2\eta_1+\eta_2$ satisfy
+\eqref{eq:cascade} with matching initialization. Define
+\[
 \begin{aligned}
- H&=\mathcal F(m_1)^\top(p_m-b_1)+\mathcal F(b_v)^\top b_2,\\
- I&=|m_1|^2+|b_v|^2,\\
- \dot{\hat\psi}_E&=r_m+k_\psi\frac{(J\hat s)^\top H}{\sigma^2+I} .
+ b&=\operatorname{col}(2\pi_1-\pi_2,\pi_1-\pi_2),\\
+ m&=\operatorname{col}(\eta_2,\eta_1+\eta_2),\\
+ e&=b+R_E m-\operatorname{col}(p_E,R_Ev/\lambda_E).
 \end{aligned}
-\end{equation}
-Omit the second pair from both $H$ and $I$ when the lateral
-cue or the sign is unresolved. For the slipping bicycle, the cue
-must account for tire forces and the applied input.
-For fixed pairs, half the sum of squared alignment errors is
-a constant minus $\hat s^\top H$. Thus the correction in
-\eqref{eq:align} follows the negative angular gradient.
+\]
+With $T_2=\left[\begin{smallmatrix}1&0\\-1&1\end{smallmatrix}\right]$,
+substitution gives $R_E^\top T_2e=\operatorname{col}
+(e_2^E-2e_1^E,e_1^E)$. Thus \eqref{eq:egoReadout}
+retains the full weighted norm. In particular,
+$|p_E-b_1-R_E m_1|\le R_2$ restricts the predicted
+heading when $m_1\ne0$.
 
-Let $\delta=\psi_E-\hat\psi_E$ be wrapped to $[-\pi,\pi]$.
-With an exact gyro and $H=Is_E$, it obeys $\dot\delta=-k_\psi I\sin\delta/(\sigma^2+I)$. For
-$0<|\delta(0)|<\pi$, separation of variables gives convergence
-precisely when $\int_0^\infty I/(\sigma^2+I)\,dt=\infty$.
-With $a_E=0$, $m(0)=0$, and no lateral cue, the ideal observer
-retains its initial heading error. Radar measurements of another
-vehicle never enter this stage.
-
-Put $n_p^c=p_m-p_E$.
-To bound the angle, expand the two vector pairs,
-\begin{equation*}
- H-Is_E=\mathcal F(m_1)^\top(n_p^c-e_{E,1})
- +\mathcal F(b_v)^\top \big(e_{E,2}+R_E(c_v-b_v)\big).
-\end{equation*}
-Any bound $D_H$ on its norm must cover lateral model
-error and the square-root truncation. Equation~\eqref{eq:align}
-then gives, for circular distance $|\delta|\le\pi$,
-\begin{equation*}
- D^+|\delta|\le\epsilon_r+
- k_\psi\frac{D_H-I\sin|\delta|}{\sigma^2+I}.
-\end{equation*}
-Without a reliable cue the gyro prior alone bounds the
-heading. A full circle is admissible.
+In ideal straight cruise with $r=\delta=0$, $v_x>0$
+and positive lateral stiffness and capacity at both
+axles, the lateral forces oppose any nonzero $v_y$.
+Thus $a_y=0$ implies $v_y=0$. With $e_1^E=0$ and
+$q_1^E=0$, \eqref{eq:egoChain} gives
+\[
+ R_Ee_x=(p_E-\pi_1)/|p_E-\pi_1| .
+\]
+Instantaneous zero acceleration alone need not erase
+the filter transient. This example requires no switch
+in the update law.
 
 \subsection{Cuts Within Each Label}\label{app:cuts}
-Test the joint residual using the generating input and the same
-biases. Intersect with the GNSS and gyro bounds. For
-$a_j=\|e_j^\top T_2^{-1}\|R_2^-$ the rows of the ego bound give
-\begin{equation*}
-\begin{aligned}
- |p_E-b_1-R_E m_1|&\le a_1,\\
- |v-\lambda_E(R_E^\top b_2+m_2)|&\le\lambda_E a_2 .
-\end{aligned}
-\end{equation*}
-The first row also restricts heading through
-$|p_m-b_1-R_E m_1|\le\epsilon_p+a_1$. For $m_1\ne0$ this
-intersects the predicted unit arc with a disk. At $m_1=0$
-it leaves heading unresolved.
+Propagate the heading set by integrating the admissible
+yaw rates with the persistent bias. Intersect the GNSS,
+gyro and acceleration constraints using the generating
+input. Retain the full predicted arc if the data supply
+no further restriction. Test \eqref{eq:velocityDisks}
+on the same physical member. For a cell, enclose the
+tests over all candidate velocities and other variables.
+A failed test at one representative cannot discard the cell.
 
-Use \eqref{eq:pairTurn} and \eqref{eq:radarTurn} to discard
+At fixed $v$, use \eqref{eq:pairTurn} and \eqref{eq:radarTurn} to discard
 incompatible turns. Keep the actual position intersection
 for each survivor. All three position tests read
 $|x-(p_E+R_E y-d_\chi)|\le r$. Their data are
@@ -1885,53 +1890,57 @@ the finite cover encloses that set.
 
 \section{The Numerical Moment Forecast}\label{sec:moment}
 \subsection{A Shape for the Shared History}
-Identify planar vectors with complex numbers. For the four
-filters $z$ and their ideal histories $\mathcal Z$, write
-$e=z-\mathcal Z$. The invariant to propagate is
-$ee^*\preceq P_z$, equivalently $|qe|^2\le qP_zq^*$ for every
-row $q$. Each $\mathcal Z_j$ averages the signed backward
-extension of the target center in frozen axes with
-$k_j(\tau)=\lambda K_j(\lambda\tau)$ at physical lag $\tau\ge0$.
-Integration by parts gives \eqref{eq:cascade} in ideal coordinates.
+Identify planar vectors with complex numbers. Along each
+compatible history let $e_z=z^T(v)-\mathcal Z$, where the
+superscript $T$ denotes the target chain. A Hermitian
+bound $P_z\succeq e_z e_z^*$ bounds every squared row
+error $|c e_z|^2$ by $cP_zc^*$.
 
-Initialize all channels at the fix of radius $\epsilon_0$.
-For speed and tangential acceleration bounds $V_m,A_m$
-let $t_j=V_m j/\lambda+A_m j(j+1)/(2\lambda^2)$ and take
+Initialize $q_j^T=\rho_m$. With prior speed bounds $V_m$
+for the target and $v_m$ for the ego vehicle and
+$|A_C|\le A_m$, a sufficient initial shape is
 \[
- P_z=2(\epsilon_0^2\mathbf1\mathbf1^*+4\operatorname{diag}(t_j^2)).
+\begin{aligned}
+ t_j&=\epsilon_\rho+(V_m+v_m)j/\lambda+
+           A_m j(j+1)/(2\lambda^2),\\
+ P_z&=4\operatorname{diag}(t_1^2,\ldots,t_4^2).
+\end{aligned}
 \]
-Indeed $t_j$ integrates the backward travel bound against
-$k_j$. The four travel disks lie in the indicated diagonal
-ellipsoid. Young's inequality adds the common fix error.
-For a first-chord shift $d$ of the filter stack use
-$2(P_z+dd^*)$.
+Indeed the first two kernel moments bound the target
+travel on the signed extension, and $jv_m/\lambda$ covers
+the query offset. Hence $|e_{z,j}|\le t_j$ and the shape
+follows by Cauchy--Schwarz.
 
-For a step $h>0$ put $F(s)=\exp(\lambda(N_4^\top-I)s)$,
-$k(s)=\lambda F(s)e_1$, $\mu=\lambda/2$ and $\alpha=e^{\mu h}$.
-A common rotation preserves the complex shape. If the
-translation error is at most $u$ and the rotation chord
-error at most $v$ on the lever stack $l$, use
+Differentiating the ideal lag integral in moving axes
+and integrating the lag derivative by parts gives
+$\nabla_r\mathcal Z_j=\lambda(\mathcal Z_{j-1}-\mathcal Z_j)-v$
+with $\mathcal Z_0=\rho$. Subtract this from
+\eqref{eq:conditionalError}. For $A_z=\lambda L_4$,
+$\mathbf j=(1,2,3,4)^\top$ and first coordinate vector $e_1$,
 \[
- P_{\rm tr}=\alpha P_z+
- \frac{2(u^2\mathbf1\mathbf1^*+v^2ll^*)}{1-\alpha^{-1}} .
+\begin{aligned}
+ \dot e_z&=(A_z-irI_4)e_z+d_z,\\
+ d_z&=\lambda e_1e_\rho+\mathbf j e_a/\lambda-i e_r q^T .
+\end{aligned}
 \]
-With exact transport take $P_{\rm tr}=P_z$. This follows by
-splitting the squared row support with weights $\alpha^{-1}$
-and $1-\alpha^{-1}$. The same split for the sample gives
+Take a constant $G_z\succeq d_zd_z^*$ over the step,
+for example three times the sum of outer bounds on
+the three individual outer products. Common rotation
+cancels in the derivative of $e_z e_z^*$. Young's
+inequality bounds the cross terms by
+$\mu e_z e_z^*+G_z/\mu$. With $\mu=\lambda/2$ and
+$F(s)=\exp(A_zs)$, variation of constants gives
 \begin{equation}\label{eq:shapeStep}
- P_z^+=\alpha F(h)P_{\rm tr}F(h)^*
- +\frac{E^2}{\mu}\int_0^h e^{\mu s}k(s)k(s)^*\,ds .
+\begin{aligned}
+ P_z^+={}&e^{\mu h}F(h)P_zF(h)^*\\
+ &+\mu^{-1}\int_0^h e^{\mu s}F(s)G_zF(s)^*\,ds .
+\end{aligned}
 \end{equation}
-Here $E$ is the larger endpoint fix radius in the new frame
-plus $A_{\rm xy}h^2/8$ for an acceleration norm bound
-$A_{\rm xy}$. Linear interpolation then bounds the entire
-input error by $E$. Cauchy--Schwarz bounds the squared error
-of its convolution along $q$ by $1-\alpha^{-1}$ times the
-quadratic form of the integral term, using weight
-$\mu e^{-\mu s}$. This proves \eqref{eq:shapeStep} for every row.
+A sampled realization must also enclose interpolation
+and integration errors.
 
 \subsection{From the Shape to a Separation Normal}
-Let $A$ map $z$ to $Z$ by \eqref{eq:targetFilter} and
+At fixed $v$ let $A$ map $z^T(v)$ to $Z$ by \eqref{eq:targetFilter} and
 \eqref{eq:momentBasis}. Equation~\eqref{eq:lagTest} gives
 $A\mathcal Z=X$. Thus $\|T_3AP_z^{1/2}\|_2$ and
 $\|(S_0A)_{1:2}P_z^{1/2}\|_2$ suffice for $R_3$ and
@@ -1943,14 +1952,11 @@ $r_{12}=c_{12}^{\,r} z+h_2\rho_m$. Then
  |r_{12}|\le\|c_{12}^{\,r}P_z^{1/2}\|_2+|h_2|\epsilon_\rho .
 \]
 The triangle inequality allows correlated fix and history
-errors. In the sampled implementation the first test bounds
-turns on each acceleration cell. For the second, freeze the
-acceleration ratio at the cell midpoint, add a bound on row
-variation applied to the ideal differences and maximize the
-row support at both turn endpoints by convexity. Intersect
-the resulting quadratic restriction with each retained turn
-interval. These outer tests need no independent scalar
-propagation and retain the full history shape for prediction.
+errors. For a finite enclosure, bound both rows over the
+full parameter and velocity cell. The norm of each row
+times $P_z^{1/2}$ is convex in $k$ at fixed $\phi$ and
+can be bounded at the turn endpoints. Include variation
+in $\phi$ and in the conditioned data before rejection.
 
 Use $\tilde w=w/\lambda=gW$ and $D=D_h/g$, so the future
 center is $\rho+D\tilde w$. At fixed motion parameters
@@ -1964,8 +1970,8 @@ disk must meet the fix disk, as in \eqref{eq:radarTurn}.
 Set $r=\sqrt{S_{11}}>0$, $G=S_{21}/r^2$,
 $\sigma^2=S_{22}-r^2|G|^2$. Factor the ellipsoid as
 \[
- \rho=m_1+ru,\quad \tilde w=m_2+rGu+\sigma v,\quad
- |u|^2+|v|^2\le1 .
+ \rho=m_1+ru,\quad \tilde w=m_2+rGu+\sigma y,\quad
+ |u|^2+|y|^2\le1 .
 \]
 Write $p=m_1+Dm_2$, $c_D=1+DG$, $a=r|c_D|$, $b=|D|\sigma$.
 For \eqref{eq:jointFactor} the same map uses
@@ -1999,10 +2005,12 @@ pulled-back normal and the opposing residual attain the bound.
 An eccentric fix can also constrain the transverse component.
 
 For each cell subtract $\sup|\Delta D|\sup|\tilde w|$ and
-take the minimum over all branches. The code retains the
-ordinary enclosure for unresolved cases and tests the direct
-bound on holds with positive shortfall caps. Coverage requires
-valid outer bounds at every step.
+take the minimum over all branches and compatible velocities.
+Retain the original enclosure wherever refinement is
+inconclusive. This derivation specifies the parallel
+observer. A sampled estimator that transports
+radar data with a point velocity estimate requires its own
+transport error bound.
 
 \bibliographystyle{IEEEtran}
 \bibliography{references}
