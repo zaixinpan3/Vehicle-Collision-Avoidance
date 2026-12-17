@@ -151,7 +151,13 @@ function [result,diagnostics,problem] = solvePredictiveControl(interface,request
             result=localCondensedOracle(controls(:),model,true,rollouts);
             [result.densityStage,result.labelMeanSum]=localDensityRows(rollouts,model,result.stage);
         case {"step","prepareStep"}
-            [result,diagnostics]=localCompactStep(request,cfg);
+            if isfield(request.block,'ellipsoidPrior') || ...
+                    (isstruct(request.previousState) && isfield(request.previousState,'kind') && ...
+                     request.previousState.kind=="ellipsoidPcbf-v1")
+                [result,diagnostics] = localEllipsoidStep(request,cfg);
+            else
+                [result,diagnostics]=localCompactStep(request,cfg);
+            end
         otherwise
             error('collisionAvoidanceController:invalidOutputFeedbackOperation','Unknown joint operation.');
     end
@@ -5038,4 +5044,310 @@ function ready=localWarmIpopt(cfg,reference)
         'reference',reference,'previousState',[]);
     [~,info]=localCondensedSolve(request,cfg,item,struct(),window,holds,lane,1,tic,0);
     ready=info.solver=="casadiIpoptCompactPcbf" && info.nlpAttempts>0;
+end
+
+function [result,info] = localEllipsoidStep(request,cfg)
+% Independent covers. Only physical time, plant contract, target identity
+% and applied input must match the stored plan. Never recenter its proof.
+    block = request.block;
+    previous = request.previousState;
+    localOfValidateBlock(block,cfg);
+    h = cfg.controller.sampleTime;
+    y = block.samples(end);
+    assert(y.time==block.time && y.radarAvailable && ~cfg.controller.enforceRoadBoundaries, ...
+        'ellipsoidPcbf:frame','A synchronized in-range position fix and supported road model are required.');
+    stored = [];
+    if isempty(previous)
+        assert(isscalar(block.samples),'ellipsoidPcbf:initial','Supply one admission reading.');
+        prior = block.ellipsoidPrior;
+        contract = prior.contract;
+        localCheckContract(contract,cfg);
+        options = contract.observer;
+        options.rearDistance = cfg.target.rearAxleDistance;
+        assert(options.allowStop,'ellipsoidPcbf:stop','The controller requires absorbing stop coverage.');
+        observer = onlineNrmmTrackingRuntime("ellipsoidInitialize",y.time, ...
+            [complex(y.relativePosition(1),y.relativePosition(2));prior.s;prior.a], ...
+            [options.radarError;prior.rs;prior.ra], ...
+            [complex(y.position(1),y.position(2));prior.b;prior.q], ...
+            [options.positionError;prior.rb;prior.rq],options);
+        budget = cfg.outputFeedback.initializationSolveSeconds;
+    else
+        compatible = previous.configuration;
+        compatible.outputFeedback.maximumSolveSeconds = cfg.outputFeedback.maximumSolveSeconds;
+        assert(previous.kind=="ellipsoidPcbf-v1" && isequaln(compatible,cfg) && ...
+            isequaln(request.reference,previous.reference) && ~isfield(block,'ellipsoidPrior') && ...
+            isequal(previous.appliedInput,block.heldInput) && abs(y.time-previous.observer.time-h)<1e-10, ...
+            'ellipsoidPcbf:continuation','The stored certificate does not match this interval.');
+        contract = previous.contract;
+        observer = previous.observer;
+        plan = previous.storedPlan;
+        expected = plan.terminal.input;
+        if ~isempty(plan.inputs),expected = plan.inputs(:,1);end
+        assert(isequal(expected,block.heldInput) && ...
+            isequal(plan.originalInputs(:,plan.first:end),plan.inputs) && ...
+            size(plan.density,1)==size(plan.inputs,2), ...
+            'ellipsoidPcbf:continuation','Stored inputs and executed prefix disagree.');
+        stored = predictiveSafetyGeometry.ellipsoidSuffix(plan);
+        frame = y;
+        frame.durations = diff([observer.time,block.samples.time]);
+        frame.yawRate = [block.samples.yawRate];
+        frame.acceleration = [block.samples.acceleration];
+        observer = onlineNrmmTrackingRuntime("ellipsoidStep",observer,frame);
+        budget = cfg.outputFeedback.maximumSolveSeconds;
+    end
+    if isfield(y,'radarPositionErrorMeters') && ~isempty(y.radarPositionErrorMeters)
+        assert(y.radarPositionErrorMeters<=observer.cfg.radarError, ...
+            'ellipsoidPcbf:noise','Radar error exceeds the observer contract.');
+    end
+    best = stored;
+    info = struct('solver',"casadiIpoptEllipsoidPcbf",'source',"suffix",'status',"deadline");
+    if isempty(stored) || (~isempty(stored.inputs) && toc(request.callTimer)<budget)
+        try
+            data = localEllipsoidData(observer,y.yawRate,contract,cfg,request);
+            if ~isempty(stored)
+                data.guide(:,1:size(stored.inputs,2)) = stored.inputs;
+            end
+            [proposal,angles,info.status] = localEllipsoidSearch(data,cfg, ...
+                budget-toc(request.callTimer));
+            if isempty(stored) || toc(request.callTimer)<budget
+                for candidate = {data.guide,proposal}
+                    inputs = candidate{1};
+                    if isempty(inputs),continue;end
+                    fresh = localEllipsoidCertificate(data,inputs,angles,cfg);
+                    if isempty(fresh),continue;end
+                    if isempty(best) || predictiveSafetyGeometry.ellipsoidBetter(fresh,best,data.nominal,cfg)
+                        best = fresh;
+                        info.source = "fresh";
+                    end
+                end
+            end
+        catch exception
+            if isempty(best),rethrow(exception);end
+            info.status = "retained after "+string(exception.identifier);
+            info.detail = exception.message;
+        end
+    end
+    assert(~isempty(best),'ellipsoidPcbf:noCertificate', ...
+        'No complete maneuver including an invariant terminal handoff was certified.');
+    area = h*sum(best.density,'all')/2;
+    peak = max([0;best.density(:)]);
+    margin = cfg.outputFeedback.clearanceMeters;
+    score = area+h*cfg.controller.maximumHorizonSteps*margin*(peak>=margin);
+    commands = best.inputs;
+    if isempty(commands)
+        commands = best.terminal.input;
+        info.source = "terminal";
+    end
+    info.area = area;
+    info.peak = peak;
+    info.pcbfValue = score;
+    info.certificate = best;
+    state = struct('kind',"ellipsoidPcbf-v1",'configuration',cfg,'contract',contract, ...
+        'observer',observer,'storedPlan',best,'appliedInput',commands(:,1), ...
+        'reference',request.reference,'pcbfValue',score);
+    result = struct('command',commands(:,1),'inputs',commands,'state',state,'prediction',info);
+end
+
+function localCheckContract(c,cfg)
+    validateattributes(c.steps,{'double'},{'scalar','integer','positive','<=',cfg.controller.maximumHorizonSteps});
+    validateattributes(c.parameterRadius,{'double'},{'size',[4 1],'real','finite','nonnegative','<',1});
+    validateattributes(c.terminalDomain,{'double'},{'size',[4 2],'real','finite'});
+    validateattributes(c.normal,{'double'},{'size',[2 1],'real','finite'});
+    validateattributes(c.egoSupport,{'double'},{'scalar','real','finite','nonnegative'});
+    assert(isfinite(norm(c.normal)) && norm(c.normal)>0 && all(c.terminalDomain(:,1)<=c.terminalDomain(:,2)), ...
+        'ellipsoidPcbf:contract','Invalid neutral continuation contract.');
+    limits = [c.observer.positionError;c.observer.accelerationError; ...
+        c.observer.yawRateError;c.observer.radarError];
+    assert(all(limits>=cfg.outputFeedback.noiseBounds), ...
+        'ellipsoidPcbf:noise','Include all sensor, residual bias and IMU hold errors.');
+end
+
+function data = localEllipsoidData(state,yawRate,c,cfg,request)
+    o = onlineNrmmTrackingRuntime("ellipsoidOutput",state);
+    count = c.steps;
+    data.time = (0:count)*cfg.controller.sampleTime;
+    data.target = predictiveSafetyGeometry.ellipsoidForecast(state,data.time);
+    data.initial = [zeros(3,1);real(o.v);imag(o.v);yawRate];
+    data.previous = request.block.heldInput;
+    data.observer = state;
+    data.contract = c;
+    data.shapes = [cfg.vehicle.length/2 cfg.target.defaultLength/2; ...
+        cfg.vehicle.width/2 cfg.target.defaultWidth/2;cfg.vehicle.rectangleOffset(:) zeros(2,1)];
+    % One fixed cruise reference, independent of the solver trajectory.
+    path = request.reference;
+    if isempty(path),path = [-1000 0;1000 0];end
+    ego = [real(o.egoPosition);imag(o.egoPosition);angle(o.heading);data.initial(4:6)];
+    stub = struct('position',ego(1:2),'yaw',ego(3),'speed',ego(4), ...
+        'lateralVelocity',ego(5),'yawRate',ego(6));
+    [~,lane] = readControllerInputs(stub,[],path,cfg);
+    item = struct('ego',ego,'target',[],'cover',[]);
+    data.nominal = localCompactSeed(item,data.previous,ones(1,count),lane,cfg);
+    % Single avoidance seed in decision coordinates.
+    data.guide = data.nominal;
+    x = data.initial;
+    last = data.previous;
+    for j = 1:count
+        t = data.target;
+        center = t.center(j)+data.time(j)*o.v;
+        target = [real(center);imag(center);t.yaw(j);mean(t.speed(:,j)); ...
+            mean(t.acceleration);mean(o.sideslip);cfg.target.rearAxleDistance;data.shapes(:,2)];
+        if ~o.resolved,target(6) = 0;end
+        [acceleration,~] = predictiveSafetyGeometry.velocityObstacleField( ...
+            x,target,cfg,zeros(2,1),t.radius(j),[]);
+        desired = nonlinearBicycleModel.accelerationGuidance(x,acceleration,last,cfg,1,true,true);
+        last = localCompactRateLimit(desired,last,1,cfg);
+        data.guide(:,j) = last;
+        x = nonlinearBicycleModel.sample(x,last,cfg);
+    end
+end
+
+function [inputs,angles,status] = localEllipsoidSearch(data,cfg,seconds)
+% Single-shooting proposal. Optimize continuous separation directions.
+% Only the subsequent enclosure replay may admit a proposal.
+    import casadi.*
+    count = numel(data.time)-1;
+    inputs = [];
+    tube = data.target;
+    angles = angle(tube.center(1:count));
+    status = "deadline";
+    if seconds<=0,return;end
+    h = cfg.controller.sampleTime;
+    u = SX.sym('u',2,count);
+    theta = SX.sym('theta',1,count);
+    slack = SX.sym('slack',2,count);
+    x = data.initial;
+    constraints = cell(1,count);
+    rate = h*[cfg.outputFeedback.steeringRateMaximum;cfg.model.brakingRatioRateMaximum];
+    for j = 1:count
+        next = nonlinearBicycleModel.symbolicSensorFlow(x,u(:,j),ones(4,1),cfg,h,false);
+        n = [cos(theta(j));sin(theta(j))];
+        endpoints = [x,next];
+        rows = cell(2,1);
+        for m = 1:2
+            k = j+m-1;
+            center = tube.center(k);
+            offset = [real(center);imag(center)]+data.time(k)*data.initial(4:5)-endpoints(1:2,m);
+            ego = endpoints(3,m);
+            support = data.shapes(1:2,1).'*abs([cos(theta(j)-ego);sin(theta(j)-ego)]) ...
+                +data.shapes(1:2,2).'*abs([cos(theta(j)-tube.yaw(k));sin(theta(j)-tube.yaw(k))]);
+            rows{m} = n.'*offset-support-tube.radius(k)+slack(m,j)-cfg.outputFeedback.clearanceMeters;
+        end
+        constraints{j} = vertcat(rows{:});
+        x = next;
+    end
+    change = [u,zeros(2,1)]-[data.previous,u];
+    limits = repmat(rate,1,count+1);
+    [lo,hi] = nonlinearBicycleModel.inputBounds(cfg);
+    hi(1) = cfg.outputFeedback.steeringMaximum;
+    lo(1) = -hi(1);
+    variables = [u(:);theta(:);slack(:)];
+    % Necessary handoff-domain conditions guide the nominal search.
+    % Acceptance still requires the full terminal image and infinite tail.
+    domain = data.contract.terminalDomain;
+    problem = struct('x',variables,'f',h*sum(slack(:))/2, ...
+        'g',[vertcat(constraints{:});change(:);x(3:6)]);
+    options = struct('print_time',false,'error_on_fail',false, ...
+        'ipopt',struct('sb','yes','print_level',0,'max_iter',cfg.outputFeedback.nlpMaximumIterations, ...
+        'tol',cfg.outputFeedback.nlpTolerance));
+    if isfinite(seconds),options.ipopt.max_wall_time = seconds;end
+    solver = nlpsol('ellipsoid_pcbf','ipopt',problem,options);
+    % Try the separated class first. Replay determines actual membership.
+    for cap = [cfg.outputFeedback.clearanceMeters*(1-1e-6),Inf]
+        solution = solver('x0',[data.guide(:);angles(:);zeros(2*count,1)], ...
+            'lbx',[repmat(lo,count,1);-inf(count,1);zeros(2*count,1)], ...
+            'ubx',[repmat(hi,count,1);inf(count,1);repmat(cap,2*count,1)], ...
+            'lbg',[zeros(2*count,1);-limits(:);domain(:,1)], ...
+            'ubg',[inf(2*count,1);limits(:);domain(:,2)]);
+        stats = solver.stats();
+        status = string(stats.return_status);
+        if stats.success
+            values = full(solution.x);
+            inputs = reshape(values(1:2*count),2,count);
+            angles = values(2*count+(1:count)).';
+            return
+        end
+        if contains(lower(status),"time"),return;end
+    end
+end
+
+function plan = localEllipsoidCertificate(data,inputs,angles,cfg)
+    plan = [];
+    count = size(inputs,2);
+    h = cfg.controller.sampleTime;
+    control = terminalSafeSet.continuationControl(cfg,true);
+    rate = h*[cfg.outputFeedback.steeringRateMaximum;cfg.model.brakingRatioRateMaximum];
+    [lower,upper] = nonlinearBicycleModel.inputBounds(cfg);
+    upper(1) = cfg.outputFeedback.steeringMaximum;
+    lower(1) = -upper(1);
+    commands = [inputs,control];
+    if any(~isfinite(commands) | commands<lower | commands>upper,'all') || ...
+            any(abs(diff([data.previous,commands],1,2))>rate,'all')
+        return
+    end
+    c = data.contract;
+    observer = data.observer;
+    o = onlineNrmmTrackingRuntime("ellipsoidOutput",observer);
+    uncertainty = [0;0;0;o.rv;o.rv;observer.cfg.yawRateError];
+    ego = nrmmSet(data.initial,diag(uncertainty));
+    velocity = ego(4:5);
+    parameters = nrmmSet(zeros(4,1),[zeros(4,6),diag(c.parameterRadius)]);
+    tube = data.target;
+    center = tube.center;
+    positionRadius = tube.radius;
+    yaw = [zeros(1,count+1);tube.yaw];
+    spread = [zeros(1,count+1);tube.yawRadius];
+    normals = [cos(angles);sin(angles)];
+    density = zeros(count,2);
+    entries = cell(1,count+1);
+    entries{1} = ego;
+    cornerRadius = vecnorm(data.shapes(1:2,:))+vecnorm(data.shapes(3:4,:));
+    options = struct('maximumStep',min(0.005,h/cfg.outputFeedback.validationSubsteps));
+    for i = 1:count
+        command = nrmmSet(inputs(:,i));
+        try
+            motion = nrmmJointEnclosure("exactPlant",ego,command,parameters,cfg,h,options);
+            [lo,hi] = bounds(motion.slab);
+            maximum = max(abs(lo),abs(hi));
+            % The continuous hold proof excludes a discrete ego rest reset.
+            if lo(4)<=cfg.model.brakeHoldSpeed/5 || hi(4)>cfg.model.speedMaximum || ...
+                    maximum(5)>min(cfg.model.lateralVelocityMaximum,lo(4)*tan(cfg.model.sideslipMaximum)) || ...
+                    maximum(6)>cfg.model.yawRateMaximum
+                return
+            end
+            field = nrmmJointEnclosure("field",motion.slab,command,parameters,cfg);
+        catch exception
+            if startsWith(string(exception.identifier),["nrmmJointEnclosure:","nrmmSet:"])
+                return
+            end
+            rethrow(exception)
+        end
+        ego = motion.endpoint;
+        entries{i+1} = ego;
+        % p_E(t)-t*v(0) encloses the entire acceleration integral,
+        % retaining the initial shared velocity columns.
+        integral = ego(1:2)-data.time(i+1)*velocity;
+        center(i+1) = center(i+1)-complex(integral.center(1),integral.center(2));
+        positionRadius(i+1) = positionRadius(i+1)+norm(radius(integral));
+        yaw(1,i+1) = ego.center(3);
+        spread(1,i+1) = radius(ego(3));
+        [al,ah] = bounds(motion.acceleration);
+        [rl,rh] = bounds(field(6));
+        egoBound = norm(max(abs(al),abs(ah)))+cornerRadius(1)*(max(abs([rl,rh]))+maximum(6)^2);
+        k = max(abs(tube.curvature));
+        a = max(abs(tube.acceleration));
+        v = max(tube.speed(2,i:i+1));
+        targetBound = hypot(a,k*v^2)+cornerRadius(2)*(k*a+(k*v)^2);
+        nodes = i:i+1;
+        density(i,:) = predictiveSafetyGeometry.ellipsoidSegment(center(nodes), ...
+            positionRadius(nodes),yaw(:,nodes),spread(:,nodes),data.shapes,normals(:,i), ...
+            h,egoBound+targetBound,cfg.outputFeedback.clearanceMeters);
+    end
+    terminal = terminalSafeSet.ellipsoidHandoff(ego,tube,center(end),positionRadius(end), ...
+        data.shapes,c,cfg);
+    if ~terminal.valid || any(~isfinite(density),'all'),return;end
+    plan = struct('root',observer,'previous',data.previous,'originalInputs',inputs, ...
+        'first',1,'entries',{entries},'times',observer.time+data.time, ...
+        'forecast',tube,'center',center,'radius',positionRadius,'yaw',yaw,'spread',spread, ...
+        'normals',normals,'inputs',inputs,'density',density,'terminal',terminal, ...
+        'scope',"conditional real-arithmetic enclosure, floating point unverified");
 end

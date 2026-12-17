@@ -1,6 +1,52 @@
 classdef terminalSafeSet
 %terminalSafeSet Collision-free terminal continuation and shared CLF and geometry utilities.
     methods (Static)
+        function proof = ellipsoidHandoff(ego,tube,center,radius,shapes,contract,cfg)
+            % Conditional neutral model. For each state in terminalDomain
+            % [relative ego yaw;vx;vy;r], the caller assumes admissibility
+            % forever and an all-time ego footprint projection <= egoSupport
+            % relative to the handoff ego center along the supplied normal.
+            n = contract.normal/norm(contract.normal);
+            [lo,hi] = bounds(ego(3:6));
+            domain = all(lo>=contract.terminalDomain(:,1) & hi<=contract.terminalDomain(:,2));
+            % Check the necessary instantaneous part of the assumed envelope.
+            current = predictiveSafetyGeometry.rotationSupport(shapes(:,1), ...
+                (lo(1)+hi(1))/2,(hi(1)-lo(1))/2,n.');
+            domain = domain && current<=contract.egoSupport;
+            projection = n.'*[real(center);imag(center)]-radius;
+            support = predictiveSafetyGeometry.rotationSupport(shapes(:,2), ...
+                tube.yaw(end),tube.yawRadius(end),-n.');
+            speed = tube.speed(2,end);
+            a = tube.acceleration(2);
+            k = max(abs(tube.curvature));
+            arm = norm(shapes(1:2,2))+norm(shapes(3:4,2));
+            travel = Inf;
+            if speed==0
+                travel = 0;
+            elseif a<0
+                travel = speed^2/(-2*a);
+            end
+            if prod(tube.curvature)>0
+                travel = min(travel,2/min(abs(tube.curvature)));
+            end
+            if isfinite(travel)
+                % The circle diameter bounds center displacement only.
+                rotation = pi;
+                if a<0,rotation = min(pi,k*speed^2/(-2*a));end
+                if speed==0 || k==0,rotation = 0;end
+                loss = travel+2*arm*sin(rotation/2);
+            elseif k==0 && abs(angle(exp(1i*(tube.course(end)-atan2(n(2),n(1)))))) ...
+                    +tube.courseRadius(end)<=pi/2
+                loss = 0;
+            else
+                loss = Inf;
+            end
+            gap = projection-support-loss-contract.egoSupport;
+            proof = struct('valid',domain && isfinite(gap) && gap>=cfg.outputFeedback.clearanceMeters, ...
+                'input',terminalSafeSet.continuationControl(cfg,true),'normal',n, ...
+                'gap',gap,'domain',contract.terminalDomain,'egoSupport',contract.egoSupport);
+        end
+
         function input=movingControl(cfg)
             gain=nonlinearBicycleModel.tireAccelerationGain(cfg);
             trim=nonlinearBicycleModel.roadLoad(cfg.referenceSpeed,cfg)/(cfg.vehicle.m*gain);

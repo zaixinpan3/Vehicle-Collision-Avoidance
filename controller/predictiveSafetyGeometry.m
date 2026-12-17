@@ -1,6 +1,116 @@
 classdef predictiveSafetyGeometry
     %predictiveSafetyGeometry Target prediction, uncertainty tubes and polygon geometry.
     methods (Static)
+        function stored = ellipsoidSuffix(stored)
+            % Keep the original frame, root, entry sets, normals and handoff.
+            if ~isempty(stored.inputs)
+                stored.inputs = stored.inputs(:,2:end);
+                stored.density = stored.density(2:end,:);
+                stored.first = stored.first+1;
+            end
+        end
+
+        function better = ellipsoidBetter(left,right,nominal,cfg)
+            margin = cfg.outputFeedback.clearanceMeters;
+            a = key(left);
+            b = key(right);
+            index = find(a~=b,1);
+            better = ~isempty(index) && a(index)<b(index);
+            function value = key(plan)
+                u = zeros(size(nominal));
+                u(:,1:size(plan.inputs,2)) = plan.inputs;
+                tracking = (u-nominal)./[cfg.outputFeedback.steeringMaximum;1];
+                value = [max([0;plan.density(:)])>=margin,sum(plan.density,'all'),sum(tracking.^2,'all')];
+            end
+        end
+
+        function tube = ellipsoidForecast(state,time)
+            % Target center minus initial ego tangent in current decision axes.
+            % Subtract the ego acceleration integral and add its error separately.
+            validateattributes(time,{'double'},{'real','row','finite','nonnegative','nonempty'});
+            o = onlineNrmmTrackingRuntime("ellipsoidOutput",state);
+            cfg = state.cfg;
+            l = [ones(size(time));time;time.^2/2];
+            tube.observerRadius = vecnorm(chol(state.p)*l);
+            tube.center = state.x.'*l;
+            a = cfg.targetAccelerationMax;
+            k = cfg.curvatureMax;
+            v = min(cfg.targetSpeedMax,o.speed+o.rw);
+            vmax = v+a*time;
+            jerk = k*vmax.*hypot(k*vmax.^2,3*a);
+            tube.radius = tube.observerRadius+jerk.*time.^3/6 ...
+                +a*time.^2/2.*(o.speedLower<=a*time);
+            tube.yaw = zeros(size(time));
+            tube.yawRadius = pi*ones(size(time));
+            tube.speed = [zeros(size(time));vmax];
+            tube.acceleration = [-a a];
+            tube.curvature = [-k k];
+            tube.course = zeros(size(time));
+            tube.courseRadius = pi*ones(size(time));
+            if ~o.resolved
+                return
+            end
+            acceleration = [max(-a,o.tangential-o.tangentialRadius), ...
+                min(a,o.tangential+o.tangentialRadius)];
+            curvature = [max(-k,o.curvature-o.curvatureRadius), ...
+                min(k,o.curvature+o.curvatureRadius)];
+            if o.speedLower > v || acceleration(1) > acceleration(2)
+                error("nrmmEllipsoid:motion","Inconsistent speed or acceleration bounds.");
+            end
+            tube.acceleration = acceleration;
+            tube.curvature = curvature;
+            speeds = [o.speedLower;v];
+            tube.speed = max(0,speeds+acceleration(:)*time);
+            arc = zeros(2,numel(time));
+            for i = 1:2
+                arc(i,:) = localForwardTravel(speeds(i),acceleration(i),time);
+            end
+            turns = [curvature(1)*arc;curvature(2)*arc];
+            tube.course = o.course+(min(turns)+max(turns))/2;
+            tube.courseRadius = min(pi,o.courseError+(max(turns)-min(turns))/2);
+            tube.yaw = tube.course-mean(o.sideslip);
+            tube.yawRadius = min(pi,tube.courseRadius+diff(o.sideslip)/2);
+
+            % Bound the common arc by the course chord, then add unmatched travel.
+            nominal = localForwardTravel(o.speed,o.tangential,time);
+            halfTurn = o.curvature*nominal/2;
+            factor = ones(size(time));
+            nz = halfTurn~=0;
+            factor(nz) = sin(halfTurn(nz))./halfTurn(nz);
+            arcCenter = state.x(1)-time*o.v+nominal.*factor.*exp(1i*(o.course+halfTurn));
+            shared = min(nominal,arc(2,:));
+            linear = shared;
+            if o.curvatureRadius > 0
+                linear = min(shared,(2-o.courseError)/o.curvatureRadius);
+            end
+            mismatch = linear.*(o.courseError+o.curvatureRadius*linear/2)+2*(shared-linear);
+            arcRadius = o.rx(1)+time*o.rv+max(abs(arc-nominal),[],1)+mismatch;
+            useArc = arcRadius < tube.radius;
+            tube.center(useArc) = arcCenter(useArc);
+            tube.radius(useArc) = arcRadius(useArc);
+        end
+
+        function [density,gap] = ellipsoidSegment(center,radius,yaw,spread,shapes,normal,h,acceleration,margin)
+            % Columns are endpoints. Both use exactly the same unit dual normal.
+            validateattributes(normal,{'double'},{'real','finite','size',[2,1]});
+            assert(isfinite(norm(normal)) && norm(normal)>0,'ellipsoidPcbf:normal','Supply a nonzero dual direction.');
+            validateattributes(center,{'double'},{'finite','row','numel',2});
+            validateattributes(radius,{'double'},{'real','finite','row','numel',2,'nonnegative'});
+            validateattributes(yaw,{'double'},{'real','finite','size',[2,2]});
+            validateattributes(spread,{'double'},{'real','finite','size',[2,2],'nonnegative'});
+            validateattributes(acceleration,{'double'},{'real','finite','scalar','nonnegative'});
+            validateattributes(h,{'double'},{'real','finite','scalar','positive'});
+            n = normal/norm(normal);
+            gap = n.'*[real(center);imag(center)]-radius;
+            for m = 1:2
+                gap(m) = gap(m)-predictiveSafetyGeometry.rotationSupport( ...
+                    shapes(:,1),yaw(1,m),spread(1,m),n.') ...
+                    -predictiveSafetyGeometry.rotationSupport( ...
+                    shapes(:,2),yaw(2,m),spread(2,m),-n.');
+            end
+            density = max(0,margin-gap+acceleration*h^2/8);
+        end
+
         function pose = targetPoseSet(target,errorSet,time)
             % One persistent NRMM family, propagated from its actual epoch.
             % Interval arc length uses monotonicity in initial speed and A,
@@ -2183,4 +2293,11 @@ function values = localProjection(position, lane)
     values = [projectedPoint(segmentIdx, :).'; atan2(tangent(2), tangent(1)); ...
         lane.segmentStation(segmentIdx)+fraction(segmentIdx)*lane.segmentLength(segmentIdx); ...
         tangent(1)*selectedDelta(2)-tangent(2)*selectedDelta(1)];
+end
+
+function distance = localForwardTravel(speed,acceleration,time)
+    if acceleration < 0
+        time = min(time,-speed/acceleration);
+    end
+    distance = time.*(speed+acceleration*time/2);
 end

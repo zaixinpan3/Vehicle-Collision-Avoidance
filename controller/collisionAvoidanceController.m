@@ -4,6 +4,27 @@ function [command,predictedInput,prediction,controllerState] = ...
 % Pass [] as previousState to initialize. Omit it to use the retained state.
 % The initial block may supply initialEgoState = [pX;pY;yaw;vX;vY;yawRate]
 % as an exact prior. Subsequent blocks contain the current sensor readings.
+%
+% For the recursive observer and current-frame PCBF, pass a single
+% in-range admission sample, previousState=[], and block.ellipsoidPrior.
+% Its fields s,a,b,q are complex relative velocity, target acceleration,
+% world ego velocity and heading phasor. rs,ra,rb,rq are positive covering
+% radii in SI units. Positions initialize from the compensated raw fixes.
+% prior.contract supplies the following fields for the full encounter.
+%   observer         nrmmEllipsoidConfig with validated error and motion limits
+%   steps            integer proposal length in controller holds
+%   parameterRadius  4x1 fractional tire stiffness and friction radii
+%   terminalDomain   4x2 lower/upper [yaw;vx;vy;r] at neutral handoff
+%   normal           2x1 terminal direction in the decision frame
+%   egoSupport       all-time upper footprint projection from handoff center
+% Membership assumes admissible neutral dynamics and the stated projection
+% for the entire domain and tire family. Yaw is relative to the decision
+% frame. Inputs are held exactly. Use one persistent target with configured
+% dimensions. Later blocks omit the prior, span one command hold and use
+% successive IMU readings for the intervals ending at their timestamps.
+% Include holding and persistent bias errors in the sensor bounds. Supply
+% the synchronized endpoint radar and GNSS fixes. The planner requires
+% CasADi/IPOPT and the estimator directory on the MATLAB path.
     persistent lastState
     callTimer=tic;
     if nargin<2,targetEstimate=[];end

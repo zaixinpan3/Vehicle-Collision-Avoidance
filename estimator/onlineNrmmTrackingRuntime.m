@@ -1,16 +1,34 @@
 function varargout = onlineNrmmTrackingRuntime(action, varargin)
-% Conditional high-gain GNSS/IMU and radar chains for raw-sensor predictive control.
+% GNSS/IMU and radar tracking. The independent ellipsoidal observer uses
+% ellipsoidInitialize(time,X,rX,Z,rZ,cfg), [state,out]=ellipsoidStep(state,frame)
+% and ellipsoidOutput(state).
+% Sampled set-membership observer in SI units. Complex x+iy denotes a plane.
+% X = [relative position; inertial velocity difference; target acceleration]
+% in current ego axes. Z = [ego position; inertial velocity; heading phasor]
+% in world axes. Initial radii cover the three component errors separately.
+% frame.time is the endpoint of the completed interval. position and
+% relativePosition are current GNSS and radar columns (2x1). acceleration
+% (2xN) and yawRate (1xN) describe consecutive measured IMU holds of
+% durations (1xN). Bounds must cover hold errors and any residual biases.
+% Shapes describe deterministic bounds in exact arithmetic. This floating
+% point implementation does not perform validated interval arithmetic.
+% Blocks without an ellipsoid prior use the conditional high-gain chains.
 % egoSample processes a completed physical hold. targetPoint consumes
 % radar positions in the transported gauge. initialize/step/sample/output
-% expose the synchronized standalone observer. Both paths use
-% the same conditional ego and target equations.
+% expose the synchronized high-gain observer.
 
     action = lower(string(action));
     if ~isscalar(action)
         error("onlineNrmmTrackingRuntime:invalidAction", ...
-            "action must be 'initialize', 'step', 'sample', 'output', 'measurement', 'resetTarget', 'prepareTarget', or 'targetPoint'.");
+            "Expected a supported scalar tracking action. See help onlineNrmmTrackingRuntime.");
     end
     switch action
+        case "ellipsoidinitialize"
+            varargout{1} = localEllipsoidInitialize(varargin{:});
+        case "ellipsoidstep"
+            [varargout{1},varargout{2}] = localEllipsoidStep(varargin{:});
+        case "ellipsoidoutput"
+            varargout{1} = localEllipsoidOutput(varargin{:});
         case "egoblock"
             [varargout{1},varargout{2}]=localEgoBlock(varargin{:});
         case "egosample"
@@ -46,7 +64,7 @@ function varargout = onlineNrmmTrackingRuntime(action, varargin)
             varargout{1} = localResetTarget(varargin{:});
         otherwise
             error("onlineNrmmTrackingRuntime:invalidAction", ...
-                "action must be 'initialize', 'step', 'sample', 'output', 'measurement', 'resetTarget', 'prepareTarget', or 'targetPoint'.");
+                "Expected a supported scalar tracking action. See help onlineNrmmTrackingRuntime.");
     end
 end
 
@@ -873,4 +891,256 @@ function [out,x]=localHighGainOutput(rt,u)
     % Include rest in the physical prediction even on a moving test chart.
     design.target.domain.speedMinimum=0;
     out=nrmmControllerErrorBounds("publish",out,bound,u,design);
+end
+
+function state = localEllipsoidInitialize(time,x,rx,z,rz,cfg)
+    arguments
+        time (1,1) double {mustBeReal,mustBeFinite}
+        x (3,1) double {mustBeFinite}
+        rx (3,1) double {mustBeReal,mustBeFinite,mustBePositive}
+        z (3,1) double {mustBeFinite}
+        rz (3,1) double {mustBeReal,mustBeFinite,mustBePositive}
+        cfg (1,1) struct
+    end
+    for name = ["positionError","radarError","rearDistance"]
+        validateattributes(cfg.(name),{'double'},{'real','scalar','finite','positive'});
+    end
+    for name = ["accelerationError","yawRateError","targetSpeedMax", ...
+            "targetAccelerationMax","curvatureMax"]
+        validateattributes(cfg.(name),{'double'},{'real','scalar','finite','nonnegative'});
+    end
+    for name = ["nonlinear","allowStop"]
+        validateattributes(cfg.(name),{'logical'},{'scalar'});
+    end
+    for name = ["relativeWeights","egoWeights"]
+        weights = cfg.(name);
+        validateattributes(weights,{'double'},{'real','vector','numel',3,'finite','positive'});
+        if abs(sum(weights)-1) > 8*eps
+            error("nrmmEllipsoid:weights","The three positive weights must sum to one.");
+        end
+        cfg.(name) = weights/sum(weights);
+    end
+    if cfg.curvatureMax*cfg.rearDistance >= 1
+        error("nrmmEllipsoid:sideslip","Require rearDistance * curvatureMax < 1.");
+    end
+    state = struct('time',time,'x',x,'p',3*diag(rx.^2), ...
+        'z',z,'pe',3*diag(rz.^2),'cfg',cfg);
+    if any(~isfinite([state.p;state.pe]),'all') || any([diag(state.p);diag(state.pe)]<=0)
+        error("nrmmEllipsoid:prior","Initial shapes must be finite and positive definite.");
+    end
+    localEllipsoidOutput(state);
+end
+
+function [state,out] = localEllipsoidStep(state,frame)
+    cfg = state.cfg;
+    validateattributes(frame.time,{'double'},{'scalar','real','finite','>',state.time});
+    h = frame.time-state.time;
+    [theta,i0,i1,m] = localPreintegrate(frame,h,state.time);
+    rotation = exp(1i*theta);
+    ea = cfg.accelerationError;
+    er = cfg.yawRateError;
+    omega = cfg.curvatureMax*cfg.targetSpeedMax;
+    aMax = cfg.targetAccelerationMax;
+    normal = omega*cfg.targetSpeedMax;
+    lc = hypot(aMax,normal);
+    jMax = omega*hypot(3*aMax,normal);
+
+    % Compute both predictions from the same left endpoint.
+    old = localEllipsoidOutput(state);
+    jump = cfg.allowStop && old.speedLower <= h*aMax;
+    [c,bound,used] = localCorrection(old,h,jMax,er,cfg.nonlinear && ~jump);
+    t = [1 h h^2/2;0 1 h;0 0 1];
+    xMinus = conj(rotation)*(t*state.x-[i1;i0;0]+c);
+    rate = lc+m+ea;
+    u0 = abs(state.x(2))+old.rx(2);
+    u = u0+h*rate;
+    d = abs(state.x(1))+old.rx(1)+h*u0+h^2*rate/2;
+    process = localProcess(h,er*d,ea+er*u,bound+er*lc);
+    if jump
+        % One acceleration jump at an unknown absorbing stop.
+        impulse = aMax*[h^2/2;h;1];
+        process = 2*(process+3*diag(impulse.^2));
+    end
+    fe = [1 h i1;0 1 i0;0 0 rotation];
+    drift = [h^2*ea/2+h^3*m*er/6;h*ea+h^2*m*er/2;h*er];
+    processEgo = 3*diag(drift.^2);
+    [state.z,state.pe,gnssRatio] = localFeedback(fe*state.z,fe*state.pe*fe', ...
+        processEgo,cfg.egoWeights,frame.position,cfg.positionError,"GNSS");
+    [state.x,state.p,radarRatio] = localFeedback(xMinus,t*state.p*t', ...
+        process,cfg.relativeWeights,frame.relativePosition,cfg.radarError,"radar");
+    state.time = frame.time;
+    out = localEllipsoidOutput(state);
+    out.innovationRatios = [radarRatio;gnssRatio];
+    out.nonlinearUsed = used;
+    out.jerkErrorBound = bound;
+    out.stopCovered = jump;
+end
+
+function out = localEllipsoidOutput(state)
+    cfg = state.cfg;
+    out.x = state.x;
+    out.p = state.p;
+    out.rx = sqrt(diag(state.p));
+    out.rz = sqrt(real(diag(state.pe)));
+    out.egoPosition = state.z(1);
+    out.relativePosition = state.x(1);
+    out.relativeVelocity = state.x(2);
+    out.targetAcceleration = state.x(3);
+    [out.v,out.rv,out.heading,out.headingChord] = localVelocity(state);
+    out.w = out.v+out.relativeVelocity;
+    out.rw = out.rv+out.rx(2);
+    out.speed = abs(out.w);
+    out.speedLower = max(0,out.speed-out.rw);
+    if out.speedLower > cfg.targetSpeedMax
+        error("nrmmEllipsoid:speed","Speed conflicts with the physical bounds.");
+    end
+    out.resolved = out.speedLower > 0;
+    out.ratio = NaN;
+    out.ratioRadius = NaN;
+    out.course = NaN;
+    out.courseError = NaN;
+    out.curvature = NaN;
+    out.curvatureRadius = NaN;
+    out.tangential = NaN;
+    out.tangentialRadius = NaN;
+    out.sideslip = [NaN NaN];
+    out.relativeYaw = [NaN NaN];
+    if ~out.resolved
+        return
+    end
+    out.ratio = out.targetAcceleration/out.w;
+    out.ratioRadius = (out.rx(3)+abs(out.ratio)*out.rw)/out.speedLower;
+    out.course = angle(out.w);
+    out.courseError = asin(out.rw/out.speed);
+    out.curvature = imag(out.ratio)/out.speed;
+    out.curvatureRadius = (out.ratioRadius+abs(out.curvature)*out.rw)/out.speedLower;
+    out.tangential = out.speed*real(out.ratio);
+    out.tangentialRadius = out.rx(3)+2*abs(out.targetAcceleration)*sin(out.courseError/2);
+    if abs(out.tangential)>cfg.targetAccelerationMax+out.tangentialRadius
+        error("nrmmEllipsoid:acceleration","Tangential acceleration conflicts with the physical bounds.");
+    end
+    limits = [max(-cfg.curvatureMax,out.curvature-out.curvatureRadius), ...
+        min(cfg.curvatureMax,out.curvature+out.curvatureRadius)];
+    if limits(1) > limits(2)
+        error("nrmmEllipsoid:curvature","Curvature conflicts with the physical bounds.");
+    end
+    out.sideslip = asin(cfg.rearDistance*limits);
+    % Unwrapped interval around the estimated course, modulo 2*pi.
+    out.relativeYaw = out.course+[-1 1]*out.courseError-fliplr(out.sideslip);
+end
+
+function [v,rv,heading,chord] = localVelocity(state)
+    r = sqrt(real(diag(state.pe)));
+    lengthQ = abs(state.z(3));
+    if abs(1-lengthQ) > r(3)
+        error("nrmmEllipsoid:heading","The heading disk misses the unit circle.");
+    end
+    if lengthQ == 0
+        heading = 1;
+        chord = 2;
+    else
+        heading = state.z(3)/lengthQ;
+        chord = min(2,sqrt((r(3)^2-(1-lengthQ)^2)/lengthQ));
+    end
+    v = conj(heading)*state.z(2);
+    rv = r(2)+abs(state.z(2))*chord;
+end
+
+function [theta,i0,i1,m] = localPreintegrate(frame,h,start)
+    dt = frame.durations;
+    validateattributes(dt,{'double'},{'row','real','positive','finite','nonempty'});
+    validateattributes(frame.yawRate,{'double'},{'real','finite','size',size(dt)});
+    validateattributes(frame.acceleration,{'double'},{'real','finite','size',[2,numel(dt)]});
+    if abs(sum(dt)-h) > 32*eps(max([1 abs(start) h]))*numel(dt)
+        error("nrmmEllipsoid:interval","IMU holds must span the completed interval.");
+    end
+    a = complex(frame.acceleration(1,:),frame.acceleration(2,:));
+    m = max(abs(a));
+    theta = 0;
+    i0 = 0;
+    i1 = 0;
+    for k = 1:numel(dt)
+        z = 1i*dt(k)*frame.yawRate(k);
+        if abs(z) < 1e-3
+            phi1 = 1+z*(1/2+z*(1/6+z*(1/24+z/120)));
+            phi2 = 1/2+z*(1/6+z*(1/24+z*(1/120+z/720)));
+        else
+            phi1 = expm1(z)/z;
+            phi2 = (expm1(z)-z)/z^2;
+        end
+        change = exp(1i*theta)*a(k)*dt(k);
+        i1 = i1+dt(k)*(i0+change*phi2);
+        i0 = i0+change*phi1;
+        theta = theta+imag(z);
+    end
+end
+
+function q = localProcess(h,b1,b2,b3)
+    q11 = b1^2*h+b2^2*h^3/3+b3^2*h^5/20;
+    q12 = b2^2*h^2/2+b3^2*h^4/8;
+    q13 = b3^2*h^3/6;
+    q22 = b2^2*h+b3^2*h^3/3;
+    q23 = b3^2*h^2/2;
+    q = 3*h*[q11 q12 q13;q12 q22 q23;q13 q23 b3^2*h];
+end
+
+function [center,shape,ratio] = localFeedback(prediction,transport,process,weights,y,radius,sensor)
+    validateattributes(y,{'double'},{'real','finite','size',[2 1]});
+    m = transport/weights(1)+process/weights(2);
+    noise = radius^2/weights(3);
+    s = real(m(1,1))+noise;
+    gain = m(:,1)/s;
+    innovation = complex(y(1),y(2))-prediction(1);
+    ratio = abs(innovation)^2/s;
+    if ~isfinite(ratio) || ratio > 1
+        error("nrmmEllipsoid:innovation","%s innovation exceeds the assumed bound.",sensor);
+    end
+    center = prediction+gain*innovation;
+    % Joseph form preserves symmetry near an informative measurement.
+    residual = eye(3)-gain*[1 0 0];
+    piPlus = residual*m*residual'+noise*(gain*gain');
+    shape = max(eps,1-ratio)*(piPlus+piPlus')/2;
+    if ~all(isfinite(shape),'all') || ~all(isfinite(center))
+        error("nrmmEllipsoid:nonfinite","Unrepresentable observer update.");
+    end
+    [~,flag] = chol(shape);
+    if flag ~= 0
+        error("nrmmEllipsoid:singular","Shape lost positive definiteness.");
+    end
+end
+
+function [c,bound,used] = localCorrection(old,h,jMax,er,enabled)
+    used = false;
+    c = zeros(3,1);
+    bound = jMax;
+    if ~enabled || ~old.resolved
+        return
+    end
+    sigma = real(old.ratio);
+    omega = imag(old.ratio);
+    u = 1+h*sigma;
+    if u <= 0
+        return
+    end
+    used = true;
+    phase = h*omega*(1+h*sigma/2);
+    arc = 1;
+    if phase ~= 0
+        arc = sin(phase/2)/(phase/2);
+    end
+    displacement = h*old.w*(1+h*sigma/2)*exp(1i*phase/2)*arc;
+    velocity = old.w*u*exp(1i*phase);
+    acceleration = old.w*(sigma+1i*omega*u^2)*exp(1i*phase);
+    c = [displacement-h*old.w-h^2*old.targetAcceleration/2; ...
+        velocity-old.w-h*old.targetAcceleration;acceleration-old.targetAcceleration];
+    peak = max(1,u);
+    globalBound = jMax+old.speed*peak*hypot(omega^2*peak^2,3*sigma*omega);
+    s = abs(sigma);
+    o = abs(omega);
+    r = old.ratioRadius;
+    f = @(w,a,b) w*(1+h*a)*(b^2*(1+h*a)^2+3*a*b);
+    phaseError = h*(er+r)+h^2*((s+o)*r+r^2)/2;
+    nominal = f(old.speed,s,o);
+    localBound = f(old.speed+old.rw,s+r,o+r)-nominal+min(2,phaseError)*nominal;
+    bound = min(globalBound,localBound);
 end
