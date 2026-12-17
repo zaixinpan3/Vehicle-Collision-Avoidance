@@ -1501,6 +1501,110 @@ classdef predictiveSafetyGeometry
             end
         end
 
+        function witness=diskClearance(centers,radii,first,last)
+            % Common signed dual for admission disks and two collision polygons.
+            % Columns are planar points in one frozen frame, in meters. The
+            % endpoint gaps precede the segment acceleration allowance.
+            arguments
+                centers (2,:) double {mustBeReal,mustBeFinite,mustBeNonempty}
+                radii (1,:) double {mustBeReal,mustBeFinite,mustBeNonnegative}
+                first (2,:) double {mustBeReal,mustBeFinite,mustBeNonempty}
+                last (2,:) double {mustBeReal,mustBeFinite,mustBeNonempty}
+            end
+            count=size(centers,2);
+            assert(numel(radii)==count,'Supply one radius per disk.');
+            vertices=[first,last];
+            hull=localVertexHull(vertices);
+            assert(numel(hull)>=4,'Collision polygon must have interior.');
+            base=vertices(:,hull(1:end-1));
+            edges=diff(vertices(:,hull),1,2);
+            faces=[edges(2,:);-edges(1,:)]./vecnorm(edges);
+            best=-Inf;
+            witness=struct();
+            active=false(1,count);
+            [~,next]=min(radii);
+            feasible=false;
+            tol=64*eps(max([1,abs(centers(:).'),radii]));
+            for step=1:count
+                i=next;
+                consider(i,i,0,radii(i),normalAt(centers(:,i)));
+                checkPoint(centers(:,i));
+                for j=find(active)
+                    delta=centers(:,j)-centers(:,i);
+                    d=norm(delta);
+                    total=radii(i)+radii(j);
+                    difference=radii(i)-radii(j);
+                    if d<=abs(difference),continue;end % Nested or identical.
+                    if d>total
+                        error('diskClearance:inconsistent','No common position resolved.');
+                    end
+                    % The lens vertices are c_i + a*u +/- h*v. For a
+                    % supporting normal n at a vertex, the weighted center
+                    % lies on both its normal ray and the line of centers.
+                    u=delta/d;
+                    v=[-u(2);u(1)];
+                    a=(d+difference*total/d)/2;
+                    h=sqrt((total-d)*(total+d))*sqrt((d-difference)*(d+difference))/(2*d);
+                    mid=centers(:,i)+a*u;
+                    checkPoint(mid+h*v);
+                    checkPoint(mid-h*v);
+                    if h==0
+                        consider(i,j,a/d,0,normalAt(mid));
+                        continue
+                    end
+                    % Between polygon faces a lens corner can maximize
+                    % only on its ray from the closest polygon point.
+                    directions=[faces,normalAt(mid+h*v),normalAt(mid-h*v)];
+                    side=abs(v.'*directions);
+                    n=directions(:,side>0);
+                    t=(a+h*(u.'*n)./side(side>0))/d;
+                    keep=t>0 & t<1;
+                    consider(i,j,t(keep),hypot(d*t(keep)-a,h),n(:,keep));
+                end
+                active(i)=true;
+                % A feasible nearest point matches the dual lower bound.
+                p=witness.center-witness.radius*witness.normal;
+                violation=vecnorm(centers-p)-radii;
+                if best>=0 && all(violation<=0),return;end
+                violation(active)=-Inf;
+                [~,next]=max(violation);
+            end
+            if ~feasible
+                error('diskClearance:inconsistent','No common position resolved.');
+            end
+
+            function checkPoint(point)
+                % A nonempty intersection contains a disk center or a
+                % pair vertex. This diagnostic never authorizes pruning.
+                if feasible,return;end
+                feasible=all(vecnorm(centers-point)<=radii+tol);
+            end
+
+            function direction=normalAt(point)
+                offset=point-base;
+                [depth,k]=max(sum(faces.*offset,1));
+                direction=faces(:,k);
+                if depth<=0,return;end
+                fraction=max(0,min(1,sum(offset.*edges,1)./sum(edges.^2,1)));
+                residual=offset-edges.*fraction;
+                [distance,k]=min(vecnorm(residual));
+                if distance>0,direction=residual(:,k)/distance;end
+            end
+
+            function consider(left,right,weight,radius,normal)
+                if isempty(weight),return;end
+                center=centers(:,left)+(centers(:,right)-centers(:,left))*weight;
+                lower=sum(normal.*center,1)-radius;
+                gaps=[lower-max(first.'*normal,[],1);lower-max(last.'*normal,[],1)];
+                [value,k]=max(min(gaps,[],1));
+                if value<=best,return;end
+                best=value;
+                witness=struct('indices',[left,right],'weights',[1-weight(k),weight(k)], ...
+                    'center',center(:,k),'radius',radius(k),'normal',normal(:,k), ...
+                    'endpointGaps',gaps(:,k),'gap',value);
+            end
+        end
+
         function [gap,left,right]=sweptRectangleDual(x,q,shape)
             % Signed distance from zero to the convex hull of the two relative
             % footprint sets. Each of its vertices is a material corner pair.

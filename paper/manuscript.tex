@@ -30,9 +30,12 @@ position at first detection. We express both in the ego
 frame frozen at that instant. Two changes of variables
 allow eight planar filter states to process measured
 signals in parallel. Their error bounds and the position
-measurements yield disks in fixed coordinates. The disks
-update directional bounds that also give a lower bound
-on rectangle clearance. Two endpoint shortfalls per
+measurements yield disks in fixed coordinates. For any finite
+nonempty intersection of these disks, at most two suffice
+to certify the best common separating line against a
+convex collision polygon. Their weights determine a single
+enclosing disk tangent to the optimal support line.
+Two endpoint shortfalls per
 control segment certify the intervening motion. For targets
 moving through terminal handoff, we show how intersecting
 each update with the stored prediction preserves an
@@ -180,11 +183,11 @@ and ego velocity from the filter dynamics. Parallel filters
 driven by measurements yield three error bounds evaluated
 at a common physical state.
 \item We convert the error bounds and measurements into
-disks for the two initial positions. Directional bounds on
-the initial relative position accumulate across updates and
-directly bound future rectangle clearance. A common
-direction on each segment and motion cell gives a
-continuous-time certificate from two endpoint values.
+disks for the two initial positions. For each clearance
+query, we combine at most two disk inequalities and
+optimize the separating normal over the unit circle.
+A single witness per segment and motion cell certifies
+continuous motion from two endpoint values.
 \item We retain the certified maneuver and intersect each
 update with its first prediction (Theorem~\ref{thm:coverage}).
 The resulting scalar barrier gives recursive feasibility
@@ -422,7 +425,7 @@ fourth stage. Appendix~\ref{app:memory} derives these
 rows from the motion history. They require no preliminary
 turn or velocity fit.
 
-\section{From Filter Errors to Directional Bounds}\label{sec:errors}
+\section{From Filter Errors to Position Disks}\label{sec:errors}
 \subsection{Three Scalar Error Bounds}
 Let $e_p=p_m-p_E$, $e_a=a_m-a_E$, $e_r=r_m-r$.
 For differentiation only, use the measured stage inputs
@@ -523,29 +526,20 @@ A negative squared radius excludes that hypothesis. Together
 with \eqref{eq:fixDisks} this gives two disks for $p_0$ and
 three for $x$. Keep the other joint constraints.
 
-\subsection{Intersecting Positions by Direction}
-Choose a finite symmetric spanning set $\mathcal N_d$ of
-unit directions. In each cell $j$ maintain two tables
-$b_j^p,b_j^x$ for $p_0,x$, respectively, initialized by
-lower projections of the prior. Denote the applicable
-table by $b_j^y$. It represents $n^\top y\ge b_j^y(n)$.
-For each disk update
-\begin{equation}\label{eq:directionUpdate}
- \boxed{b_j^{y,+}(n)=\max\{b_j^{y,-}(n),\underline l_j^y(n)\}.}
+\subsection{Nested Position Constraints}
+In cell $j$, let $P_j^y$ be the intersection of the disks
+retained for $y=p_0$ or $x$, initially the whole plane
+unless the prior supplies disks. If $|c_y-\hat c|\le e$
+and $r_y\le\bar r$ throughout the surviving cell, the
+triangle inequality gives the update
+\begin{equation}\label{eq:diskUpdate}
+ \boxed{P_j^{y,+}=P_j^{y,-}\cap\mathcal B(\hat c,\bar r+e)
+                   \subseteq P_j^{y,-}.}
 \end{equation}
-Here $\underline l_j^y(n)$ bounds $n^\top c_y-r_y$ from
-below for every feasible member of the cell. For instance,
-if $|c_y-\hat c|\le e$ and $r_y\le\bar r$, take
-$n^\top\hat c-e-\bar r$. Exclude a whole cell only on
-proved infeasibility. An unresolved disk contributes no cut.
-
-Every member of a disk satisfies $n^\top y\ge n^\top c_y-r_y$.
-Thus the update preserves coverage and the represented
-polygon can only shrink along a label. A child inherits
-the parent's bounds. Retain alternative labels separately.
-Each cell stores $2|\mathcal N_d|$ position bounds independent
-of history length. These bounds can be weaker than the
-exact projections of the intersection.
+Here $\mathcal B$ denotes a closed disk. Use outward bounds.
+Skip unresolved cuts and exclude a cell only on proved
+infeasibility. Children inherit their parent's constraints.
+Keep incompatible histories separate.
 
 \subsection{Consistency of Successive Estimates}\label{sec:cuts}
 A fresh enclosure can contain the true state yet extend
@@ -559,7 +553,7 @@ update retain both the stored first prediction $D_1$ and a
 fresh enclosure $D_{\rm in}$ of the applied flow. Within each
 label use outer tests $C_{\rm sens},C_E,C_T$ for the
 joint sensors, ego and target rows, including
-\eqref{eq:forceTest} and \eqref{eq:directionUpdate}. Take
+\eqref{eq:forceTest} and \eqref{eq:diskUpdate}. Take
 the union of the following intersections over labels,
 \begin{equation}\label{eq:boxCut}
 \begin{aligned}
@@ -573,7 +567,7 @@ Initialize each radius over the full prior cell, including
 the velocity offsets in \eqref{eq:conditionalStages}. After a cut,
 each may be tightened
 by an upper bound on its error norm over the retained cell.
-Directional monotonicity alone does not constrain the
+Nesting of positions alone does not constrain the
 entire moving state. Keep both predictions explicitly.
 
 \begin{theorem}[Joint coverage]\label{thm:coverage}
@@ -595,7 +589,7 @@ Follow one compatible history. Equations~\eqref{eq:radius}
 and \eqref{eq:forcing} cover all three error norms until the
 next observation. Its two admission positions satisfy
 \eqref{eq:fixDisks} and \eqref{eq:disk} at its physical
-velocity, hence all inherited and new half-planes.
+velocity, hence all inherited and new disks.
 Thus it passes every cut with its original biases. Both predictions
 contain its image and all updated radii
 cover its errors, closing induction. For the exact family,
@@ -627,38 +621,81 @@ Outside the polygon, the unit vector from the closest
 point to $x$ maximizes the projection. Inside, $-g$ is the
 largest radius of a disk centered at $x$ in $Z_\chi$. Thus
 $[g]_+$ is the Euclidean distance and $g=0$ denotes contact.
-The support formula evaluates the rectangle contribution
-exactly without distance multipliers.
+The unit normal is the distance dual variable.
 
 For one common input $u$ the exact robust clearance is
 \begin{equation}\label{eq:gap}
  G_t(h;u)=\inf_{z\in\Theta_t}g(\Phi_h^u(z)).
 \end{equation}
-At prediction time $t+h$, let $\bar H_j(h,n)$ bound
-$h_{Z_\chi}(n)$ from above over the entire propagated
-cell $j$. For fixed motion the directional bound is
+
+\subsection{Two Disks Determine a Separating Line}
+For a nonempty intersection $P=P_j^x$ of finitely many
+disks $\mathcal B(c_k,r_k)$, choose $w_k\ge0$ with
+$\sum_k w_k=1$. Set
 \[
-\begin{aligned}
- g_j(h,n)={}&b_j^x(n)-n^\top\Delta(t+h)\\
- &-h_{B_E}(Q_E^\top n)-h_{B_C}(-Q_C^\top n),
-\end{aligned}
+ c_w=\sum_k w_k c_k,\qquad
+ r_w^2=\sum_k w_k(r_k^2-|c_k-c_w|^2).
 \]
-with both rotations at $t+h$. For uncertain motion use
-\begin{equation}\label{eq:directionGap}
+Completing the square gives, for every $x\in P$,
+\begin{equation}\label{eq:weightedDisk}
+ |x-c_w|^2-r_w^2=\sum_k w_k(|x-c_k|^2-r_k^2)\le0 .
+\end{equation}
+Hence $r_w^2\ge0$ and the weighted disk covers $P$.
+At time $t+h$ bound $h_{Z_\chi}(n)$ from above by
+$\bar H_j(h,n)$ over the entire forecast of cell $j$.
+For any $\zeta=(w,n)$ with $|n|=1$, use
+\begin{equation}\label{eq:diskGap}
 \boxed{\begin{aligned}
- g_j(h,n)&=b_j^x(n)-\bar H_j(h,n),\\
- \underline g(h)&=\min_j\max_{n\in\mathcal N_d}g_j(h,n)
-                         \le G_t(h;u).
+ g_j(h,\zeta)&=n^\top c_w-r_w-\bar H_j(h,n),\\
+ \min_j g_j(h,\zeta_j)&\le G_t(h;u).
 \end{aligned}}
 \end{equation}
-Indeed, each member satisfies every stored half-plane,
-so each direction bounds its gap from below. All members
-of a cell use the same direction at that time. A tighter
-$b_j^x$ improves or preserves this bound at fixed forecast.
-Finite directions, outer cells and separate extrema can
-lose clearance. Appendix~\ref{app:normal} gives an
-exactness result for the full unit circle and exact
-convex position sections only.
+Indeed, $n^\top x\ge n^\top c_w-r_w$ for every member.
+New disks can take zero weight, preserving any old
+bound at fixed forecast. Outer cells and separate bounds
+on position and motion can lose clearance.
+
+\begin{lemma}[Two active disks]\label{lem:twoDisks}
+Let $\mathcal H$ be a compact convex polygon and let $g_{\mathcal H}$ denote
+its signed gap as in \eqref{eq:distance}. Then
+\begin{equation}\label{eq:twoDisks}
+\begin{aligned}
+ S_{\mathcal H}(P)&=\max_{|n|=1}\min_{x\in P}(n^\top x-h_{\mathcal H}(n))\\
+       &=\max_{w}\{g_{\mathcal H}(c_w)-r_w\}.
+\end{aligned}
+\end{equation}
+Some maximizing $w$ has at most two nonzero entries.
+\end{lemma}
+\begin{proof}
+Fix $n$ and set $a=\min_P n^\top x$. For $b<a$ the
+disks and $n^\top x\le b$ have empty intersection.
+Planar Helly~\cite[Th.~1.3.2]{Matousek2002Discrete}
+leaves the half-plane and at most two disks. Some pair
+recurs as $b\uparrow a$ and has the same minimum $a$.
+
+If the pair has interior, at a minimizing point $p$ the
+convex optimality conditions give
+$n=\sum_k\mu_k(c_k-p)$ with $\mu_k\ge0$ on active disks
+and zero otherwise. Set $w_k=\mu_k/\sum_l\mu_l$.
+Then $c_w-p=n/\sum_l\mu_l$, and equality in
+\eqref{eq:weightedDisk} at $p$ gives $r_w=|c_w-p|$.
+Thus $n^\top c_w-r_w=a$. Take a point disk alone.
+For external tangency choose weights proportional to the
+opposite radii, giving the contact point with zero radius.
+Every weighted disk contains $P$, so maximizing over $n$
+proves \eqref{eq:twoDisks}.
+\end{proof}
+
+For two disks the weight $t$ on the second gives
+\[
+ c_t=(1-t)c_i+tc_j,\quad
+ r_t^2=(1-t)r_i^2+tr_j^2-t(1-t)|c_i-c_j|^2.
+\]
+The pair depends on the query. History can grow. A disk
+$k$ may be discarded if $|c_w-c_k|+r_w\le r_k$ for a
+combination of retained disks with $w_k=0$.
+Appendix~\ref{app:normal} proves that positive $S_{\mathcal H}(P)$
+equals the worst signed gap and treats overlap separately.
 
 \subsection{Admissible Maneuvers and Terminal Continuation}
 A finite maneuver must end where a known continuation
@@ -755,14 +792,17 @@ by \eqref{eq:edge} and Theorem~\ref{thm:coverage}.
 
 \subsection{Two Endpoint Shortfalls per Segment}
 For segment $i$ of duration $\delta_i$, use
-\eqref{eq:directionGap} on its full entry set $D_i$.
-Write $g_{ij,m}(n)$ for the lower bound for cell $j$
-at local time $m\delta_i$, $m=0,1$. Keep one direction
-for both endpoints of that cell,
-\begin{equation}\label{eq:commonDirection}
- n_{ij}\in\underset{n\in\mathcal N_d}{\arg\max}\,
-          \min_{m=0,1}g_{ij,m}(n).
+\eqref{eq:diskGap} on its full entry set $D_i$.
+Let $\mathcal H_m$ enclose all collision polygons in cell $j$
+at endpoint $m=0,1$, and take $\bar H_j=h_{\mathcal H_m}$ there.
+Use $\zeta_{ij}=(w_{ij},n_{ij})$ for both bounds $g_{ij,m}$.
+With $\mathcal H=\operatorname{conv}(\mathcal H_0\cup\mathcal H_1)$ we have
+\begin{equation}\label{eq:commonWitness}
+ \max_\zeta\min_{m=0,1}g_{ij,m}(\zeta)=S_{\mathcal H}(P_j^x),
 \end{equation}
+since $h_{\mathcal H}=\max_m h_{\mathcal H_m}$. Lemma~\ref{lem:twoDisks}
+supplies an optimal witness for this query. Any feasible
+witness suffices for the following bound.
 Assume that each target minus ego corner difference
 has absolutely continuous velocity with acceleration norm
 at most $A_{ij}$ almost everywhere on the segment.
@@ -774,7 +814,7 @@ radius $a_B$ and yaw rate $\Omega$. Split at velocity jumps.
 With $\varepsilon_{ij}=A_{ij}\delta_i^2/8$, define
 \begin{equation}\label{eq:holdEnvelope}
 \boxed{\begin{aligned}
- \xi_{im}&=\max_j[d_*-g_{ij,m}(n_{ij})+\varepsilon_{ij}]_+,\\
+ \xi_{im}&=\max_j[d_*-g_{ij,m}(\zeta_{ij})+\varepsilon_{ij}]_+,\\
  \xi_i(s\delta_i)&=(1-s)\xi_{i0}+s\xi_{i1},\qquad 0\le s\le1 .
 \end{aligned}}
 \end{equation}
@@ -790,7 +830,7 @@ For any corner pair let $f(s)$ be its projected difference
 on $n_{ij}$. The function $f(s)+A_{ij}\delta_i^2s(1-s)/2$
 is concave, hence lies above its endpoint chord. Thus
 \[
- f(s)\ge (1-s)g_{ij,0}(n_{ij})+s g_{ij,1}(n_{ij})
+ f(s)\ge (1-s)g_{ij,0}(\zeta_{ij})+s g_{ij,1}(\zeta_{ij})
                  -\varepsilon_{ij}.
 \]
 The same bound holds for the minimum over corner pairs
@@ -801,9 +841,10 @@ each endpoint over cells proves \eqref{eq:holdEnvelope},
 even if the worst member changes. Integration and endpoint
 maximization give \eqref{eq:endpointCost}.
 \end{proof}
-A change of normal between endpoints would invalidate
-this chord argument. The common direction and uniform
-interpolation allowance can increase the certified cost.
+Changing the normal within the chord invalidates this
+argument. Maximizing the smaller endpoint bound need
+not minimize area. Rank the resulting certificates by
+\eqref{eq:knotProgram}.
 
 \section{Recursive Feasibility and the CBF Property}\label{sec:proofs}
 \subsection{Information State and Barrier Property}
@@ -1027,13 +1068,13 @@ including the neutral tail when handoffs differ.
 \eqref{eq:radius} over each incoming cell. At admission
 initialize the stages and cover all prior errors.
 \item \textbf{Intersect.} Test joint sensor and motion
-compatibility. Apply \eqref{eq:directionUpdate} to the
+compatibility. Apply \eqref{eq:diskUpdate} to the
 disks for $p_0$ and $x$. Intersect with both predictions
 by \eqref{eq:boxCut}, using the prior at admission.
 \item \textbf{Certify.} For proposals from
 \eqref{eq:guideCorrection}, verify every transition, actuator
 and state limit, full flow enclosure and terminal
-continuation. Evaluate \eqref{eq:directionGap} and
+continuation. Evaluate \eqref{eq:diskGap} and
 \eqref{eq:holdEnvelope}. Set $B=\sum_iB_i$ and $Q=\max_i Q_i^{\rm seg}$.
 Retain only complete certificates.
 \item \textbf{Select and shift.} Add the stored suffix at
@@ -1066,29 +1107,24 @@ Theorem~\ref{thm:shift}, even if the search grid cannot
 represent it. No fresh solve is needed to use that suffix.
 
 \section{Experiment}\label{sec:experiments}
-The proposed ablation compares (A) physical propagation
-and sensor constraints, (B) the same update with the
-eight stages and scalar bounds, and (C) additional
-conditional projections, a joint history error matrix
-and search acceleration. A comparison on identical
-candidates would isolate changes in forecast width,
-clearance bounds and retained cell count. Closed-loop trials
-would then measure minimum realized clearance, separation
-certification rate, timeouts, suffix use, memory and
-median, 95th-percentile and maximum computation times.
-The three variants would share scenarios, sensor errors,
-directions, hold lengths, reference and terminal tests.
-These comparisons remain pending.
+On identical candidates, compare single disks with the
+joint certificate in \eqref{eq:twoDisks}. Separately compare
+sensor constraints alone, the parallel filters with scalar
+bounds, and additional joint history constraints. Keep
+search, inputs, hold lengths and terminal tests fixed.
+Measure clearance bounds, active disks, memory and runtime.
+Closed-loop comparisons of separation, realized clearance,
+suffix use and timeouts remain pending.
 
 \section{Conclusion}\label{sec:conclusion}
-The same directional bounds summarize past position
-constraints and certify future corner projections. Their
-monotonicity preserves positional information within each
-label. Intersecting the full state with the stored prediction
-preserves the remaining maneuver. Its scalar score then
-bounds executed shortfall and preserves each attained
-clearance level. The practical cost of finite directions
-and the benefit of the parallel filters remain to be measured.
+The same quadratic structure turns filter errors into disks
+and combines their constraints into a single clearance
+witness. Two disks suffice for each query, although the
+next query may need a different pair. Intersecting the
+full update with the stored prediction preserves the
+remaining maneuver and its two clearance guarantees.
+The cost of retaining history and the closed-loop benefit
+of the filters remain to be measured.
 
 \appendices
 \section{Origin of the Physical Residuals}\label{app:memory}
@@ -1435,7 +1471,7 @@ The two objectives therefore have the same infimum and
 the same minimizers whenever attained.
 \end{proof}
 This argument requires exact convex sections and a separate
-optimizing normal for each motion and time. Sampled directions
+optimizing normal for each motion and time. Shared motion cells
 or enlarged sets may introduce conservatism.
 
 \subsection{When a Common Normal Preserves the Area Optimum}
@@ -1475,7 +1511,7 @@ can remain nonconvex.
 Reassess exactness after each update. The area benchmark
 uses \eqref{eq:exact}. Theorem~\ref{thm:sepExact} requires
 no rate bound. Neither exactness result applies directly
-to the finite directions in \eqref{eq:directionGap}.
+to the segment enclosure in \eqref{eq:commonWitness}.
 
 \bibliographystyle{IEEEtran}
 \bibliography{references}

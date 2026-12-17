@@ -88,12 +88,13 @@ Conversely, for $V=\|q\|>0$ recover $A=d_B^\top s_B$, $N=(Jd_B)^\top s_B$, $\Ome
 Fix the ego frame at admission. Each historical observation and
 each forecast corner difference then involves the same translation.
 The baseline filters measurements in parallel, bounds three error
-norms, updates two tables of position projections per motion cell
-and uses the relative table directly in the segment certificate.
-Section 7 gives optional analytical comparisons. The sampled online
-estimator still uses a point velocity for transport. The directional
-certificate and search below describe the theory and have not been
-validated as an online implementation.
+norms and intersects position disks within each motion cell.
+The same translation enters a continuous distance dual. A single
+query needs at most two disks, even when future queries require
+the full history. Section 7 gives optional analytical comparisons.
+The sampled estimator still uses point velocity for transport.
+The disk certificate can be evaluated independently. Its integration
+with the parallel observer and online search remains unvalidated.
 
 At the current time $t$ let $z$ contain the ego and target states, persistent parameters, actuator state and any sensor bias $\eta$. The current joint physical domain imposes $V\ge0$, $|l_T\kappa|<1$ and $\beta=\arcsin(l_T\kappa)$. Relative position, ego position, yaw rate and body-frame inertial acceleration obey
 $$
@@ -429,7 +430,7 @@ $\omega=\xi=0$. Retire the moving pair test on that branch.
 Keep the reached pose, labels and all unresolved stop times.
 This change of readout needs no reset of the measured stages.
 
-## 3. Position disks and monotone directional updates
+## 3. Position disks and nested information
 
 ### One calculation for the two positions
 
@@ -473,36 +474,30 @@ and three for $x$ on a moving label. The full stopped row uses
 $m_3=6$. The reduction is exact at the same candidate $v$ and
 motion. Keep the physical, joint sensor and label restrictions.
 
-### Fixed directional memory
+### Intersection in the admission frame
 
-Choose a finite symmetric spanning set $\mathcal N_d$ of unit
-directions. For cell $j$ store separate lower bounds $b_j^p,b_j^x$
-in inertial and admission axes. Initialize from the prior. For each
-position $y$ write $P_j^y=\{y:n^\top y\ge b_j^y(n), n\in\mathcal N_d\}$.
-With finite bounds the polygons are bounded by the spanning pairs.
-For each new disk apply
+For each cell $j$ and $y=p_0,x$ retain a separate family of necessary
+disks in the coordinates of (2a). Keep the prior and all joint tests.
+For a new disk with center $c_y$ and radius $r_y$ depending on the
+motion, choose $|c_y-\hat c|\le e$ and $r_y\le\bar r$ over every
+surviving member of the cell. The triangle inequality gives the update
 
 $$
- \boxed{b_j^{y,+}(n)=\max\{b_j^{y,-}(n),\underline l_j^y(n)\}},
- \qquad \underline l_j^y(n)\le\inf_{\vartheta\in j:\,r_y^2\ge0}
-                  (n^\top c_y-r_y).
+ \boxed{P_j^{y,+}=P_j^{y,-}\cap\mathcal B(\hat c,\bar r+e)
+                       \subseteq P_j^{y,-}.}
 \tag{3c}
 $$
 
-Every member in the disk has projection at least $n^\top c_y-r_y$.
-If $|c_y-\hat c|\le e$ and $r_y\le\bar r$ over the surviving cell,
-$n^\top\hat c-e-\bar r$ suffices. Use outward bounds. An unresolved
-test leaves the previous value. Prove emptiness on the entire cell
-before pruning. A child inherits the parent bounds in the same
-coordinates. Keep incompatible histories as alternatives.
+Here $P_j^y$ is the intersection of the retained disks, initially
+the whole plane unless the prior supplies disks. Use outward bounds.
+An unresolved test leaves the cell unchanged. Prove emptiness over
+the whole cell before pruning. Children inherit the restrictions in
+the same frame. Keep incompatible histories as alternatives.
 
-**First monotonicity.** Within a label $b_j^{y,+}\ge b_j^{y,-}$,
-so $P_j^{y,+}\subseteq P_j^{y,-}$ and every compatible member remains.
-The storage requirement is $2|\mathcal N_d|$ numbers per cell for the two position
-tables, independent of history length. Other state constraints,
-the number of labels and the stored maneuver have separate storage
-costs. These lower bounds can be weaker than the true lower supports
-of the disk intersection.
+Storage may grow with the number of updates. A disk can be dropped
+if the other retained constraints imply it, for example when another
+retained disk lies inside it. The two-disk result in Section 4 is
+local to a clearance query and gives no general history bound.
 
 ### A causal comparison on one observation interval
 
@@ -511,7 +506,7 @@ and clearance are bounded over continuous time. Cover a compact
 admission prior by finitely many labelled cells. Each cell retains
 a joint enclosure of motion, $R_0$, current displacements, actuator
 memory, persistent parameters and biases, the immutable admission
-data and the two position tables. Carry $R_2,R_3$ and $R_{12}$ on
+data and the two disk families. Carry $R_2,R_3$ and $R_{12}$ on
 moving branches. Keep $R_2,R_3$ at rest. The center of a cell
 cannot stand for every member.
 
@@ -604,7 +599,7 @@ admission use the prior in place of both predictions.
 2. Convert each sensor or observer disk to (3c) with incoming radii.
    Keep constraints on $p_0$ separate from constraints on $x$.
    Retain joint state restrictions and both predictions explicitly.
-   Increasing the position bounds alone need not constrain the
+   Shrinking the position sets alone need not constrain the
    other coordinates of the next entry set.
 3. After the cuts, tighten each applicable radius by
 
@@ -640,7 +635,7 @@ $$
 **Proof.** Follow one compatible history from its covering prior.
 The incoming sensor and stage enclosures bound the direct forcing
 in (3d). Equation (3e) covers a possible stop. Hence the two
-positions satisfy all applicable disks and inherited half-planes.
+positions satisfy all inherited and new disks.
 The update (3c) preserves those positions. Its biases and motion
 pass the joint sensor test and both predictions cover its current
 state. Equation (3g) closes the induction. The final inclusion
@@ -694,7 +689,7 @@ $$
 \tag{6}
 $$
 
-### Clearance from the relative-position table
+### One dual for position uncertainty and footprint geometry
 
 Fix $\chi$, the common input and the prediction time $t+h$. In the
 admission frame the footprints are $d_E+Q_EB_E$ and $x+d_T+Q_TB_T$.
@@ -708,39 +703,43 @@ $$
 A centered rectangle with half-length $l$ and half-width $w$
 has support $h_B(n)=l|n_1|+w|n_2|$. For
 $\ell_n(x)=n^\top x-h_{Z_\chi}(n)$, rotating (5) gives
-$g=\max_{|n|=1}\ell_n(x)$. The support formula evaluates each
-rectangle term exactly without auxiliary distance multipliers.
+$g=\max_{|n|=1}\ell_n(x)$. The unit normal is the
+distance dual variable. Each rectangle support is exact.
 
-For a single motion the directional bound reads
-
-$$
- b_j^x(n)-n^\top\Delta-h_{B_E}(Q_E^\top n)-h_{B_T}(-Q_T^\top n).
-$$
-
-For cell $j$ and direction $n\in\mathcal N_d$, let
-$\bar H_j(h,n)$ enclose $h_{Z_\chi}(n)$ from above on the entire
-forecast from that cell, including displacement and attitude
-uncertainty. Transport the original relative-position bounds
-unchanged with that label until new information arrives. Then
+Let $P=P_j^x=\bigcap_{k=1}^N\mathcal B(c_k,r_k)$ be nonempty
+with $N\ge1$. For weights $w_k\ge0$, $\sum w_k=1$, set
 
 $$
- g_j(h,n)=b_j^x(n)-\bar H_j(h,n),\qquad
- \underline g(h)=\min_j\max_{n\in\mathcal N_d}g_j(h,n)
- \le \inf_{z\in F} g(\Phi_h^u(z))\le G_t(h;u).
+ c_w=\sum_k w_k c_k,\qquad
+ r_w^2=\sum_k w_k(r_k^2-|c_k-c_w|^2).
 $$
 
-Indeed each represented $x$ satisfies every stored half-plane.
-The last inequality uses (3h) for the exact family. This ordering
-of extrema allows a separate direction per cell and one common
-command across all cells. It does not optimize over directions
-independently for each member. Separate extrema, finite directions
-and outer approximation may all lower the certificate. At fixed
-motion forecasts a stronger lower projection can only improve or
-leave unchanged the corresponding directional bound.
+Completing the square a second time gives
 
-### Benchmark with all unit normals
+$$
+ |x-c_w|^2-r_w^2=\sum_k w_k(|x-c_k|^2-r_k^2)\le0
+ \qquad (x\in P).
+$$
 
-For comparison use exact sections and the entire unit circle.
+Thus $r_w^2\ge0$ and one weighted disk covers the intersection.
+For a cell-wide upper support $\bar H_j(h,n)\ge h_{Z_\chi}(n)$
+and a witness $\zeta=(w,n)$ with $|n|=1$, use
+
+$$
+ \boxed{g_j(h,\zeta)=n^\top c_w-r_w-\bar H_j(h,n),\qquad
+ \min_j g_j(h,\zeta_j)\le\inf_{z\in F} g(\Phi_h^u(z))\le G_t(h;u).}
+$$
+
+Indeed every member of cell $j$ has $n^\top x\ge n^\top c_w-r_w$.
+Enclose displacement and orientation over that entire cell. Separate
+bounds on position and motion can cost clearance. One common input
+serves every cell. The witnesses may differ between cells. A cell
+without a bounded disk needs another valid enclosure before using
+this certificate. With more disks and unchanged forecast, extending
+old weights by zeros reproduces the old bound.
+
+### Conditional signed clearance
+
 Put $Z=Z_\chi$.
 For a nonempty closed position set $A$, compare
 
@@ -809,6 +808,44 @@ $M_Z(X)=\sup_{i,j} M_Z(\mathcal C_i\cap\mathcal C_j)$, allowing $i=j$.
 A finite family attains the supremum. The pair can change with
 $\chi,h,u$. Joint consistency and future updates still require the
 full intersection.
+
+**Lemma (Two disks for a continuous dual).** Let $\mathcal H$ be a compact
+convex collision polygon and write $g_{\mathcal H}(c)=\max_{|n|=1}
+(n^\top c-h_{\mathcal H}(n))$. For the finite nonempty disk intersection above,
+
+$$
+ \boxed{S_{\mathcal H}(P)=\max_{w}\{g_{\mathcal H}(c_w)-r_w\}
+ =\max_{i,j,\,0\le t\le1}\{g_{\mathcal H}(c_t)-r_t\},}
+\tag{6c}
+$$
+
+where $c_t=(1-t)c_i+tc_j$ and
+$r_t^2=(1-t)r_i^2+tr_j^2-t(1-t)|c_i-c_j|^2$.
+All weights are on the simplex. A single disk suffices when $i=j$.
+
+**Proof.** Fix a unit $n$ and put $a=\min_P n^\top x$. For
+$b<a$ the disks and $n^\top x\le b$ have empty intersection.
+Planar Helly leaves that half-plane and at most two disks. A pair
+recurs along a sequence $b\uparrow a$, hence has minimum $a$.
+For a pair with interior, minimize $n^\top x$ at $p$ over that
+pair. A strictly feasible point exists, so the normal cone rule
+gives $n=\sum_k \mu_k(c_k-p)$ with $\mu_k\ge0$ supported on
+active disks. Indeed, if $-n$ were outside the cone of active
+outward radii, separation would give a descent direction nonpositive
+on those radii. Adding a small direction toward the interior makes
+all active derivatives strictly negative, contradicting minimality.
+Set $w_k=\mu_k/\sum\mu_k$. Then $c_w-p=n/\sum\mu_k$ and the
+weighted identity gives $r_w=|c_w-p|$. Thus $n^\top c_w-r_w=a$.
+For a point disk take it alone. For external tangency take
+$t=r_i/(r_i+r_j)$, giving the contact point and zero radius.
+These cases exhaust nonempty pairs. Maximizing over $n$ proves
+(6c) since every weighted disk contains $P$. $\square$
+
+The same identity provides a redundancy test. If
+$|c_w-c_k|+r_w\le r_k$ with $w_k=0$, the other disks imply disk
+$k$. Remove disks one at a time using retained constraints only.
+In (6c) strict separation gives the exact worst signed clearance
+for $P$ against $\mathcal H$. In overlap use (6b) for that value.
 
 The individual term matters in overlap. For a disk $X$ of radius
 $r>0$ centered at a vertex of a rectangle $Z$ with both sides longer
@@ -1000,13 +1037,19 @@ introduced by enclosing the preceding flow. This condition makes
 the interval certificates compose.
 
 **Two endpoint values per segment.** For each cell $j$ of
-$D_i$ compute $g_{ij,m}(n)$ from Section 4 at both endpoints
-$m\delta_i$, $m=0,1$, using bounds valid for every member of
-the entry cell. Use one direction on the entire segment,
+$D_i$ choose a single $\zeta_{ij}=(w_{ij},n_{ij})$ and use
+$g_{ij,m}(\zeta_{ij})$ at both endpoints $m=0,1$. If $\mathcal H_m$ encloses
+all endpoint collision polygons and $\bar H_j=h_{\mathcal H_m}$ there, then
 
 $$
- n_{ij}\in\arg\max_{n\in\mathcal N_d}\min_{m=0,1}g_{ij,m}(n).
+ \mathcal H=\operatorname{conv}(\mathcal H_0\cup\mathcal H_1),\qquad
+ \max_\zeta\min_{m=0,1}g_{ij,m}(\zeta)=S_{\mathcal H}(P_j^x).
 $$
+
+Indeed $h_{\mathcal H}=\max_m h_{\mathcal H_m}$, so (6c) supplies a common witness.
+Any feasible witness suffices. Evaluate its two bounds separately
+and compare complete plans by (10e). Maximizing the smaller endpoint
+alone need not minimize the certified area.
 
 Require absolutely continuous velocities of the target minus ego
 corner differences and a uniform bound $A_{ij}$ on their acceleration
@@ -1015,7 +1058,7 @@ $\varepsilon_{ij}=A_{ij}\delta_i^2/8$ set
 
 $$
 \begin{aligned}
- \xi_{im}&=\max_j[d_*-g_{ij,m}(n_{ij})+\varepsilon_{ij}]_+,\\
+ \xi_{im}&=\max_j[d_*-g_{ij,m}(\zeta_{ij})+\varepsilon_{ij}]_+,\\
  \xi_i(s\delta_i)&=(1-s)\xi_{i0}+s\xi_{i1},\qquad 0\le s\le1,\\
  B_i&=\delta_i(\xi_{i0}+\xi_{i1})/2,\qquad Q_i^{\rm seg}=\max(\xi_{i0},\xi_{i1}).
 \end{aligned}
@@ -1129,7 +1172,7 @@ $\square$
 1. **Filter.** Apply the parallel sensor recursions and bound the
    incoming errors. At admission initialize from the prior.
 2. **Intersect.** Test joint motion and sensor constraints, update
-   both directional tables by (3c) and use (3f) within each label.
+   both disk intersections by (3c) and use (3f) within each label.
 3. **Certify.** Use a single planner-generated reference at admission
    and prefer the stored remainder at subsequent updates. For a fixed
    interpolation matrix $M$ on each grid propose held commands
@@ -1297,7 +1340,7 @@ $$
 The normal in $\widetilde G_t$ is optimized over the unit circle
 separately for each $\chi,h,u$. Only the positions within one
 section share it. Neither result below guarantees exactness for
-a finite table, an enlarged position set or the two-endpoint
+an enlarged position set or the two-endpoint
 certificate. Let $\widetilde D_t$ use $\widetilde G_t$ in (8)
 with the same admissible plans, terminal set and continuation.
 
@@ -1321,8 +1364,7 @@ gives $S=M$. Taking infima gives equal clearances, areas and peaks.
 If any such plan exists, its score is below $\Lambda$, whereas
 all outside scores are at least $\Lambda$ in both formulations.
 Thus only the common separated set matters, without requiring a
-rate bound or attainment. Finite sampled directions or enlarged
-sections need not preserve this result. $\square$
+rate bound or attainment. Enlarged sections need not preserve this result. $\square$
 
 **Theorem (Exact clearance within a budget).** Fix a decision time $t$
 and a finite $B$ for which some $u\in\mathcal U_t(T)$ has $D_t(u)\le B$.
@@ -1435,7 +1477,7 @@ derivative is nonpositive almost everywhere and its derivative
 is absolutely continuous. It lies above its endpoint chord. Thus
 
 $$
- f(s)\ge(1-s)g_{ij,0}(n_{ij})+s g_{ij,1}(n_{ij})
+ f(s)\ge(1-s)g_{ij,0}(\zeta_{ij})+s g_{ij,1}(\zeta_{ij})
        -A_{ij}\delta_i^2/8 .
 \tag{15}
 $$
@@ -1674,7 +1716,7 @@ continuations above remain available for nonbraking targets.
 ## 7. Optional analysis of the shared history
 
 Sections 2–5 only need the physical rows, scalar comparisons and
-directional tables. The following identities explain the stage
+disk intersections. The following identities explain the stage
 count and provide alternative projections for a comparison with
 a more elaborate observer. They impose no additional admission test.
 Here $g$ is a trigonometric component, distinct from clearance.

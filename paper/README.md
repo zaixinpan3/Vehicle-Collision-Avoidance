@@ -27,37 +27,72 @@ The numerical notes below include those additional cases.
 
 - Section II derives relative motion from the ego and target dynamics
   and specifies the sensor outputs.
-- Section III estimates ego heading and velocity first. The radar observer
-  uses that velocity to recover target motion. All motion hypotheses
-  share eight planar filter states. Integration against the cascade
-  kernels gives one conditional readout and two motion residuals.
-- Section IV completes the square in position and the covariant motion
-  coordinate. The first two error rows form a closed subsystem. Both
-  turn tests and conditional disks apply to the same motion and fix.
-  Theorem 1 shows that the updated cover stays inside
-  the first prediction.
-- Section V derives the convex distance dual for fixed poses and extends
-  it to signed clearance in overlap. Each feasible maneuver carries a
-  shortfall budget through a free terminal handoff up to a deadline.
+- Section III filters the three sensor streams in parallel. All motion
+  hypotheses share eight planar stages and use a common candidate
+  velocity in the conditional readouts.
+- Section IV converts error bounds into admission-position disks.
+  Theorem 1 places the updated joint cover inside the first prediction.
+- Section V derives a continuous distance dual. Lemma 1 combines at most
+  two disk inequalities for each common-normal query. The segment uses
+  both endpoint polygons and one witness. Proposition 1 bounds the
+  intervening shortfall.
 - Section VI derives the sharp offset in Proposition 2. Theorem 2 proves
   a trajectory-wise inequality for the stored score without attainment.
   Proposition 3 gives invariant levels for the design margin and strict
   separation. Corollary 1 treats attained area minima independently.
 - Section VII compares new certified maneuvers with the unmodified suffix.
   Tracking includes the neutral tail across different handoff times.
-- Sections VIII (Experiment) and IX (Conclusion) are empty.
+- Sections VIII and IX describe pending comparisons and conclusions.
 
-Appendices A–E cover the three- and four-moment lower bounds,
-smooth realization dimension, local recovery, a false turn rejected by
-the fourth moment, a straight-cruise forecast comparison, a terminal
-projection test for straight and turning paths, the single possible positive area
-jump, and common-normal exactness for separation and area objectives.
-Appendix F gives the heading and measurement updates. Appendix G connects
-the numerical moment forecast to the weighted observer bound.
+Appendices A–E cover the filter moments, heading information, terminal
+continuation, cumulative and peak shortfall, and the scope of exactness
+for a common normal.
 
 ## Numerical evidence and implementation scope
 
-### Weighted observer geometry in Section IV
+### Two-disk certificate in Section V
+
+Run the geometry checks from the repository root.
+
+```matlab
+results = runtests('tests/diskClearanceTest.m');
+assertSuccess(results)
+```
+
+`predictiveSafetyGeometry.diskClearance(centers,radii,first,last)`
+takes a nonempty intersection of disks and two full-dimensional
+endpoint collision polygons. Each column of `centers` is a position
+in meters, with a corresponding entry in the row vector `radii`.
+The endpoint arrays contain vertices of the two collision polygons
+in the same admission frame. Their convex hull supplies the support
+for the smaller endpoint gap. The returned weights, normal and two
+gaps precede the acceleration allowance in Proposition 1.
+
+The routine starts with the smallest disk and adds a disk violated
+most by the current candidate point. In separation, a feasible nearest
+point attains the dual bound and ends the search. Otherwise the routine
+can visit all pairs. Each new disk is compared with the preceding ones.
+Containment reduces to one disk, and external tangency to one point.
+
+For a lens, the supporting point lies on a circular arc or at a vertex.
+A single disk suffices on an arc. At a lens vertex the weighted center
+lies where the supporting ray meets the line of centers. Test the edge
+normals of the endpoint hull and the ray from the closest hull point
+to each external lens vertex. To see completeness, away from a hull
+edge and with both weights positive, the exposed points are locally
+fixed vertices $p$ and $z$. A local maximum of $n^\top(p-z)$ on the
+unit circle requires $n$ parallel to $p-z$ with positive projection,
+which makes $z$ the closest hull point. If $p=z$ the value is constant
+until a hull edge or a single disk becomes active. This includes
+oblique separation and preserves a signed bound in overlap.
+
+This is a standalone floating-point geometry check. It has no outward
+rounding guarantee. An unresolved intersection cannot authorize pruning.
+The sampled estimator and online solver still use their existing
+forecast and replay paths. The closed-loop comparisons in Section VIII
+remain pending.
+
+### Weighted observer geometry
 
 Run the independent projection checks from the repository root.
 
