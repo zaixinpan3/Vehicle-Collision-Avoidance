@@ -107,7 +107,9 @@ classdef terminalSafeSet
             omega = c.curvatureMax*c.targetSpeedMax;
             lateral = omega*c.targetSpeedMax;
             law.targetBound = hypot(a,lateral);
-            law.jerkLoss = omega*hypot(3*a,lateral)*(f.lambda*h^2/2+h^3/6);
+            if ~law.continuous
+                law.jerkLoss = omega*hypot(3*a,lateral)*(f.lambda*h^2/2+h^3/6);
+            end
             law.cells = f.cells;
             law.actions = f.actions;
         end
@@ -124,12 +126,23 @@ classdef terminalSafeSet
                 n = conj(o.heading)*law.normal;
                 axisChord = o.headingChord;
             end
-            nominal = law.rows*observer.x;
-            support = vecnorm(chol(observer.p)*law.rows.').';
+            rows = law.rows;
+            if isfield(o,'parameterBox')
+                if 1+law.h*o.parameterBox(1,1)>0
+                    [rows(3,3),radius] = nrmmTargetParameters.moment(o.parameterBox,law.h,law.lambda);
+                    loss = radius*min(law.targetBound,abs(observer.x(3))+o.rx(3));
+                else
+                    rows(3,3) = 0;
+                    loss = law.targetBound*law.moment;
+                end
+            else
+                a = observer.cfg.targetAccelerationMax;
+                loss = law.jerkLoss+a*law.moment*(o.speedLower<=a*law.h);
+            end
+            nominal = rows*observer.x;
+            support = vecnorm(chol(observer.p)*rows.').';
             low = real(conj(n)*nominal)-axisChord*abs(nominal)-support;
-            a = observer.cfg.targetAccelerationMax;
-            stop = a*law.moment*(o.speedLower<=a*law.h);
-            low(3) = low(3)-law.jerkLoss-stop-(1-law.eta)*law.threshold;
+            low(3) = low(3)-loss-(1-law.eta)*law.threshold;
             summary = [low;real(o.v);imag(o.v);o.rv;yawRate;real(n);imag(n);axisChord;previous];
         end
 
@@ -183,22 +196,26 @@ classdef terminalSafeSet
             proof.lastCell = 0;
         end
 
-        function [rows,lower] = continuousInnovationRows(center,design,h,normal,l,offset,budget)
+        function [rows,lower] = continuousInnovationRows(center,design,h,normal,l,offset,budget,generator)
             % Constant unit L2 kernel on this hold. For a family, enclose
             % the injection-free centers, offsets and supply budgets jointly.
             validateattributes(center,{'double'},{'size',[3 1],'finite'});
             validateattributes(normal,{'double'},{'scalar','finite','nonzero'});
             validateattributes(h,{'double'},{'scalar','real','positive','finite'});
-            validateattributes(l,{'double'},{'2d','ncols',3,'real','finite'});
+            validateattributes(l,{'double'},{'2d','ncols',3,'finite'});
             validateattributes(offset,{'double'},{'size',[size(l,1) 1],'real','finite'});
             validateattributes(budget,{'double'},{'row','real','finite','positive','nonempty'});
             assert(numel(budget)<=2 && budget(1)<=budget(end),'ellipsoidPcbf:innovation', ...
                 'Expected a scale or ordered pair of scale bounds.');
-            kernel = @(t) exp(design.alpha*t/2)/sqrt(design.chi) ...
-                *(l*[1 t t^2/2;0 1 t;0 0 1]*design.gain);
-            slope = integral(kernel,0,h,'ArrayValued',true)/sqrt(h);
-            residual = integral(@(t) (kernel(t)-slope/sqrt(h)).^2,0,h,'ArrayValued',true);
-            width = sqrt(budget(end)*(sum((l*design.p).*l,2)+residual));
+            validateattributes(generator,{'double'},{'scalar','finite'});
+            assert(abs(real(generator))<=design.omegaMax && abs(imag(generator))<=3*design.omegaMax, ...
+                'nrmmFlow:generator','Generator outside the verified vertex family.');
+            drift = [0 1 0;0 0 1;0 0 generator];
+            kernel = @(t) exp(design.alpha*t/2)/sqrt(design.chi)*(l*expm(drift*t)*design.gain);
+            % Only the real component lies along the common projected signal.
+            slope = real(integral(kernel,0,h,'ArrayValued',true))/sqrt(h);
+            residual = integral(@(t) abs(kernel(t)-slope/sqrt(h)).^2,0,h,'ArrayValued',true);
+            width = sqrt(budget(end)*(real(sum((l*design.p).*conj(l),2))+residual));
             c = real(conj(normal/abs(normal))*(l*center))-offset;
             a = slope*sqrt(budget);
             rows = [c min(a,[],2) max(a,[],2) width];

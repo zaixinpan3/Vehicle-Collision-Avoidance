@@ -1,0 +1,127 @@
+classdef nrmmTargetParameters
+% A two-row outer box for (A/V,kappa*V). Complex scalars represent aI+bJ.
+    methods (Static)
+        function box = observe(o,cfg,prior)
+            turn = cfg.curvatureMax*min(cfg.targetSpeedMax,o.speed+o.rw);
+            box = [-Inf Inf;-turn turn];
+            if o.resolved
+                limit = cfg.targetAccelerationMax/o.speedLower;
+                box(1,:) = [-limit limit];
+                % Young's inequality on the joint ellipsoid support plus
+                % |z|*Rv. The choice below maximizes the quadratic coefficient.
+                t = o.rx(2)/o.rw;
+                u = o.speedLower*(o.speed+o.rw);
+                center = (conj(o.w)*o.x(3)-o.p(2,3)/t)/u;
+                radius2 = abs(center)^2+(o.p(3,3)/t-abs(o.x(3))^2)/u;
+                assert(radius2>=0,'nrmmFlow:parameters','Empty joint motion disk.');
+                mid = [real(center);imag(center)];
+                box = intersectBox(box,mid+sqrt(radius2)*[-1 1]);
+            end
+            if ~isempty(prior)
+                box = intersectBox(box,prior);
+            end
+        end
+
+        function [schedule,next] = hold(box,o,cfg)
+            h = cfg.sampleTime;
+            schedule = struct('center',0,'bound',cfg.flow.jerk);
+            next = [];
+            if ~all(isfinite(box),'all') || 1+h*box(1,1)<=0
+                return
+            end
+            scale = 1+h*box(1,:);
+            next = [box(1,:)./scale;productRange(box(2,:),scale)];
+            span = [min(box(:,1),next(:,1)) max(box(:,2),next(:,2))];
+            turn = cfg.flow.radar.omegaMax;
+            span(2,:) = [max(-turn,span(2,1)) min(turn,span(2,2))];
+            [center,delta] = nrmmTargetParameters.generatorDisk(span);
+            speed = min(cfg.targetSpeedMax,o.speed+o.rw+h*cfg.targetAccelerationMax);
+            amplitude = min(speed*norm(max(abs(span),[],2)), ...
+                hypot(cfg.targetAccelerationMax,speed*max(abs(span(2,:)))));
+            bound = delta*min(cfg.flow.lc,amplitude);
+            % Never combine the zero-center budget with a different center.
+            if bound<schedule.bound
+                schedule = struct('center',center,'bound',bound);
+            end
+        end
+
+        function [center,radius] = generatorDisk(box)
+            % At fixed sigma both coefficients are monotone between omega
+            % endpoints and zero. At fixed omega include sigma=0,+/-omega.
+            low = box(1,1);
+            high = box(1,2);
+            turn = [box(2,:) max(box(2,1),min(0,box(2,2)))];
+            values = zeros(5,3);
+            for j = 1:3
+                w = turn(j);
+                candidates = [low high max(low,min(high,[0 w -w]))];
+                for k = 1:5
+                    values(k,j) = nrmmTargetParameters.generator(candidates(k),w);
+                end
+            end
+            lower = min(real(values(:)))+1i*min(imag(values(:)));
+            upper = max(real(values(:)))+1i*max(imag(values(:)));
+            center = (upper+lower)/2;
+            radius = abs(upper-lower)/2;
+        end
+
+        function g = generator(sigma,omega)
+            g = 1i*omega+2i*crossRatio(sigma,omega);
+        end
+
+        function [coef,error] = moment(box,time,lambda)
+            % Row coefficient and a uniform operator radius over the box.
+            assert(all(isfinite(box),'all') && all(1+box(1,1)*time>0), ...
+                'nrmmFlow:motion','A positive-speed parameter box is required.');
+            mid = mean(box,2);
+            width = diff(box,1,2)/2;
+            s = mid(1);
+            w = mid(2);
+            base = time.*(lambda+time/2);
+            if all(box(2,:)==0)
+                coef = base;
+                error = zeros(size(time));
+                return
+            end
+            dist = time.*(1+s*time/2);
+            phi = w*dist;
+            % (exp(i*phi)-1)/(i*phi)-1 without cancellation at zero.
+            small = abs(phi)<1e-3;
+            x = 1i*phi;
+            tail = zeros(size(time));
+            tail(~small) = expm1(x(~small))./x(~small)-1;
+            y = x(small);
+            tail(small) = y.*(1/2+y.*(1/6+y.*(1/24+y.*(1/120+y/720))));
+            if s==0 && w==0
+                coef = base;
+            else
+                coef = (s*base+dist.*tail+lambda*(1+s*time).*expm1(x))/(s+1i*w);
+            end
+            % a(t)/a(0) = exp(i*phi)*(1+i*(2t+s*t^2)*s*w/(s+i*w)).
+            % The cross ratio is 1-Lipschitz in the infinity norm.
+            ratio = abs(crossRatio(s,w));
+            angleError = width(2)*time+time.^2/2* ...
+                (abs(w)*width(1)+(abs(s)+width(1))*width(2));
+            shapeError = (2*time+max(abs(box(1,:)))*time.^2)*max(width) ...
+                +time.^2*width(1)*ratio;
+            error = base.*(shapeError+min(2,angleError).*(1+(2*time+abs(s)*time.^2)*ratio));
+        end
+    end
+end
+
+function value = crossRatio(s,w)
+    value = 0;
+    if w~=0
+        value = (s/(s+1i*w))*w;
+    end
+end
+
+function result = intersectBox(a,b)
+    result = [max(a(:,1),b(:,1)) min(a(:,2),b(:,2))];
+    assert(all(result(:,1)<=result(:,2)),'nrmmFlow:parameters','Empty motion intersection.');
+end
+
+function range = productRange(a,b)
+    values = a.'*b;
+    range = [min(values,[],'all') max(values,[],'all')];
+end

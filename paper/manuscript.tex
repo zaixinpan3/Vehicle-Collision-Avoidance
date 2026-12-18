@@ -28,8 +28,10 @@ During combined braking and steering, ego rotation and
 acceleration enter the radar measurements used for collision
 avoidance. We estimate relative position, inertial velocity
 difference and target acceleration in rotating ego axes.
-We design an invariant ellipsoid offline to limit the
-error in three clearance tests. Continuous output injection
+The same two motion parameters determine the target
+acceleration dynamics and its displacement over a hold.
+We design a common invariant ellipsoid offline to limit
+the error in three clearance tests. Continuous output injection
 drives the estimates. Local process bounds and innovation
 energy determine their uncertainty. Parallel position and
 acceleration filters expose a linear dependence on the
@@ -196,8 +198,8 @@ We study how continuous radar feedback can certify a
 finite choice of actions under coupled vehicle limits.
 \begin{enumerate}
 \item We choose a relative state whose dynamics require
-neither ego jerk nor yaw acceleration. An offline LMI
-limits the error in three directional safety tests.
+neither ego jerk nor yaw acceleration. A common metric covers the scheduled acceleration drift
+and bounds errors in directional safety tests.
 A differential dissipation inequality gives a scalar
 error bound driven by local disturbances and innovation energy
 (Theorem~\ref{thm:observer} and Proposition~\ref{prop:bounded}).
@@ -206,7 +208,7 @@ rotation in the joint error bound (Theorem~\ref{thm:ego}).
 \item We retain the dependence between center and shape
 when bounding a directional feedback constraint. A scalar
 innovation test combines this bound with a signed ego
-acceleration moment and a bound on target jerk
+acceleration moment and an exact target motion map
 (Propositions~\ref{prop:innovation} and~\ref{prop:direction}).
 \item We allow feedback from the next measurement and
 propagate a single clearance loss through all decisions.
@@ -342,39 +344,53 @@ the entire interval, set $\Omega=\bar\kappa\bar V$. Orthogonality gives
  \begin{aligned} |a_C|&\le L_C=\sqrt{\bar A^2+\Omega^2\bar V^2},\\
  |j_C|&\le J_m=\Omega\sqrt{\Omega^2\bar V^2+9\bar A^2}.\end{aligned}
 \]
-The same chain applies to absolutely continuous
-target acceleration with independently supplied bounds.
-
-\subsection{Continuous Output Injection}
-Use a fixed real column $K$ and $H_o=(1,0,0)$.
-With $y=\rho_m$, define the innovation signal $\nu$ and
-the relative observer by
-\begin{equation}\label{eq:observerFlow}
-\boxed{\begin{aligned}
- \nu(t)&=y(t)-H_o\hat X(t),\\
- \nabla_{r_m}\hat X&=N\hat X+(0,-a_m,\hat j_C)^\top+K\nu .
-\end{aligned}}
-\end{equation}
-The basic choice $\hat j_C=0$ requires only IMU and
-radar signals. Any causal jerk estimate with a certified
-mismatch bound can be used. Write $e=X-\hat X$,
-$v_o=y-H_o X$, $n_a=a_m-a_E$ and $n_r=r_m-r$.
-Almost everywhere,
-\begin{equation}\label{eq:forcing}
+For $z_c=(\sigma,\omega)^\top=(A/V,\kappa V)^\top$ write
+$M(z_c)=\sigma I_2+\omega J$. Then $a_C=M(z_c)w$.
+Eliminating $w$ in \eqref{eq:jerk} for $z_c\ne0$ gives
+\begin{equation}\label{eq:generator}
 \begin{aligned}
- \nabla_{r_m}e&=Ne+\xi-K\nu,\qquad \nu=H_o e+v_o,\\
- \xi&=n_r JX+(0,n_a,j_C-\hat j_C)^\top.
+ \nabla_r a_C&=G_c(z_c)a_C,\\
+ G_c(z_c)&=\frac{2\sigma\omega^2 I_2+
+                 \omega(\omega^2+3\sigma^2)J}{\sigma^2+\omega^2}.
 \end{aligned}
 \end{equation}
-For $|\rho|\le D$, $|s|\le U$ and $|j_C-\hat j_C|\le B$,
-the component magnitudes of $\xi$ are bounded by
+Indeed $\|G_c-2\omega J\|_2=|\omega|$ by squaring the two
+coefficients. Hence $G_c(0)=0$ is the continuous extension.
+For any planar block $D$ let
+$\mathcal A(D)=N\otimes I_2+E_3 E_3^\top\otimes D$,
+where $E_j$ is coordinate vector $j$.
+
+\subsection{Continuous Output Injection}
+Use $H_o=(1,0,0)$ and a fixed real column $K$.
+Choose a causal center $\hat G=g_1 I_2+g_2J$ from
+$|g_1|\le\Omega$, $|g_2|\le3\Omega$. With $y=\rho_m$ set
+\begin{equation}\label{eq:observerFlow}
+\boxed{\begin{aligned}
+ \nu&=y-H_o\hat X,\\
+ \nabla_{r_m}\hat X&=\mathcal A(\hat G)\hat X+(0,-a_m,0)^\top+K\nu .
+\end{aligned}}
+\end{equation}
+Write $e=X-\hat X$, $v_o=y-H_oX$, $n_a=a_m-a_E$ and
+$n_r=r_m-r$. Subtracting the flows gives
+\begin{equation}\label{eq:forcing}
+\begin{aligned}
+ \nabla_{r_m}e&=\mathcal A(\hat G)e+\xi-K\nu,\qquad \nu=H_o e+v_o,\\
+ \xi&=n_r JX+(0,n_a,(G_c-\hat G)a_C)^\top .
+\end{aligned}
+\end{equation}
+For $|\rho|\le D$, $|s|\le U$ and
+$|(G_c-\hat G)a_C|\le B$, take
 \[
  b=(\epsilon_r D,\ \epsilon_a+\epsilon_r U,\ B+\epsilon_r L_C)^\top .
 \]
-Use $B=J_m$ for the basic choice. The bounds may vary
-causally. For example, use the norms of the position and
-velocity estimates plus their certified radii, capped
-by independently valid physical limits.
+Bound $B$ over the entire interval of use of the center.
+For a parameter cover with $\|G_c-\hat G\|_2\le\delta_G$
+one may take $B=\delta_G L_C$. Alternatively bound
+$V|z_c|\|G_c-\hat G\|_2$ jointly. Compare with the pair
+$(0,J_m)$ and use the center belonging to the smaller
+certified bound. Only a uniform improvement permits
+reducing the offline channel limit. Local bounds use
+previously established coverage, avoiding circular inference.
 
 Choose uniform channel limits $\bar b_j$ over the operating
 region. Keep the active columns $\bar b_j E_j$ of $G$,
@@ -396,43 +412,36 @@ Fix a decay rate $\alpha>0$ in inverse seconds. For
 $|v_o|\le\epsilon$ with $\epsilon>0$, choose positive rates
 $\beta_j,\gamma$ such that $\sum_j\beta_j+\gamma=\alpha$.
 Let $D_\beta=\operatorname{diag}(\beta_j)$ and
-$\chi=\gamma/\epsilon^2$. Solve the LMI
+$\chi=\gamma/\epsilon^2$. Lift $W,H_o,G,D_\beta$ by
+tensoring each with $I_2$, denoting the results by
+$\mathcal W,\mathcal H,\mathcal G,\mathcal D$. At each of
+the four corners $D=\pm\Omega I_2\pm3\Omega J$ require
 \begin{equation}\label{eq:flowLmi}
-\boxed{\begin{aligned}
- A_W&=N^\top W+WN+\alpha W-\chi H_o^\top H_o,\\
- 0&\succeq\begin{bmatrix}A_W&WG\\G^\top W&-D_\beta\end{bmatrix}.
-\end{aligned}}
+\begin{aligned}
+ A_W&=\mathcal A(D)^\top\mathcal W+\mathcal W\mathcal A(D)
+           +\alpha\mathcal W-\chi\mathcal H^\top\mathcal H,\\
+ 0&\succeq\begin{bmatrix}A_W&\mathcal W\mathcal G\\
+                 \mathcal G^\top\mathcal W&-\mathcal D\end{bmatrix}.
+\end{aligned}
 \end{equation}
+Affinity extends the same inequality to the whole rectangle,
+including time-varying schedules. No derivative of $\hat G$
+enters the storage function. Remove inactive process blocks.
 For radar use $\epsilon=\epsilon_\rho$. Set
 \begin{equation}\label{eq:flowGain}
  P_\infty=W^{-1},\qquad K=\chi P_\infty H_o^\top .
 \end{equation}
-Feasibility follows from observability of the integration
-chain. Choose $L$ so $A=N+\alpha I/2-LH_o$ is Hurwitz.
-Let $Y\succ0$ solve
+The following results require a verified common solution.
+For fixed rates one may minimize $t$ subject to
+\eqref{eq:flowLmi} and, for each selected planar row $L$,
 \[
- AY+YA^\top=-I-GD_\beta^{-1}G^\top-LL^\top/\chi .
+ \begin{bmatrix}t I_2&L\\L^\top&\mathcal W\end{bmatrix}\succeq0 .
 \]
-For $W=Y^{-1}$ the Schur complement of the process
-block, congruenced by $Y$, equals
-\[
- -I-\chi(YH_o^\top-L/\chi)(YH_o^\top-L/\chi)^\top\prec0 .
-\]
-With no process channels omit the corresponding blocks.
-This construction supplies a feasible metric before
-directional optimization.
-
-The design can minimize the largest squared support
-radius in prescribed safety rows $l_j$ by minimizing $t$
-subject to \eqref{eq:flowLmi} and
-\[
- \begin{bmatrix}t&l_j\\l_j^\top&W\end{bmatrix}\succeq0
- \quad\text{for each }j .
-\]
-Indeed the Schur complement gives $l_jP_\infty l_j^\top\le t$.
-We use the position, lookahead and normalized moment
-rows defined in Section~\ref{sec:errors}. The controller
-specifies the rows independently of the observer flow.
+The Schur complement bounds the squared row support by
+$t$. The rows in Section~\ref{sec:errors} may be included
+for a prescribed design family. A finite objective sample
+does not bound the cost on unsampled rows. All four
+stability inequalities are required independently of this choice.
 
 \subsection{Innovation Dissipation and Coverage}
 Let $a$ denote admission. An initial error shape $P_0\succ0$
@@ -453,8 +462,8 @@ and $V(a)<\tau_0$. Then
 almost everywhere. Evolve the scalar
 \begin{equation}\label{eq:update}
 \boxed{\begin{aligned}
- \omega(t)&=\gamma+\sum_j\beta_j\delta_j(t)^2,\\
- \dot\tau&=-\alpha\tau+\omega(t)-\chi|\nu(t)|^2,\qquad
+ \omega_o(t)&=\gamma+\sum_j\beta_j\delta_j(t)^2,\\
+ \dot\tau&=-\alpha\tau+\omega_o(t)-\chi|\nu(t)|^2,\qquad
  \tau(a)=\tau_0 .
 \end{aligned}}
 \end{equation}
@@ -483,7 +492,7 @@ For $t\ge s\ge a$ the scalar satisfies
 \begin{equation}\label{eq:scaleBound}
 \begin{aligned}
  \tau(t)&\le e^{-\alpha(t-s)}\tau(s)
-       +\int_s^t e^{-\alpha(t-u)}\omega(u)\,du\\
+       +\int_s^t e^{-\alpha(t-u)}\omega_o(u)\,du\\
  &\le 1+e^{-\alpha(t-s)}(\tau(s)-1).
 \end{aligned}
 \end{equation}
@@ -493,13 +502,13 @@ Integrate \eqref{eq:observerDissipation} with factor
 $e^{\alpha t}$. If the forcing is bounded by $d_{\rm in}$, its contribution is at most
 $d_{\rm in}(1-e^{-\alpha(t-a)})/\alpha$. Use respectively
 $\alpha$ and zero for invariance and decay. Integrate
-\eqref{eq:update} and use $\omega\le\alpha$.
+\eqref{eq:update} and use $\omega_o\le\alpha$.
 \end{proof}
 If all reachable motions in a region give
-$\omega\le\bar\omega<\alpha$, the integral is bounded by
-$\bar\omega(1-e^{-\alpha(t-s)})/\alpha$ while the motion
+$\omega_o\le\bar\omega_o<\alpha$, the integral is bounded by
+$\bar\omega_o(1-e^{-\alpha(t-s)})/\alpha$ while the motion
 stays there. An infinite stay gives
-$\limsup_{t\to\infty}\tau(t)\le\bar\omega/\alpha$.
+$\limsup_{t\to\infty}\tau(t)\le\bar\omega_o/\alpha$.
 
 Consequently the observer shape satisfies
 \begin{equation}\label{eq:shapeBound}
@@ -544,7 +553,7 @@ $\frac{d}{dt}(R_E U)=R_E(FU+Ba_m-n_r JU)$ gives
 \end{aligned}
 \end{equation}
 Use \eqref{eq:flowLmi}--\eqref{eq:flowGain} with
-$N_E,H_E,\epsilon_p$ and the two channel bounds
+zero scheduling block, $N_E,H_E,\epsilon_p$ and the two channel bounds
 \[
  b_p=\epsilon_r|U_p|,\qquad b_b=\epsilon_a+\epsilon_r|U_b|.
 \]
@@ -658,12 +667,55 @@ sufficient signal condition for heading accuracy.
 
 Write $R_a$ for the target
 acceleration radius. Set $\hat w=\hat v+\hat s$, $R_w=R_v+R_s$, $\hat V=|\hat w|$.
-For $V_-=\hat V-R_w>0$, resolve acceleration along
-$w$ and $Jw$ using \eqref{eq:jerk},
+At any time with $V>0$ the physical ratio is
 \begin{equation}\label{eq:ratio}
- z_c=\binom{\sigma}{\omega}
- =\frac{M(w)^\top a_C}{V^2}=\binom{A/V}{\kappa V}.
+ z_c=\frac{M(w)^\top a_C}{V^2}=\binom{A/V}{\kappa V}.
 \end{equation}
+A necessary measurement constraint valid without a
+positive lower speed estimate is
+\begin{equation}\label{eq:ratioSet}
+\begin{aligned}
+ |\hat a_C-M(z_c)\hat w|
+ &\le r(z_c)+|z_c|R_v,\\
+ r(z_c)^2&=P_{33}-2\sigma P_{23}+|z_c|^2P_{22}.
+\end{aligned}
+\end{equation}
+Indeed, the residual equals $M(z_c)e_s-e_a+M(z_c)(v-\hat v)$.
+Projecting the joint ellipsoid through the first two error
+terms gives the disk radius $r(z_c)$ since $M+M^\top=2\sigma I_2$.
+For $V_-=\hat V-R_w>0$ a convenient outer disk follows
+from $(r+|z_c|R_v)^2\le r^2/b+|z_c|^2 R_v^2/(1-b)$,
+$b=R_s/R_w$ (use the limit for $R_v=0$). Completing
+the square with $u=\hat V^2-R_w^2$ gives
+\[
+\begin{aligned}
+ c&=(M(\hat w)^\top\hat a_C-P_{23}e_x/b)/u,\\
+ |z_c-c|^2&\le |c|^2+(P_{33}/b-|\hat a_C|^2)/u .
+\end{aligned}
+\]
+Because $\dot\sigma=-\sigma^2$ and $\dot\omega=\sigma\omega$,
+the flow for duration $t$ is
+\[
+ \mathcal F_t(z_c)=(\sigma/(1+\sigma t),\ \omega(1+\sigma t))^\top .
+\]
+For successive controller readings at $t$ and $t+h$,
+let $\mathcal Z_{\rm obs}$ denote \eqref{eq:ratioSet} and
+$\mathcal Z_{\rm phys}$ the admissible ratios. Retain
+\[
+ \mathcal Z_{t+h}=\mathcal F_h(\mathcal Z_t)
+   \cap\mathcal Z_{\rm obs}(t+h)\cap\mathcal Z_{\rm phys}(t+h).
+\]
+This intersection is controller memory. The continuous
+injection and scale dynamics run without resets. The initial cover includes all admissible
+parameters. An outer enclosure of each intersection preserves
+containment by induction. Use the flow only where $1+\sigma t>0$
+throughout. If this cannot be verified, retain the full physical
+cover and use the zero schedule. An empty intersection
+signals incompatible assumptions. The cover and schedule
+must be computed from available information only. In
+particular a held center uses the initial cover swept
+throughout the hold, before the next reading. For $V_->0$ one can
+also recover course and physical parameter intervals.
 Hats denote evaluation at the estimates. The velocity disk
 gives a course half-angle $\eta_d=\arcsin(R_w/\hat V)$.
 Since $M(w)(z_c-\hat z_c)=a_C-\hat a_C-M(w-\hat w)\hat z_c$,
@@ -689,52 +741,56 @@ Freeze the axes at decision $t_k$ for this forecast only.
 Write $p(\tau)=R_E(t_k)^\top(p_C-p_E)(t_k+\tau)$ and
 use superscript $[k]$ for vectors in these axes.
 Then $p(0)=\rho_k$, $\dot p(0)=s_k$ and
-$\ddot p=a_C^{[k]}-a_E^{[k]}$. Integrating twice gives
+$\ddot p=a_C^{[k]}-a_E^{[k]}$. Put $d_t=t(1+\sigma t/2)$,
+$u_t=1+\sigma t$, $\phi_t=\omega d_t$ and
+$D_t=d_t\operatorname{sinc}(\phi_t/2)R(\phi_t/2)$.
+By Appendix~\ref{app:motion}, displacement and final velocity
+are $D_tw$ and $u_tR(\phi_t)w$. For $z=z_c$ define
+\begin{equation}\label{eq:arcKernel}
+\begin{aligned}
+ H_z^\lambda(t)&=[D_t+\lambda u_tR(\phi_t)-(t+\lambda)I_2]M(z)^{-1},\\
+ H_0^\lambda(t)&=(t^2/2+\lambda t)I_2 .
+\end{aligned}
+\end{equation}
+This continuous extension follows from the integral form
+in Appendix~\ref{app:motion}. Subtracting the ego trajectory gives
 \begin{equation}\label{eq:future}
 \begin{aligned}
- L(\tau)&=(1,\tau,\tau^2/2),\\
- p(\tau)&=L(\tau)X_k-\mathcal A_E(\tau,u)+\mathcal J_C(\tau),\\
- \mathcal A_E&=\int_0^\tau(\tau-t)a_E^{[k]}(t,u)\,dt,\\
- \mathcal J_C&=\int_0^\tau(\tau-t)^2j_C^{[k]}(t)/2\,dt .
+ L_z(t)&=[I_2,\ t I_2,\ H_z^0(t)],\\
+ p(t)&=L_z(t)X_k-\mathcal A_E(t,u),\\
+ \mathcal A_E&=\int_0^t(t-s)a_E^{[k]}(s,u)\,ds .
 \end{aligned}
 \end{equation}
+For any row $L$ of three planar blocks in the span of
+$I_2,J$, put $\mathcal P=P\otimes I_2$ and define
+$r_P(L)^2=\operatorname{tr}(L\mathcal P L^\top)/2$.
 
 \begin{proposition}[Forecast disk]\label{prop:forecast}
-Compute $\hat p$ from \eqref{eq:future} with estimated state
-and nominal integrals. Suppose $B_E(t,u)$ and $B_C(t)$
-bound the ego acceleration and target jerk errors in frozen
-axes over the entire forecast. Then
+Let $\mathcal Z_k$ cover the feasible initial ratios.
+For a chosen center $\hat p$ and ego acceleration error
+envelope $B_E$ in frozen axes, $|p-\hat p|\le R_p$ with
 \begin{equation}\label{eq:forecast}
-\boxed{\begin{aligned}
- |p-\hat p|&\le R_p=\sqrt{L P_k L^\top}+R_E+R_C,\\
- R_E&=\int_0^\tau(\tau-t)B_E(t,u)\,dt,\\
- R_C&=\int_0^\tau(\tau-t)^2 B_C(t)/2\,dt .
-\end{aligned}}
+\begin{aligned}
+ R_p&=R_E+\sup_{z\in\mathcal Z_k}
+ \big\{|L_z\hat X_k-\hat{\mathcal A}_E-\hat p|+r_{P_k}(L_z)\big\},\\
+ R_E&=\int_0^t(t-s)B_E(s,u)\,ds .
+\end{aligned}
 \end{equation}
-Here $R_E$ denotes a scalar radius in this formula.
 \end{proposition}
 \begin{proof}
-The projected ellipsoid is exactly a disk. For
-$r=\sqrt{L P_k L^\top}$ any $|y|\le r$ is attained by
-$e=P_k L^\top y/r^2$, and the support inequality excludes
-larger values. Thus
-\[
-\begin{aligned}
- r^2&=P_{11}+2\tau P_{12}+\tau^2(P_{22}+P_{13})\\
-    &\quad+\tau^3P_{23}+\tau^4P_{33}/4,\\
- r&\le R_\rho+\tau R_s+\tau^2 R_a/2 .
-\end{aligned}
-\]
-The last line uses the triangle inequality for component
-errors. Apply it again to the two integral errors.
+$L\mathcal P L^\top$ is symmetric and commutes with $J$,
+so it equals $r_P(L)^2 I_2$. The projected ellipsoid
+is exactly a disk since $e=\mathcal P L^\top y/r_P(L)^2$
+attains any $|y|\le r_P(L)$ for nonzero radius. Apply the
+triangle inequality at the true parameter and take the supremum.
 \end{proof}
-Constant envelopes contribute $\bar B_E\tau^2/2$ and
-$\bar B_C\tau^3/6$. A basic forecast sets
-$\hat{\mathcal J}_C=0$ and $\bar B_C=J_m$. The arc
-correction in Appendix~\ref{app:motion} requires bounds
-recomputed through $\tau$ with no future gyro in frozen axes.
+A box centered at $z_0$ with $\|H_z^0-H_{z_0}^0\|_2\le E_H$
+also permits the center $L_{z_0}\hat X_k-\hat{\mathcal A}_E$
+and radius $r_{P_k}(L_{z_0})+E_H L_C+R_E$, by bounding
+the coefficient difference on the true acceleration.
+This retains center variation even for a small ellipsoid.
 
-\subsection{Bounding the Two Model Errors}
+\subsection{Enclosing Ego Motion and Target Arcs}
 For a held command, enclose the bicycle state
 $(p_E^{[k]},\psi_E^{[k]},v,r)$ from initial pose $(0,0)$,
 the velocity disk and the gyro interval. Carry tire stiffness,
@@ -752,8 +808,7 @@ $\mathcal A_E$. Its distance from the numerical nominal
 integral includes integration error. A failed enclosure
 cannot certify a candidate.
 
-A second target bound avoids growth from a uniform jerk
-estimate. Evaluate $S=V\tau+A\tau^2/2$ at the lower
+A second target bound uses course and travel directly. Evaluate $S=V\tau+A\tau^2/2$ at the lower
 and upper parameter endpoints. Monotonicity gives
 $S\in[S_-,S_+]$. Write
 $D=\int_0^S e(\gamma+\kappa l)\,dl$, with initial
@@ -767,7 +822,9 @@ length first, then bounding the unmatched length, gives
 \]
 This requires resolved speed. Propagate body yaw by
 adding $\kappa S$ to the initial yaw interval. For unresolved
-motion allow the full circle and use the jerk bound.
+motion allow the full circle. A bound requiring no ratio
+uses $p=\rho_k+t s_k+\int_0^t(t-s)a_C^{[k]}(s)\,ds-\mathcal A_E$
+and charges $L_C t^2/2$ for the target integral.
 Since $p=\rho_k+D-\tau v_k-\mathcal A_E$, a second disk
 has radius $R_\rho+\tau R_v+R_E$ plus the displacement
 bound. Use the smaller valid disk with its own center.
@@ -788,44 +845,39 @@ $\lambda\ge h$ and $0\le\eta<1$. Set
 \begin{equation}\label{eq:direction}
  z_n=q_n+\lambda v_n,\qquad c_h=\lambda h+h^2/2 .
 \end{equation}
-Subscripts $i$ and $+$ denote consecutive controller decisions. Project \eqref{eq:future} and its first
-derivative and add them with weights $1,\lambda$. With
-$X_n=(q_n,v_n,a_n)^\top$ this gives
+Write $m=R_E(t_i)^\top n$. Combine displacement and final
+velocity with weights $1,\lambda$ and subtract the current
+lookahead multiplied by $\eta$. Equation~\eqref{eq:arcKernel}
+absorbs both target terms exactly, giving
 \begin{equation}\label{eq:moment}
 \begin{aligned}
- z_{n,+}-\eta z_{n,i}&=\ell_\eta X_{n,i}-M_E(u)+M_C,\\
- \ell_\eta&=(1-\eta,\lambda(1-\eta)+h,c_h),\\
- M_E(u)&=\int_0^h(\lambda+h-t)n^\top\ddot p_E(t)\,dt,\\
- M_C&=\int_0^h c_{h-t}\dot a_n(t)\,dt .
+ z_{n,+}-\eta z_{n,i}&=m^\top L_{\eta,z}X_i-M_E(u),\\
+ L_{\eta,z}&=[(1-\eta)I_2,(\lambda(1-\eta)+h)I_2,H_z^\lambda(h)],\\
+ M_E(u)&=\int_0^h(\lambda+h-t)n^\top\ddot p_E(t)\,dt .
 \end{aligned}
 \end{equation}
-For the radar metric use rows $(1,0,0)$, $(1,\lambda,0)$
-and $\ell_\eta/(1-\eta)$. For ego translation use
-$(1,0)$ and $(1,\lambda)$. Each support is in meters.
-
-In local time, $\dot a_n$ is the projection of the target
-jerk onto the fixed axis. Integrating $c_{h-t}\ge0$ gives
-\begin{equation}\label{eq:directionJerk}
- |M_C|\le D_C=J_m(\lambda h^2/2+h^3/6).
-\end{equation}
+Design rows for radar are $(1,0,0)$, $(1,\lambda,0)$ lifted
+to the plane and $L_{\eta,z}/(1-\eta)$, for example at
+$z=0$. Use $(1,0)$ and $(1,\lambda)$ for ego translation.
+Each support is in meters.
 
 Represent $n$ in the current body frame by its estimated
 unit vector $\hat n_i=R_c(t_i)^\top n$. The true vector differs
-by at most $r_{q,i}$. For a real row $l$ define
+by at most $r_{q,i}$. For a planar row $L$ define
 \begin{equation}\label{eq:lowRow}
- b_i(l)=\hat n_i^\top(l\hat X_i)-r_{q,i}|l\hat X_i|
-                  -\sqrt{lP_i l^\top}.
+ b_i(L)=\hat n_i^\top L\hat X_i-r_{q,i}|L\hat X_i|
+                  -r_{P_i}(L).
 \end{equation}
 Project the estimation error along the true unit
 axis and use the chord bound on the center. This proves
-$lX_{n,i}\ge b_i(l)$, with no independence assumption.
+$m^\top LX_i\ge b_i(L)$, with no independence assumption.
 
 For a direction specified in body axes, choose
 a unit vector $m_i$ in the current ego frame. For each
 compatible realization freeze $n_i=R_E(t_i)m_i$ during
 the hold. Then $R_E(t_i)^\top n_i=m_i$ identically, so
 \[
- b_i^{\rm body}(l)=m_i^\top(l\hat X_i)-\sqrt{lP_i l^\top}.
+ b_i^{\rm body}(L)=m_i^\top L\hat X_i-r_{P_i}(L).
 \]
 This lower bound follows by projecting the same error
 ellipsoid. All realizations use the same observable
@@ -838,10 +890,20 @@ uncertainty in velocity recovery and in any separate
 inertial terminal test. In the next bound let $b_i$ denote
 the chosen row and $r_{\rm ax}$ its axis error allowance,
 equal to $r_{q,i}$ for the inertial axis and zero for the
-body projection.
+body projection. Define the robust moment bound by
+\begin{equation}\label{eq:robustRow}
+ \underline b_i=\inf_{z\in\mathcal Z_i} b_i(L_{\eta,z}).
+\end{equation}
+Alternatively use $b_i(L_{\eta,z_0})-E_H L_C$ with a
+uniform coefficient error from Appendix~\ref{app:motion}.
+This directly bounds the true projected moment. If no ratio
+is resolved, a valid lower bound uses a zero third block and
+subtracts $c_h L_C$. In all cases each real scalar row below
+is implicitly lifted. Write $X_{n,i}$ for the componentwise
+projection of $X_i$ onto $m$.
 
 \begin{lemma}[Future guard bounds]\label{lem:guard}
-On a reachable family suppose $P_i\preceq\bar P_i$,
+For a real scalar row $l$ on a reachable family suppose $P_i\preceq\bar P_i$,
 $r_{\rm ax}\le r_*$, $|lX_i|\le U_l$ and
 $lX_{n,i}\in[L_l,H_l]$. Put
 $\sigma_l=\sqrt{l\bar P_i l^\top}$. Every compatible
@@ -864,23 +926,25 @@ may therefore fail the next observer-based entry test.
 The controller can condition its next action on a scalar
 functional of the continuous radar residual. Consider any
 window $[s,t]$ ending at a decision. Write $r=t-u$,
-$\theta(u,t)=\int_u^t r_m(v)\,dv$ and $T(r)=e^{Nr}$.
+$\theta(u,t)=\int_u^t r_m(v)\,dv$ and let $T(t,u)$ be the
+transition of $\mathcal A(\hat G)$ along the same schedule.
+For a constant center it is $\exp(r\mathcal A(\hat G))$.
 Let $X_b(t)$ solve the observer equation from $\hat X(s)$
 with the injection term suppressed and all other inputs
 held to the same histories. Define
 \[
 \begin{aligned}
  B_\nu={}&e^{-\alpha(t-s)}\tau(s)
-       +\int_s^t e^{-\alpha r}\omega(u)\,du,\\
+       +\int_s^t e^{-\alpha r}\omega_o(u)\,du,\\
  F(u)={}&\sqrt{\chi}\,e^{-\alpha r/2}R(-\theta(u,t))\nu(u),\\
- k_l(u)={}&e^{\alpha r/2}lT(r)K/\sqrt{\chi}.
+ K_l(u)={}&e^{\alpha r/2}lT(t,u)(K\otimes I_2)/\sqrt{\chi}.
 \end{aligned}
 \]
-The common rotation commutes with $N$. Variation of
+The common rotation commutes with every drift block. Variation of
 constants and integration of the scale equation give
 \begin{equation}\label{eq:energyWindow}
 \begin{aligned}
- l\hat X(t)&=lX_b(t)+\int_s^t k_l(u)F(u)\,du,\\
+ l\hat X(t)&=lX_b(t)+\int_s^t K_l(u)F(u)\,du,\\
  \tau(t)&=B_\nu-\|F\|_2^2>0 .
 \end{aligned}
 \end{equation}
@@ -889,13 +953,13 @@ identities analyze the continuous trajectory. The
 controller reads its output without resetting either state.
 
 Fix one observable unit body direction $m$ and a common
-real time function $p$ of unit $L^2$ norm. For each row set
+real time function $p$ of unit $L^2$ norm. For each planar row $l$ set $k_l(u)=K_l(u)^\top m$ and
 \[
 \begin{aligned}
  x&=B_\nu^{-1/2}\int_s^t p(u)m^\top F(u)\,du,\qquad |x|\le1,\\
- c_l&=m^\top(lX_b(t)),\qquad d_l=\int_s^t p(u)k_l(u)\,du,\\
- A_l&=\sqrt{B_\nu}\,d_l,\qquad r_l^2=lP_\infty l^\top,\\
- \sigma_l^2&=B_\nu\big(r_l^2+\|k_l-d_lp\|_2^2\big).
+ c_l&=m^\top(lX_b(t)),\qquad d_l=\int_s^t p(u)m^\top k_l(u)\,du,\\
+ A_l&=\sqrt{B_\nu}\,d_l,\qquad r_l=r_{P_\infty}(l),\\
+ \sigma_l^2&=B_\nu\big(r_l^2+\|k_l-d_lp m\|_2^2\big).
 \end{aligned}
 \]
 All quantities used for dispatch must be computable
@@ -922,11 +986,11 @@ $F_\perp$ is orthogonal to $pm$. The remaining squared
 energy $B_\nu(1-x^2)$ splits between $\|F_\perp\|_2^2$
 and the output scale. The projected center contribution
 of $F_\perp$ is bounded below by
-$-\|k_l-d_lp\|_2\|F_\perp\|_2$. Equality is obtained along
-$-(k_l-d_lp)m$ when this function is nonzero.
+$-\|k_l-d_lp m\|_2\|F_\perp\|_2$. Equality is obtained along
+$-(k_l-d_lp m)$ when this function is nonzero.
 Cauchy--Schwarz allocates the remaining norm between
 this term and the support radius in proportion to
-$\|k_l-d_lp\|_2$ and $r_l$, proving \eqref{eq:innovationRow}.
+$\|k_l-d_lp m\|_2$ and $r_l$, proving \eqref{eq:innovationRow}.
 The zero coefficients follow by continuity. Maximizing
 $-A_lx+\sigma_l\sqrt{1-x^2}$ gives \eqref{eq:innovationMinimum}.
 \end{proof}
@@ -936,6 +1000,10 @@ compatible subset. In particular, using just one
 projection without accounting for the orthogonal
 signal energy could overstate clearance.
 
+For the moment test, use $l=L_{\eta,z}$ and impose the
+inequality for all covered $z$, or subtract the coefficient
+allowance from the midpoint intercept. A different projection
+for each hidden parameter cannot select a causal action.
 For each candidate action require $f_l(x)\ge d$ on
 every applicable row. With $b=c_l-d$ this is equivalent to
 \begin{equation}\label{eq:innovationCuts}
@@ -990,7 +1058,7 @@ Suppose $\overline M_E(u)$ bounds the ego moment from
 above on the whole compatible hold. For a reference $z_r$
 and allowance $d_i\ge0$, require
 \begin{equation}\label{eq:momentGuard}
- \boxed{\overline M_E(u)\le b_i(\ell_\eta)-D_C-(1-\eta)z_r+d_i.}
+ \boxed{\overline M_E(u)\le \underline b_i-(1-\eta)z_r+d_i.}
 \end{equation}
 Then every covered successor satisfies
 $z_{n,+}\ge\eta z_{n,i}+(1-\eta)z_r-d_i$.
@@ -1001,7 +1069,7 @@ for $0\le t\le h$,
 \end{equation}
 \end{proposition}
 \begin{proof}
-Insert \eqref{eq:directionJerk}, \eqref{eq:lowRow} and \eqref{eq:momentGuard}
+Insert \eqref{eq:robustRow} and \eqref{eq:momentGuard}
 into \eqref{eq:moment}. Integrate the relative acceleration
 lower bound twice and substitute $v_n=(z_n-q_n)/\lambda$
 at the left endpoint. Both coefficients of the initial
@@ -1050,7 +1118,8 @@ $\mathcal X_t(h;u)=\Phi_h^u(\Theta_t)$ and the stored
 first endpoint cover by $D_1$. Express both covers at the
 same physical time and in common coordinates, retaining
 the original frame of each certificate.
-Carry the radar states $(\hat X,\tau)$, the ego states
+Carry the radar states $(\hat X,\tau)$, the parameter cover
+and schedule, the ego states
 $(z_E,U,c_\psi,s_\psi)$ and the residual moments used for
 dispatch. Impose \eqref{eq:egoJoint} on $Z=(p_E,R_E v)^\top$
 with the same rotation used for radar. At each decision
@@ -1184,7 +1253,7 @@ Let $\mathcal U_\Delta(\mathcal I)$ contain admissible
 holds satisfying the acceleration and support bounds
 and the shifted guard
 \begin{equation}\label{eq:lossGuard}
- \overline M_E(u)\le b_i(\ell_\eta)-D_C
+ \overline M_E(u)\le \underline b_i
                   -(1-\eta)(z_*-\Delta).
 \end{equation}
 Solving these three scalar tests for the least nonnegative
@@ -1193,7 +1262,7 @@ loss at a given action gives
 \begin{aligned}
  \delta_u=\max\bigg\{&0,\ D-b_i((1,0,0)),\\
  &z_*-b_i((1,\lambda,0)),\\
- &\frac{\overline M_E(u)+D_C-b_i(\ell_\eta)}{1-\eta}+z_*\bigg\}.
+ &\frac{\overline M_E(u)-\underline b_i}{1-\eta}+z_*\bigg\}.
 \end{aligned}
 \end{equation}
 Only the three directional tests admit this relaxation.
@@ -1293,11 +1362,14 @@ fixing the online scoring horizon $T$.
 
 For every control decision take
 $\bar P=\max\{1,\tau_0\}P_\infty$ from continuous coverage.
-With uniform model error bounds, the one-hold radius satisfies
+For a uniform acceleration bound $\bar B_E$ on the ego
+prediction error, the alternative using the physical target
+acceleration bound always supplies a one-hold radius
 \[
- R_{p,i}(h)\le\sqrt{L(h)\bar P L(h)^\top}
- +\bar B_E h^2/2+\bar B_C h^3/6.
+ R_{p,i}(h)\le
+ \sqrt{l\bar P l^\top}+(L_C+\bar B_E)h^2/2,\quad l=(1,h,0).
 \]
+One may use the tighter valid disk with its corresponding center.
 The right side is independent of depth. Future centers
 may still spread. The successor tests establish action
 availability. Nesting itself also applies to open-loop
@@ -1732,6 +1804,8 @@ establish these conditions.
 % \section{Experiment}\label{sec:experiments}
 
 \section{Conclusion}\label{sec:conclusion}
+A parameter cover schedules the target acceleration model
+and encloses its signed contribution to the clearance test.
 The radar innovation refines the relative error ellipsoid.
 The ego observer aligns filtered GNSS and inertial signals.
 The same error budget bounds heading and body velocity.
@@ -1785,34 +1859,58 @@ Integration by arc length and differentiation give
 \end{aligned}
 \]
 Here $\operatorname{sinc}(x)=\sin(x)/x$ with value one at zero.
-For prediction use left-end estimates
-in these formulas. With frozen axes the nominal jerk
-integral in \eqref{eq:future} is
-\[
- \hat{\mathcal J}_C(t)=\hat D(t)-t\hat w-t^2\hat a_C/2 .
-\]
-Differentiation gives the jerk
-$u_tR(\phi_t)(-\omega^2u_t^2w+3\sigma\omega Jw)$.
-For the forecast horizon $H$, set $W_v=\hat V$,
-$s_0=|\hat\sigma|$, $o=|\hat\omega|$ and define
-\[
- f(b,s,o)=b(1+Hs)\{o^2(1+Hs)^2+3so\}.
-\]
-Expanding the amplitude difference and taking absolute
-values bounds all terms containing at least one error
-factor by the increment of $f$. The phase difference
-follows by subtracting the two quadratic phases. Thus
+For a nonsingular evaluation define
+$C(z)=\sigma\omega M(z)^{-1}$ away from zero and $C(0)=0$.
+Then $G_c=\omega J+2JC(z)$ and
 \[
 \begin{aligned}
- \delta&=\min\{2,HR_z+H^2((s_0+o)R_z+R_z^2)/2\},\\
- B_{\rm loc}&=f(W_v+R_w,s_0+R_z,o+R_z)\\
- &\quad-f(W_v,s_0,o)+\delta f(W_v,s_0,o),\\
- B_C&=\min\{J_m+f(W_v,s_0,o),B_{\rm loc}\}.
+ T_a(s,z)&=R(\phi_s)[I_2+(2s+\sigma s^2)JC(z)],\\
+ a_s&=T_a(s,z)a_C,\\
+ H_z^\lambda(t)&=\int_0^t(\lambda+t-s)T_a(s,z)\,ds .
 \end{aligned}
 \]
-Use this correction only with resolved speed and a
-positive nominal speed over the forecast. Otherwise set
-the nominal jerk to zero and use $B_C=J_m$.
+The first identity follows from $u_s^2-1=2\sigma s+\sigma^2s^2$.
+Integrating recovers \eqref{eq:arcKernel} and proves its
+limit at the origin. For straight motion $H_z^\lambda$
+is $(\lambda t+t^2/2)I_2$ even under tangential acceleration.
+
+Here is one enclosure without parameter sampling.
+Since $\|C\|\le\min(|\sigma|,|\omega|)$ and the norms of
+its partial derivatives away from zero are respectively
+$\omega^2/|z|^2$ and $\sigma^2/|z|^2$, integration along a
+line segment gives $\|C(z)-C(z_0)\|\le\|z-z_0\|_\infty$,
+splitting at zero if needed. For a box centered at
+$(s_0,o_0)$ with half widths $d_s,d_o$, put
+$d=\max(d_s,d_o)$, $b=|s_0|+d_s$, $c=\|C(z_0)\|$.
+The schedule $G_c(z_0)$ then has radius $d_o+2d$ on that
+box. A tighter disk follows from exact component ranges.
+For fixed $\sigma$, the $I_2$ coefficient of $G_c$ is monotone
+in $|\omega|$. The derivative of its $J$ coefficient with
+respect to $\omega$ is
+\[
+ 1+2\sigma^2(\sigma^2-\omega^2)/(\sigma^2+\omega^2)^2
+ \ge 3/4
+\]
+away from zero. Thus test both turn endpoints and zero
+when included. For each such $\omega$, the real coefficient
+has possible interior extrema at $\sigma=\pm\omega$ and the
+$J$ coefficient at $\sigma=0$. Evaluate these points when
+included and the two $\sigma$ endpoints. The rectangle
+midpoint and half diagonal give a certified center and
+radius. Use a box covering the entire transported family for
+scheduling, and the initial ratio box for the forecast.
+For $0\le s\le t$, the phase difference is bounded by
+$\delta=t d_o+t^2(|o_0|d_s+b d_o)/2$. The triangle
+inequality on the two factors of $T_a$ gives
+\[
+\begin{aligned}
+ \|H_z^\lambda(t)-H_{z_0}^\lambda(t)\|&\le E_H=(\lambda t+t^2/2)
+ (E_1+E_2),\\
+ E_1&=(2t+bt^2)d+t^2 d_s c,\\
+ E_2&=\min(2,\delta)[1+(2t+|s_0|t^2)c].
+\end{aligned}
+\]
+When the entire box has $\omega=0$ take $E_H=0$.
 
 \section{Examples of Terminal Continuation}\label{app:terminal}
 Two constructions illustrate Assumption~\ref{ass:terminal}.

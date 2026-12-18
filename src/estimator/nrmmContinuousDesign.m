@@ -37,12 +37,12 @@ function cfg = nrmmContinuousDesign(cfg, rates)
     l = cfg.lambda;
     rows = [1 0 0;1 l 0;1 l+h/(1-cfg.eta) (l*h+h^2/2)/(1-cfg.eta)];
     b = [er*cfg.rangeMax;ea+er*cfg.relativeSpeedMax;jerk+er*lc];
-    radar = bestMetric(b,ey,rates,rows);
+    radar = bestMetric(b,ey,rates,rows,turn);
     % U starts at zero. A quadratic Lyapunov estimate for F holds under
     % every common gyro rotation. Recheck the limits after gain recovery.
     limits = [0;0];
     for attempt = 1:20
-        ego = bestMetric([er*limits(1);ea+er*limits(2)],ep,rates,[1 0;1 l]);
+        ego = bestMetric([er*limits(1);ea+er*limits(2)],ep,rates,[1 0;1 l],0);
         f = ego.f;
         op = kron(eye(2),f')+kron(f',eye(2));
         y = reshape(-op\reshape(eye(2),4,1),2,2);
@@ -54,12 +54,12 @@ function cfg = nrmmContinuousDesign(cfg, rates)
     end
     assert(all(required<=limits),'nrmmFlow:design','Unable to verify IMU channel bounds.');
     cfg.innovationFloor = 0;
-    cfg.nonlinear = false; % Full target jerk is charged in the third channel.
+    cfg.nonlinear = false; % Disable the separate sampled predictor.
     cfg.designInputs = cfg;
     cfg.flow = struct('ego',ego,'radar',radar,'imuLimits',limits,'lc',lc,'jerk',jerk);
 end
 
-function best = bestMetric(limits,epsilon,rates,rows)
+function best = bestMetric(limits,epsilon,rates,rows,turn)
     n = numel(limits);
     chain = diag(ones(n-1,1),1);
     h = eye(1,n);
@@ -71,25 +71,44 @@ function best = bestMetric(limits,epsilon,rates,rows)
         gamma = alpha/(1+nnz(active));
         beta = gamma*double(active);
         chi = gamma/epsilon^2;
-        a = chain+0.51*alpha*eye(n);
-        % Stable graph [I;P] solves aP+Pa'+GG'/gamma-chi*PH'HP=0.
-        [vectors,values] = eig([a' -chi*(h'*h);-g*g'/gamma -a],'vector');
-        basis = vectors(:,real(values)<0);
-        if size(basis,2)~=n || rcond(basis(1:n,:))<eps,continue;end
-        p = real(basis(n+1:end,:)/basis(1:n,:));
-        p = (p+p')/2;
-        if min(eig(p))<=0,continue;end
-        w = p\eye(n);
-        w = (w+w')/2;
-        top = chain'*w+w*chain+alpha*w-chi*h'*h;
-        lmi = [top w*g;g'*w -diag(beta(active))];
-        cost = max(diag(rows*p*rows'));
-        if max(eig(lmi))<0 && cost<bestCost
-            bestCost = cost;
-            gain = chi*p(:,1);
-            best = struct('w',w,'p',p,'gain',gain,'f',chain-gain*h, ...
-                'alpha',alpha,'chi',chi,'beta',beta,'gamma',gamma, ...
-                'limits',limits,'epsilon',epsilon,'rowRadius',sqrt(cost));
+        % Young majorant of d*E*P + conj(d)*P*E, E = e_n*e_n'.
+        % Candidate generation only. Check the actual Hermitian LMIs below.
+        proj = zeros(n);
+        weights = 1;
+        if turn>0
+            proj(n,n) = 1;
+            weights = logspace(-4,6,41)*max(1,limits(end)^2/gamma);
+        end
+        vertices = turn*[1+3i,1-3i,-1+3i,-1-3i];
+        for delta = weights
+            a = chain+0.51*alpha*eye(n);
+            c = chi*(h'*h)-(10*turn^2/delta)*proj;
+            q = g*g'/gamma+delta*proj;
+            [vectors,values] = eig([a' -c;-q -a],'vector');
+            basis = vectors(:,real(values)<0);
+            if size(basis,2)~=n || rcond(basis(1:n,:))<eps,continue;end
+            p = real(basis(n+1:end,:)/basis(1:n,:));
+            p = (p+p')/2;
+            if min(eig(p))<=0,continue;end
+            w = p\eye(n);
+            w = (w+w')/2;
+            cost = max(diag(rows*p*rows'));
+            if cost>=bestCost,continue;end
+            margin = Inf;
+            for d = vertices
+                f = chain+d*proj;
+                top = f'*w+w*f+alpha*w-chi*h'*h;
+                lmi = [top w*g;g'*w -diag(beta(active))];
+                margin = min(margin,-max(eig(lmi)));
+            end
+            if margin>0
+                bestCost = cost;
+                gain = chi*p(:,1);
+                best = struct('w',w,'p',p,'gain',gain,'f',chain-gain*h, ...
+                    'alpha',alpha,'chi',chi,'beta',beta,'gamma',gamma, ...
+                    'limits',limits,'epsilon',epsilon,'rowRadius',sqrt(cost), ...
+                    'omegaMax',turn,'vertexMargin',margin);
+            end
         end
     end
     assert(isfinite(bestCost),'nrmmFlow:design','No verified continuous LMI candidate.');

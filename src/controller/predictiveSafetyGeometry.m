@@ -43,16 +43,31 @@ classdef predictiveSafetyGeometry
             validateattributes(time,{'double'},{'real','row','finite','nonnegative','nonempty'});
             o = onlineNrmmTrackingRuntime("ellipsoidOutput",state);
             cfg = state.cfg;
-            l = [ones(size(time));time;time.^2/2];
-            tube.observerRadius = vecnorm(chol(state.p)*l);
-            tube.center = state.x.'*l;
             a = cfg.targetAccelerationMax;
             k = cfg.curvatureMax;
             v = min(cfg.targetSpeedMax,o.speed+o.rw);
             vmax = v+a*time;
-            jerk = k*vmax.*hypot(k*vmax.^2,3*a);
-            tube.radius = tube.observerRadius+jerk.*time.^3/6 ...
-                +a*time.^2/2.*(o.speedLower<=a*time);
+            l = [ones(size(time));time;zeros(size(time))];
+            if isfield(o,'parameterBox')
+                % A physical acceleration integral covers unresolved motion.
+                % Use the coupled coefficient wherever forward flow is valid.
+                loss = hypot(a,k*vmax.^2).*time.^2/2;
+                forward = isfinite(o.parameterBox(1,1)) & 1+o.parameterBox(1,1)*time>0;
+                if any(forward)
+                    [coef,spread] = nrmmTargetParameters.moment(o.parameterBox,time(forward),0);
+                    l(3,forward) = coef;
+                    bound = min(cfg.flow.lc,abs(state.x(3))+o.rx(3));
+                    loss(forward) = spread*bound;
+                end
+            else
+                % Compatibility with the separate sampled observer.
+                l(3,:) = time.^2/2;
+                jerk = k*vmax.*hypot(k*vmax.^2,3*a);
+                loss = jerk.*time.^3/6+a*time.^2/2.*(o.speedLower<=a*time);
+            end
+            tube.observerRadius = vecnorm(chol(state.p)*l);
+            tube.center = state.x.'*l;
+            tube.radius = tube.observerRadius+loss;
             tube.yaw = zeros(size(time));
             tube.yawRadius = pi*ones(size(time));
             tube.speed = [zeros(size(time));vmax];

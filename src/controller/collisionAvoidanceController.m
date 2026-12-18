@@ -66,12 +66,15 @@ function [command,predictedInput,prediction,controllerState] = ...
 % 1:3 by [cLower,aLower,aUpper,sigmaUpper] as in innovationIntervals.
 % For law.continuous use terminalSafeSet.continuousInnovationRows
 % with the injection-free center, cfg.flow.radar, duration and window
-% budget. Dispatch uses the constant unit L2 residual moment. Otherwise
+% budget and the held schedule.center. Carry the motion box in every
+% successor. Enclose the scheduled kernel and parameter-dependent moment
+% row over each family, including its coefficient error in the offset.
+% Dispatch uses the constant unit L2 residual moment. Otherwise
 % use the scheduled M, noise, local prior scale from the runtime action
 % ellipsoidBudget (or enclosing [lower upper] for a fixed phase) and
 % innovationFloor in terminalSafeSet.innovationRows. The projection
 % uses nu/sqrt(S*budget). Enclose these coefficients over each family.
-% Include heading loss in cLower and subtract jerk, stop and threshold
+% Include heading loss in cLower and subtract model loss and threshold
 % terms in row 3. Certify the entire innovation disk for every family.
 % Dispatch by observed summary and projection at decreasing rank.
 % Set feedback.maxLoss (nonnegative meters) to apply these selectors

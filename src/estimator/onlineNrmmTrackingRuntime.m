@@ -1015,10 +1015,12 @@ function out = localEllipsoidOutput(state)
         out.rz = [state.translationRadii;state.headingRadius];
         out.headingArc = state.arc;
         out.headingSet = state.headingSet;
+        if isfield(state,'parameterBox'),out.parameterBox = state.parameterBox;end
         if isfield(state,'windowBudget')
             out.normalizedInnovation = state.normalizedInnovation;
             out.windowBudget = state.windowBudget;
             out.freeCenter = state.freeCenter;
+            out.schedule = state.schedule;
         end
     else
         out.rz = [sqrt(diag(state.pe));state.headingRadius];

@@ -9,6 +9,106 @@ classdef continuousObserverTest < matlab.unittest.TestCase
     end
 
     methods (Test)
+        function scheduledMetricCoversTurningVertices(testCase)
+            cfg = nrmmContinuousDesign(nrmmEllipsoidConfig());
+            r = cfg.flow.radar;
+            c = zeros(6);
+            c(1:3,1:3) = r.w(:,3)*[0 0 1];
+            top = flowLmi(r);
+            plus = (1+3i)*r.omegaMax*c;
+            minus = (-1+3i)*r.omegaMax*c;
+            testCase.verifyLessThan(max(eig(top+plus+plus')),0);
+            testCase.verifyLessThan(max(eig(top+minus+minus')),0);
+        end
+
+        function coefficientExtremaIncludeInteriorStationaryPoints(testCase)
+            [center,radius] = nrmmTargetParameters.generatorDisk([-2 2;-1 1]);
+            testCase.verifyEqual(center,0,'AbsTol',1e-14);
+            testCase.verifyEqual(radius,hypot(1,2.6),'AbsTol',1e-14);
+            [center,radius] = nrmmTargetParameters.generatorDisk([1.4/21.8 1.6/19;.171 .2398]);
+            testCase.verifyEqual(center,.131247745141921+.25286278677711i,'AbsTol',1e-14);
+            testCase.verifyLessThan(radius*hypot(1.6,.2398*21.8),.24);
+        end
+
+        function arcMomentMatchesPositionAndTerminalVelocity(testCase)
+            s = -.08;
+            w = .17;
+            g = nrmmTargetParameters.generator(s,w);
+            testCase.verifyEqual(g*(s+1i*w),-w^2+3i*s*w,'AbsTol',1e-15);
+            t = [0 .05 .5 2];
+            [coef,width] = nrmmTargetParameters.moment([s s;w w],t,1);
+            phase = w*t.*(1+s*t/2);
+            direct = expm1(1i*phase)/(1i*w)+(1+s*t).*exp(1i*phase)-t-1;
+            testCase.verifyEqual(coef*(s+1i*w),direct,'AbsTol',1e-14);
+            testCase.verifyEqual(width,zeros(size(t)));
+            testCase.verifyEqual(nrmmTargetParameters.generator(0,0),0);
+            testCase.verifyEqual(nrmmTargetParameters.moment(zeros(2),t,1),t.*(1+t/2));
+        end
+
+        function motionBoxBoundsWholeHoldAndForecast(testCase)
+            cfg = nrmmContinuousDesign(nrmmEllipsoidConfig());
+            state = initial(cfg,1,.01);
+            state.x(3) = 1+2i;
+            state.p = diag([.001 .001 .001]);
+            o = onlineNrmmTrackingRuntime("ellipsoidOutput",state);
+            box = nrmmTargetParameters.observe(o,cfg,[.09 .11;.19 .21]);
+            [sched,next] = nrmmTargetParameters.hold(box,o,cfg);
+            testCase.verifyNotEqual(sched.center,0);
+            testCase.verifyLessThan(sched.bound,cfg.flow.jerk);
+            point = [.1/1.005;.2*1.005];
+            testCase.verifyLessThanOrEqual(next(:,1),point);
+            testCase.verifyGreaterThanOrEqual(next(:,2),point);
+            last = nrmmTargetParameters.generator(point(1),point(2));
+            testCase.verifyLessThanOrEqual(abs(last-sched.center)*hypot(1,2*1.005^2),sched.bound);
+            state.parameterBox = box;
+            tube = predictiveSafetyGeometry.ellipsoidForecast(state,.5);
+            truth = 25-5+10*expm1(.1025i)/.2i;
+            testCase.verifyLessThanOrEqual(abs(tube.center-truth),tube.radius);
+            testCase.verifyError(@() nrmmTargetParameters.observe(o,cfg,[2 3;2 3]), ...
+                'nrmmFlow:parameters');
+        end
+
+        function scheduledInjectionAndGuardShareTheArc(testCase)
+            cfg = nrmmContinuousDesign(nrmmEllipsoidConfig());
+            state = onlineNrmmTrackingRuntime("ellipsoidInitialize",0,[25;0;1+2i], ...
+                [1e-5;1e-5;1e-5],[0;10;1],[1e-5;1e-5;1e-5],cfg);
+            frame = reading();
+            phase = .2*.05*(1+.1*.05/2);
+            position = 25-.5+10*expm1(1i*phase)/.2i;
+            frame.relativePosition = [real(position);imag(position)];
+            [next,o] = onlineNrmmTrackingRuntime("ellipsoidStep",state,frame);
+            g = o.schedule.center;
+            testCase.verifyNotEqual(g,0);
+            testCase.verifyEqual(o.freeCenter(3),exp(.05*g)*(1+2i),'AbsTol',1e-10);
+            testCase.verifyEqual(next.parameterBox,o.parameterBox);
+            law = struct('normal',1i,'resetBodyAxis',true,'h',.05,'lambda',1, ...
+                'eta',.5,'moment',.05125,'threshold',0,'targetBound',cfg.flow.lc, ...
+                'rows',[1 0 0;1 1 0;.5 .55 .05125]);
+            summary = terminalSafeSet.directionalSummary(next,0,[0;0],law);
+            [coef,err] = nrmmTargetParameters.moment(o.parameterBox,.05,1);
+            row = [.5 .55 coef];
+            offset = err*min(cfg.flow.lc,abs(o.x(3))+o.rx(3));
+            expected = imag(row*o.x)-sqrt(real(row*o.p*row'))-offset;
+            testCase.verifyEqual(summary(3),expected,'AbsTol',1e-11);
+            bounds = terminalSafeSet.continuousInnovationRows(o.freeCenter,cfg.flow.radar, ...
+                .05,1i,row,offset,o.windowBudget,g);
+            x = imag(o.normalizedInnovation);
+            envelope = bounds(1)+bounds(2)*x-bounds(4)*sqrt(1-x^2);
+            testCase.verifyGreaterThanOrEqual(summary(3)+1e-10,envelope);
+        end
+
+        function unresolvedRatioUsesPhysicalIntegralWithoutDivision(testCase)
+            state = initial(nrmmContinuousDesign(nrmmEllipsoidConfig()),0,1);
+            o = onlineNrmmTrackingRuntime("ellipsoidOutput",state);
+            testCase.verifyFalse(o.resolved);
+            [sched,prior] = nrmmTargetParameters.hold(o.parameterBox,o,state.cfg);
+            testCase.verifyEqual(sched.center,0);
+            testCase.verifyEmpty(prior);
+            tube = predictiveSafetyGeometry.ellipsoidForecast(state,[0 .05]);
+            testCase.verifyTrue(all(isfinite(tube.radius)));
+            testCase.verifyGreaterThan(tube.radius(2),tube.observerRadius(2));
+        end
+
         function bothOfflineMetricsPassThePhysicalLmi(testCase)
             cfg = nrmmContinuousDesign(nrmmEllipsoidConfig());
             testCase.verifyLessThan(max(eig(flowLmi(cfg.flow.radar))),0);
@@ -91,7 +191,7 @@ classdef continuousObserverTest < matlab.unittest.TestCase
             [next,o] = onlineNrmmTrackingRuntime("ellipsoidStep",state,frame);
             rows = [1 0 0;1 1 0;.5 .55 .05125];
             [bounds,lower] = terminalSafeSet.continuousInnovationRows(o.freeCenter, ...
-                cfg.flow.radar,.05,1,rows,zeros(3,1),o.windowBudget);
+                cfg.flow.radar,.05,1,rows,zeros(3,1),o.windowBudget,o.schedule.center);
             x = real(o.normalizedInnovation);
             envelope = bounds(:,1)+bounds(:,2)*x-bounds(:,4)*sqrt(1-x^2);
             actual = real(rows*next.x)-sqrt(diag(rows*next.p*rows'));

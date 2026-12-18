@@ -31,6 +31,8 @@ classdef nrmmContinuousObserver
             end
             state.arc = nrmmYawSet("initialize",angle(z(3)),theta);
             state = readHeading(state,0,0,[]);
+            o = onlineNrmmTrackingRuntime("ellipsoidOutput",state);
+            state.parameterBox = nrmmTargetParameters.observe(o,cfg,[]);
         end
 
         function state = step(state,frame)
@@ -60,8 +62,11 @@ classdef nrmmContinuousObserver
             speed = abs(state.x(2))+old.rx(2);
             range = abs(state.x(1))+old.rx(1)+h*speed+rate*h^2/2;
             er = cfg.yawRateError;
+            [schedule,prior] = nrmmTargetParameters.hold(state.parameterBox,old,cfg);
+            state.schedule = schedule;
             b = [er*min(range,cfg.rangeMax); ...
-                cfg.accelerationError+er*min(speed+h*rate,cfg.relativeSpeedMax);r.limits(3)];
+                cfg.accelerationError+er*min(speed+h*rate,cfg.relativeSpeedMax);...
+                schedule.bound+er*cfg.flow.lc];
             omega = supply(r,b);
             decay = exp(-r.alpha*h);
             budget = decay*state.tau-expm1(-r.alpha*h)*omega/r.alpha;
@@ -79,7 +84,7 @@ classdef nrmmContinuousObserver
             tire = tireDomain(frame,old,cfg,dt,a);
             for j = 1:count
                 endpoint = complex(fixes([1 3],j),fixes([2 4],j));
-                input = struct('rate',frame.yawRate(j),'a',a(j),'left',state.lastFix, ...
+                input = struct('generator',schedule.center,'rate',frame.yawRate(j),'a',a(j),'left',state.lastFix, ...
                     'right',endpoint,'dt',dt(j),'tire',tire,'cfg',cfg, ...
                     'translationScale',state.translationScale);
                 [times,values] = ode45(@(t,y) flow(t,y,input),[0 dt(j)],y,options);
@@ -105,6 +110,8 @@ classdef nrmmContinuousObserver
                 'nrmmFlow:inconsistent','Incompatible residual energy or integration error.');
             cue = tireCue(tire,state.zE,state.u,state.translationScale,input);
             state = readHeading(state,turn,h*er,cue);
+            o = onlineNrmmTrackingRuntime("ellipsoidOutput",state);
+            state.parameterBox = nrmmTargetParameters.observe(o,cfg,prior);
         end
     end
 end
@@ -134,7 +141,7 @@ function dy = flow(t,y,input)
     u = y(6:7);
     nu = radar-x(1);
     residual = position-z(1);
-    dx = [x(2);x(3)-input.a;0]-rotation*x+r.gain*nu;
+    dx = [x(2);x(3)-input.a;input.generator*x(3)]-rotation*x+r.gain*nu;
     dz = e.f*z+e.gain*position;
     du = e.f*u-rotation*u+[0;input.a];
     er = cfg.yawRateError;
@@ -151,7 +158,7 @@ function dy = flow(t,y,input)
     end
     energy = -r.alpha*y(10)+r.chi*abs(nu)^2;
     moment = (-r.alpha/2-rotation)*y(11)+sqrt(r.chi/cfg.sampleTime)*nu;
-    free = [y(13);y(14)-input.a;0]-rotation*y(12:14);
+    free = [y(13);y(14)-input.a;input.generator*y(14)]-rotation*y(12:14);
     dy = [dx;dz;du;dc;ds;energy;moment;free];
 end
 
