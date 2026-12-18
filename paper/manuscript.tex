@@ -35,6 +35,8 @@ energy determine their uncertainty. Parallel position and
 acceleration filters yield a heading correction that combines
 motion information with a tire force bound. A single
 inequality covers ego translation and heading.
+The controller retains a heading arc whose half-width
+grows no faster than the gyro error bound permits.
 Projecting the radar
 residual signal onto a common time function gives a scalar
 test for coverage by future feedback actions.
@@ -206,6 +208,8 @@ error bound driven by local disturbances and innovation energy
 (Theorem~\ref{thm:observer} and Proposition~\ref{prop:bounded}).
 For ego motion the heading feedback cancels the unknown
 rotation in the joint error bound (Theorem~\ref{thm:ego}).
+Intersecting this heading bound with tire and gyro arcs
+limits its growth between corrections (Proposition~\ref{prop:arc}).
 \item We retain the dependence between center and shape
 when bounding a directional feedback constraint. A scalar
 innovation test combines this bound with a signed ego
@@ -223,7 +227,7 @@ feedback and of the innovation-dependent radius.
 \end{enumerate}
 Section~\ref{sec:systemDesign} defines the models.
 Sections~\ref{sec:estimator} and~\ref{sec:errors} derive the
-continuous observers and both forecasts. Sections~\ref{sec:control}
+continuous observers, heading memory and forecasts. Sections~\ref{sec:control}
 and~\ref{sec:proofs} establish the clearance and barrier
 guarantees. Section~\ref{sec:reduction} gives the online rule.
 
@@ -576,27 +580,29 @@ $S_\psi=|c_\psi|$, $\rho_r=\sqrt{\alpha^2+\epsilon_r^2}$ and run
 \end{aligned}}
 \end{equation}
 For $S_\psi>0$ use $q_c=c_\psi/S_\psi$ and
-$\hat\psi_E=\arg c_\psi$. At zero use any unit center
+$\psi_c=\arg c_\psi$. At zero use any unit center
 with the entire circle as its uncertainty set. Define
 \begin{equation}\label{eq:egoRead}
- \hat Z=z_E+q_cU,\qquad \hat v=\bar q_c z_b+U_b .
+ \hat Z=z_E+q_cU,\qquad \hat v_c=\bar q_c z_b+U_b .
 \end{equation}
 In particular $\hat p_E=z_p+q_cU_p$. For $S_\psi>0$,
 taking the angular component of \eqref{eq:headingFlow} gives
 \[
- S_\psi(\dot{\hat\psi}_E-r_m)
+ S_\psi(\dot\psi_c-r_m)
  =\chi\Im\{\overline{q_c U_p}(p_m-\hat p_E)\}
  +k_F\Im(\bar q_c q_F).
 \]
-With exact gyro, $Y=qU_p$ and $q_F=q$ whenever used,
-the right side is $(\chi|U_p|^2+k_F)\sin(\psi_E-\hat\psi_E)$.
-On any interval with $S_\psi>0$ and these ideal signals,
-$\theta=\psi_E-\hat\psi_E$ satisfies
-$\dot\theta=-g_\psi\sin\theta$ with
-$g_\psi=(\chi|U_p|^2+k_F)/S_\psi$. Away from the
-antipodal direction, $\tan(\theta/2)$ thus decays by
-the factor $\exp(-\int g_\psi\,dt)$. Convergence requires
-a divergent gain integral for nonzero initial error.
+For exact gyro and ideal regressions $Y=qU_p$ and
+$q_F=q$ whenever used, put $w_\psi=\bar q c_\psi$.
+Then $\dot w_\psi=-2\alpha w_\psi+\chi|U_p|^2+k_F$.
+For $c_\psi(t_0)=0$,
+\[
+ w_\psi(t)=\int_{t_0}^t e^{-2\alpha(t-u)}
+             (\chi|U_p(u)|^2+k_F(u))\,du .
+\]
+Whenever this integral is positive, $q_c=q$ without an
+initial heading guess. Exact sensors alone need not give
+the ideal regressions during filter transients.
 
 \begin{theorem}[Joint ego coverage]\label{thm:ego}
 Under the preceding bounds, the joint inequality
@@ -647,15 +653,17 @@ to bound its error by
  \sqrt{\tau_E\big((P_E)_{jj}+L^2/S_\psi\big)}\right\}.
 \end{equation}
 Omit the second term at zero. Indeed
-$v-\hat v=(\bar q-\bar q_c)z_b+\bar q(e_E)_2$.
+$v-\hat v_c=(\bar q-\bar q_c)z_b+\bar q(e_E)_2$.
 For all three outputs apply the triangle inequality,
 then Cauchy--Schwarz to $\sqrt{V_{\rm tr}}$ and
 $\sqrt{S_\psi}|q-q_c|$ using \eqref{eq:egoJoint}.
-Denote the velocity bound by $R_v$.
+Denote the bound about $\hat v_c$ by $R_{v,c}$.
 
 \subsection{Target Motion Recovery}
 
-Write $R_a$ for the target acceleration radius. Set $\hat w=\hat v+\hat s$, $R_w=R_v+R_s$, $\hat V=|\hat w|$.
+Let $(\hat v,R_v)$ be a certified body velocity pair,
+such as $(\hat v_c,R_{v,c})$. Write $R_a$ for the target
+acceleration radius. Set $\hat w=\hat v+\hat s$, $R_w=R_v+R_s$, $\hat V=|\hat w|$.
 Only if $V_-=\hat V-R_w>0$ use
 \begin{equation}\label{eq:ratio}
  z_c=a_C/w=A/V+\mathrm i\kappa V=\sigma+\mathrm i\omega .
@@ -677,7 +685,104 @@ $\arcsin(l_C\kappa)$ and subtracting this sideslip interval
 from the course interval. Otherwise retain vector estimates
 and the full admissible orientation range.
 \section{Prediction in the Current Ego Frame}\label{sec:errors}
-\subsection{Projecting the Joint Error}
+\subsection{Heading Memory and Position Prediction}
+\subsubsection{Retaining a heading arc}
+When $U_p=Y=0$ and $k_F=0$, $S_\psi$ decays at rate
+$2\alpha$. With constant positive $\omega_E$, $\tau_E$
+tends to $\omega_E/\alpha$. For positive initial $S_\psi$,
+the uncapped chord bound then grows as $e^{\alpha t}$
+even with an accurate gyro.
+We retain a separate arc in the controller. This leaves
+the continuous observer and its proof unchanged.
+
+For a unit center $u$ and half-width $\theta\in[0,\pi]$ let
+\[
+ \mathcal A(u,\theta)=
+ \{q\in\mathbb S^1:|\arg(\bar u q)|\le\theta\}.
+\]
+Initialize with $(q_g,\theta_g)=(1,\pi)$. Between decisions
+propagate $\dot q_g=\mathrm i r_m q_g$. Increase the half-width
+at rate $\epsilon_r$ up to $\pi$. At $t_k$ intersect
+\begin{equation}\label{eq:headingArc}
+\boxed{\begin{aligned}
+ \mathcal Q_k&=\mathcal Q_J\cap\mathcal Q_G\cap\mathcal Q_F,\\
+ \mathcal Q_J&=\mathcal A(q_c,\theta_J),\quad
+ \theta_J=2\arcsin(r_q/2),\\
+ \mathcal Q_G&=\mathcal A(q_g,\theta_g),\\
+ \mathcal Q_F&=\mathcal A(q_F,\theta_F),\quad
+ \theta_F=2\arcsin(d_F/2).
+\end{aligned}}
+\end{equation}
+Set $\theta_F=\pi$ and $\mathcal Q_F=\mathbb S^1$ if the tire
+test fails or pointwise sensor bounds are unavailable.
+The same measurements may enter several bounds.
+An empty intersection signals inconsistency and cannot
+certify a new action.
+
+Retain every connected component across the angle cut.
+For a proper intersection take the complement of a
+longest open gap as a shortest
+covering arc $\mathcal A(\hat q_k,\theta_k)$. Indeed the
+complement of any covering arc is a gap. Resolve ties
+by the smallest center angle in $[0,2\pi)$ and keep the
+propagated center for the full circle. Set
+$(q_g^+,\theta_g^+)=(\hat q_k,\theta_k)$ for the next
+hold. The covering arc can fill gaps, so retain the
+current constraints when testing the joint state.
+
+\begin{proposition}[Heading growth]\label{prop:arc}
+Given initial coverage and valid bounds, the retained arc
+contains the true heading. For a control period $h$,
+\begin{equation}\label{eq:arcGrowth}
+\begin{aligned}
+ \theta_{k+1}&\le\min\{\theta_{J,k+1},\theta_{F,k+1},
+                           \theta_k+\epsilon_rh,\pi\},\\
+ \theta_{k+j}&\le\min\{\pi,\theta_k+jh\epsilon_r\}.
+\end{aligned}
+\end{equation}
+\end{proposition}
+\begin{proof}
+The angular error relative to the transported center
+changes by at most $\int|r-r_m|\,dt$ before wrapping.
+The joint and tire bounds cover the same heading.
+Each input arc covers their intersection, so a shortest
+cover has half-width at most each input half-width.
+Induction gives both claims.
+\end{proof}
+If every time window of length $T_w$ contains a decision
+with $\min\{\theta_J,\theta_F\}\le\theta_*$, then after
+the first window the half-width after each update and
+between decisions never exceeds
+$\min\{\pi,\theta_*+\epsilon_r T_w\}$. Apply the same
+argument from the latest such decision, including the
+elapsed fraction of the current hold.
+
+\subsubsection{Controller readout}
+Use $\hat\psi_{E,k}=\arg\hat q_k$ and
+$\bar r_{q,k}=2\sin(\theta_k/2)$. Suppressing $k$, set
+\begin{equation}\label{eq:arcVelocity}
+\begin{aligned}
+ \hat v&=\overline{\hat q}\,z_b+U_b,\\
+ R_v&=\min\bigg\{R_2^0+|z_b|\bar r_q,\\
+ &\quad\sqrt{\tau_E\big((P_E)_{22}+|z_b|^2/S_\psi\big)}
+            +|z_b||\hat q-q_c|\bigg\}.
+\end{aligned}
+\end{equation}
+The first bound follows from $v=\bar q z_b+U_b+\bar q(e_E)_2$.
+The second translates the joint bound by the distance
+between velocity centers. Omit it for $S_\psi=0$.
+Use this pair for target recovery and the ego forecast.
+The joint inequality remains centered at $q_c$.
+For future decisions a valid chord envelope is
+\begin{equation}\label{eq:arcChord}
+ \bar r_{q,k+j\mid k}
+ =2\sin\!\left(\tfrac12\min\{\pi,\theta_k+jh\epsilon_r\}\right).
+\end{equation}
+It bounds the error about each future branch's own center.
+Any further tightening requires certified corrections
+over the relevant successor family.
+
+\subsubsection{Projecting the joint error}
 The controller reads $\hat X_k=\hat X(t_k)$ and $P_k=P(t_k)$
 without changing the observer. Below $\tau$ denotes
 forecast time when used as the argument of a trajectory.
@@ -807,10 +912,10 @@ jerk onto the fixed axis. Integrating $c_{h-t}\ge0$ gives
 
 Represent $n$ in the current body frame by its estimated
 unit vector $\hat n_i=R(\hat\psi_{E,i})^\top n$, using
-the normalized heading output. The true vector differs
-by at most $r_q$. For a real row $l$ define
+$\hat\psi_{E,i}=\arg\hat q_i$. The true vector differs
+by at most $\bar r_{q,i}$. For a real row $l$ define
 \begin{equation}\label{eq:lowRow}
- b_i(l)=\hat n_i^\top(l\hat X_i)-r_q|l\hat X_i|
+ b_i(l)=\hat n_i^\top(l\hat X_i)-\bar r_{q,i}|l\hat X_i|
                   -\sqrt{lP_i l^\top}.
 \end{equation}
 Here the complex number $l\hat X_i$ denotes a planar
@@ -818,7 +923,7 @@ vector. Project the estimation error along the true unit
 axis and use the chord bound on the center. This proves
 $lX_{n,i}\ge b_i(l)$, with no independence assumption.
 
-For $r_q\ge1$ the preceding lower bound is negative
+For $\bar r_{q,i}\ge1$ the preceding lower bound is negative
 for every nonzero row, since the projection of the
 center is at most its norm. An alternative is to choose
 a unit vector $m_i$ in the current ego frame. For each
@@ -837,7 +942,7 @@ accelerations and footprints. Retain the heading
 uncertainty in velocity recovery and in any separate
 inertial terminal test. In the next bound let $b_i$ denote
 the chosen row and $r_{\rm ax}$ its axis error allowance,
-equal to $r_q$ for the inertial axis and zero for the
+equal to $\bar r_{q,i}$ for the inertial axis and zero for the
 body projection.
 
 \begin{lemma}[Future guard bounds]\label{lem:guard}
@@ -1035,13 +1140,19 @@ same physical time and in common coordinates, retaining
 the original frame of each certificate.
 Carry the radar states $(\hat X,\tau)$, the ego states
 $(z_E,U,c_\psi,s_\psi)$, the initialization data and clock
-for $R_j^0$, and any residual moments used for dispatch.
+for $R_j^0$, the stored arc $(q_g,\theta_g)$ and any
+residual moments used for dispatch.
 For every compatible motion impose the joint ego bound
 on $Z=(p_E,qv)^\top$ with the same $q$ used for the radar
 frame. Enclose tire feedback over all admissible signals
 and actuator states, including its inactive case whenever
-the test is undecided. If $S_\psi$ may vanish, include
-the full heading circle and the velocity bound valid at zero.
+the test is undecided. At each successor propagate and
+intersect the arcs for every compatible history. Enclose
+all resulting centers, widths and recentered velocities.
+When $S_\psi=0$ only the joint arc becomes unrestricted
+by this fact. Retain the other valid arcs and use the
+first velocity bound. Preserve the original joint inequality
+about $q_c$ and include the arc reset in the policy memory.
 Enclose all required observer flows over the full
 signal histories. In set images $\Phi_h^u$ takes the union
 over compatible future signals and trajectories. In a
@@ -1066,8 +1177,8 @@ For the exact family and the restricted policy,
 \end{equation}
 \end{theorem}
 \begin{proof}
-Theorems~\ref{thm:observer} and~\ref{thm:ego} cover each compatible
-history. Every such history also followed the executed
+Theorems~\ref{thm:observer} and~\ref{thm:ego} and
+Proposition~\ref{prop:arc} cover each compatible history. Every such history also followed the executed
 input from the old entry set, so its image belongs to
 $D_1$. This proves \eqref{eq:cover} by induction.
 Restricting histories and composing flows gives
@@ -1127,7 +1238,7 @@ contain the admissible holds satisfying \eqref{eq:momentGuard}
 with $z_r=z_*$ and $d_i=0$, including the acceleration and
 support bounds. Denote by $\mathcal R(\mathcal I,u)$ all
 successor information states under compatible physical
-motions, sensor signals and observer flows. Define
+motions, sensor signals, observer flows and controller arc updates. Define
 \begin{equation}\label{eq:pre}
  \operatorname{Pre}(K)=
  \{\mathcal I:\exists u\in\mathcal U_g(\mathcal I),\
@@ -1722,11 +1833,12 @@ reference for the tracking cost in \eqref{eq:pcbf}.
 \begin{enumerate}
 \item \textbf{Observe.} Run \eqref{eq:observerFlow} and
 \eqref{eq:update} continuously with \eqref{eq:egoParallel} and
-\eqref{eq:headingFlow}. At a control decision read the estimates,
-joint bounds and any required residual projection.
+\eqref{eq:headingFlow}. At each decision update the stored arc
+by \eqref{eq:headingArc}, recover velocity by \eqref{eq:arcVelocity}
+and read any required residual projection.
 \item \textbf{Predict.} Propose a current command. Bound
 one hold at each information node, including the continuous
-observer flow for all required measurement histories.
+observer flow and arc update for every compatible history.
 \item \textbf{Certify.} Expand the safe terminal domain
 backwards. Check physical limits, \eqref{eq:lossGuard}
 and complete observation coverage at each step.
@@ -1765,8 +1877,10 @@ represent it. A stored selector requires no further solve.
 The radar innovation refines the relative error ellipsoid.
 The ego observer combines a GNSS residual and a tire
 direction in one joint translation and heading bound.
-The bound improves on the full circle when
-$\tau_E<4|c_\psi|$.
+Between reliable corrections the controller retains
+heading information with at most linear growth of angular
+uncertainty. A uniform bound below $\pi$ requires sufficient
+correction accuracy and frequency or another valid prior.
 A body axis removes the absolute heading penalty in
 each projection when subsequent entries are certified
 afresh. A common clearance loss covers each hold of a
@@ -2080,6 +2194,12 @@ $v_n=c/(1+29e^{-6})$ gives $y=c$ within the physical
 prior. This comparison uses the same continuous gain
 and the same two tests. It does not exclude tighter
 uniform bounds obtained with other information.
+The margin $c-w(x_*)$ is only about $9.7\times10^{-6}$
+meters per second. Keeping $\epsilon$ fixed and reducing
+$\tau_0$ to $1023$ still covers the prior and multiplies
+$\sigma_l$ by $\sqrt{(1+1022e^{-6})/(1+1023e^{-6})}$,
+putting it below $c$. The example establishes existence
+of a gap for the stated certificate.
 
 \subsection{Directional Guards and Handoff Depth}
 Both holds have $v_n\ge-0.8$, $M_E\le0$, $D_C=0$ and
@@ -2207,33 +2327,66 @@ cruise with $\delta=r=a_{E,y}=0$ and positive rear capacity,
 the force argument yields $V_y=0$ with exact sensor bounds.
 This conclusion uses no prior assumption of zero sideslip.
 
-\subsection{Long-Term Heading Information}
-With $d_r=2(\rho_r-\alpha)$, \eqref{eq:headingFlow} gives
-almost everywhere
+\subsection{A Signal Condition for Heading Accuracy}
+Define the observable quantities
+\[
+\begin{aligned}
+ A_\psi&=\tfrac{\chi}{2}(|Y|^2+|U_p|^2)+k_F,\\
+ N_\psi&=\omega_E+k_Fd_F^2,\qquad d_r=2(\rho_r-\alpha),\\
+ L_\psi&=\chi|Y-q_cU_p|^2+k_F|q_c-q_F|^2 .
+\end{aligned}
+\]
+Omit inactive tire terms. Taking the radial component
+of \eqref{eq:headingFlow} and using $\tau_E=s_\psi+2S_\psi$
+gives almost everywhere
 \begin{equation}\label{eq:jointScale}
 \begin{aligned}
- \dot\tau_E+\alpha\tau_E
- &=\omega_E+d_r S_\psi-\chi|p_m-\hat p_E|^2\\
- &\quad+k_F(d_F^2-|q_c-q_F|^2).
+ \dot S_\psi+2\alpha S_\psi&=A_\psi-L_\psi/2,\\
+ \dot\tau_E+\alpha\tau_E&=N_\psi+d_r S_\psi-L_\psi .
 \end{aligned}
 \end{equation}
-For $S_\psi>0$ use $\dot S_\psi=\Re(\bar q_c\dot c_\psi)$.
-On the zero set both $\dot c_\psi$ and $\dot S_\psi$ vanish
-almost everywhere, so the same identity holds there.
-For bounded IMU signals, the filter bound and \eqref{eq:latent}
-bound $U$ and $Y=qU_p+(e_E)_1+n_p$. The stable
-$c_\psi$ equation then bounds $S_\psi$. If
-$S_\psi\le\bar S$, $\omega_E\le\bar\omega_E$ and
-$k_Fd_F^2\le D_F$, integration yields
+Indeed $\dot S_\psi=\Re(\bar q_c\dot c_\psi)$ for $S_\psi>0$.
+On its zero set both $\dot c_\psi$ and $\dot S_\psi$
+vanish almost everywhere, so these identities still hold.
+
+For analysis only, initialize $(J_\psi,B_\psi)$ at
+$(S_\psi(t_0),\tau_E(t_0))$ and let
 \[
- \limsup_{t\to\infty}\tau_E(t)\le
- T_E=(\bar\omega_E+d_r\bar S+D_F)/\alpha .
+ \dot J_\psi=-2\alpha J_\psi+A_\psi,\qquad
+ \dot B_\psi=-\alpha B_\psi+N_\psi+d_rJ_\psi .
 \]
-If eventually $S_\psi\ge S_*>0$, then
-$\limsup_{t\to\infty} r_q(t)\le\min\{2,\sqrt{T_E/S_*}\}$.
-This bound improves on the full circle if $T_E<4S_*$.
-Neither motion excitation nor a usable tire direction is
-guaranteed throughout the operating domain.
+Then $D_\psi=J_\psi-S_\psi$ starts at zero and satisfies
+$\dot D_\psi+2\alpha D_\psi=L_\psi/2\ge0$.
+In particular $D_\psi\ge0$. The common residual cancels,
+\[
+ \left(\tfrac{d}{dt}+\alpha\right)(\tau_E+2D_\psi)
+ =N_\psi+d_rJ_\psi-2\rho_rD_\psi .
+\]
+Thus $\tau_E+2D_\psi\le B_\psi$. When $B_\psi<2J_\psi$,
+we have $S_\psi\ge J_\psi-B_\psi/2>0$ and
+\begin{equation}\label{eq:signalRatio}
+ r_q^2\le\frac{B_\psi-2D_\psi}{J_\psi-D_\psi}
+ \le\frac{B_\psi}{J_\psi}.
+\end{equation}
+The last inequality uses $D_\psi(2J_\psi-B_\psi)\ge0$.
+
+For bounded IMU signals, $U$ and the translation error
+are bounded, hence so is $Y$. With bounded $k_F$ we may
+take $A_\psi\le A_+$ and $N_\psi\le N_+$. Comparison gives
+$\limsup J_\psi\le A_+/(2\alpha)$ and
+$\limsup \tau_E\le\limsup B_\psi\le (N_++d_r A_+/(2\alpha))/\alpha$.
+If also $A_\psi\ge A_->0$ eventually, then
+$\liminf J_\psi\ge A_-/(2\alpha)$. Thus when the right
+side below is strictly less than two,
+$B_\psi<2J_\psi$ eventually and
+\begin{equation}\label{eq:signalLimit}
+ \limsup_{t\to\infty} r_q^2(t)
+ \le \frac{2N_++(d_r/\alpha)A_+}{A_-}.
+\end{equation}
+This sufficient test uses signal bounds. It does not assume
+a lower bound on the internal magnitude $S_\psi$.
+During weak excitation the controller can still use
+Proposition~\ref{prop:arc} without this test.
 
 \bibliographystyle{IEEEtran}
 \bibliography{references}
