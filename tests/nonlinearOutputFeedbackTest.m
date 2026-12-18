@@ -6,8 +6,8 @@ classdef nonlinearOutputFeedbackTest < matlab.unittest.TestCase
     methods (TestClassSetup)
         function loadSolver(testCase)
             root=fileparts(fileparts(mfilename('fullpath')));
-            testCase.applyFixture(matlab.unittest.fixtures.PathFixture(fullfile(root,'controller')));
-            testCase.applyFixture(matlab.unittest.fixtures.PathFixture(fullfile(root,'config')));
+            testCase.applyFixture(matlab.unittest.fixtures.PathFixture(fullfile(root,'src','controller')));
+            testCase.applyFixture(matlab.unittest.fixtures.PathFixture(fullfile(root,'src','config')));
             testCase.applyFixture(matlab.unittest.fixtures.PathFixture(fullfile(root,'scripts')));
             setupJointNlpSolver;
             testCase.addTeardown(@()clear('solvePredictiveControl'));

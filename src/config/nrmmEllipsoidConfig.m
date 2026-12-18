@@ -1,6 +1,6 @@
 function cfg = nrmmEllipsoidConfig(h)
 % Illustrative SI bounds. Prepare the gain table BEFORE admission with
-% cfg = nrmmInvariantDesign(cfg,rx,rz,alphaGrid). Use covering sensor,
+% cfg = nrmmContinuousDesign(cfg). Use covering sensor,
 % operating-domain and prior radii and the actual controller period.
     if nargin==0,h = 0.05;end
     cfg = struct('positionError',0.04,'radarError',0.05, ...

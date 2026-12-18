@@ -16,7 +16,7 @@ function results = runTerminalDissipationStudy(speeds, lateralBounds, stiffnessS
         stiffnessScales (1,:) double {mustBeReal,mustBeFinite,mustBePositive} = [.8 1 1.2]
     end
     root = fileparts(fileparts(mfilename('fullpath')));
-    addpath(fullfile(root,'config'),fullfile(root,'controller'));
+    addpath(fullfile(root,'src','config'),fullfile(root,'src','controller'));
     base = collisionAvoidanceControllerConfig();
     pacifica = mncavVehicleConfig();
     configs = {base,base};

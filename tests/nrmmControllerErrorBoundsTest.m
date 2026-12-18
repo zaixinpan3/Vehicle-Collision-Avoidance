@@ -12,8 +12,8 @@ classdef nrmmControllerErrorBoundsTest < matlab.unittest.TestCase
     methods (TestClassSetup)
         function prepareDesign(testCase)
             root = fileparts(fileparts(mfilename("fullpath")));
-            testCase.applyFixture(matlab.unittest.fixtures.PathFixture(fullfile(root, "config")));
-            testCase.applyFixture(matlab.unittest.fixtures.PathFixture(fullfile(root, "estimator")));
+            testCase.applyFixture(matlab.unittest.fixtures.PathFixture(fullfile(root, "src","config")));
+            testCase.applyFixture(matlab.unittest.fixtures.PathFixture(fullfile(root, "src","estimator")));
             testCase.Design = synthesizeNrmmObserverGains(nrmmTrackingConfig());
             % This geometry unit fixture declares a narrow derived-velocity
             % ball; it does not require a velocity sensor in the runtime.

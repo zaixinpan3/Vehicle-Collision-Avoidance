@@ -7,7 +7,7 @@ classdef nrmmJointEnclosureTest < matlab.unittest.TestCase
     methods (TestClassSetup)
         function addProjectPaths(testCase)
             root=fileparts(fileparts(mfilename('fullpath')));
-            for name=["controller","config","estimator","scripts"]
+            for name=["src/controller","src/config","src/estimator","scripts"]
                 testCase.applyFixture(matlab.unittest.fixtures.PathFixture(fullfile(root,name)));
             end
         end

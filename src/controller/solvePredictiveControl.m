@@ -156,6 +156,16 @@ function [result,diagnostics,problem] = solvePredictiveControl(interface,request
                      request.previousState.kind=="ellipsoidPcbf-v1")
                 [result,diagnostics] = localEllipsoidStep(request,cfg);
             else
+                % A detected encounter needs an admission certificate.
+                % Existing compact deployments identify their own prior.
+                block = request.block;
+                if isempty(request.previousState) && ~isfield(block,'initialHypotheses') ...
+                        && ~isfield(block,'initialEgoState')
+                    localOfValidateBlock(block,cfg);
+                    assert(~any([block.samples.radarAvailable]), ...
+                        'collisionAvoidanceController:missingInitialInformation', ...
+                        'A detected target requires an ellipsoid prior and a terminal contract.');
+                end
                 [result,diagnostics]=localCompactStep(request,cfg);
             end
         otherwise
@@ -2334,7 +2344,7 @@ function [result,info] = localCondensedSolve(request,cfg,hypotheses,conditioning
         checkClock();
         domainKnots=[];
         if exist('casadiFunctionCallback','file')~=2
-            addpath(fullfile(fileparts(fileparts(mfilename('fullpath'))),'scripts'));
+            addpath(fullfile(fileparts(fileparts(mfilename('fullpath'))),'optimization'));
         end
         residualCount=2*count+numel(model.hypotheses);
         % A separating suffix with zero area already attains the lower bound.
@@ -3487,7 +3497,7 @@ function kernel=localCompactSensitivityKernel()
     persistent handle checked
     if isempty(checked)
         checked=true;handle=[];
-        folder=fullfile(fileparts(fileparts(mfilename('fullpath'))),'solver','controller');
+        folder=fullfile(fileparts(fileparts(fileparts(mfilename('fullpath')))),'solver','controller');
         if isfile(fullfile(folder,['domainSensitivityKernelMex.',mexext]))
             previous=addpath(folder);cleanup=onCleanup(@()path(previous));candidate=@domainSensitivityKernelMex;
             E=[eye(6),ones(6,2)/8];E=[E,E];E(4:6,9:16)=0;
@@ -4092,7 +4102,7 @@ function [controls,guideInputs] = localCompactSeed(item,previous,holds,lane,cfg,
             persistent cruiseKernel checkedCruise
             if isempty(checkedCruise)
                 checkedCruise=true;
-                folder=fullfile(fileparts(fileparts(mfilename('fullpath'))),'solver','controller');
+                folder=fullfile(fileparts(fileparts(fileparts(mfilename('fullpath')))),'solver','controller');
                 if isfile(fullfile(folder,['cruiseInputsKernelMex.',mexext]))
                     oldPath=addpath(folder);restoreCruisePath=onCleanup(@()path(oldPath));
                     cruiseKernel=@cruiseInputsKernelMex;
@@ -4128,7 +4138,7 @@ function [controls,guideInputs] = localCompactSeed(item,previous,holds,lane,cfg,
             persistent fieldKernel checkedField
             if isempty(checkedField)
                 checkedField=true;
-                folder=fullfile(fileparts(fileparts(mfilename('fullpath'))),'solver','controller');
+                folder=fullfile(fileparts(fileparts(fileparts(mfilename('fullpath')))),'solver','controller');
                 if isfile(fullfile(folder,['fieldInputsKernelMex.',mexext]))
                     oldPath=addpath(folder);restorePath=onCleanup(@()path(oldPath));
                     candidate=@fieldInputsKernelMex;
@@ -5069,10 +5079,19 @@ function [result,info] = localEllipsoidStep(request,cfg)
     if isempty(previous)
         assert(isscalar(block.samples),'ellipsoidPcbf:initial','Supply one admission reading.');
         prior = block.ellipsoidPrior;
+        assert(isstruct(prior) && isscalar(prior) && isfield(prior,'contract'), ...
+            'ellipsoidPcbf:prior','Supply an admission prior with its terminal contract.');
         contract = prior.contract;
         localCheckContract(contract,cfg);
+        assert(all(isfield(prior,{'s','a','b','q','rs','ra','rb','rq'})) && ...
+            ~isfield(block,'initialHypotheses') && ~isfield(block,'initialEgoState'), ...
+            'ellipsoidPcbf:prior','Supply a single complete ellipsoid prior.');
         options = contract.observer;
         assert(options.sampleTime==h,'ellipsoidPcbf:period','Observer and control holds must match.');
+        if isfield(options,'flow')
+            assert(options.rearDistance==cfg.target.rearAxleDistance, ...
+                'ellipsoidPcbf:contract','Target geometry differs from the design.');
+        end
         options.rearDistance = cfg.target.rearAxleDistance;
         assert(options.allowStop,'ellipsoidPcbf:stop','The controller requires absorbing stop coverage.');
         observer = onlineNrmmTrackingRuntime("ellipsoidInitialize",y.time, ...
@@ -5142,6 +5161,16 @@ function [result,info] = localEllipsoidStep(request,cfg)
         frame.durations = diff([observer.time,block.samples.time]);
         frame.yawRate = [block.samples.yawRate];
         frame.acceleration = [block.samples.acceleration];
+        if isfield(observer.cfg,'flow')
+            assert(all([block.samples.radarAvailable]),'ellipsoidPcbf:frame', ...
+                'The continuous reconstruction needs every synchronized radar fix.');
+            if isfield(block.samples,'radarPositionErrorMeters')
+                assert(all([block.samples.radarPositionErrorMeters]<=observer.cfg.radarError), ...
+                    'ellipsoidPcbf:noise','A radar fix exceeds the design bound.');
+            end
+            frame.fixes = [[block.samples.position];[block.samples.relativePosition]];
+            frame.tire = localTireContract(block.heldInput,contract.parameterRadius,cfg);
+        end
         observer = onlineNrmmTrackingRuntime("ellipsoidStep",observer,frame);
         stored = predictiveSafetyGeometry.ellipsoidSuffix(plan,observer,y.yawRate,block.heldInput);
         budget = cfg.outputFeedback.maximumSolveSeconds;
@@ -5216,7 +5245,22 @@ function [result,info] = localEllipsoidStep(request,cfg)
     result = struct('command',commands(:,1),'inputs',commands,'state',state,'prediction',info);
 end
 
+function model = localTireContract(input,radius,cfg)
+    tire = nonlinearBicycleModel.tireParameters(cfg);
+    force = tire.longitudinalForceScale;
+    ratio = abs(input(2));
+    model = struct('mass',cfg.vehicle.m,'lf',cfg.vehicle.lf,'lr',cfg.vehicle.lr, ...
+        'sideslip',cfg.model.sideslipMaximum,'steer',input(1), ...
+        'minimum',max(cfg.model.scheduleSpeedFloor,cfg.model.kinematicSpeedRange(2)), ...
+        'front',ratio*force(1)*(1+radius(3)), ...
+        'capacity',sqrt(1-ratio^2)*force(2)*(1-radius(4)), ...
+        'stiffness',tire.corneringStiffness(2)*(1-radius(2)));
+end
+
 function localCheckContract(c,cfg)
+    assert(isstruct(c) && isscalar(c) && all(isfield(c, ...
+        {'steps','parameterRadius','terminalDomain','normal'})), ...
+        'ellipsoidPcbf:contract','Incomplete terminal contract.');
     validateattributes(c.steps,{'double'},{'scalar','integer','positive','<=',cfg.controller.maximumHorizonSteps});
     validateattributes(c.parameterRadius,{'double'},{'size',[4 1],'real','finite','nonnegative','<',1});
     validateattributes(c.terminalDomain,{'double'},{'size',[4 2],'real','finite'});
@@ -5231,6 +5275,9 @@ function localCheckContract(c,cfg)
     end
     assert(isfinite(norm(c.normal)) && norm(c.normal)>0 && all(c.terminalDomain(:,1)<=c.terminalDomain(:,2)), ...
         'ellipsoidPcbf:contract','Invalid terminal continuation contract.');
+    assert(isfield(c,'observer') && isstruct(c.observer) && ...
+        (isfield(c.observer,'flow') || isfield(c.observer,'radar')), ...
+        'ellipsoidPcbf:contract','Supply a prepared observer design.');
     limits = [c.observer.positionError;c.observer.accelerationError; ...
         c.observer.yawRateError;c.observer.radarError];
     assert(all(limits>=cfg.outputFeedback.noiseBounds), ...

@@ -272,8 +272,12 @@ function result=localExactPlant(state,input,parameters,cfg,duration,options)
             [fl,fh]=bounds(field);
             il=xl+h*min(0,fl);ih=xh+h*max(0,fh);
             if all(il>=lo & ih<=hi),accepted=true;break;end
-            lo=min(lo,il);hi=max(hi,ih);
-            pad=.1*(hi-lo)+1e-12;lo=lo-pad;hi=hi+pad;
+            % Inflate only escaping faces by a fraction of the required
+            % flow displacement. Repeatedly inflating the entire initial
+            % velocity box can defeat inclusion in unrelated pose rows.
+            below=il<lo;above=ih>hi;
+            lo(below)=il(below)-.1*(xl(below)-il(below))-1e-12;
+            hi(above)=ih(above)+.1*(ih(above)-xh(above))+1e-12;
         end
         assert(accepted,'nrmmJointEnclosure:picardFailed', ...
             'The complete physical hold could not be enclosed in its model domain.');

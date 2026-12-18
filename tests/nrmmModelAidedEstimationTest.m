@@ -3,7 +3,7 @@ classdef nrmmModelAidedEstimationTest < matlab.unittest.TestCase
     methods (TestClassSetup)
         function prepare(testCase)
             root=fileparts(fileparts(mfilename('fullpath')));
-            for folder=["config","controller","estimator","scripts"]
+            for folder=["src/config","src/controller","src/estimator","scripts"]
                 testCase.applyFixture(matlab.unittest.fixtures.PathFixture(fullfile(root,folder)));
             end
         end

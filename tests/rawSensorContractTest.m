@@ -10,8 +10,8 @@ classdef rawSensorContractTest < matlab.unittest.TestCase
     methods (TestClassSetup)
         function prepareJointController(testCase)
             root=fileparts(fileparts(mfilename('fullpath')));
-            testCase.applyFixture(matlab.unittest.fixtures.PathFixture(fullfile(root,'controller')));
-            testCase.applyFixture(matlab.unittest.fixtures.PathFixture(fullfile(root,'config')));
+            testCase.applyFixture(matlab.unittest.fixtures.PathFixture(fullfile(root,'src','controller')));
+            testCase.applyFixture(matlab.unittest.fixtures.PathFixture(fullfile(root,'src','config')));
             testCase.applyFixture(matlab.unittest.fixtures.PathFixture(fullfile(root,'scripts')));
             setupJointNlpSolver;
             [cfg,hypothesis,block]=localFixture();
@@ -23,8 +23,11 @@ classdef rawSensorContractTest < matlab.unittest.TestCase
     methods (Test)
         function accelerationUsesThePreviouslyAppliedCommand(testCase)
             bad=testCase.block;bad.heldInput=[0;0];
-            testCase.verifyError(@()collisionAvoidanceController(bad,[],[],testCase.cfg,[]), ...
+            testCase.verifyError(@()localOperation('condition',testCase.cfg, ...
+                struct('hypotheses',testCase.hypothesis,'block',bad,'initial',true)), ...
                 'collisionAvoidanceController:emptyJointInformation');
+            testCase.verifyError(@()collisionAvoidanceController(bad,[],[],testCase.cfg,[]), ...
+                'onlineNrmmTrackingRuntime:inconsistentLongitudinalForce');
         end
         function aDifferentAppliedCommandInvalidatesContinuation(testCase)
             bad=localNextBlock(testCase.state,testCase.cfg);bad.heldInput(2)=bad.heldInput(2)+.01;
@@ -39,8 +42,11 @@ classdef rawSensorContractTest < matlab.unittest.TestCase
         function anInconsistentIntermediateAccelerationRejectsTheHold(testCase)
             cfg=testCase.cfg;block=localNextBlock(testCase.state,cfg);
             block.samples(2).acceleration(1)=block.samples(2).acceleration(1)+cfg.outputFeedback.noiseBounds(2)+.01;
-            testCase.verifyError(@()collisionAvoidanceController(block,[],[],cfg,testCase.state), ...
+            testCase.verifyError(@()localOperation('condition',cfg, ...
+                struct('hypotheses',testCase.state.hypotheses,'block',block,'initial',false)), ...
                 'collisionAvoidanceController:emptyJointInformation');
+            testCase.verifyError(@()collisionAvoidanceController(block,[],[],cfg,testCase.state), ...
+                'onlineNrmmTrackingRuntime:inconsistentLongitudinalForce');
         end
         function parameterAndSensorBiasHypothesesPersistThroughMotion(testCase)
             hypothesis=testCase.hypothesis;hypothesis.parameters=[.9;1.1;.95;1.05];hypothesis.sensorBias=(1:7)'*.001;
@@ -87,7 +93,7 @@ classdef rawSensorContractTest < matlab.unittest.TestCase
             testCase.verifyEqual(next.target,hypothesis.target,AbsTol=0);
         end
         function aSingleMeasurementDoesNotInventAnInitialInformationSet(testCase)
-            block=rmfield(testCase.block,'initialHypotheses');
+            block=rmfield(testCase.block,{'initialHypotheses','initialEgoState'});
             testCase.verifyError(@()collisionAvoidanceController(block,[],[],testCase.cfg,[]), ...
                 'collisionAvoidanceController:missingInitialInformation');
         end
@@ -107,12 +113,13 @@ end
 
 function [cfg,hypothesis,block]=localFixture()
     cfg=collisionAvoidanceControllerConfig(struct('referenceSpeed',1.5, ...
-        'outputFeedback',struct('nlpJit',false,'maximumSolveSeconds',120)));
+        'outputFeedback',struct('nlpJit',false,'initializationSolveSeconds',6,'maximumSolveSeconds',.1)));
     hypothesis=struct('ego',[0;0;0;1.5;0;0],'target',[15;8;0;0;0;0;1.6;2.4;.95;0;0], ...
         'parameters',ones(4,1),'sensorBias',zeros(7,1));
     input=[0;-.6];
     y=localOperation('sensor',cfg,struct('hypothesis',hypothesis,'input',input,'time',0));
-    block=struct('kind',"jointSensorBlock-v1",'time',0,'samples',y,'heldInput',input,'initialHypotheses',hypothesis);
+    block=struct('kind',"jointSensorBlock-v1",'time',0,'samples',y,'heldInput',input, ...
+        'initialEgoState',hypothesis.ego,'initialHypotheses',hypothesis);
 end
 
 function block=localNextBlock(state,cfg)

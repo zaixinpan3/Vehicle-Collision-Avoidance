@@ -7,8 +7,8 @@ classdef controllerKernelTest < matlab.unittest.TestCase
     methods (TestClassSetup)
         function prepare(testCase)
             root=fileparts(fileparts(mfilename('fullpath')));
-            testCase.applyFixture(matlab.unittest.fixtures.PathFixture(fullfile(root,'controller')));
-            testCase.applyFixture(matlab.unittest.fixtures.PathFixture(fullfile(root,'config')));
+            testCase.applyFixture(matlab.unittest.fixtures.PathFixture(fullfile(root,'src','controller')));
+            testCase.applyFixture(matlab.unittest.fixtures.PathFixture(fullfile(root,'src','config')));
             native=fullfile(root,'solver','controller');
             for name=["bicycleSampleKernelMex","rectangleKernelMex"]
                 testCase.assumeTrue(isfile(fullfile(native,name+"."+mexext)),'The optional kernels have not been built.');
@@ -38,7 +38,7 @@ classdef controllerKernelTest < matlab.unittest.TestCase
         function compiledCruiseGuidancePreservesTheHeldInputSequence(testCase)
             testCase.assumeTrue(exist('cruiseInputsKernelMex','file')==3);
             root=fileparts(fileparts(mfilename('fullpath')));
-            testCase.applyFixture(matlab.unittest.fixtures.PathFixture(fullfile(root,'scripts','native')));
+            testCase.applyFixture(matlab.unittest.fixtures.PathFixture(fullfile(root,'src','kernels')));
             cfg=collisionAvoidanceControllerConfig();
             compact=predictiveSafetyGeometry.fieldConfiguration(cfg);
             compact.outputFeedback.steeringRateMaximum=.8;

@@ -1,7 +1,7 @@
 function results = verifyObserverRobustConnection(outputPath)
 %verifyObserverRobustConnection Check the observer-to-PCBF derivation.
 % Finite algebraic examples, exact extremizers and counterexamples support
-% ALGORITHM.md. They are not a vehicle safety certificate,
+% paper/manuscript.tex. They are not a vehicle safety certificate,
 % a validated interval proof, or a closed-loop scenario campaign.
 
     arguments
@@ -12,7 +12,7 @@ function results = verifyObserverRobustConnection(outputPath)
     previousRandom = rng;
     cleanup = onCleanup(@() localRestore(previousPath, previousRandom));
     root = fileparts(fileparts(mfilename("fullpath")));
-    addpath(fullfile(root, "estimator"));
+    addpath(fullfile(root, "src","estimator"));
     rng(20261003, "twister");
     methods = {@localComparison, @localEllipsoid, @localCovariantMotion, @localRelativeYawBound, ...
         @localRelativeGeometry, @localRobustVertexRows, @localWholeHold, ...

@@ -2,7 +2,7 @@ classdef nrmmTruthEnclosureAuditTest < matlab.unittest.TestCase
     methods (TestClassSetup)
         function addPaths(testCase)
             root = fileparts(fileparts(mfilename("fullpath")));
-            for folder = ["scripts","config"]
+            for folder = ["scripts","src/config"]
                 testCase.applyFixture(matlab.unittest.fixtures.PathFixture(fullfile(root,folder)));
             end
         end

@@ -9,8 +9,8 @@ classdef modifiedFialaTireTest < matlab.unittest.TestCase
     methods (TestClassSetup)
         function addModelPaths(testCase)
             root = fileparts(fileparts(mfilename("fullpath")));
-            testCase.applyFixture(matlab.unittest.fixtures.PathFixture(fullfile(root, "config")));
-            testCase.applyFixture(matlab.unittest.fixtures.PathFixture(fullfile(root, "controller")));
+            testCase.applyFixture(matlab.unittest.fixtures.PathFixture(fullfile(root, "src","config")));
+            testCase.applyFixture(matlab.unittest.fixtures.PathFixture(fullfile(root, "src","controller")));
         end
     end
 

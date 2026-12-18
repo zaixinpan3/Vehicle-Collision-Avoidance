@@ -2,7 +2,7 @@ classdef storedPlanBarrierTest < matlab.unittest.TestCase
     methods (TestClassSetup)
         function loadController(test)
             root=fileparts(fileparts(mfilename('fullpath')));
-            for folder=["config","controller","estimator","scripts"]
+            for folder=["src/config","src/controller","src/estimator","scripts"]
                 test.applyFixture(matlab.unittest.fixtures.PathFixture(fullfile(root,folder)));
             end
             setupJointNlpSolver;

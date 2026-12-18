@@ -4,7 +4,7 @@ function information = buildNrmmJointKernel()
 % All gains, saturation domains, sensor inputs, and integration settings are
 % runtime arguments. No noise channels or feedback couplings are removed.
     root = fileparts(fileparts(mfilename('fullpath')));
-    addpath(fullfile(root,'estimator'),fullfile(root,'controller'),fullfile(root,'config'));
+    addpath(fullfile(root,'src','estimator'),fullfile(root,'src','controller'),fullfile(root,'src','config'));
     output = fullfile(root,'solver','nrmm');
     if ~isfolder(output),mkdir(output);end
     addpath(output);
@@ -55,6 +55,6 @@ function information = buildNrmmJointKernel()
     rehash;
     information = struct('binary',fullfile(output,"nrmmJointObserverKernelMex."+mexext), ...
         'plantBinary',fullfile(output,"nrmmJointPlantKernelMex."+mexext), ...
-        'matlabVersion',string(version),'algorithmSource',"estimator/nrmmJointPrediction.m", ...
-        'targetSource',"estimator/nrmmObserverVectorField.m",'plantSource',"controller/nonlinearBicycleModel.m");
+        'matlabVersion',string(version),'algorithmSource',"src/estimator/nrmmJointPrediction.m", ...
+        'targetSource',"src/estimator/nrmmObserverVectorField.m",'plantSource',"src/controller/nonlinearBicycleModel.m");
 end

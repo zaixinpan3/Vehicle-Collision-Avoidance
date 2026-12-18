@@ -2,7 +2,7 @@ classdef jointPredictionReductionTest < matlab.unittest.TestCase
     methods (TestClassSetup)
         function paths(testCase)
             root=fileparts(fileparts(mfilename('fullpath')));
-            for folder=["controller","estimator","config"]
+            for folder=["src/controller","src/estimator","src/config"]
                 testCase.applyFixture(matlab.unittest.fixtures.PathFixture(fullfile(root,folder)));
             end
         end

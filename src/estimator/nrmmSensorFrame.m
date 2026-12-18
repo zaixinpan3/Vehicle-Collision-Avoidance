@@ -160,7 +160,7 @@ classdef nrmmSensorFrame
             if isequal(currentPath,preparedPath),return;end
             estimatorRoot=fileparts(mfilename("fullpath"));repoRoot=fileparts(estimatorRoot);
             required={char(fullfile(repoRoot,'config')),char(estimatorRoot)};
-            nativePath=char(fullfile(repoRoot,'solver','nrmm'));
+            nativePath=char(fullfile(fileparts(repoRoot),'solver','nrmm'));
             if isfolder(nativePath),required{end+1}=nativePath;end
             entries=strsplit(currentPath,pathsep);missing=required(~ismember(required,entries));
             if ~isempty(missing),addpath(missing{:});end

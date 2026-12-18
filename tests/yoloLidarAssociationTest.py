@@ -5,7 +5,7 @@ import unittest
 from unittest.mock import patch
 from types import SimpleNamespace
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'perception'))
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'src' / 'perception'))
 import yolo_lidar_target_position as perception
 
 

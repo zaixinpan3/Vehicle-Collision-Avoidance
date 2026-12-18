@@ -1,22 +1,22 @@
 # Research entry points
 
 The controller and observer share one continuous-time derivation in
-[ALGORITHM.md](../ALGORITHM.md). Fiala forces belong to
+[the manuscript](../paper/manuscript.tex). Fiala forces belong to
 `nonlinearBicycleModel` and lane charts to `predictiveSafetyGeometry`.
-`onlineNrmmTrackingRuntime` uses the same covariant high-gain law for
-ego and target motion. The synchronized experiment integrates both
-chains together. The controller transports the radar chain across
-completed holds and retains the compatible target motions for planning.
+The `ellipsoidPrior` interface accepts a continuous LMI design prepared
+by `nrmmContinuousDesign`. It integrates parallel ego and relative
+observers and retains the corrected heading arc across holds.
 
-## Primary raw-sensor predictive controller
+## Raw-sensor predictive controller
 
-`runJointOutputFeedbackScenario` runs the raw-sensor PCBF controller with
-CasADi and IPOPT. It optimizes actuator commands at control knots, propagates
-the nonlinear model, and checks clearance at control-period boundaries for
-all retained hypotheses. It stores the accepted plan for the next frame.
+Pass `EllipsoidPrior=prior` to `runJointOutputFeedbackScenario` for an
+in-range admission. The prior must cover the selected case and include a
+terminal contract. Supply the appropriate successor enclosure for each
+feedback policy. The default compact benchmark uses a known initial ego
+state and its own radar acquisition path. Both use CasADi and IPOPT.
 
 Load external CasADi with `setupJointNlpSolver` before execution. See the
-[setup, scenario campaign, interface and timing definitions](../README.md).
+[setup and example commands](../README.md).
 
 ## Offline clearance and terminal studies
 
@@ -50,10 +50,12 @@ The returned table links to each raw-sensor scenario trace.
   held input to the estimator.
 - `runObserverComparisonScenario` and `runObserverComparisonCampaign`
   run matched kinematic replays. Select `Estimators=["covariant","sharmaMatchedPredictor"]`
-  for the adopted observer and the Sharma et al. (2026) reproduction.
+  for the covariant high-gain comparator and the Sharma et al. (2026)
+  reproduction. The campaign builds designs per scenario and sample period.
+  The designs table records those periods and leaves inapplicable gains empty.
   The structured-gain comparator is a separate research entry point.
 - `runOnlineNrmmComplexManeuverScenario` and `runOnlineNrmmTrackingErrorBenchmark`
-  use the adopted observer by default. `benchmarkCovariantHighGain`
+  use the high-gain observer by default. `benchmarkCovariantHighGain`
   measures one-second forecast error with and without a lateral cue.
 - `buildNrmmObserverKernel` and `auditNrmmTruthEnclosure` support the estimator's
   independent native kernel and bound audits.

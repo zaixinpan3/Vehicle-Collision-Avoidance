@@ -1,16 +1,21 @@
 function varargout = onlineNrmmTrackingRuntime(action, varargin)
-% GNSS/IMU and radar tracking. Prepare cfg offline using nrmmInvariantDesign.
+% GNSS/IMU and radar tracking. Prepare cfg offline with nrmmContinuousDesign.
+% The continuous path integrates on each completed IMU interval. Supply
+% frame.fixes = [GNSS positions; radar positions] (4xN) and matching
+% endpoint fields. Heading memory is read at control decisions. Tables
+% prepared with nrmmInvariantDesign select the sampled comparator below.
 % The invariant ellipsoid observer uses
 % ellipsoidInitialize(time,X,rX,Z,rZ,cfg), [state,out]=ellipsoidStep(state,frame)
 % and ellipsoidOutput(state). ellipsoidBudget(table,phase,tau,bounds)
 % returns the prior scale and active ratios using the radar or GNSS
 % table. Supply whole-hold bounds in table.channelBounds order.
-% Sampled set-membership observer in SI units. Complex x+iy denotes a plane.
+% Complex x+iy denotes a plane in SI units.
 % X = [relative position; inertial velocity difference; target acceleration]
 % in current ego axes. Z = [ego position; inertial velocity; heading phasor]
 % in world axes. Initial radii cover the three component errors separately.
-% state.pe is the 2x2 translation shape. headingRadius bounds the separate
-% heading disk. state.phase indexes the NEXT gains for both estimates.
+% In the sampled comparator state.pe is the 2x2 translation shape and
+% state.phase indexes the next gains. The continuous observer retains
+% zE, u, cPsi, sPsi and the propagated arc. headingRadius is a chord.
 % frame.time is the endpoint of the completed interval. position and
 % relativePosition are current GNSS and radar columns (2x1). acceleration
 % (2xN) and yawRate (1xN) describe consecutive measured IMU holds of
@@ -919,6 +924,11 @@ function state = localEllipsoidInitialize(time,x,rx,z,rz,cfg)
     for name = ["nonlinear","allowStop"]
         validateattributes(cfg.(name),{'logical'},{'scalar'});
     end
+    if isfield(cfg,'flow')
+        state = nrmmContinuousObserver.initialize(time,x,rx,z,rz,cfg);
+        localEllipsoidOutput(state);
+        return
+    end
     inputs = rmfield(cfg,intersect(fieldnames(cfg),{'radar','gnss','designInputs','rearDistance'}));
     assert(isfield(cfg,'designInputs') && isequaln(inputs,cfg.designInputs) && ...
         isfield(cfg,'radar') && isfield(cfg,'gnss') && ...
@@ -943,6 +953,11 @@ function [state,out] = localEllipsoidStep(state,frame)
         'nrmmEllipsoid:period','The gain schedule requires its design period.');
     h = cfg.sampleTime;
     [theta,i0,i1,m] = localPreintegrate(frame,h,state.time);
+    if isfield(cfg,'flow')
+        state = nrmmContinuousObserver.step(state,frame);
+        out = localEllipsoidOutput(state);
+        return
+    end
     rotation = exp(1i*theta);
     ea = cfg.accelerationError;
     er = cfg.yawRateError;
@@ -996,11 +1011,23 @@ function out = localEllipsoidOutput(state)
     out.x = state.x;
     out.p = state.p;
     out.rx = sqrt(diag(state.p));
-    out.rz = [sqrt(diag(state.pe));state.headingRadius];
+    if isfield(cfg,'flow')
+        out.rz = [state.translationRadii;state.headingRadius];
+        out.headingArc = state.arc;
+        out.headingSet = state.headingSet;
+        if isfield(state,'windowBudget')
+            out.normalizedInnovation = state.normalizedInnovation;
+            out.windowBudget = state.windowBudget;
+            out.freeCenter = state.freeCenter;
+        end
+    else
+        out.rz = [sqrt(diag(state.pe));state.headingRadius];
+        out.nextPhase = state.phase;
+    end
     out.tau = state.tau;
     out.egoTau = state.egoTau;
-    out.nextPhase = state.phase;
     out.egoPosition = state.z(1);
+    out.egoVelocity = state.z(2);
     out.relativePosition = state.x(1);
     out.relativeVelocity = state.x(2);
     out.targetAcceleration = state.x(3);
@@ -1048,6 +1075,13 @@ function out = localEllipsoidOutput(state)
 end
 
 function [v,rv,heading,chord] = localVelocity(state)
+    if isfield(state.cfg,'flow')
+        heading = state.z(3);
+        chord = state.headingRadius;
+        v = conj(heading)*state.zE(2)+state.u(2);
+        rv = state.velocityRadius;
+        return
+    end
     r = [sqrt(diag(state.pe));state.headingRadius];
     lengthQ = abs(state.z(3));
     if abs(1-lengthQ) > r(3)

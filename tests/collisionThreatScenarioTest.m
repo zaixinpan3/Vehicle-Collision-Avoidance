@@ -12,8 +12,8 @@ classdef collisionThreatScenarioTest < matlab.unittest.TestCase
         function preparePaths(testCase)
             root = fileparts(fileparts(mfilename('fullpath')));
             testCase.applyFixture(matlab.unittest.fixtures.PathFixture(fullfile(root,'scripts')));
-            testCase.applyFixture(matlab.unittest.fixtures.PathFixture(fullfile(root,'controller')));
-            testCase.applyFixture(matlab.unittest.fixtures.PathFixture(fullfile(root,'config')));
+            testCase.applyFixture(matlab.unittest.fixtures.PathFixture(fullfile(root,'src','controller')));
+            testCase.applyFixture(matlab.unittest.fixtures.PathFixture(fullfile(root,'src','config')));
         end
     end
     methods (Test)

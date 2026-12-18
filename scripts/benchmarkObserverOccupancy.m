@@ -8,7 +8,7 @@ function result=benchmarkObserverOccupancy()
 % A revision without that query leaves these columns unavailable.
 % The synthetic detector supplies body heading below 1 m/s.
     rootDirectory=fileparts(fileparts(mfilename('fullpath')));
-    addpath(fullfile(rootDirectory,'estimator'),fullfile(rootDirectory,'controller'),fullfile(rootDirectory,'config'));
+    addpath(fullfile(rootDirectory,'src','estimator'),fullfile(rootDirectory,'src','controller'),fullfile(rootDirectory,'src','config'));
     cfg=collisionAvoidanceControllerConfig();
     cfg.target.observerDomain=struct('scalarAccelerationMaximum',5,'sideslipMaximum',.06);
     design=onlineNrmmTrackingRuntime('prepareTarget',cfg);

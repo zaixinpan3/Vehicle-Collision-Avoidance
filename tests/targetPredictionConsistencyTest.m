@@ -5,8 +5,8 @@ classdef targetPredictionConsistencyTest < matlab.unittest.TestCase
     methods (TestClassSetup)
         function preparePaths(testCase)
             root=fileparts(fileparts(mfilename('fullpath')));
-            testCase.applyFixture(matlab.unittest.fixtures.PathFixture(fullfile(root,'controller')));
-            testCase.applyFixture(matlab.unittest.fixtures.PathFixture(fullfile(root,'estimator')));
+            testCase.applyFixture(matlab.unittest.fixtures.PathFixture(fullfile(root,'src','controller')));
+            testCase.applyFixture(matlab.unittest.fixtures.PathFixture(fullfile(root,'src','estimator')));
         end
     end
     methods (Test)

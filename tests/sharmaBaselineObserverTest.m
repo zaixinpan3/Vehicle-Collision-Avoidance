@@ -10,9 +10,9 @@ classdef sharmaBaselineObserverTest < matlab.unittest.TestCase
         function addProjectPaths(testCase)
             repoRoot = fileparts(fileparts(mfilename("fullpath")));
             testCase.applyFixture(matlab.unittest.fixtures.PathFixture( ...
-                fullfile(repoRoot, "config")));
+                fullfile(repoRoot, "src","config")));
             testCase.applyFixture(matlab.unittest.fixtures.PathFixture( ...
-                fullfile(repoRoot, "estimator"), IncludingSubfolders=true));
+                fullfile(repoRoot, "src","estimator"), IncludingSubfolders=true));
             testCase.applyFixture(matlab.unittest.fixtures.PathFixture( ...
                 fullfile(repoRoot, "scripts")));
         end

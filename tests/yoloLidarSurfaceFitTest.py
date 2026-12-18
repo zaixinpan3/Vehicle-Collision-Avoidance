@@ -6,7 +6,7 @@ import unittest
 
 import numpy as np
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "perception"))
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src" / "perception"))
 from rectangle_pose_fit import fit_rectangle_pose
 
 

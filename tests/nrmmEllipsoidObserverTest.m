@@ -2,7 +2,7 @@ classdef nrmmEllipsoidObserverTest < matlab.unittest.TestCase
     methods (TestClassSetup)
         function addProjectPaths(testCase)
             root = fileparts(fileparts(mfilename('fullpath')));
-            for folder = ["config","estimator","controller"]
+            for folder = ["src/config","src/estimator","src/controller"]
                 testCase.applyFixture(matlab.unittest.fixtures.PathFixture(fullfile(root,folder)));
             end
         end

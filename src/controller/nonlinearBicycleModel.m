@@ -353,7 +353,7 @@ classdef nonlinearBicycleModel
 
         function reference = cruise(cfg,curvature)
             % Trim, continuous CLF matrix P and sampled cruise certificate. P is
-            % never computed here: it is read from config/clfMatrices.json,
+            % never computed here: it is read from src/config/clfMatrices.json,
             % which scripts/synthesizeClfMatrices.m writes before experiments.
             persistent savedKeys savedReferences
             if isempty(savedKeys),savedKeys={};savedReferences={};end
@@ -420,7 +420,7 @@ classdef nonlinearBicycleModel
         end
 
         function u = nominalFeedback(x,previous,lane,reference,cfg,terminal)
-            % Path guidance used only to construct an initialization (ALGORITHM.md, Section 3).
+            % Path guidance used only to construct an initialization.
             % Course guidance chi_d=-atan(e_y/D) toward the path, a course loop to a
             % yaw-rate demand within the lateral-friction limit, the front slip angle
             % from the inverse Fiala curve below its force peak, and a speed loop on
@@ -872,7 +872,7 @@ function kernel=localKernel(cfg)
     persistent handle checked
     if isempty(checked)
         checked=true;handle=[];
-        native=fullfile(fileparts(fileparts(mfilename('fullpath'))),'solver','controller');
+        native=fullfile(fileparts(fileparts(fileparts(mfilename('fullpath')))),'solver','controller');
         if isfile(fullfile(native,['bicycleSampleKernelMex.',mexext]))
             previous=addpath(native);candidate=@bicycleSampleKernelMex;
             % Probes in the Fiala, blended and kinematic regimes; a kernel

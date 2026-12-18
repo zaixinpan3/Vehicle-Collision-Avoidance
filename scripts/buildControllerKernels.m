@@ -5,7 +5,7 @@ function information = buildControllerKernels()
 % checks compiled results against the interpreted methods at probe points.
 % Generated code and binaries stay outside the controller directory.
     root = fileparts(fileparts(mfilename("fullpath")));
-    addpath(fullfile(root,"controller"),fullfile(root,"config"));
+    addpath(fullfile(root,"src","controller"),fullfile(root,"src","config"));
     output = fullfile(root,"solver","controller");
     if ~isfolder(output),mkdir(output);end
     clear bicycleSampleKernelMex rectangleKernelMex clearanceBatchKernelMex sweptHullBatchKernelMex fieldInputsKernelMex cruiseInputsKernelMex domainSensitivityKernelMex solvePredictiveControl;
@@ -54,7 +54,7 @@ function information = buildControllerKernels()
         "        [gap(j),left(:,j),right(:,j)]=predictiveSafetyGeometry.sweptRectangleDual(x(:,cols),q(:,cols),shape);", ...
         "    end", ...
         "end"]);
-    fieldSource=fullfile(root,"scripts","native");
+    fieldSource=fullfile(root,"src","kernels");
     previousPath=addpath(fieldSource);restorePath=onCleanup(@()path(previousPath));
     curve=struct('origin',zeros(2,1),'heading',0,'curvature',0,'length',1);
     matrix=@(n)coder.typeof(0,[n,Inf],[false,true]);
@@ -82,7 +82,7 @@ function information = buildControllerKernels()
     clear nonlinearBicycleModel predictiveSafetyGeometry;rehash;
     information = struct("directory",output,"matlabVersion",string(version), ...
         "binaries",["bicycleSampleKernelMex","rectangleKernelMex","clearanceBatchKernelMex","sweptHullBatchKernelMex","fieldInputsKernelMex","cruiseInputsKernelMex","domainSensitivityKernelMex"]+"."+mexext, ...
-        "algorithmSources",["controller/nonlinearBicycleModel.m","controller/predictiveSafetyGeometry.m"]);
+        "algorithmSources",["src/controller/nonlinearBicycleModel.m","src/controller/predictiveSafetyGeometry.m"]);
 end
 
 function localBuild(output,settings,name,types,lines)

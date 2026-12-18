@@ -2,7 +2,7 @@ function [results,certificates]=benchmarkHoldSeparationDirections()
 % Compare integrated certificates on identical open-loop test trajectories.
 % The intersecting trajectories exercise positive deficits, including overlap.
     root=fileparts(fileparts(mfilename('fullpath')));
-    addpath(fullfile(root,'config'),fullfile(root,'estimator'),fullfile(root,'controller'));
+    addpath(fullfile(root,'src','config'),fullfile(root,'src','estimator'),fullfile(root,'src','controller'));
     setupJointNlpSolver;
     cfg=collisionAvoidanceControllerConfig(struct('referenceSpeed',8,'outputFeedback',struct('nlpJit',false)));
     member=struct('ego',[0;0;0;8;0;0],'target',[],'parameters',ones(4,1),'sensorBias',zeros(7,1));

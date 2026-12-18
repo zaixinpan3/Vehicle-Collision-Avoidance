@@ -819,7 +819,7 @@ function localPrepareSolver()
         return
     end
     estimatorRoot = fileparts(mfilename("fullpath"));
-    solverRoot = fullfile(fileparts(estimatorRoot), "solver");
+    solverRoot = fullfile(fileparts(fileparts(estimatorRoot)), "solver");
     yalmipRoot = fullfile(solverRoot, "YALMIP");
     sedumiRoot = fullfile(solverRoot, "sedumi");
     if ~isfolder(yalmipRoot) || ~isfolder(sedumiRoot)

@@ -11,10 +11,11 @@ function [command,predictedInput,prediction,controllerState] = ...
 % world ego velocity and heading phasor. rs,ra,rb,rq are positive covering
 % radii in SI units. Positions initialize from the compensated raw fixes.
 % prior.contract supplies the following fields for the full encounter.
-%   observer         offline nrmmInvariantDesign table for this period
+%   observer         nrmmContinuousDesign(nrmmEllipsoidConfig(h))
 % Prepare nrmmEllipsoidConfig(h) with covering motion and sensor bounds,
-% lambda and eta as in feedback. Pass it to nrmmInvariantDesign with
-% [radarError;rs;ra], [positionError;rb;rq] and the desired alpha grid.
+% lambda and eta as in feedback. Pass it to nrmmContinuousDesign.
+% An explicitly prepared nrmmInvariantDesign table selects the sampled
+% comparator. Never reuse a reach map across these two realizations.
 %   steps            integer proposal length in controller holds
 %   parameterRadius  4x1 fractional tire stiffness and friction radii
 %   terminalDomain   4x2 lower/upper [yaw;vx;vy;r] at prefix handoff
@@ -43,7 +44,9 @@ function [command,predictedInput,prediction,controllerState] = ...
 % matching cell. enclose(ctx,0) must return a covering
 % union of 12x2 boxes for ALL prefix-end summaries. For j>0 cover ALL
 % next summaries from cell j under actions(:,j), including the next
-% observer update. Cover the phase, both scales and heading chord over
+% observer update. For law.continuous include zE, u, cPsi, sPsi, the
+% translation scale, retained arc, fixes and innovation integral in the
+% joint reach map. For sampled tables cover phase, scales and chord over
 % all histories in each cell. Return [] for unknown. Last-input rows must equal
 % the applied command. Joint coverage, continued sensor availability and
 % validity of all physical bounds are external premises. No single
@@ -61,7 +64,10 @@ function [command,predictedInput,prediction,controllerState] = ...
 % defaults. In this mode enclose returns [] or a struct array with
 % .box (12x2) and optional .rows (3x4). Each row bounds a summary entry
 % 1:3 by [cLower,aLower,aUpper,sigmaUpper] as in innovationIntervals.
-% Use the scheduled M, noise, local prior scale from the runtime action
+% For law.continuous use terminalSafeSet.continuousInnovationRows
+% with the injection-free center, cfg.flow.radar, duration and window
+% budget. Dispatch uses the constant unit L2 residual moment. Otherwise
+% use the scheduled M, noise, local prior scale from the runtime action
 % ellipsoidBudget (or enclosing [lower upper] for a fixed phase) and
 % innovationFloor in terminalSafeSet.innovationRows. The projection
 % uses nu/sqrt(S*budget). Enclose these coefficients over each family.

@@ -326,7 +326,7 @@ function localPrepareSolver()
         return
     end
     repoRoot = fileparts(fileparts(mfilename("fullpath")));
-    solverRoot = fullfile(repoRoot, "solver");
+    solverRoot = fullfile(fileparts(repoRoot), "solver");
     yalmipRoot = fullfile(solverRoot, "YALMIP");
     sedumiRoot = fullfile(solverRoot, "sedumi");
     if ~isfolder(yalmipRoot) || ~isfolder(sedumiRoot)

@@ -5,9 +5,9 @@ classdef nrmmNativeKernelTest < matlab.unittest.TestCase
     methods (TestClassSetup)
         function addPaths(testCase)
             root = fileparts(fileparts(mfilename("fullpath")));
-            testCase.applyFixture(matlab.unittest.fixtures.PathFixture(fullfile(root,"estimator")));
-            testCase.applyFixture(matlab.unittest.fixtures.PathFixture(fullfile(root,"config")));
-            testCase.applyFixture(matlab.unittest.fixtures.PathFixture(fullfile(root,"controller")));
+            testCase.applyFixture(matlab.unittest.fixtures.PathFixture(fullfile(root,"src","estimator")));
+            testCase.applyFixture(matlab.unittest.fixtures.PathFixture(fullfile(root,"src","config")));
+            testCase.applyFixture(matlab.unittest.fixtures.PathFixture(fullfile(root,"src","controller")));
             testCase.applyFixture(matlab.unittest.fixtures.PathFixture(fullfile(root,"solver","nrmm")));
         end
     end

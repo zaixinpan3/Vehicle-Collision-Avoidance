@@ -5,7 +5,7 @@ classdef velocityObstacleGuideTest < matlab.unittest.TestCase
     methods (TestClassSetup)
         function prepare(testCase)
             root=fileparts(fileparts(mfilename('fullpath')));
-            for directory=["controller","config","scripts"]
+            for directory=["src/controller","src/config","scripts"]
                 testCase.applyFixture(matlab.unittest.fixtures.PathFixture(fullfile(root,directory)));
             end
         end

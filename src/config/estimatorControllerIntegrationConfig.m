@@ -41,7 +41,7 @@ function cfg = estimatorControllerIntegrationConfig()
     % lateral velocity is then measured by the force balance, and the
     % mismatch allowance below is used only where no held input exists. The 0.25 allowance is a declared premise of
     % the kinematic branch, not a proven vehicle-model bound: avoidance
-    % maneuvers at 15 m/s exceed it (report/ESTIMATOR_DOMAIN_20261005.tex).
+    % maneuvers at 15 m/s exceed it (archived study ESTIMATOR_DOMAIN_20261005).
     observer.ego.domain.speedMaximum = 25.0;          % m/s
     observer.ego.domain.yawRateMaximum = 0.75;        % rad/s
     observer.ego.yaw.rearAxleDistance = 1.45;         % m

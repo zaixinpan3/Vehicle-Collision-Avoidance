@@ -603,6 +603,6 @@ end
 
 function localAddProjectPaths()
     repoRoot = fileparts(fileparts(mfilename("fullpath")));
-    addpath(fullfile(repoRoot, "config"));
-    addpath(fullfile(repoRoot, "estimator"));
+    addpath(fullfile(repoRoot, "src","config"));
+    addpath(fullfile(repoRoot, "src","estimator"));
 end

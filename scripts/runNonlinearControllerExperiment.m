@@ -13,7 +13,7 @@ function summaries = runNonlinearControllerExperiment(outputDirectory,options)
         options.ControllerConfiguration (1,1) struct = struct()
     end
     assert(numel(options.Scenarios)==numel(options.Speeds));
-    root=fileparts(fileparts(mfilename('fullpath')));addpath(fullfile(root,'config'));
+    root=fileparts(fileparts(mfilename('fullpath')));addpath(fullfile(root,'src','config'));
     cfg=collisionAvoidanceControllerConfig(options.ControllerConfiguration);
     cfg.outputFeedback.nlpMaximumIterations=options.MaximumIterations;
     if isfield(options,'FrameBudgetSeconds')

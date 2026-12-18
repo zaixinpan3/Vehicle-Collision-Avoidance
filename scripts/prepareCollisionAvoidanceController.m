@@ -9,10 +9,20 @@ function preparation = prepareCollisionAvoidanceController(block,road,cfg)
         'collisionAvoidanceController:invalidSensorBlock','Warm-up requires a jointSensorBlock-v1 initial block.');
     timer=tic;
     setupJointNlpSolver;
-    addpath(fullfile(fileparts(fileparts(mfilename('fullpath'))),'estimator'));
-    onlineNrmmTrackingRuntime("prepareTarget",collisionAvoidanceControllerConfig(cfg));
+    addpath(fullfile(fileparts(fileparts(mfilename('fullpath'))),'src','estimator'));
+    if ~isfield(block,'ellipsoidPrior')
+        onlineNrmmTrackingRuntime("prepareTarget",collisionAvoidanceControllerConfig(cfg));
+    end
     request=struct('operation',"prepareStep",'block',block,'cfg',cfg,'reference',road,'previousState',[]);
     result=solvePredictiveControl("outputFeedback",request);
+    if isfield(block,'ellipsoidPrior')
+        info = result.prediction;
+        preparation = struct('performed',true,'elapsedSeconds',toc(timer), ...
+            'solver',info.solver,'status',info.status,'discardedCommandCount',1, ...
+            'nativeBuildRequired',false,'predictiveBarrierValue',info.pcbfValue, ...
+            'scope',"Discarded ellipsoid PCBF admission");
+        return
+    end
     info=result.prediction.metadata;
     preparation=struct('performed',true,'elapsedSeconds',toc(timer), ...
         'optimizationReturned',info.optimizationReturned,'solver',info.solver, ...

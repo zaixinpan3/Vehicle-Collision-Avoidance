@@ -2,7 +2,7 @@ classdef nrmmConstantMotionFamilyTest < matlab.unittest.TestCase
     methods (TestClassSetup)
         function addPaths(testCase)
             root=fileparts(fileparts(mfilename('fullpath')));
-            testCase.applyFixture(matlab.unittest.fixtures.PathFixture(fullfile(root,'estimator')));
+            testCase.applyFixture(matlab.unittest.fixtures.PathFixture(fullfile(root,'src','estimator')));
         end
     end
     methods (Test)

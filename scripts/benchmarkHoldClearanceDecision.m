@@ -2,7 +2,7 @@ function results=benchmarkHoldClearanceDecision()
 % Compare a positive threshold query and exact signed loss on the same rectangles.
 % Times cover both endpoint geometry and the query, in ms per batch.
     root=fileparts(fileparts(mfilename('fullpath')));
-    addpath(fullfile(root,'controller'));
+    addpath(fullfile(root,'src','controller'));
     stream=RandStream('mt19937ar','Seed',20261204);
     count=256;
     first=1:2:2*count;

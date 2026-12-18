@@ -7,7 +7,7 @@ classdef nrmmStructuredHighGainTest < matlab.unittest.TestCase
     methods (TestClassSetup)
         function prepareObserver(testCase)
             root = fileparts(fileparts(mfilename("fullpath")));
-            for folder = ["config","estimator","scripts"]
+            for folder = ["src/config","src/estimator","scripts"]
                 testCase.applyFixture(matlab.unittest.fixtures.PathFixture(fullfile(root,folder)));
             end
             testCase.Config = nrmmTrackingConfig();

@@ -11,7 +11,7 @@ function benchmark = runOnlineNrmmTrackingErrorBenchmark(varargin)
 % Lyapunov bounds and empirical sampled errors are reported separately.
 
     root = fileparts(fileparts(mfilename("fullpath")));
-    addpath(fullfile(root,"config"),fullfile(root,"estimator"));
+    addpath(fullfile(root,"src","config"),fullfile(root,"src","estimator"));
     parser = inputParser;
     availableCases = ["retained-noise-free","retained-noise","varying-noise", ...
         "dropout-noise","retained-noise-25Hz","aggressive-ego-noise","oncoming-noise", ...

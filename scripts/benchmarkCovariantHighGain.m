@@ -10,7 +10,7 @@ function [summary, trials] = benchmarkCovariantHighGain(maneuvers)
     end
 
     root = fileparts(fileparts(mfilename('fullpath')));
-    addpath(fullfile(root,'estimator'),fullfile(root,'config'));
+    addpath(fullfile(root,'src','estimator'),fullfile(root,'src','config'));
     cfg = nrmmTrackingConfig();
     cfg.runtime.samplePeriod = 1/80;
     cfg.runtime.integrationStepMaximum = 1/400;

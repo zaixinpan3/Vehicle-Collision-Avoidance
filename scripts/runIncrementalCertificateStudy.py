@@ -7,8 +7,10 @@ from concurrent.futures.process import BrokenProcessPool
 from fractions import Fraction as Q
 from pathlib import Path
 from statistics import median
+import sys
 from time import monotonic_ns, perf_counter_ns, sleep
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src" / "certificates"))
 from longitudinalPlanCertificate import (
     BODY_LENGTH, Cursor, DRAG, GRAVITY, PERIOD_NS, Proposal, RESET, ROLLING, Scene, admit, admit_prepared, prepare_maneuver, transfer,
 )

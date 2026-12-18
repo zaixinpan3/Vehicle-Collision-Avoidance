@@ -9,8 +9,8 @@ classdef nominalClfTest < matlab.unittest.TestCase
     methods (TestClassSetup)
         function prepare(testCase)
             root=fileparts(fileparts(mfilename('fullpath')));
-            testCase.applyFixture(matlab.unittest.fixtures.PathFixture(fullfile(root,'controller')));
-            testCase.applyFixture(matlab.unittest.fixtures.PathFixture(fullfile(root,'config')));
+            testCase.applyFixture(matlab.unittest.fixtures.PathFixture(fullfile(root,'src','controller')));
+            testCase.applyFixture(matlab.unittest.fixtures.PathFixture(fullfile(root,'src','config')));
         end
     end
     methods (Test)
@@ -18,7 +18,7 @@ classdef nominalClfTest < matlab.unittest.TestCase
             % P was synthesized offline; the controller only reads it.
             [cfg,~,reference]=localSetup(referenceSpeed,curvature);
             root=fileparts(fileparts(mfilename('fullpath')));
-            entries=jsondecode(fileread(fullfile(root,'config','clfMatrices.json')));
+            entries=jsondecode(fileread(fullfile(root,'src','config','clfMatrices.json')));
             entry=entries(arrayfun(@(e)string(e.key)==nonlinearBicycleModel.clfKey(cfg,curvature),entries));
             testCase.verifyNumElements(entry,1);
             testCase.verifyEqual(reference.matrix,(entry.matrix+entry.matrix.')/2,AbsTol=1e-12);
@@ -100,7 +100,7 @@ classdef nominalClfTest < matlab.unittest.TestCase
             % coordinates.
             [cfg,~,reference]=localSetup(referenceSpeed,curvature);
             root=fileparts(fileparts(mfilename('fullpath')));
-            entries=jsondecode(fileread(fullfile(root,'config','clfMatrices.json')));
+            entries=jsondecode(fileread(fullfile(root,'src','config','clfMatrices.json')));
             entry=entries(arrayfun(@(e)string(e.key)==nonlinearBicycleModel.clfKey(cfg,curvature),entries));
             certificate=entry.certificate;
             box=[cfg.clf.certificationLateralMeters;cfg.clf.certificationHeadingRadians;cfg.clf.certificationSpeedMetersPerSecond; ...

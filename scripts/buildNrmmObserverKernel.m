@@ -4,11 +4,11 @@ function information = buildNrmmObserverKernel(options)
         options.IncludeComparators (1,1) logical = false
     end
     root = fileparts(fileparts(mfilename("fullpath")));
-    addpath(fullfile(root,"estimator"),fullfile(root,"config"),fullfile(root,"controller"));
+    addpath(fullfile(root,"src","estimator"),fullfile(root,"src","config"),fullfile(root,"src","controller"));
     output = fullfile(root,"solver","nrmm");
     if ~isfolder(output),mkdir(output);end
     addpath(output);
-    addpath(fullfile(root,'scripts','native'));
+    addpath(fullfile(root,'src','kernels'));
     settings = coder.config("mex");settings.GenerateReport = false;settings.EnableOpenMP = false;
     cfg=collisionAvoidanceControllerConfig();
     design=estimatorConfigurationFromController(estimatorControllerIntegrationConfig(),cfg);
@@ -79,7 +79,7 @@ function information = buildNrmmObserverKernel(options)
         "forecastRadiusBinary",fullfile(output,"nrmmForecastRadiusMex."+mexext), ...
         "rollingIntervalBinary",fullfile(output,"nrmmRollingIntervalMex."+mexext), ...
         "rollingMomentumBinary",fullfile(output,"nrmmRollingMomentumMex."+mexext), ...
-        "matlabVersion",string(version),"algorithmSource","estimator/covariantHighGain.m");
+        "matlabVersion",string(version),"algorithmSource","src/estimator/covariantHighGain.m");
     if options.IncludeComparators
         types = nrmmObserverIntervalTypes();
         integrationWrapper = fullfile(output,"nrmmObserverIntegrationKernelV2.m");

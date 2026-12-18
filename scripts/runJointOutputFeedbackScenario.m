@@ -2,7 +2,9 @@ function campaign = runJointOutputFeedbackScenario(options)
 %runJointOutputFeedbackScenario Raw-sensor predictive-control experiments.
 % Radar supplies relative position. Detected low-speed targets also supply
 % perceived relative body heading. The NRMM observer estimates target motion.
-% The experiment supplies the known ego state at initialization. An independent
+% Pass EllipsoidPrior for a synchronized, in-range paper admission with
+% a prepared observer and terminal contract. With no prior this compact
+% benchmark supplies the known ego state at initialization. An independent
 % ode45 plant generates GNSS position, body IMU, gyro and radar thereafter.
 % Physical qualification replays a separate truth-based maneuver before the
 % benchmark. RandomSeed governs sensor noise. Only diagnostic fixtures that
@@ -17,6 +19,7 @@ function campaign = runJointOutputFeedbackScenario(options)
         options.ControllerExecutable (1,1) string = ""
         options.Frames (1,1) double {mustBeInteger,mustBePositive,mustBeFinite} = 200
         options.ControllerConfiguration (1,1) struct = struct()
+        options.EllipsoidPrior (1,1) struct = struct()
         options.OutputDirectory (1,1) string = string(tempname)
         options.RandomSeed (1,1) double {mustBeInteger,mustBeNonnegative} = 20261104
         options.RequirePhysicalWitness (1,1) logical = true
@@ -30,11 +33,17 @@ function campaign = runJointOutputFeedbackScenario(options)
     assert(~options.RequireSteering || options.RequirePhysicalWitness, ...
         'runJointOutputFeedbackScenario:missingBypass','Steering qualification requires an independent bypass.');
     root=fileparts(fileparts(mfilename('fullpath')));
-    addpath(fullfile(root,'controller'),fullfile(root,'config'),fullfile(root,'estimator'));
+    addpath(fullfile(root,'src','controller'),fullfile(root,'src','config'),fullfile(root,'src','estimator'));
     if ~isfolder(options.OutputDirectory),mkdir(options.OutputDirectory);end
     summaries=struct([]);
     startupTimer=tic;
     native=options.ControllerExecutable~="";
+    ellipsoid = ~isempty(fieldnames(options.EllipsoidPrior));
+    assert(~(native && ellipsoid),'runJointOutputFeedbackScenario:prior', ...
+        'The external executable does not accept an ellipsoid contract.');
+    % Keep callbacks and complex priors out of the JSON summary.
+    prior = options.EllipsoidPrior;
+    options = rmfield(options,'EllipsoidPrior');
     [speeds,~,speedIndex]=unique(options.Speeds,'stable');
     configurations=cell(size(speeds));preparations=cell(size(speeds));
     if native
@@ -56,18 +65,24 @@ function campaign = runJointOutputFeedbackScenario(options)
         preparations{1}=localNativeWarmup(client,options.Warmup);
     else
         base=collisionAvoidanceControllerConfig(options.ControllerConfiguration);
-        if isempty(base.target.observerDomain)
+        if ~ellipsoid && isempty(base.target.observerDomain)
             % Use the complete benchmark population before selecting or observing a target.
             base.target.observerDomain=collisionThreatContract(strings(1,0),options.Speeds, ...
                 WindowSeconds=max(20,options.Frames*base.controller.sampleTime),ControllerConfiguration=base);
         end
-        observer=onlineNrmmTrackingRuntime("prepareTarget",base);
+        if ~ellipsoid
+            observer=onlineNrmmTrackingRuntime("prepareTarget",base);
+        end
         if exist('casadi.SX','class')~=8,setupJointNlpSolver;end
         for i=1:numel(speeds)
             cfg=base;cfg.referenceSpeed=speeds(i);
             cfg.model.speedMaximum=max(base.model.speedMaximum,1.2*speeds(i));
             configurations{i}=cfg;
-            preparations{i}=localWarmup(cfg,options.Warmup,observer.domain.speedMaximum);
+            if ellipsoid
+                preparations{i}=localWarmup(cfg,false,0);
+            else
+                preparations{i}=localWarmup(cfg,options.Warmup,observer.domain.speedMaximum);
+            end
         end
     end
     campaignWarmupSeconds=0;
@@ -96,7 +111,25 @@ function campaign = runJointOutputFeedbackScenario(options)
 
             stream=RandStream('mt19937ar','Seed',options.RandomSeed);
             sample=localSensor(truth,input,cfg,time,stream,false);
-            block=localSensorBlock(time,input,sample);block.initialEgoState=x;
+            block=localSensorBlock(time,input,sample);
+            initialContract = struct('source',"exact ego initial condition",'initialEgoState',x);
+            contractScope = "exactInitialEgo;radarAcquisition;nrmmPointMotion";
+            model = "gnssImuEgoObserverAndNrmmTargetObserver";
+            if ellipsoid
+                block.ellipsoidPrior = prior;
+                initialContract = struct('source',"supplied ellipsoid prior",'radii',[prior.rs prior.ra prior.rb prior.rq]);
+                contractScope = "inRangeAdmissionWithSuppliedTerminalContract";
+                model = "sampledEllipsoid";
+                if isfield(prior.contract.observer,'flow'),model="continuousEllipsoid";end
+                if options.Warmup && admitted
+                    warm = prepareCollisionAvoidanceController(block,reference,cfg);
+                    startup.seconds = warm.elapsedSeconds;
+                    startup.solversReady = true;
+                    campaignWarmupSeconds = campaignWarmupSeconds+warm.elapsedSeconds;
+                end
+            else
+                block.initialEgoState=x;
+            end
             trace=struct([]);failure="";failurePhase="";minimumClearance=Inf;minimumNodeClearance=Inf;failureCallSeconds=0;
             callSeconds=zeros(1,options.Frames);callCount=0;
             if ~admitted
@@ -147,10 +180,20 @@ function campaign = runJointOutputFeedbackScenario(options)
                     break;
                 end
                 elapsed=toc(callTimer);callCount=callCount+1;callSeconds(callCount)=elapsed;
-                input=command.actuatorInput;
+                if ellipsoid
+                    input = command;
+                    memory = [];
+                    posteriorCount = NaN;
+                    targetEstimate = [];
+                    prediction.metadata = struct('source',prediction.source,'area',prediction.area, ...
+                        'peak',prediction.peak,'pcbfValue',prediction.pcbfValue,'status',prediction.status);
+                else
+                    input=command.actuatorInput;
+                    memory=state.memory;
+                end
                 if native
                     posteriorCount=reply.posteriorCount;targetEstimate=reply.targetEstimate;
-                else
+                elseif ~ellipsoid
                     posteriorCount=numel(state.hypotheses);targetEstimate=localTargetEstimate(state);
                 end
                 % Read accepted forecast diagnostics outside the timed call.
@@ -165,7 +208,7 @@ function campaign = runJointOutputFeedbackScenario(options)
                 nextBlock=localSensorBlock(time+cfg.controller.sampleTime,input,samples);
                 minimumClearance=min(minimumClearance,clearance);
                 minimumNodeClearance=min(minimumNodeClearance,nodeClearance);
-                entry=struct('time',time,'input',input,'memory',state.memory, ...
+                entry=struct('time',time,'input',input,'memory',memory, ...
                     'posteriorCount',posteriorCount,'metadata',prediction.metadata, ...
                     'controllerCallSeconds',elapsed,'deadlineMissed',elapsed>cfg.controller.sampleTime, ...
                     'minimumReplayClearanceMeters',clearance,'minimumNodeClearanceMeters',nodeClearance, ...
@@ -193,7 +236,7 @@ function campaign = runJointOutputFeedbackScenario(options)
             if ~admitted,outcome="unqualifiedScenario";end
             file=fullfile(options.OutputDirectory,sprintf('%g-%s.json',speed,name));
             result=struct('scenario',name,'referenceSpeedMetersPerSecond',speed, ...
-                'observationModel',"gnssImuEgoObserverAndNrmmTargetObserver",'controllerMethod',string(cfg.outputFeedback.method), ...
+                'observationModel',model,'controllerMethod',string(cfg.outputFeedback.method), ...
                 'randomSeed',options.RandomSeed, ...
                 'outcome',outcome,'requestedFrames',options.Frames,'executedFrames',numel(trace), ...
                 'simulatedSeconds',time,'failure',failure,'failurePhase',failurePhase, ...
@@ -215,11 +258,11 @@ function campaign = runJointOutputFeedbackScenario(options)
                 'warmupIpoptIterations',startup.ipoptIterations, ...
                 'warmupAvoidanceContinuation',startup.avoidanceContinuation, ...
                 'failureCallSeconds',failureCallSeconds, ...
-                'initialSensorSample',sample,'initialInformationContract',struct('source',"exact ego initial condition",'initialEgoState',x), ...
+                'initialSensorSample',sample,'initialInformationContract',initialContract, ...
                 'initialPlantState',struct('ego',x,'target',q), ...
                 'maximumBraking',braking,'minimumEgoRoadMarginMeters',minimumRoadMargin, ...
                 'physicalWitness',qualification,'physicalWitnessAtRefusal',refusalWitness, ...
-                'initialContractScope',"exactInitialEgo;radarAcquisition;nrmmPointMotion", ...
+                'initialContractScope',contractScope, ...
                 'actualInitialMemberIncluded',false, ...
                 'experimentOptions',options, ...
                 'robustSafetyCertified',false,'timing',localTiming(callSeconds(1:callCount),cfg.controller.sampleTime), ...

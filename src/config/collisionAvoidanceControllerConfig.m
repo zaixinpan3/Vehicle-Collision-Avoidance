@@ -105,7 +105,7 @@ function cfg=localDefaults()
     % The offline design enforces the continuous trim Lyapunov inequality.
     % A separate sampled certificate supports the cruise initializer below.
     % P and the gain K of the cruise controller u = u* + K e are synthesized offline
-    % (scripts/synthesizeClfMatrices.m) and read from config/clfMatrices.json:
+    % (scripts/synthesizeClfMatrices.m) and read from src/config/clfMatrices.json:
     % inside the certification box of transverse errors (|lateral| <=
     % certificationLateralMeters, |heading| <= certificationHeadingRadians,
     % |speed| <= certificationSpeedMetersPerSecond, |lateral velocity| <=

@@ -2,7 +2,7 @@ classdef weightedObserverTest < matlab.unittest.TestCase
     methods (TestClassSetup)
         function useEstimator(test)
             root=fileparts(fileparts(mfilename('fullpath')));
-            test.applyFixture(matlab.unittest.fixtures.PathFixture(fullfile(root,'estimator')));
+            test.applyFixture(matlab.unittest.fixtures.PathFixture(fullfile(root,'src','estimator')));
         end
     end
 

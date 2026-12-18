@@ -6,6 +6,7 @@ import sys
 import unittest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]/"scripts"))
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src" / "certificates"))
 from fialaHoldDeviation import Difference, VelocityBox, bound_hold
 from longitudinalPlanCertificate import Cursor, JITTER_NS, PERIOD_NS, Proposal, Scene, admit, admit_prepared, prepare_maneuver, transfer
 from runIncrementalCertificateStudy import plant_step

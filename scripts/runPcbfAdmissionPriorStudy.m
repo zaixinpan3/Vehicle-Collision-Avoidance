@@ -3,7 +3,7 @@ function results = runPcbfAdmissionPriorStudy()
 % All three finite priors share the same measured pose and ego state. Replay
 % the planner output on the original prior as well as checking its active flag.
     root=fileparts(fileparts(mfilename('fullpath')));
-    addpath(fullfile(root,'controller'),fullfile(root,'estimator'),fullfile(root,'config'));
+    addpath(fullfile(root,'src','controller'),fullfile(root,'src','estimator'),fullfile(root,'src','config'));
     setupJointNlpSolver;
     cfg=collisionAvoidanceControllerConfig(struct('referenceSpeed',8,'outputFeedback',struct( ...
         'nlpJit',false,'maximumSolveSeconds',1,'initializationSolveSeconds',8)));

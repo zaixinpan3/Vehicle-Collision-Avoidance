@@ -1,0 +1,46 @@
+# LaTeX build artifacts
+*.aux
+*.bbl
+*.bcf
+*.blg
+*.fdb_latexmk
+*.fls
+*.log
+*.out
+*.run.xml
+*.synctex.gz
+*.toc
+*.xdv
+
+# MATLAB temporary and generated artifacts
+*.asv
+*.m~
+*.mex*
+*.mlappinstall
+*.mltbx
+*.slxc
+codegen/
+slprj/
+
+# Out-of-scope legacy tooling, source material, and generated data
+/papers/
+/solver/
+/simulation_output/
+/perception_output/
+
+# Perception source is tracked; recorded experiment frames remain local.
+/src/perception/curbDetectionExperiment/lidar_frame.mat
+/src/perception/curbDetectionExperiment/lidar_frame.npz
+/src/perception/curbDetectionExperiment/lidar_frame.pcd
+/src/perception/curbDetectionExperiment/lidar_frame_metadata.json
+
+# Python caches and local environments
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+
+# OS/editor cache
+.DS_Store
+Thumbs.db
+*~

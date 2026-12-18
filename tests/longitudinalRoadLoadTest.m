@@ -10,8 +10,8 @@ classdef longitudinalRoadLoadTest < matlab.unittest.TestCase
         function addControllerPaths(testCase)
             root = fileparts(fileparts(mfilename("fullpath")));
             testCase.applyFixture(matlab.unittest.fixtures.PathFixture(fullfile(root,'scripts')));
-            testCase.applyFixture(matlab.unittest.fixtures.PathFixture(fullfile(root, "config")));
-            testCase.applyFixture(matlab.unittest.fixtures.PathFixture(fullfile(root, "controller")));
+            testCase.applyFixture(matlab.unittest.fixtures.PathFixture(fullfile(root, "src","config")));
+            testCase.applyFixture(matlab.unittest.fixtures.PathFixture(fullfile(root, "src","controller")));
         end
     end
 

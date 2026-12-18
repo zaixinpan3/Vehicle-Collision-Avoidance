@@ -2076,7 +2076,7 @@ function kernel=localSweptKernel()
     persistent handle checked
     if isempty(checked)
         checked=true;
-        folder=fullfile(fileparts(fileparts(mfilename('fullpath'))),'solver','controller');
+        folder=fullfile(fileparts(fileparts(fileparts(mfilename('fullpath')))),'solver','controller');
         if isfile(fullfile(folder,['sweptHullBatchKernelMex.',mexext]))
             previous=addpath(folder);cleanup=onCleanup(@()path(previous));
             candidate=@sweptHullBatchKernelMex;
@@ -2104,7 +2104,7 @@ function kernel=localClearanceKernel()
     persistent handle checked
     if isempty(checked)
         checked=true;handle=[];
-        folder=fullfile(fileparts(fileparts(mfilename('fullpath'))),'solver','controller');
+        folder=fullfile(fileparts(fileparts(fileparts(mfilename('fullpath')))),'solver','controller');
         if isfile(fullfile(folder,['clearanceBatchKernelMex.',mexext]))
             previous=addpath(folder);cleanup=onCleanup(@()path(previous));
             candidate=@clearanceBatchKernelMex;
@@ -2131,7 +2131,7 @@ function kernel=localKernel()
     persistent handles checked
     if isempty(checked)
         checked=true;handles=[];
-        native=fullfile(fileparts(fileparts(mfilename('fullpath'))),'solver','controller');
+        native=fullfile(fileparts(fileparts(fileparts(mfilename('fullpath')))),'solver','controller');
         if isfile(fullfile(native,['rectangleKernelMex.',mexext]))
             previous=addpath(native);candidate=struct('rectangle',@rectangleKernelMex);
             shape=[2.4;.95;.3;-.1];same=true;

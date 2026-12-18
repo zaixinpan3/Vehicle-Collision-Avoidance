@@ -9,7 +9,7 @@ function comparison = verifyNrmmGeometricDesign(baselineDesign)
         baselineDesign = struct();
     end
     root = fileparts(fileparts(mfilename("fullpath")));
-    addpath(fullfile(root,"config"),fullfile(root,"estimator"));
+    addpath(fullfile(root,"src","config"),fullfile(root,"src","estimator"));
     cfg = nrmmTrackingConfig();
     design = synthesizeNrmmObserverGains(cfg);
     comparison = struct("configuration",cfg, ...

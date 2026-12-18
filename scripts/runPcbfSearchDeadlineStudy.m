@@ -6,7 +6,7 @@ function results = runPcbfSearchDeadlineStudy(outputDirectory)
         outputDirectory (1,1) string = string(tempname)
     end
     root = fileparts(fileparts(mfilename('fullpath')));
-    addpath(fullfile(root,'controller'),fullfile(root,'config'),fullfile(root,'estimator'));
+    addpath(fullfile(root,'src','controller'),fullfile(root,'src','config'),fullfile(root,'src','estimator'));
     cfg = collisionAvoidanceControllerConfig();
     cfg.target.observerDomain = collisionThreatContract(strings(1,0),[8,15,20], ...
         WindowSeconds=20,ControllerConfiguration=cfg);

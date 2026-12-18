@@ -2,7 +2,7 @@ classdef nrmmPositionOnlyTest < matlab.unittest.TestCase
     methods (TestClassSetup)
         function paths(testCase)
             root=fileparts(fileparts(mfilename('fullpath')));
-            for directory=["config","estimator","controller","scripts"]
+            for directory=["src/config","src/estimator","src/controller","scripts"]
                 testCase.applyFixture(matlab.unittest.fixtures.PathFixture(fullfile(root,directory)));
             end
         end

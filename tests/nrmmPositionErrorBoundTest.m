@@ -7,8 +7,8 @@ classdef nrmmPositionErrorBoundTest < matlab.unittest.TestCase
     methods (TestClassSetup)
         function prepareDesign(testCase)
             root = fileparts(fileparts(mfilename("fullpath")));
-            testCase.applyFixture(matlab.unittest.fixtures.PathFixture(fullfile(root,"config")));
-            testCase.applyFixture(matlab.unittest.fixtures.PathFixture(fullfile(root,"estimator")));
+            testCase.applyFixture(matlab.unittest.fixtures.PathFixture(fullfile(root,"src","config")));
+            testCase.applyFixture(matlab.unittest.fixtures.PathFixture(fullfile(root,"src","estimator")));
             testCase.applyFixture(matlab.unittest.fixtures.PathFixture(fullfile(root,"scripts")));
             testCase.Config = nrmmTrackingConfig();
             testCase.Design = synthesizeNrmmObserverGains(testCase.Config);

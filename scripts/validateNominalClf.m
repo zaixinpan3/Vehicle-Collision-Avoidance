@@ -11,7 +11,7 @@ function summary = validateNominalClf(options)
         options.NormalizedAmplitudes (1,:) double {mustBePositive} = [1e-3,.01,.1]
     end
     root=fileparts(fileparts(mfilename('fullpath')));
-    addpath(fullfile(root,'controller'),fullfile(root,'config'));
+    addpath(fullfile(root,'src','controller'),fullfile(root,'src','config'));
     rows=cell(0,9);
     for speed=options.Speeds
         cfg=collisionAvoidanceControllerConfig(struct('referenceSpeed',speed));

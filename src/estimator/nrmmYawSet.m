@@ -122,10 +122,11 @@ function set = localSet(intervals,fallback)
     radius = Inf;
     if ~isempty(merged)
         gaps = [merged(2:end,1);merged(1,1)+2*pi]-merged(:,2);
-        [gap,index] = max(gaps);
+        gap = max(gaps);
         radius = min(pi,max(0,(2*pi-gap)/2));
         if gap > 0
-            heading = merged(index,2)+gap+radius;
+            centers = mod(merged(gaps==gap,2)+gap+radius,2*pi);
+            heading = min(centers);
         end
     end
     set = struct("intervals",merged,"valid",~isempty(merged), ...

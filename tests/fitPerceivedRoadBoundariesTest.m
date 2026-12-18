@@ -6,7 +6,7 @@ classdef fitPerceivedRoadBoundariesTest < matlab.unittest.TestCase
             repositoryRoot = fileparts(fileparts(mfilename("fullpath")));
             testCase.applyFixture( ...
                 matlab.unittest.fixtures.PathFixture( ...
-                    fullfile(repositoryRoot, "scripts")));
+                    fullfile(repositoryRoot, "src", "perception")));
         end
     end
 

@@ -99,6 +99,7 @@ classdef terminalSafeSet
             law.threshold = law.distance+f.lambda*h*f.accelerationBound/2;
             law.h = h;
             law.innovationFloor = observer.cfg.innovationFloor;
+            law.continuous = isfield(observer.cfg,'flow');
             law.moment = f.lambda*h+h^2/2;
             law.rows = [1 0 0;1 f.lambda 0;1-f.eta f.lambda*(1-f.eta)+h law.moment];
             c = observer.cfg;
@@ -180,6 +181,28 @@ classdef terminalSafeSet
             end
             proof.valid = true;
             proof.lastCell = 0;
+        end
+
+        function [rows,lower] = continuousInnovationRows(center,design,h,normal,l,offset,budget)
+            % Constant unit L2 kernel on this hold. For a family, enclose
+            % the injection-free centers, offsets and supply budgets jointly.
+            validateattributes(center,{'double'},{'size',[3 1],'finite'});
+            validateattributes(normal,{'double'},{'scalar','finite','nonzero'});
+            validateattributes(h,{'double'},{'scalar','real','positive','finite'});
+            validateattributes(l,{'double'},{'2d','ncols',3,'real','finite'});
+            validateattributes(offset,{'double'},{'size',[size(l,1) 1],'real','finite'});
+            validateattributes(budget,{'double'},{'row','real','finite','positive','nonempty'});
+            assert(numel(budget)<=2 && budget(1)<=budget(end),'ellipsoidPcbf:innovation', ...
+                'Expected a scale or ordered pair of scale bounds.');
+            kernel = @(t) exp(design.alpha*t/2)/sqrt(design.chi) ...
+                *(l*[1 t t^2/2;0 1 t;0 0 1]*design.gain);
+            slope = integral(kernel,0,h,'ArrayValued',true)/sqrt(h);
+            residual = integral(@(t) (kernel(t)-slope/sqrt(h)).^2,0,h,'ArrayValued',true);
+            width = sqrt(budget(end)*(sum((l*design.p).*l,2)+residual));
+            c = real(conj(normal/abs(normal))*(l*center))-offset;
+            a = slope*sqrt(budget);
+            rows = [c min(a,[],2) max(a,[],2) width];
+            lower = c-hypot(a(:,end),width);
         end
 
         function [rows,lower] = innovationRows(center,m,noise,normal,l,offset,budget,floorValue)

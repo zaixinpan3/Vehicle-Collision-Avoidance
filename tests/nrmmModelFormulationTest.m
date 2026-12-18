@@ -26,9 +26,9 @@ classdef nrmmModelFormulationTest < matlab.unittest.TestCase
         function addProjectPaths(testCase)
             repoRoot = fileparts(fileparts(mfilename("fullpath")));
             testCase.applyFixture(matlab.unittest.fixtures.PathFixture( ...
-                fullfile(repoRoot, "config")));
+                fullfile(repoRoot, "src","config")));
             testCase.applyFixture(matlab.unittest.fixtures.PathFixture( ...
-                fullfile(repoRoot, "estimator")));
+                fullfile(repoRoot, "src","estimator")));
         end
     end
 

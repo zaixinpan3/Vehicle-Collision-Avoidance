@@ -33,7 +33,7 @@ function entries = synthesizeClfMatrices(operatingPoints,options)
 % the enclosure's residual as a rank-one term), not the pointwise Jacobians:
 % for the saturating tire the averages spread like the secants of its force
 % curve, the pointwise Jacobians like its tangents, and the secant spread is
-% several times smaller (report/TERMINAL_SET_ALTERNATIVES_20261010.tex). The
+% several times smaller (archived study TERMINAL_SET_ALTERNATIVES_20261010). The
 % enclosure is a zonotope in box-scaled coordinates,
 %
 %   G0 + sum_k delta_k D_k + R,   |delta_k| <= 1,   ||R|| <= eps,
@@ -67,7 +67,7 @@ function entries = synthesizeClfMatrices(operatingPoints,options)
 % MarginFactor; the entry records the samples, the slips they reach and an
 % independent sampled check (terminalSafeSet.certificate).
 %
-% Entries are merged into config/clfMatrices.json, keyed by
+% Entries are merged into src/config/clfMatrices.json, keyed by
 % nonlinearBicycleModel.clfKey. With RefreshExisting (default true) every entry
 % already in the file is synthesized again from the configuration its key
 % records (entries whose key no longer reproduces are replaced). YALMIP and
@@ -92,9 +92,9 @@ function entries = synthesizeClfMatrices(operatingPoints,options)
         options.Verbose (1,1) logical = true
     end
     root=fileparts(fileparts(mfilename('fullpath')));
-    addpath(fullfile(root,'controller'),fullfile(root,'config'));
+    addpath(fullfile(root,'src','controller'),fullfile(root,'src','config'));
     localPrepareSolver(root);
-    file=options.OutputFile;if strlength(file)==0,file=fullfile(root,'config','clfMatrices.json');end
+    file=options.OutputFile;if strlength(file)==0,file=fullfile(root,'src','config','clfMatrices.json');end
     existing={};
     if isfile(file)
         decoded=jsondecode(fileread(file));

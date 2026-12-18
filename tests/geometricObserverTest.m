@@ -6,9 +6,9 @@ classdef geometricObserverTest < matlab.unittest.TestCase
     methods (TestClassSetup)
         function useProject(test)
             root=fileparts(fileparts(mfilename('fullpath')));
-            test.applyFixture(matlab.unittest.fixtures.PathFixture(fullfile(root,'estimator')));
-            test.applyFixture(matlab.unittest.fixtures.PathFixture(fullfile(root,'controller')));
-            test.applyFixture(matlab.unittest.fixtures.PathFixture(fullfile(root,'config')));
+            test.applyFixture(matlab.unittest.fixtures.PathFixture(fullfile(root,'src','estimator')));
+            test.applyFixture(matlab.unittest.fixtures.PathFixture(fullfile(root,'src','controller')));
+            test.applyFixture(matlab.unittest.fixtures.PathFixture(fullfile(root,'src','config')));
         end
     end
 

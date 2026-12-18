@@ -7,10 +7,13 @@ position error lies in [+/-0.1, +/-0.05] m. All endpoints below are
 analytic extrema of these physical sets. This case has zero integration
 error and zero projected acceleration. Run with Python and SymPy.
 """
+from pathlib import Path
+import sys
 from time import perf_counter
 
 from sympy import Rational as R
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src" / "certificates"))
 from quadraticClearanceBudget import hold_budget
 
 

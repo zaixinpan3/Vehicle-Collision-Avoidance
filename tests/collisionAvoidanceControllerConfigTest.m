@@ -62,9 +62,9 @@ classdef collisionAvoidanceControllerConfigTest < matlab.unittest.TestCase
         function addControllerPaths(testCase)
             repositoryRoot = fileparts(fileparts(mfilename("fullpath")));
             testCase.applyFixture(matlab.unittest.fixtures.PathFixture( ...
-                fullfile(repositoryRoot, "config")));
+                fullfile(repositoryRoot, "src","config")));
             testCase.applyFixture(matlab.unittest.fixtures.PathFixture( ...
-                fullfile(repositoryRoot, "controller")));
+                fullfile(repositoryRoot, "src","controller")));
         end
     end
 

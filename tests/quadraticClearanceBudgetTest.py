@@ -5,7 +5,7 @@ import unittest
 
 from sympy import Rational, simplify, sqrt
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'scripts'))
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src" / "certificates"))
 from quadraticClearanceBudget import certificate_integral, hold_budget
 
 
