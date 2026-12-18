@@ -10,6 +10,7 @@
 \newtheorem{theorem}{Theorem}
 \newtheorem{corollary}{Corollary}
 \theoremstyle{definition}
+\newtheorem{remark}{Remark}
 \newtheorem{definition}{Definition}
 \newtheorem{assumption}{Assumption}
 \newcommand{\vct}[1]{\boldsymbol{#1}}
@@ -662,6 +663,13 @@ Indeed the two terms in the velocity error are bounded by
 $|z_b||q-q_c|$ and $\sqrt{(P_E)_{22}V_{\rm tr}}$.
 Appendix~\ref{app:ego} gives the initialization and a
 sufficient signal condition for heading accuracy.
+
+\begin{remark}
+During steady straight travel, the heading correction
+can weaken as $U_p$ decays. Appendix~\ref{app:cruise}
+shows how to use lateral tire forces and gyro measurements
+to bound the heading error in this case.
+\end{remark}
 
 \subsection{Target Motion Recovery}
 
@@ -2447,6 +2455,133 @@ $B_\psi<2J_\psi$ eventually and
 \end{equation}
 This sufficient test uses signal bounds. It does not assume
 a lower bound on the internal magnitude $S_\psi$.
+
+\section{Heading During Steady Straight Travel}\label{app:cruise}
+With $a_m=0$ the IMU filter in \eqref{eq:egoParallel}
+has no forcing. As $U_p$ decays, the position residual loses
+sensitivity to heading. Yet GNSS still constrains the direction
+of travel. We use the lateral force balance to bound the angle
+between that direction and the body axis.
+
+\subsection{A Direction From the Lateral Force Balance}
+First bound the translation error independently of heading.
+Dropping the residual in \eqref{eq:latent} and using
+$\omega_E\le\alpha$ gives $|(e_E)_j|\le R_j^0$ with
+\[
+ R_j^0=\sqrt{(P_E)_{jj}
+ [1+e^{-\alpha(t-t_0)}(\bar V_0-1)]}.
+\]
+Set $\bar v=|z_b|+|U_b|+R_2^0$ and $\bar r=|r_m|+\epsilon_r$.
+For applied steering $|\delta|<\pi/2$ and
+$|F_{x,f}|\le\bar F_{x,f}$, \eqref{eq:egoDynamics} implies
+\[
+ |F_{y,f}\cos\delta+F_{y,r}|
+ \le F_*:=m(|a_{m,y}|+\epsilon_a)+\bar F_{x,f}|\sin\delta|.
+\]
+Suppose $D_r\ge D_->F_*$ and $C_r\ge C_->0$. Then
+\begin{equation}\label{eq:tireSlip}
+\begin{aligned}
+ s_r&=\frac{3D_-}{C_-}\big[1-(1-F_*/D_-)^{1/3}\big],\\
+ |v_y|&\le V_y:=\max\{l_f\bar r+\bar v|\tan\delta|,
+                         l_r\bar r+\bar v s_r\}.
+\end{aligned}
+\end{equation}
+Indeed, if $|v_y|$ exceeds both $l_f\bar r+\bar v|\tan\delta|$
+and $l_r\bar r$, both slip angles have the sign of $v_y$.
+The lateral forces cannot cancel, so $|F_{y,r}|\le F_*$.
+At fixed slip the Fiala force magnitude is nondecreasing
+in stiffness and capacity. Its capacity derivative is
+$x^2(3-2x)$ for $x=C_r|\tan\alpha_r|/(3D_r)\le1$
+and one thereafter. Inverting the law at $D_-,C_-$ yields
+$|\tan\alpha_r|\le s_r$ and hence the second bound.
+In particular $V_y=0$ for exact readings with
+$\delta=r=a_{E,y}=0$.
+
+Put $z=R_E^\top z_b$. Since
+$v=z+U_b+R_E^\top(e_E)_2$ and $v_x>0$,
+\[
+\begin{aligned}
+ |z_y|&\le H_y:=V_y+|e_y^\top U_b|+R_2^0,\\
+ z_x&>-H_x,\qquad H_x:=|e_x^\top U_b|+R_2^0 .
+\end{aligned}
+\]
+If $|z_b|^2>H_x^2+H_y^2$, then $z_x>0$. The resulting
+heading direction and chord bound are
+\begin{equation}\label{eq:tireDirection}
+ q_F=\frac{z_b}{|z_b|},\qquad
+ |q-q_F|\le d_F:=2\sin\!\left(\frac12\arcsin\frac{H_y}{|z_b|}\right).
+\end{equation}
+Use the direction only when the above tests and model
+bounds hold for all compatible states. Otherwise omit it
+from both updates below.
+
+\subsection{Continuous Correction}
+Add $k_Fq_F$ to $\dot c_\psi$ and $k_F(d_F^2-2)$ to
+$\dot s_\psi$ in \eqref{eq:headingFlow}, with
+$k_F=\alpha[1-d_F^2]_+$ when available and zero otherwise.
+The change in the derivative of the gap in \eqref{eq:egoJoint} is
+\[
+ \Delta(\dot s_\psi-\dot D)
+ =k_F\big(d_F^2-|q-q_F|^2\big)\ge0 .
+\]
+Thus Theorem~\ref{thm:ego} still holds, even when the two
+directions use the same measurements. For $S_\psi>0$ the
+additional angular correction is $k_F(Jq_c)^\top q_F/S_\psi$.
+Under the ideal conditions of Section~\ref{sec:egoObserver}
+and $q_F=q$, the error therefore obeys
+\[
+ \dot{\tilde\psi}
+ =-\frac{\chi|U_p|^2+k_F}{S_\psi}\sin\tilde\psi .
+\]
+For the signal test in Appendix~\ref{app:ego}, increase
+$A_\psi$ by $k_F$ and $\omega_E$ in the $B_\psi$ equation
+by $k_Fd_F^2$. The forcing norm increases by at most $k_F$,
+so the same comparison applies with the adjusted bounds.
+
+\subsection{Retaining the Heading Between Decisions}
+Write $\mathcal A(u,\theta)=\{q\in\mathbb S^1:u^\top q\ge
+\cos\theta\}$ for a closed arc. Start with a covering prior
+or the full circle. Over a hold of length $h$, rotate the
+stored center by $\int r_m\,dt$ over that hold and increase
+its half-width by $h\epsilon_r$, capped at $\pi$.
+Intersect this prediction with
+\[
+ \mathcal A(q_c,2\arcsin(r_q/2))\quad\text{and}\quad
+ \mathcal A(q_F,2\arcsin(d_F/2)).
+\]
+Omit the first arc if $S_\psi=0$. Each measurement cut
+requires valid bounds at the decision instant. An empty
+intersection signals inconsistency. Keep all components
+and store a shortest covering arc
+$\mathcal A(\hat q_i,\theta_i)$ by removing a longest open
+gap. The integrated gyro error is at most $h\epsilon_r$.
+Each cut retains the true heading, and the predicted arc
+itself covers the intersection. Induction therefore gives
+\[
+ q(t_i)\in\mathcal A(\hat q_i,\theta_i),\qquad
+ \theta_{i+j}\le\min\{\pi,\theta_i+jh\epsilon_r\}.
+\]
+
+For the controller set $\hat R=M(\hat q_i)$ and
+$\bar r_q=2\sin(\theta_i/2)$. Use $\hat R,\bar r_q$ in
+place of $R_c,r_q$ in \eqref{eq:egoRead} and
+\eqref{eq:lowRow}. For each output choose $(j,L)$ as
+$(1,|U_p|)$ for $p_E$, $(2,|U_b|)$ for $b_E$ and
+$(2,|z_b|)$ for $v$. Its error radius is
+\[
+ \min\left\{R_j^0+L\bar r_q,\
+ \sqrt{\tau_E((P_E)_{jj}+L^2/S_\psi)}
+       +L|\hat q_i-q_c|\right\}.
+\]
+The first term follows by the triangle inequality.
+The second translates the joint bound to the new center
+and is omitted at $S_\psi=0$. The first term then provides
+a readout without normalizing $c_\psi$. Keep
+\eqref{eq:egoJoint} on the original observer state.
+For Theorem~\ref{thm:coverage}
+carry the stored arc and translation bound in the information
+state. Enclose cue activation, continuous correction, arc
+updates and all resulting readouts on every successor branch.
 
 \bibliographystyle{IEEEtran}
 \bibliography{references}

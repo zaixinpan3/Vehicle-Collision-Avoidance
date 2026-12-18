@@ -24,12 +24,13 @@ is reserved for future work.
   policies remain available.
 - Appendices A–E cover target prediction, terminal continuation,
   clearance calculations, suboptimal shortfall and ego initialization.
+- Appendix F derives the optional heading correction for steady straight
+  travel and the velocity bound about the updated heading.
 
 ## Implementation
 
-The runtime also includes a tire-based heading cue and a stored heading
-arc. The paper derives its bounds directly from the GNSS and inertial
-filters. The analysis covers the readouts defined in the manuscript.
+The runtime uses the tire force bound and stored heading arc described
+in Appendix F. Section III gives the underlying GNSS and inertial observer.
 
 See the [controller entry point](../src/controller/collisionAvoidanceController.m)
 for the admission contract. The [continuous design](../src/estimator/nrmmContinuousDesign.m)
