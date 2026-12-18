@@ -572,16 +572,38 @@ $S_\psi=|c_\psi|$, $\rho_r=\sqrt{\alpha^2+\epsilon_r^2}$ and run
  \tau_E&=s_\psi+2S_\psi .
 \end{aligned}}
 \end{equation}
-The vector $M(U_p)^\top Y$ contains the inner products of
-$Y$ with $U_p$ and $JU_p$. For an exact gyro and the
-ideal regression $Y=R_E U_p$, it equals $|U_p|^2q$.
-With $c_\psi(t_0)=0$ this gives
+
+\emph{How position corrects heading.}
+For $S_\psi>0$ write $q_c=c_\psi/S_\psi=e(\hat\psi_E)$,
+$R_c=M(q_c)$ and $\hat p_E=z_p+R_cU_p$. Projecting
+\eqref{eq:headingFlow} onto $Jq_c$ gives
+\[
+ \boxed{\dot{\hat\psi}_E=r_m+
+ \frac{\chi}{S_\psi}(JR_cU_p)^\top(p_m-\hat p_E).}
+\]
+Since $\partial\hat p_E/\partial\hat\psi_E=JR_cU_p$,
+the correction follows the negative gradient of
+$\tfrac12|p_m-\hat p_E|^2$ with respect to heading.
+
+For $r_m=r$ and $Y=R_EU_p$, the error
+$\tilde\psi=\hat\psi_E-\psi_E$ obeys
+\[
+ \dot{\tilde\psi}=-k_\psi\sin\tilde\psi,\qquad
+ k_\psi=\chi|U_p|^2/S_\psi .
+\]
+On any interval with $S_\psi>0$ and $|\tilde\psi|<\pi$,
+$z=\tan(\tilde\psi/2)$ therefore satisfies $\dot z=-k_\psi z$.
+Thus the error converges to zero if these conditions persist
+and $\int^\infty k_\psi(t)\,dt=\infty$. With the prescribed
+$c_\psi(t_0)=0$, the ideal regression gives an even simpler
+identity since $M(U_p)^\top Y=|U_p|^2q$,
 \[
  c_\psi(t)=q(t)\chi\int_{t_0}^t e^{-2\alpha(t-u)}
              |U_p(u)|^2\,du .
 \]
-The following bound also covers sensor errors and filter
-transients.
+The direction is then exact as soon as the integral is
+positive. The next bound allows sensor errors and filter
+transients and requires no normalization.
 
 \begin{theorem}[Joint ego coverage]\label{thm:ego}
 Under the preceding bounds the inequality
@@ -609,9 +631,8 @@ Thus $\dot D+\alpha D\le\dot s_\psi+\alpha s_\psi$.
 The initial strict gap persists by integration.
 \end{proof}
 
-At a decision with $S_\psi>0$, set $q_c=c_\psi/S_\psi$
-and $R_c=M(q_c)$. Since $|q|=|q_c|=1$, adding $2S_\psi$
-to both sides of \eqref{eq:egoJoint} gives
+For $S_\psi>0$, add $2S_\psi$ to \eqref{eq:egoJoint}
+and use $|q|=|q_c|=1$ to obtain
 \[
  V_{\rm tr}+S_\psi|q-q_c|^2<\tau_E .
 \]
