@@ -319,6 +319,9 @@ and velocity $w=V_Cd$, the two vehicle models give
 \end{equation}
 The relative observer uses measured ego acceleration directly.
 Recovering $w$ separately also requires a bound on $v$.
+Appendix~\ref{app:motion} derives the inverse map on
+positive-speed arcs. A target that stops requires a
+separate model and coverage argument beyond that instant.
 
 \section{Continuous-Time Ellipsoidal Observers}\label{sec:estimator}
 \subsection{A Physical Integration Chain}
@@ -1191,9 +1194,13 @@ original bounds even when revalidation on the fresh cover
 would fail.
 \section{From Position Bounds to a Maneuver Certificate}\label{sec:control}
 \subsection{Robust Rectangle Distance Dual}
-For a centered rectangle with half-dimensions $l_i^B,w_i^B$
+Express the footprint relative to its measured reference
+point. For a centered rectangle with half-dimensions $l_i^B,w_i^B$
 let $h_i(n,\psi)=l_i^B|m_1|+w_i^B|m_2|$ where
-$m=R(\psi)^\top n$. At one pose in frozen axes,
+$m=R(\psi)^\top n$. For a body-fixed center offset $o_i$ add
+$n^\top R(\psi)o_i$ to the support. We take congruent
+rectangles as the nominal geometry. The support formula
+also allows distinct dimensions. At one pose in frozen axes,
 \begin{equation}\label{eq:distance}
  g(z)=\max_{|n|=1}\{n^\top p-h_E(n,\psi_E)-h_C(-n,\psi_C)\}.
 \end{equation}
@@ -1219,113 +1226,54 @@ a feasible unit dual normal gives
 Indeed $\inf n^\top p=n^\top\hat p-R_p$ over the disk.
 The bound may lose correlations between yaw and position.
 The search covers the full unit circle.
+Appendix~\ref{app:geometry} gives an exact evaluation
+for congruent rectangles and bounds for motion between samples.
 
-\subsection{A Terminal Policy on Information States}
-Let $\mathcal I$ contain this observer memory,
-gyro reading, actuator memory, axis selection rule and all
-information needed to specify the compatible joint states,
-sensor histories and parameter ranges. Use a common upper
-bound $\bar b_n$ on both rectangle supports summed along
-$n,-n$ throughout each terminal hold. Set
-\begin{equation}\label{eq:threshold}
- D=d_*+\bar b_n,\qquad z_*=D+\lambda hM/2 .
+\subsection{Terminal Condition}
+Fix a design clearance $d_*>0$ for the encounter.
+Let $\mathcal I$ collect the observer memory, current
+readings, actuator state, axis rule and all information
+needed to describe the compatible histories. Write
+$\mathcal R(\mathcal I,u)$ for the set of successor
+information states after one hold. It includes every
+compatible motion, sensor signal, observer update and
+change of controller memory. A command at $\mathcal I$
+must serve all histories indistinguishable there.
+
+\begin{assumption}[Terminal continuation]\label{ass:terminal}
+There exists a nonempty set $\mathcal F$ of information
+states with an executable causal law $\mu_f$. For each
+$\mathcal I\in\mathcal F$, the command $u=\mu_f(\mathcal I)$
+is admissible, including the transition from the previous
+input. For every compatible realization it satisfies
+\begin{equation}\label{eq:terminalClosure}
+ g(z(t))\ge d_*\quad(0\le t\le h),\qquad
+ \mathcal R(\mathcal I,u)\subseteq\mathcal F .
 \end{equation}
-Let $\mathcal K_0$ require admissibility and $q_n\ge D$,
-$z_n\ge z_*$ for every compatible state. Sufficient
-entry tests are $b_i((1,0,0))\ge D$ and
-$b_i((1,\lambda,0))\ge z_*$. Let $\mathcal U_g(\mathcal I)$
-contain the admissible holds satisfying \eqref{eq:momentGuard}
-with $z_r=z_*$ and $d_i=0$, including the acceleration and
-support bounds. Denote by $\mathcal R(\mathcal I,u)$ all
-successor information states under compatible physical
-motions, sensor signals, observer flows and controller arc updates. Define
-\begin{equation}\label{eq:pre}
- \operatorname{Pre}(K)=
- \{\mathcal I:\exists u\in\mathcal U_g(\mathcal I),\
-             \mathcal R(\mathcal I,u)\subseteq K\}.
-\end{equation}
-One command must serve all states indistinguishable at
-the decision. Future commands may depend on later readings.
+\end{assumption}
 
-\begin{theorem}[Feedback continuation]\label{thm:continuation}
-Suppose a nonempty $\mathcal K_{\rm FB}\subseteq\mathcal K_0$
-admits an executable selector $\mu_f$ witnessing
-$\mathcal K_{\rm FB}\subseteq\operatorname{Pre}(\mathcal K_{\rm FB})$.
-Then applying $\mu_f(\mathcal I_i)$ each sample maintains
-$g\ge d_*$ continuously from every member.
-\end{theorem}
-\begin{proof}
-Proposition~\ref{prop:direction} gives $z_{n,+}\ge z_*$
-and $q_n(t)\ge D+Mt(h-t)/2\ge D$ on the hold.
-Subtract the support bound in \eqref{eq:distance}.
-Successor inclusion permits the same argument from the
-next observation, proving the claim by induction.
-\end{proof}
-
-\subsection{Finite Feedback Before Neutral Continuation}
-Let $\mathcal B_0$ contain information states with a
-retained certificate for admissible neutral control
-forever, including the transition to zero and continuous
-design clearance. Appendix~\ref{app:terminal} gives a
-sufficient test. Membership may be certified from a
-predicted physical image before any further measurement.
-Define
-\begin{equation}\label{eq:layers}
- \boxed{\mathcal B_{j+1}=\mathcal B_j\cup
-   [\mathcal K_0\cap\operatorname{Pre}(\mathcal B_j)].}
-\end{equation}
-In this construction $\mathcal R$ includes the successor
-certificate and mode. At a neutral transition it includes
-all possible physical successors without requiring a new
-radar fix. Neutral states need not pass the directional
-guard used to reach them.
-
-\begin{theorem}[Finite feedback handoff]\label{thm:layers}
-Suppose $\mathcal B_0$ is nonempty and retain an
-executable predecessor action for each admitted state.
-Every finite $\mathcal B_j$ is a safe handoff domain.
-With $r(\mathcal I)=\min\{j:\mathcal I\in\mathcal B_j\}$,
-a policy choosing a witness at the least rank ensures
-\begin{equation}\label{eq:rankDrop}
- r(\mathcal I^+)\le r(\mathcal I)-1\qquad(r(\mathcal I)>0).
-\end{equation}
-It maintains $g\ge d_*$ and enters neutral mode in at
-most $j$ holds from $\mathcal B_j$.
-\end{theorem}
-\begin{proof}
-At rank zero execute the saved neutral law.
-At rank $r>0$, first membership in \eqref{eq:layers}
-requires both $\mathcal K_0$ and a common admissible
-action into $\mathcal B_{r-1}$. Equation~\eqref{eq:interHold}
-gives $q_n(t)\ge D+Mt(h-t)/2$ throughout that action.
-Every successor has smaller rank by the universal
-quantifier in \eqref{eq:pre}. Induction proves the claim.
-\end{proof}
-
-A finite construction assigns one held action to each
-information cell. First admit cells with a certified
-neutral successor. On each subsequent pass admit a cell
-only if all successor observations are covered by cells
-from earlier passes. Apply \eqref{eq:innovationCuts}--\eqref{eq:innovationCover} to
-check coverage on each prior family. Check physical limits,
-\eqref{eq:momentGuard} and subsequent membership over the
-entire assigned region. In overlaps select the lowest
-certified rank using the measured summary and $x$.
-This avoids branching on an unobservable prior label.
-For a fixed table of $J$ cells, each productive pass
-adds at least one cell. Thus at most $J$ productive
-passes suffice per threshold. One may reuse a cell
-across histories only if its action and successor image
-cover their union, including residual moments, scales and actuator
-memory. This avoids enumerating paths once such a table
-is available. Constructing the images may still be costly.
+Induction gives continuous design clearance after transfer.
+The set may include the mode and memory of the law.
+If the law needs no further observations, its successor
+can carry just the propagated physical cover and actuator
+memory. A simpler terminal model must cover every true
+continuation and preserve \eqref{eq:terminalClosure}.
+Appendix~\ref{app:terminal} gives sufficient constructions.
+The law may use different commands on distinguishable
+branches. Its existence alone does not guarantee admission
+since the predicted policy must reach $\mathcal F$ on every branch.
 
 \subsection{Feedback From the First Prediction Step}
 The current command is common to all hidden states.
 At the next sample a new measurement can select a
 different command. Fix the axis selection rule, $\lambda$
 and $\eta$. Use support and acceleration bounds valid
-for the selected axis throughout each hold.
+for the selected axis throughout each hold. If $\bar b_n$
+bounds the sum of the two supports along $n,-n$ and
+$\ddot q_n\ge-M$ on the hold, set
+\begin{equation}\label{eq:threshold}
+ D=d_*+\bar b_n,\qquad z_*=D+\lambda hM/2 .
+\end{equation}
 For $\Delta\ge0$ in meters let $\mathcal K_\Delta$ require
 admissibility and, for every compatible state,
 \begin{equation}\label{eq:lossEntry}
@@ -1377,14 +1325,17 @@ endpoint inequalities apply only along the preceding
 physical direction. Recompute the entry and moment rows
 along the next axis for each successor outside the terminal
 seed. Inside the seed use its own certified selector.
-Accordingly let $\operatorname{Pre}_\Delta$ use
-$\mathcal U_\Delta$ in \eqref{eq:pre} and retain the
-universal successor test. Fix a certified terminal
-layer $\mathcal B_m$ independently of $\Delta$ and $N$.
-Define
+For any set $K$ define
+\begin{equation}\label{eq:pre}
+\begin{aligned}
+ \operatorname{Pre}_\Delta(K)=\{\mathcal I:\ &\exists u\in\mathcal U_\Delta(\mathcal I),\\
+ &\mathcal R(\mathcal I,u)\subseteq K\}.
+\end{aligned}
+\end{equation}
+Fix $\mathcal F$ independently of $\Delta$ and $N$. Define
 \begin{equation}\label{eq:lossLayers}
 \boxed{\begin{aligned}
- \mathcal C_0(\Delta)&=\mathcal B_m,\\
+ \mathcal C_0(\Delta)&=\mathcal F,\\
  \mathcal C_{j+1}(\Delta)&=\mathcal C_j(\Delta)\cup
  \big[\mathcal K_\Delta\cap
  \operatorname{Pre}_\Delta(\mathcal C_j(\Delta))\big].
@@ -1400,7 +1351,7 @@ and \eqref{eq:lossGuard}. Check the remaining restrictions
 and successor membership on every assigned region.
 
 \subsection{Horizon Monotonicity}
-Count at most $N$ holds before transfer to $\mathcal B_m$.
+Count at most $N$ holds before transfer to $\mathcal F$.
 For a fixed information state define
 \begin{equation}\label{eq:lossValue}
  \Delta_N^\star(\mathcal I)=
@@ -1420,7 +1371,7 @@ If finite at any depth, these values converge to a
 finite nonnegative limit.
 \end{theorem}
 \begin{proof}
-At depth zero use Theorem~\ref{thm:layers}. At first
+At depth zero apply Assumption~\ref{ass:terminal}. At first
 membership of positive depth $j$, the stored action gives
 Lemma~\ref{lem:oneLoss} and sends every successor to
 $\mathcal C_{j-1}(\Delta)$. Induct on $j$. Earlier
@@ -1458,21 +1409,19 @@ Write a policy with latest handoff $H\le Nh$ as
 \begin{aligned}
  \pi&=(u_0,\mu_1(\mathcal I_1),\ldots,
              \mu_{N-1}(\mathcal I_{N-1}),\pi_f),\\
- \mathfrak I(H;\pi)&\subseteq\mathcal B_m,\qquad Nh\le T .
+ \mathfrak I(H;\pi)&\subseteq\mathcal F,\qquad Nh\le T .
 \end{aligned}
 \end{equation}
-Use $\pi_f$ from the first certified transfer on each
-branch, including immediate transfer. Require membership
-for all histories, retaining actuator memory and the
-terminal mode. The independently invariant law in
-Theorem~\ref{thm:continuation} can also serve as a fixed
-seed under persistent sensing. For the neutral seed take
-$m=0$. Let $\mathcal K_f$ be the joint states covered by
-the chosen terminal law with its witness.
+Here $\mathfrak I(H;\pi)$ collects the information states
+reachable at $H$ over all observation branches. Each branch
+must enter $\mathcal F$ at its own transfer time and apply
+$\pi_f$ generated by $\mu_f$ thereafter. This includes
+immediate transfer. Earlier branches remain in $\mathcal F$
+by \eqref{eq:terminalClosure}. Retain the actuator state
+and the continuation witness on each branch.
 
-Let $\mathcal U_t(T)$ contain policies reaching
-$\mathcal X_t(H;u)\subseteq\mathcal K_f$ with an admissible
-policy and continuation. Check all tire, state and actuator
+Let $\mathcal U_t(T)$ contain all admissible causal policies
+with such a handoff by $T$. Check all tire, state and actuator
 limits from the initial input transition through handoff.
 Fix $T$ for the encounter. A shorter search preview leaves
 the retained suffix and its deadline unchanged.
@@ -1563,9 +1512,7 @@ bounds as $g_{i,m}(n_i)$ for $m=0,1$.
 Assume that each target minus ego corner difference
 has absolutely continuous velocity with acceleration norm
 at most $A_i$ almost everywhere on the segment.
-For example, sum the two bounds
-$|\ddot p|+a_B(|\dot\Omega|+\Omega^2)$ with body corner
-radius $a_B$ and yaw rate $\Omega$.
+Appendix~\ref{app:geometry} gives a bound from the vehicle dynamics.
 
 \begin{proposition}[Segment certificate]\label{prop:segment}
 With $\varepsilon_i=A_i\delta_i^2/8$, define
@@ -1667,8 +1614,8 @@ offset for a particular family.
 \subsection{Recursive Feasibility and Barrier Decrease}
 \begin{theorem}[Stored maneuver barrier]\label{thm:shift}
 Assume Theorem~\ref{thm:coverage}, continuous footprint motion,
-admissibility under restriction and a realizable invariant
-continuation. Retain an executable policy $\pi$ with its original
+admissibility under restriction and Assumption~\ref{ass:terminal}.
+Retain an executable policy $\pi$ with its original
 entry sets, controls, densities, selectors and handoff witness. After a certified
 prefix of duration $\delta$, its suffix $\pi^-$ is feasible
 for every deadline $T'\ge[H-\delta]_+$. Accept any feasible
@@ -1691,11 +1638,11 @@ assigned successor. Keep its entire certified subtree,
 including the original entry sets. For multiple holds
 iterate this restriction. Every retained history already
 satisfied the handoff test in \eqref{eq:terminalset}.
-After handoff, \eqref{eq:rankDrop} preserves the remaining
-feedback certificate until the neutral witness takes over.
-Both stages have zero density. Once in neutral mode, the
-physical image alone propagates coverage. For a perpetually closed
-selector use Theorem~\ref{thm:continuation} directly.
+On a branch that has already transferred, the stored
+terminal law keeps each successor in $\mathcal F$ by
+\eqref{eq:terminalClosure}. Its remaining shortfall is zero.
+On every other branch the original transfer is still
+available within $[H-\delta]_+$.
 
 Concatenate the depth envelopes as $\xi$, counting both
 endpoint values for the peak. Conditioning removes branches
@@ -1786,7 +1733,7 @@ For a minimizing policy $\pi^\star$, suffix feasibility and
 Apply \eqref{eq:edge}. For the exact family,
 \eqref{eq:conditioning} makes the shift of any feasible $u$
 admissible up to the remaining handoff $[H-\delta]_+$,
-with membership there by invariance of the selected law.
+with membership there by \eqref{eq:terminalClosure}.
 It also gives
 $G_{t+\delta}(h;\mathsf S_\delta u)\ge G_t(h+\delta;u)$.
 Thus the exact density obeys the same budget comparison,
@@ -1839,8 +1786,8 @@ and read any required residual projection.
 \item \textbf{Predict.} Propose a current command. Bound
 one hold at each information node, including the continuous
 observer flow and arc update for every compatible history.
-\item \textbf{Certify.} Expand the safe terminal domain
-backwards. Check physical limits, \eqref{eq:lossGuard}
+\item \textbf{Certify.} Start from $\mathcal F$ and compute
+predecessors by \eqref{eq:lossLayers}. Check physical limits, \eqref{eq:lossGuard}
 and complete observation coverage at each step.
 Compute \eqref{eq:depthCost} and \eqref{eq:areaPeak}.
 \item \textbf{Select and shift.} Include the retained
@@ -1871,7 +1818,17 @@ leaves the original suffix executable under
 Theorem~\ref{thm:shift}, even if the search grid cannot
 represent it. A stored selector requires no further solve.
 
-\section{Experiment}\label{sec:experiments}
+\subsection{Scope of the Continuous-Time Guarantee}
+Sampling \eqref{eq:observerFlow} at decisions does not
+establish coverage for a separately discretized estimator.
+A sampled implementation must bound intersample sensor
+errors, propagate its actual innovation and heading updates,
+and enclose every compatible joint successor. It must also
+retain an executable suffix and verify the transition to
+the chosen terminal law. Endpoint residuals alone cannot
+establish these conditions.
+
+% \section{Experiment}\label{sec:experiments}
 
 \section{Conclusion}\label{sec:conclusion}
 The radar innovation refines the relative error ellipsoid.
@@ -1894,7 +1851,34 @@ steering and braking still require joint enclosures of the
 physical and observer successors. Their computational cost
 and the size of the resulting feasible domain remain open.
 \appendices
-\section{Nonlinear Target Prediction}\label{app:motion}
+\section{Relative Motion and Nonlinear Target Prediction}\label{app:motion}
+\subsection{Equivalence on Moving Arcs}
+In real planar coordinates, let $a_C=\nabla_r w$,
+$d=w/V$ and $\Omega=\kappa V$. Equations~\eqref{eq:target}
+and~\eqref{eq:jerk} imply
+\[
+ \nabla_r w=a_C,\qquad
+ \nabla_r a_C=-\Omega^2 w+3A\Omega Jd .
+\]
+Conversely, given a solution with $V=|w|>0$, define
+$A=d^\top a_C$, $N_\perp=(Jd)^\top a_C$,
+$\Omega=N_\perp/V$ and $\kappa=N_\perp/V^2$.
+Then $\dot V=A$ and $\nabla_r d=\Omega Jd$. Differentiating
+the two projections gives
+\[
+ \dot A=\Omega N_\perp-\Omega^2V=0,\qquad
+ \dot N_\perp=2A\Omega,\qquad \dot\kappa=0.
+\]
+For $|l_C\kappa|<1$ recover $p_C=p_E+R_E\rho$ and
+\[
+ \psi_C=\psi_E+\arg w-\arcsin(l_C\kappa)\pmod{2\pi}.
+\]
+Using \eqref{eq:relativeMotion} gives $\dot p_C=R_Ew$
+and $\dot\psi_C=\kappa V$. Thus the relative model recovers
+the same radar output and all four corners for each
+admissible ego input.
+
+\subsection{Prediction in Frozen Axes}
 In axes fixed at the left endpoint set
 $u_t=1+\sigma t$ and $\phi_t=\omega t(1+\sigma t/2)$.
 Integration by arc length and differentiation give
@@ -1936,51 +1920,351 @@ Use this correction only with resolved speed and a
 positive nominal speed over the forecast. Otherwise set
 the nominal jerk to zero and use $B_C=J_m$.
 
-\section{A Sufficient Neutral Terminal Test}\label{app:terminal}
-For the neutral law $\mu_f=0$, take the states with
-admissible neutral flow and $g(\Phi_s^0(z))\ge d_*$ for
-every $s\ge0$. Flow composition gives invariance. This law
-requires its own proof in place of the directional guard.
-On each branch require an admissible transition to zero
-and terminal membership over its entire physical image.
-Use a unit inertial normal $n$ for the following test. Suppose the neutral
-ego dynamics admit an invariant admissible domain in which
-all future ego projections are at most $U+\sigma h$.
-Require all future target projections to be at least
-$U+\sigma h+d_*$. For example, on a straight neutral ego
-trajectory with zero lateral velocity and yaw rate, nonnegative
-drag, and continued rolling, take $U$ as the largest initial
-ego projection and $\sigma=[v_x\langle n,s_E\rangle]_+$.
+\section{Examples of Terminal Continuation}\label{app:terminal}
+Two constructions illustrate Assumption~\ref{ass:terminal}.
+The first uses a new observation at every decision. The
+second uses feedback for a bounded number of holds and
+then applies zero input. Neither construction restricts
+the shape of the terminal set in the main results.
 
-Let $x_q(h)$ denote the inertial position of target corner
-$q$ at time $h$ after handoff. The required bound is
+\subsection{Persistent Feedback}
+Let $\mathcal K_0$ require admissibility and $q_n\ge D$,
+$z_n\ge z_*$ for every compatible state. Sufficient
+entry tests are $b_i((1,0,0))\ge D$ and
+$b_i((1,\lambda,0))\ge z_*$. Write $\operatorname{Pre}$ for
+$\operatorname{Pre}_0$ in \eqref{eq:pre}. At zero loss
+\eqref{eq:lossGuard} is precisely \eqref{eq:momentGuard}
+with $z_r=z_*$ and $d_i=0$.
+
+\begin{theorem}[Feedback continuation]\label{thm:continuation}
+Suppose a nonempty $\mathcal K_{\rm FB}\subseteq\mathcal K_0$
+admits an executable selector $\mu_f$ witnessing
+$\mathcal K_{\rm FB}\subseteq\operatorname{Pre}(\mathcal K_{\rm FB})$.
+Then applying $\mu_f(\mathcal I_i)$ each sample maintains
+$g\ge d_*$ continuously from every member.
+\end{theorem}
+\begin{proof}
+Proposition~\ref{prop:direction} gives $z_{n,+}\ge z_*$
+and $q_n(t)\ge D+Mt(h-t)/2\ge D$ on the hold.
+Subtract the support bound in \eqref{eq:distance}.
+Successor inclusion permits the same argument from the
+next observation, proving the claim by induction.
+\end{proof}
+
+\subsection{Finite Feedback Before Neutral Continuation}
+Let $\mathcal B_0$ contain information states with a
+retained certificate for admissible neutral control
+forever, including the transition to zero and continuous
+design clearance. The projection test below gives one such certificate. Membership may be certified from a
+predicted physical image before any further measurement.
+Define
+\begin{equation}\label{eq:layers}
+ \boxed{\mathcal B_{j+1}=\mathcal B_j\cup
+   [\mathcal K_0\cap\operatorname{Pre}(\mathcal B_j)].}
+\end{equation}
+In this construction $\mathcal R$ includes the successor
+certificate and mode. At a neutral transition it includes
+all possible physical successors without requiring a new
+radar fix. Neutral states need not pass the directional
+guard used to reach them.
+
+\begin{theorem}[Finite feedback handoff]\label{thm:layers}
+Suppose $\mathcal B_0$ is nonempty and retain an
+executable predecessor action for each admitted state.
+Each $\mathcal B_j$ at finite depth satisfies Assumption~\ref{ass:terminal}.
+With $r(\mathcal I)=\min\{j:\mathcal I\in\mathcal B_j\}$,
+a policy choosing a witness at the least rank ensures
+\begin{equation}\label{eq:rankDrop}
+ r(\mathcal I^+)\le r(\mathcal I)-1\qquad(r(\mathcal I)>0).
+\end{equation}
+It maintains $g\ge d_*$ and enters neutral mode in at
+most $j$ holds from $\mathcal B_j$.
+\end{theorem}
+\begin{proof}
+At rank zero execute the saved neutral law.
+At rank $r>0$, first membership in \eqref{eq:layers}
+requires both $\mathcal K_0$ and a common admissible
+action into $\mathcal B_{r-1}$. Equation~\eqref{eq:interHold}
+gives $q_n(t)\ge D+Mt(h-t)/2$ throughout that action.
+Every successor has smaller rank by the universal
+quantifier in \eqref{eq:pre}. Induction proves the claim.
+\end{proof}
+
+A finite construction assigns one held action to each
+information cell. First admit cells with a certified
+neutral successor. On each subsequent pass admit a cell
+only if all successor observations are covered by cells
+from earlier passes. Apply \eqref{eq:innovationCuts}--\eqref{eq:innovationCover} to
+check coverage on each prior family. Check physical limits,
+\eqref{eq:momentGuard} and subsequent membership over the
+entire assigned region. In overlaps select the lowest
+certified rank using the measured summary and $x$.
+This avoids branching on an unobservable prior label.
+For a fixed table of $J$ cells, each productive pass
+adds at least one cell. Thus at most $J$ productive
+passes suffice per threshold. One may reuse a cell
+across histories only if its action and successor image
+cover their union, including residual moments, scales and actuator
+memory. This avoids enumerating paths once such a table
+is available. Constructing the images may still be costly.
+
+
+\subsection{A Neutral Rolling Domain}
+We now construct a possible $\mathcal B_0$ for
+\eqref{eq:egoDynamics}. Require an admissible transition to
+$u=0$ and continued satisfaction of all other state and
+actuator limits. For this law the maximal safe physical
+domain consists of states whose zero-input trajectories
+remain admissible and satisfy $g(\Phi_t^0(z))\ge d_*$
+for all $t\ge0$. Flow composition gives invariance.
+We derive a sufficient test on a subset of this domain.
+The following inequalities must hold uniformly over
+the admitted physical parameters.
+
+Write $x=(v_y,r)^\top$, $D_m=\operatorname{diag}(m,I_z)$,
+$b_f=(1,l_f)^\top$, $b_r=(1,-l_r)^\top$ and
+$w_i=b_i^\top x$. Choose $d_c,k,V_+>0$ and put
 \[
- \min_q\inf_{h\ge0}\{\langle n,x_q(h)\rangle-\sigma h\}
- \ge U+d_* .
+ P_c=\operatorname{diag}(1,d_c),\quad y=|P_c x|,\quad
+ 0<v_x\le V_+,\quad y\le k v_x .
 \]
-For $\sigma>0$ a straight target with nonnegative acceleration,
-speed at least $V_->0$ and course within $\theta<\pi/2$
-of $n$ suffices if $V_-\cos\theta\ge\sigma$ and the
-initial corner bound holds. Every corner then advances
-at least as fast as the ego projection bound.
+At zero steering the absolute slip tangent is
+$s_i=|w_i|/v_x\le\bar s_i=k\sqrt{1+(l_i/d_c)^2}$.
+For $D_i=\mu_i F_{z,i}$ the neutral lateral force magnitude
+is $f_i(s)=D_i(1-[1-C_i s/(3D_i)]_+^3)$. Concavity gives
+\[
+ F_{y,i}=-a_i w_i/v_x,\qquad
+ a_i=\frac{f_i(s_i)}{s_i}\in
+ \left[\frac{f_i(\bar s_i)}{\bar s_i},C_i\right],
+\]
+with $a_i=C_i$ at zero slip. The lateral and yaw equations
+therefore reduce to
+\[
+ v_x\dot x=-A_0x,\qquad
+ A_0=D_m^{-1}\sum_i a_i b_i b_i^\top+v_x^2 e_x e_y^\top .
+\]
+With $\operatorname{sym}(A)=(A+A^\top)/2$, require
+\begin{equation}\label{eq:coneDecay}
+ \operatorname{sym}(P_c A_0 P_c^{-1})\succeq
+ \lambda_f V_+ I_2,\qquad \lambda_f>0 .
+\end{equation}
+For fixed vehicle parameters this matrix is affine in
+$a_f,a_r,v_x^2$. It suffices to test the eight vertices of
+their interval box with $v_x^2\in[0,V_+^2]$. Only the
+matrix is evaluated at zero. Assume on $[0,V_+]$ that
+\[
+ 0\le F_d(v)/m\le\ell v,\qquad
+ \ell+\frac{k^2V_+}{2d_c}\le\lambda_f .
+\]
 
-For $\sigma=0$ the geometry alone can certify this inequality.
-Suppose the terminal model covers the target path by forward
-travel of arbitrary length at its handoff curvature. For
-$\kappa_C=0$ each corner follows a ray. If
-$\langle n,d_I\rangle\ge0$, its least projection is the
-initial one. For $\kappa_C\ne0$ put $O=p_C+Jd_I/\kappa_C$
-at handoff. Since
-$x_q(h)=O+R(\kappa_C s(h))(x_q(0)-O)$ for travel $s(h)$,
-the full circle gives the lower bound
-$\langle n,O\rangle-|x_q(0)-O|$.
-For a family with $|\kappa_C|\ge k_0>0$, the center
-moves at most $2/k_0$ from its handoff position.
-These tests require the ego bound and the target path
-enclosure for the entire set. Failure leaves membership
-undecided.
+\begin{lemma}[Neutral rolling cone]\label{lem:rolling}
+Define $S=v_x+y^2/(4d_c\lambda_f)$. Under the preceding
+bounds the domain $v_x>0$, $S\le V_+$, $y\le k v_x$
+is forward invariant. Along its trajectories $S$ is
+nonincreasing and $y(t)\le y(0)e^{-\lambda_f t}$.
+\end{lemma}
+\begin{proof}
+Equation~\eqref{eq:coneDecay} gives
+$v_x(d/dt)y^2\le-2\lambda_f V_+y^2$.
+Hence $\dot y\le-\lambda_f y$ for $y>0$, and $x=0$
+is invariant. Since $|v_y r|\le y^2/(2d_c)$,
+\[
+ -\lambda_f v_x\le-\ell v_x-\frac{y^2}{2d_c}
+ \le\dot v_x=-F_d(v_x)/m+v_y r\le\frac{y^2}{2d_c}.
+\]
+Thus $\dot S\le0$ and $y/v_x$ cannot increase. Both
+upper boundaries are inward pointing or tangent.
+The lower bound $v_x(t)\ge v_x(0)e^{-\lambda_f t}$
+precludes a finite-time exit through zero. Local
+uniqueness and bounded motion on each finite interval
+give continuation.
+\end{proof}
+
+\subsection{A Separating Projection Preserved by Neutral Motion}
+Let $n$ be a fixed inertial unit vector. With a continuous
+lift of $\psi_E$ define
+\[
+ \Gamma=\frac{y}{d_c\lambda_f},\qquad
+ I_\psi=[\psi_E-\Gamma,\psi_E+\Gamma].
+\]
+Since $|r|\le y/d_c$ and $\dot\Gamma\le-y/d_c$, these
+intervals are nested along neutral motion. Let $a_E^B$
+be the greatest distance from the ego reference point to
+a corner. Define
+\[
+\begin{aligned}
+ \sigma_n&=S\left[\max_{\phi\in I_\psi}n^\top e(\phi)\right]_+,\\
+ K&=\sqrt{1+(a_E^B/d_c)^2},\qquad R_f=Ky/\lambda_f .
+\end{aligned}
+\]
+Both factors in $\sigma_n$ are nonnegative and
+nonincreasing. Every ego point $p_e$ has
+$n^\top\dot p_e\le\sigma_n+|v_y|+a_E^B|r|\le\sigma_n+Ky$
+and $\dot R_f\le-Ky$. Thus $R_f$ bounds the remaining
+projection due to lateral motion and rotation.
+
+Write $U_E(z,n)$ for the greatest current ego projection
+and $\mathcal P_C(t)$ for the future target footprint.
+Use the lower projection in a translating frame,
+\[
+\begin{aligned}
+ L_C^\sigma(z,n)&=\inf_{t\ge0}\min_{p\in\mathcal P_C(t)}
+                      (n^\top p-\sigma t),\\
+ F_n(z)&=L_C^{\sigma_n(z)}(z,n)-U_E(z,n)-R_f(z)-d_* .
+\end{aligned}
+\]
+The target flow must cover the entire physical continuation.
+
+\begin{proposition}[Neutral terminal set]\label{prop:neutral}
+Take as $\mathcal B_0$ the information states for which
+every represented physical state admits neutral motion,
+lies in the domain of Lemma~\ref{lem:rolling} and has
+$F_n(z)\ge0$ for some $n$. Retain the certified physical
+image under zero input. If nonempty, this set satisfies
+Assumption~\ref{ass:terminal} without further sensing.
+\end{proposition}
+\begin{proof}
+For $z_t=\Phi_t^0(z)$ put $\sigma=\sigma_n(z)$,
+$\sigma'=\sigma_n(z_t)\le\sigma$. Integrating the pointwise
+ego bound and restricting the target infimum to the
+remaining trajectory yield
+\[
+\begin{aligned}
+ U_E(z_t,n)&\le U_E(z,n)+\sigma t+R_f(z)-R_f(z_t),\\
+ L_C^{\sigma'}(z_t,n)&\ge L_C^\sigma(z_t,n)
+                 \ge L_C^\sigma(z,n)+\sigma t .
+\end{aligned}
+\]
+Hence $F_n(z_t)\ge F_n(z)$. Evaluating the projection
+at elapsed time zero gives a current gap of at least
+$d_*$ by \eqref{eq:distance}. Each hidden state may have
+its own normal because all use the same zero input.
+If an outer approximation enlarges the propagated image,
+every additional member must also pass the test.
+\end{proof}
+
+\subsection{Evaluating the Target Projection}
+For a straight target with $V_C>0$ and $A_C\ge0$, put
+$l_0=\min_{p\in\mathcal P_C(0)}n^\top p$,
+$\mu=n^\top d_I$, $b=\mu V_C-\sigma$ and $a=\mu A_C$.
+Minimizing $l_0+bt+at^2/2$ on $t\ge0$ gives
+\[
+ L_C^\sigma=l_0+
+ \begin{cases}
+ -[-b]_+^2/(2a),&a>0,\\
+ 0,&a=0,\ b\ge0,\\
+ -\infty,&\text{otherwise}.
+ \end{cases}
+\]
+In particular, a collinear lead at constant speed
+$V_C\ge v_x$ with $y=0$ needs only the initial gap
+$d_*$ along the forward normal, subject to the rolling
+and admissibility conditions. More generally, even if
+\eqref{eq:coneDecay} fails, the straight subspace $v_y=r=0$
+is invariant under zero input. With the stated drag bound,
+$0<v_x(0)e^{-\ell t}\le v_x(t)\le v_x(0)$. A straight
+lead with $A_C\ge0$ and $V_C(0)\ge v_x(0)$ then preserves
+the initial forward gap. Any information state supported
+on such admissible pairs with gap at least $d_*$ supplies
+a neutral example without a lateral decay test.
+
+These conditions concern the handoff state. They place
+no straight-motion requirement on admission.
+A bounded orbit has $L_C^\sigma=-\infty$ for $\sigma>0$.
+For $\sigma=0$ and constant $\kappa_C\ne0$, let
+$O=p_C+Jd_I/\kappa_C$. Each corner $x_q$ satisfies
+\[
+ x_q(t)=O+R(\kappa_C s(t))(x_q(0)-O)
+\]
+for travel $s(t)$. Thus $L_C^0\ge n^\top O-
+\max_q|x_q(0)-O|$, with equality for a full revolution.
+This bound applies also to a covered arc of the same circle.
+Failure of a sufficient test leaves other terminal laws available.
+
+\section{Supporting Clearance Calculations}\label{app:geometry}
+\subsection{Exact Distance for Congruent Rectangles}
+Only this shortcut assumes identical half-length $l$ and
+half-width $b$. Let $p_b$ join the geometric centers in
+ego axes, accounting for both offsets. Reduce the relative
+heading modulo $\pi$ to $\delta\in[-\pi/2,\pi/2]$.
+In the bisector frame take the componentwise absolute
+value $x=|R(-\delta/2)p_b|_{\rm comp}$ and write
+$c=\cos(\delta/2)$, $s=|\sin(\delta/2)|$. Put
+\[
+\begin{aligned}
+ P&=(2(lc+bs),0),\qquad Q=(2lc,2bc),\\
+ R_b&=(0,2(bc+ls)),\\
+ \zeta&=\max\{(c,s)\cdot(x-Q),(s,c)\cdot(x-Q)\}.
+\end{aligned}
+\]
+Then \eqref{eq:distance} equals
+\[
+ g=\operatorname{sgn}(\zeta)\,
+ \operatorname{dist}(x,[P,Q]\cup[Q,R_b]).
+\]
+Indeed, the two orientations are opposite about the
+bisector. Applying $|a+b|+|a-b|=2\max(|a|,|b|)$ gives
+the support of the centered Minkowski difference as
+\[
+ 2l\max(c|n_1|,s|n_2|)+2b\max(s|n_1|,c|n_2|).
+\]
+Reflection into the first quadrant cannot increase
+distance to $x$. For $n_1,n_2\ge0$ the support is the
+largest projection of $P,Q,R_b$ since $c\ge s$.
+The two boundary segments have normals $(c,s)$ and
+$(s,c)$, giving the stated sign even when $c=s$.
+Using face projections alone can underestimate exterior
+distance near a corner.
+
+\subsection{Bounds on Corner Motion}
+Let $D_{ij}$ be the inertial displacement from ego corner
+$i$ to target corner $j$, and let $a_E^B,a_C^B$ be the
+two maximum corner radii. Differentiating each rotated
+corner twice gives a valid $A_i$ in \eqref{eq:holdEnvelope}
+by taking the supremum over the entry set and hold of
+\[
+\begin{aligned}
+ &|\nabla_r v|+a_E^B(|\dot r|+r^2)
+    +\sqrt{A^2+\kappa^2V^4}\\
+ &\qquad +a_C^B(|\kappa A|+\kappa^2V^2).
+\end{aligned}
+\]
+For a sharper clearance rate, use invariance under a
+common rotation. Each unit projection is 1-Lipschitz in
+the maximum corner displacement. Taking extrema preserves
+this bound, hence for any two arrays of corner differences
+\[
+ |g(D')-g(D)|\le\min_\alpha\max_{i,j}|D'_{ij}-R(\alpha)D_{ij}|.
+\]
+Set $D'=D(t+\delta)$, $D=D(t)$ and $\alpha=\omega\delta$.
+Divide by $|\delta|$ and pass to the limit to obtain
+almost everywhere
+\[
+\begin{aligned}
+ |\dot g|&\le\inf_\omega\max_{i,j}|\dot D_{ij}-\omega JD_{ij}|\\
+ &\le |\dot p_C-\dot p_E|+a_E^B|r|+a_C^B|\kappa V|.
+\end{aligned}
+\]
+The second line takes $\omega=0$. The first removes
+any common rigid rotation at its own rate.
 
 \section{Shortfall Bounds for Suboptimal Plans}\label{app:budget}
+\subsection{Comparing Maneuvers With Different Durations}
+For a scored hold $I_i$ of duration $\delta_i$ with
+constant command $U_i$, let
+$\bar U_i=\delta_i^{-1}\int_{I_i}\bar u_t(s)\,ds$.
+Expanding \eqref{eq:pcbf} under zero padding gives
+\[
+\begin{aligned}
+ J_{\rm nom}={}&\int_0^T\|\bar u_t(s)\|_{W_u}^2\,ds\\
+ &+\sum_i\delta_i\big(\|U_i-\bar U_i\|_{W_u}^2
+                  -\|\bar U_i\|_{W_u}^2\big).
+\end{aligned}
+\]
+Only the integral is common across arbitrary grids and
+handoff times. For a branching policy the sum contains
+only the current hold.
+
 \subsection{Cumulative Shortfall}
 Let $B_{\rm rem}(t)$ be the remaining active area, initially
 $B_a$ at admission $a$. Write $B^\pm=B(\pi^\pm)$ and
@@ -2035,16 +2319,7 @@ and the positive jumps in \eqref{eq:extraArea}.
 \end{proof}
 
 \subsection{Peak Shortfall}
-In inertial axes, any unit projection of relative position changes
-at a rate bounded by $|\dot p_C-\dot p_E|$. Rotation at rate
-$\omega$ changes the support of a body with corner radius $R$
-at a rate of at most $R|\omega|$. Maximizing over normals
-preserves a common Lipschitz bound. Thus for absolutely continuous
-poses, almost everywhere,
-\begin{equation*}
- \lvert\dot g\rvert\le|\dot p_C-\dot p_E|+a_E|r|+a_C|\Omega| ,
-\end{equation*}
-where $a_E,a_C$ are the corner radii and $\Omega=\kappa_C V_C$.
+Use either clearance rate bound in Appendix~\ref{app:geometry}.
 A uniform bound over the compatible motions
 also bounds the rate of $G_t$ for fixed $t,u$.
 
@@ -2101,7 +2376,11 @@ from that decision onward.
 
 For exact area minimizers \eqref{eq:descent} gives the
 corresponding bound at decisions with $\mathcal V$ in place
-of $B_{\rm rem}$ and $E=0$.
+of $B_{\rm rem}$ and $E=0$. Given only a rate limit
+and the initial shortfall, the bound is sharp. A linear
+rise from $q(a)$ to $Q\ge q(a)$ at rate $L_g$ followed
+by a fall to zero at rate $-L_g$ uses exactly
+$(Q^2-q(a)^2/2)/L_g$ of area.
 
 \section{A Strict Feedback Advantage in Straight Following}
 \label{app:example}
