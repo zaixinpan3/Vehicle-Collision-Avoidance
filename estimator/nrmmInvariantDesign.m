@@ -4,6 +4,8 @@ function cfg = nrmmInvariantDesign(cfg,rx,rz,alphaGrid)
 % rz covers world position, world velocity and heading phasor. For example,
 % c = nrmmEllipsoidConfig(0.05);
 % c = nrmmInvariantDesign(c,[c.radarError;1;2],[c.positionError;1;.1],[.4 .5 .6]);
+% Optional radarInitialAlpha changes the first transition only, retaining
+% the relative allocation among the process and measurement weights.
 % Each alpha solves a small strictly feasible log-det barrier SDP. Retain
 % feasible iterates only. No solver or matrix optimization runs at a fix.
     arguments
@@ -27,6 +29,13 @@ function cfg = nrmmInvariantDesign(cfg,rx,rz,alphaGrid)
     validateattributes(cfg.transitionSteps,{'double'},{'scalar','integer','nonnegative','finite'});
     assert(all(alphaGrid>0 & alphaGrid<1) && cfg.innovationFloor<=1 && cfg.headingChordMax<=2, ...
         'nrmmEllipsoid:design','Invalid contraction, heading chord or floor.');
+    if ~isfield(cfg,'radarInitialAlpha')
+        cfg.radarInitialAlpha = [];
+    end
+    if ~isempty(cfg.radarInitialAlpha)
+        validateattributes(cfg.radarInitialAlpha,{'double'},{'scalar','real','>',0,'<',1});
+        assert(cfg.transitionSteps>0,'nrmmEllipsoid:design','Initial alpha needs a transition.');
+    end
     omega = cfg.curvatureMax*cfg.targetSpeedMax;
     a = cfg.targetAccelerationMax;
     lc = hypot(a,omega*cfg.targetSpeedMax);
@@ -43,10 +52,12 @@ function cfg = nrmmInvariantDesign(cfg,rx,rz,alphaGrid)
     gnss = channels(h,[0 egoBound],cfg.positionError);
     lambda = cfg.lambda;
     rows = [1 0 0;1 lambda 0;1 lambda+h/(1-cfg.eta) (lambda*h+h^2/2)/(1-cfg.eta)];
-    cfg.radar = schedule(h,rx,cfg.radarError,radar,rows,cfg.transitionSteps,alphaGrid);
-    cfg.gnss = schedule(h,rz(1:2),cfg.positionError,gnss,[1 0;1 lambda],cfg.transitionSteps,alphaGrid);
+    cfg.radar = schedule(h,rx,cfg.radarError,radar,rows,cfg.transitionSteps,alphaGrid,cfg.radarInitialAlpha);
+    cfg.gnss = schedule(h,rz(1:2),cfg.positionError,gnss,[1 0;1 lambda],cfg.transitionSteps,alphaGrid,[]);
     cfg.radar.jerkBound = jerk;
-    cfg.gnss.accelerationBound = egoBound;
+    % Physical order is retained even when a zero channel has no factor.
+    cfg.radar.channelBounds = [b a*cfg.allowStop];
+    cfg.gnss.channelBounds = egoBound;
     cfg.designInputs = rmfield(cfg,intersect(fieldnames(cfg),{'radar','gnss','designInputs','rearDistance'}));
 end
 
@@ -61,7 +72,7 @@ function factors = channels(h,b,epsilon)
     end
 end
 
-function design = schedule(h,r,epsilon,factors,rows,count,grid)
+function design = schedule(h,r,epsilon,factors,rows,count,grid,initialAlpha)
     n = numel(r);
     t = expm(diag(ones(n-1,1),1));
     scale = diag(epsilon./h.^(0:n-1));
@@ -74,9 +85,14 @@ function design = schedule(h,r,epsilon,factors,rows,count,grid)
         [p,weights] = directionalSdp(t,factors,directions,alpha);
         % A finite transition uses tight intermediate shapes. Enlarge the
         % final invariant shape only as needed for the last inclusion.
+        allocation = repmat(weights,count+1,1);
+        if ~isempty(initialAlpha)
+            allocation(1,1) = initialAlpha;
+            allocation(1,2:end) = weights(2:end)*((1-initialAlpha)/(1-alpha));
+        end
         prior = initial;
         for k = 1:count
-            step = recover(prior,t,factors,weights);
+            step = recover(prior,t,factors,allocation(k,:));
             prior = step.pi;
         end
         inflation = max(1,max(eig(prior,p))*(1+1e-9));
@@ -84,20 +100,21 @@ function design = schedule(h,r,epsilon,factors,rows,count,grid)
         cost = max(diag(directions*terminal*directions.'));
         if cost<best
             best = cost;
-            selected = weights;
+            selected = allocation;
             steady = terminal;
             design.inflation = inflation;
         end
     end
     design.prior = n*diag(r.^2);
-    design.weights = selected;
+    design.weights = selected(end,:);
     design.directionRadii = epsilon*sqrt(diag(directions*steady*directions.'));
     design.invariant = symmetric(scale*steady*scale);
     chol(design.invariant);
     prior = initial;
     for k = 1:count+1
         if k==count+1,prior = steady;end
-        step = recover(prior,t,factors,selected);
+        step = recover(prior,t,factors,selected(k,:));
+        step.weights = selected(k,:);
         if k>=count
             assert(max(eig(step.pi,steady))<=1 && all(isfinite(steady),'all'), ...
                 'nrmmEllipsoid:inclusion','Transition or steady LMI failed. Recompute the design.');
@@ -107,7 +124,7 @@ function design = schedule(h,r,epsilon,factors,rows,count,grid)
         step.m = symmetric(scale*step.m*scale);
         step.gain = scale*step.gain/epsilon;
         step.s = epsilon^2*step.s;
-        step.noise = epsilon^2/selected(end);
+        step.noise = epsilon^2/step.weights(end);
         chol(step.pi);
         design.phase(k) = step;
     end

@@ -30,10 +30,15 @@ function [command,predictedInput,prediction,controllerState] = ...
 % lower and upper bounds on the following directionalSummary entries
 %   1:3    lower position, lower safety coordinate, allowed ego moment
 %   4:7    estimated vx, estimated vy, velocity error radius, gyro rate
-%   8:10   estimated body normal x and y, heading chord error bound
+%   8:10   body normal x and y, initial axis chord bound
 %   11:12  last applied steering angle and longitudinal ratio
-% The normal is frozen in
-% inertial axes using the root heading estimate. ctx contains prefix, law,
+% By default the normal is frozen in inertial axes at the root.
+% With feedback.resetBodyAxis=true, normal is chosen in current ego
+% axes at every node. Rows 8:10 then contain the unit body normal and
+% zero. Recompute all entry tests on each successor in its own axes,
+% including yaw change inside the hold and heading error in velocity.
+% The separate neutral terminal test keeps its own frame and certificate.
+% ctx contains prefix, law,
 % configuration and parameterRadius. For indefinite feedback use the first
 % matching cell. enclose(ctx,0) must return a covering
 % union of 12x2 boxes for ALL prefix-end summaries. For j>0 cover ALL
@@ -56,7 +61,8 @@ function [command,predictedInput,prediction,controllerState] = ...
 % defaults. In this mode enclose returns [] or a struct array with
 % .box (12x2) and optional .rows (3x4). Each row bounds a summary entry
 % 1:3 by [cLower,aLower,aUpper,sigmaUpper] as in innovationIntervals.
-% Use the scheduled M, noise, budget = alpha*tau + (1-alpha) and
+% Use the scheduled M, noise, local prior scale from the runtime action
+% ellipsoidBudget (or enclosing [lower upper] for a fixed phase) and
 % innovationFloor in terminalSafeSet.innovationRows. The projection
 % uses nu/sqrt(S*budget). Enclose these coefficients over each family.
 % Include heading loss in cLower and subtract jerk, stop and threshold

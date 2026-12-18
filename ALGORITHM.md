@@ -324,11 +324,23 @@ $$
  \gamma |y-H_o X_{k+1}|^2/\epsilon^2 .
 $$
 
-Given $V_k\le\tau_k$ and $0<\eta_0\le1$, use
+Before processing the endpoint fix, bound each smooth
+channel over the completed hold by $b_{j,k}\le\bar b_j$.
+For active channels define
+
+$$
+ \delta_{j,k}=b_{j,k}/\bar b_j,\qquad
+ \omega_k=\gamma+\sum_j\beta_j\delta_{j,k}^2 .
+$$
+
+For the jump channel take $\delta_{J,k}=0$ when a stop
+is excluded and one otherwise. An omitted channel must
+remain zero. A bound above its design limit invalidates
+the test. Given $V_k\le\tau_k$ and $0<\eta_0\le1$, use
 
 $$
  \boxed{\begin{aligned}
- \tau^-&=\alpha\tau_k+1-\alpha,\\
+ \tau^-&=\alpha\tau_k+\omega_k,\\
  \tau_{k+1}&=\max\{\eta_0\tau^-,\,\tau^--|\nu|^2/S\},\\
  P_{k+1}&=\tau_{k+1}\Pi\preceq\tau_{k+1}W_{k+1}^{-1}.
  \end{aligned}}
@@ -360,15 +372,23 @@ $$
 
 The sensor residual is $\nu-H_o x$. This proves
 the dissipation inequality even with $\Pi^{-1}$ in the next
-energy. The right side is at most $\tau^-$. In particular
-$V_{k+1}+|\nu|^2/S\le\alpha V_k+1-\alpha$.
+energy. Repeating the integral estimate with $b_{j,k}$
+gives $|ld_j|^2\le\delta_{j,k}^2 lQ_j l^*$ for every
+$l$. The minimum-norm representation therefore admits
+$\|w_j\|\le\delta_{j,k}$, including when $\delta_{j,k}=0$.
+The weighted sum is thus bounded by
+$\alpha V_k+\omega_k\le\tau^-$. Since
+$\gamma\le\omega_k\le1-\alpha$, the uniform design
+bound still holds.
 The relative floor only enlarges the resulting positive semidefinite
 cover and keeps the reported shape invertible.
 $\square$
 Reject $|\nu|^2>S\tau^-$ before applying the floor.
 Passing this test alone cannot validate the model.
 Only one error scale per observer evolves online. The stored
-gain and $\Pi$ come from the phase that produced the fix.
+gain, weights and $\Pi$ come from the phase that
+produced the fix. Neither the gain nor the shape
+requires recomputation when the ratios change.
 
 **Invariance and convergence.**
 The unit error ellipsoid is robustly positively invariant
@@ -376,6 +396,13 @@ in the fixed phase while the stated bounds hold.
 With zero process and sensor errors,
 $\|e_k\|_{W_\infty}\le\alpha^{k/2}\|e_0\|_{W_\infty}$
 when starting in that phase. For every $i\ge1$ there,
+
+$$
+ \tau_{k+i}\le\alpha^i\tau_k+
+ \sum_{j=0}^{i-1}\alpha^{i-1-j}\omega_{k+j}.
+$$
+
+In particular,
 
 $$
 \begin{aligned}
@@ -399,8 +426,18 @@ $$
  \frac{1-\alpha^k}{1-\alpha}\sup_{0\le j<k}d_j^{o} .
 $$
 
-Even when the actual unforced error decays, the reported
-scale may rise toward one after an informative fix.
+If $\omega_{k+j}\le\bar\omega<1-\alpha$ on all reachable
+holds in a region, summing the geometric series gives
+
+$$
+ \tau_{k+i}\le\alpha^i\tau_k+
+ \frac{1-\alpha^i}{1-\alpha}\bar\omega .
+$$
+
+An infinite stay gives $\limsup_{i\to\infty}\tau_{k+i}
+\le\bar\omega/(1-\alpha)<1$. A small current ratio alone
+cannot justify this future bound. Unknown ratios may
+always be bounded by one within the design domain.
 
 ### Finite Transition and Ego Translation
 
@@ -423,9 +460,10 @@ because replacing $W_\infty$ by $W_\infty/c$ gives a
 convex combination of the original inequality and its
 positive semidefinite left side at zero metric.
 Recheck the directional radii after enlargement.
-For varying $\alpha_k$ replace $\alpha^i$ in the scale
-bound by the product over the steps and use the metric
-of the destination phase. In particular
+For varying weights, multiply $\tau_k$ by
+$\prod_{r=k}^{k+i-1}\alpha_r$ and each $\omega_j$ by
+$\prod_{r=j+1}^{k+i-1}\alpha_r$ in the iterated bound.
+Empty products equal one. Use the destination metric. In particular
 $\sup_{i\ge0}\tau_{k+i}\le\max\{1,\tau_k\}$.
 
 For ego translation let $Z=(p_E,b_E)^\top$, $q=e^{\mathrm i\psi_E}$
@@ -449,8 +487,9 @@ by expanding the squared distance. At zero center take any
 unit direction and $r_q=2$. Reject an empty intersection.
 The phase error grows by at most $t\epsilon_r$ in chord
 distance. Thus the inertial acceleration mismatch is
-bounded by $\epsilon_a+\sup|a_m|r_q^+$ over the hold.
-Use a uniform upper bound in channel two of the channel integral
+bounded over the hold by the local channel limit
+$\epsilon_a+\sup|a_m|r_q^+$.
+Use its offline maximum in channel two of the channel integral
 with $T_E$. Apply the same synthesis and scalar update
 with $H_o=(1,0)$ and $(p_m,\epsilon_p)$. The rows
 $(1,0),(1,\lambda)$ bound position and extrapolated
@@ -563,8 +602,9 @@ at most $\bar A$ to zero. The transition maps this jump
 into component bounds $d_J=\bar A(h^2/2,h,1)^\top$.
 Include $G_J=\sqrt3\operatorname{diag}(d_J)$ in the
 offline design since the normalized squared components
-sum to at most one. Set its input to zero on holds
-without a jump. Absorbed poses
+sum to at most one. Set the jump ratio to zero
+only when every compatible trajectory
+excludes a jump. Absorbed poses
 stay fixed. The jump is outside the smooth jerk bound.
 
 Prepare the tables offline with `nrmmInvariantDesign` after fixing the
@@ -572,11 +612,25 @@ bounds, controller period and safety directions in `nrmmEllipsoidConfig`.
 The MATLAB implementation uses a strictly feasible log-determinant
 barrier for the steady semidefinite program at each trial contraction. It compares the
 directional radii after terminal enlargement. Intermediate steps use
-the same weights and the equality construction. The computed tables
+the equality construction. By default they retain the steady weights.
+An optional `radarInitialAlpha` rescales the first process and sensor
+weights proportionally to sum to one minus that contraction. Both
+the transition and the final inclusion use the resulting schedule. The computed tables
 are feasible candidates subject to numerical verification. A finite
 grid and solver tolerance give no global optimality guarantee.
 With no process channels the steady information equality is linear.
 The fixed period and disturbance domain apply at every scheduled fix.
+The `ellipsoidBudget` action takes a table, phase, scale and covering
+bounds in physical order. Radar uses three smooth bounds and the jump
+amplitude. GNSS uses the translation acceleration bound. Check all
+channels before omitting zero columns. At a future node enclose the
+range of prior scales before using the innovation interval test.
+The upper bound alone suffices for a radius. Slopes can have either
+sign, so retain both ends of the slope interval. With a scale range,
+`terminalSafeSet.innovationRows` bounds slope and width separately.
+When only the scale varies, intersect the two scalar endpoint tests
+to retain their exact dependence. Regenerate older tables that lack
+the channel limits and per-phase weights.
 If a whole-interval bound exceeds its design limit, a new certificate
 cannot rely on that update. A change of period or sensor limits requires
 a matching table. During the transition the first gain acts on the
@@ -704,7 +758,7 @@ $X_i-\bar X_i=(X_i-\hat X_i)+(\hat X_i-\bar X_i)$,
 the observer bounds only the first difference.
 We instead propagate a lower bound on separation.
 
-Fix a unit inertial normal $n$ for the continuation and
+Fix a unit inertial normal $n$ throughout one hold and
 write $q_n=n^\top(p_C-p_E)$, $v_n=\dot q_n$ and
 $a_n=n^\top\ddot p_C$. All projections use this same
 physical axis. For a sample period $h>0$ choose a lookahead
@@ -759,8 +813,32 @@ vector. Project the estimation error along the true unit
 axis and use the chord bound on the center. This proves
 $lX_{n,i}\ge b_i(l)$, with no independence assumption.
 
+For $r_q\ge1$ the preceding lower bound is negative
+for every nonzero row, since the projection of the
+center is at most its norm. An alternative is to choose
+a unit vector $m_i$ in the current ego frame. For each
+compatible realization freeze $n_i=R_E(t_i)m_i$ during
+the hold. Then $R_E(t_i)^\top n_i=m_i$ identically, so
+
+$$
+ b_i^{\rm body}(l)=m_i^\top(l\hat X_i)-\sqrt{lP_i l^\top}.
+$$
+
+This lower bound follows by projecting the same error
+ellipsoid. All realizations use the same observable
+$m_i$ and command. The physical axis need never be
+reconstructed. In the following directional tests one
+may use this row with zero initial axis error. Bound
+the relative yaw throughout the hold when projecting
+accelerations and footprints. Retain the heading
+uncertainty in velocity recovery and in any separate
+inertial terminal test. In the next bound let $b_i$ denote
+the chosen row and $r_{\rm ax}$ its axis error allowance,
+equal to $r_q$ for the inertial axis and zero for the
+body projection.
+
 **Lemma (Future guard bounds).** On a reachable family suppose
-$P_i\preceq\bar P_i$, $r_q\le r_*$, $|lX_i|\le U_l$ and
+$P_i\preceq\bar P_i$, $r_{\rm ax}\le r_*$, $|lX_i|\le U_l$ and
 $lX_{n,i}\in[L_l,H_l]$. With $\sigma_l=\sqrt{l\bar P_i l^\top}$,
 every compatible measurement satisfies
 
@@ -770,8 +848,8 @@ $$
 $$
 
 **Proof.** The true projection differs from the projected estimate
-by at most $\sigma_l+r_q|l\hat X_i|$. Equation (3d) subtracts the
-actual support and heading allowance once more. Apply the triangle
+by at most $\sigma_l+r_{\rm ax}|l\hat X_i|$. The chosen row subtracts the
+actual support and axis allowance once more. Apply the triangle
 inequality $|l\hat X_i|\le U_l+\sigma_l$. The upper bound follows
 from $b_i(l)\le lX_{n,i}$. $\square$
 
@@ -780,6 +858,14 @@ For the last row include all possible stop allowances in (3c).
 Even with exact heading this sufficient test pays twice the support
 radius. Physical boundary membership alone does not guarantee that
 a fresh observation passes an entry test.
+
+The implementation keeps the original inertial axis by default.
+With `feedback.resetBodyAxis` enabled, the supplied unit direction
+is interpreted in the current body frame at each decision. Summary
+rows 8 through 10 give that direction and zero initial axis error.
+Successor images must be computed in the reset frame and include
+the freshly evaluated position, lookahead and moment bounds. The
+neutral continuation retains its own certificate.
 
 ### Conditional Bounds Over a Radar Innovation
 
@@ -867,13 +953,21 @@ common row, the action with smallest $d_j$ covers the
 union. A strict advantage requires competing restrictions,
 such as clearance and a lower speed limit.
 
-All rows must use the same observable projection. With
+All rows must use the same observable projection.
+For a body axis selected before the measurement, take $m=m_i$.
+Choosing among projections after observing the innovation
+requires joint coverage. For a fixed inertial axis with
 uncertain heading take $m=\hat n_i$ and subtract a uniform
 upper bound on $r_q|l\hat X^+|$ from $c$. Over a prior
 family use a lower bound on the adjusted $c$, an upper
 bound on $\sigma$ and impose both endpoint slopes of an
 interval enclosing $a$. Their minimum gives the
-worst slope for either sign of $x$. Retain both stop branches
+worst slope for either sign of $x$. Include the range
+of $\tau^-$ over all compatible preceding holds, with
+their local bounds and scheduled weights. If only
+$\tau^-$ varies, the row is affine in $\sqrt{\tau^-}$
+at fixed $x$, so testing both endpoint scales is exact
+over that interval. Retain both stop branches
 when necessary. Different axes require joint treatment.
 Every selected action must cover all hidden states sharing
 the observed data, including the other sensors and the
@@ -918,7 +1012,8 @@ A negative $A^+$ credits motion away from the target.
 The same input must satisfy the tire, state and transition
 limits throughout. This test requires no inverse tire map.
 
-For varying references and gains, start a scalar reference
+For a common inertial axis with varying references
+and gains, start a scalar reference
 at a certified lower bound on $z_{n,0}$ and update it by
 $\bar z_{i+1}=\eta_i\bar z_i+(1-\eta_i)z_{r,i}$.
 Whenever a causal action enforces (3e)
@@ -1061,7 +1156,7 @@ may lose correlations, even when the initial ellipsoid image is exact.
 ### A terminal policy on information states
 
 Let $\mathcal I$ contain this observer memory,
-gyro reading, actuator memory, fixed normal and all
+gyro reading, actuator memory, axis selection rule and all
 information needed to specify the compatible joint states,
 sensor histories and parameter ranges. Use a common upper
 bound $\bar b_n$ on both rectangle supports summed along
@@ -1164,15 +1259,21 @@ check coverage on each prior family. Check physical limits,
 entire assigned region. In overlaps select the lowest
 certified rank using the measured summary and $x$.
 This avoids branching on an unobservable prior label.
-A finite table can give an upper bound on the least
-rank. No convergence to a maximal set is needed.
+For a fixed table of $J$ cells, each productive pass
+adds at least one cell. Thus at most $J$ productive
+passes suffice per threshold. One may reuse a cell
+across histories only if its action and successor image
+cover their union, including phases, scales and actuator
+memory. This avoids enumerating paths once such a table
+is available. Constructing the images may still be costly.
 
 ### Feedback From the First Prediction Step
 
 The current command is common to all hidden states.
 At the next sample a new measurement can select a
-different command. Keep the same inertial axis, support
-bound, acceleration bound $M$, $\lambda$ and $\eta$ on the certified region.
+different command. Fix the axis selection rule, $\lambda$
+and $\eta$. Use support and acceleration bounds valid
+for the selected axis throughout each hold.
 For $\Delta\ge0$ in meters let $\mathcal K_\Delta$ require
 admissibility and, for every compatible state,
 
@@ -1232,7 +1333,11 @@ $\square$
 
 The physical endpoint alone does not certify membership
 of the next information state. Its observer cover may
-include extra states.
+include extra states. With a body axis chosen anew, the
+endpoint inequalities apply only along the preceding
+physical direction. Recompute the entry and moment rows
+along the next axis for each successor outside the terminal
+seed. Inside the seed use its own certified selector.
 Accordingly let $\operatorname{Pre}_\Delta$ use
 $\mathcal U_\Delta$ in (6c) and retain the
 universal successor test. Fix a certified terminal
@@ -1657,7 +1762,8 @@ $\square$
 ### Four-step predictive safety filter
 
 1. **Observe.** Initialize from covering priors or preintegrate and
-   apply the scheduled gains and update both scales and the heading set as in Section 2.
+   compute whole-hold channel ratios, check the normalized innovations
+   and update both scales and the heading set as in Section 2.
 2. **Predict.** Propose a current held command from one planner guide
    at admission or the stored branch at later decisions. At each node
    enclose one hold and the next observation when required.
@@ -2218,15 +2324,18 @@ resistance or a model permitting rest.
 
 #### Effect of the Innovation on the Radius
 
-Keep this longitudinal model and the two actions. Now
-set the radar bound and initial position radius to
-$0.01812$ m and take $\eta_0=0.01$. With the same weights,
-$M=2T(h)P_0T(h)^\top$, $S=M_{11}+0.01812^2/0.5$,
+Keep the same physical prior and actions. Set the radar
+bound and initial position radius to $\epsilon=0.0188$ m,
+$\eta_0=0.01$ and $(\alpha_0,\gamma_0)=(0.63,0.37)$
+for the first transition. Write $B=T(h)P_0T(h)^\top$
+locally and $(u,v,w_0)=(B_{11},B_{12},B_{22})$.
+Use $M=B/\alpha_0$, $S=M_{11}+\epsilon^2/\gamma_0$ and
 
 $$
- a=M_{21}/\sqrt S,\qquad
- \sigma=\sqrt{M_{22}-a^2},\qquad
+\begin{gathered}
+ a=M_{21}/\sqrt S,\qquad \sigma=\sqrt{M_{22}-a^2},\\
  w(x)=\sigma\sqrt{\max\{\eta_0,1-x^2\}} .
+\end{gathered}
 $$
 
 The maximum speed loss is $0.9932625$ m/s. Set
@@ -2244,10 +2353,10 @@ Direct substitution, with bounds rounded outward, gives
 
 $$
 \begin{aligned}
- 1.948955&<a<1.948956,\\
- 0.203891&<\sigma<0.203892,\\
- 0.104346&<x_*<0.104348,\\
- 0.202778&<w(x_*)<0.202779.
+ 1.733777&<a<1.733778,\\
+ 0.204049&<\sigma<0.204050,\\
+ 0.117298&<x_*<0.117299,\\
+ 0.2026404&<w(x_*)<0.2026405.
 \end{aligned}
 $$
 
@@ -2258,21 +2367,50 @@ For $x\ge x_*$ the radius is nonincreasing and $m$
 increases. Hence the entire disk has margin
 
 $$
- \min_{[-1,1]}m=c-w(x_*)>0.000589\ {\rm m/s}.
+ \min_{[-1,1]}m=c-w(x_*)>0.000728\ {\rm m/s}.
 $$
 
 Both actions pass at the switch. A closed interval test
-can reserve $0.00058$ m/s on the strict braking side.
+can reserve $0.00072$ m/s on the strict braking side.
 The physical approach bound still holds, and
-$\sqrt{\ell_\eta\Pi\ell_\eta^\top}<0.083572$ leaves
-more than $0.0328$ m in the moment guard.
+$\sqrt{\ell_\eta\Pi\ell_\eta^\top}<0.086638$ leaves
+more than $0.02672$ m in the moment guard.
 
-Replacing $w(x)$ by $\sigma$ makes the margin at $x_*$
-equal to $c-\sigma<-0.000523$ m/s. This projection is
-compatible even with exact fixes by taking
-$v_n=x_*\sqrt S/h$ in the initial range. The gap concerns
-these two sufficient tests. Other uses of the physical
-prior may certify additional actions.
+Now allow any real fixed gain $k$ for the speed
+correction $k\nu_n$, where $\nu_n$ is the longitudinal
+innovation. Require a single radius over the entire
+initial error ellipsoid and the measurement error disk.
+The two errors can attain their supports with aligned
+signs in this product set. The smallest uniform radius is
+
+$$
+ R(k)=\sqrt{w_0-2vk+uk^2}+\epsilon|k| .
+$$
+
+Here $uw_0>v^2$, $u>\epsilon^2$ and $v>\epsilon\sqrt{w_0}$.
+The first term is strictly convex. The right derivative
+at zero is negative. Setting the derivative to zero on
+the positive half-line gives
+
+$$
+ \begin{aligned}
+ k_*&=\big(v-\epsilon\sqrt{(uw_0-v^2)/(u-\epsilon^2)}\big)/u,\\
+ R(k_*)&=\frac{\epsilon v+\sqrt{(u-\epsilon^2)(uw_0-v^2)}}{u}\\
+ &>0.204030>c .
+ \end{aligned}
+$$
+
+Thus for any uniform radius $R\ge R(k)$ the coast and
+brake tests require $k\nu_n\ge R$ and $k\nu_n<2c-R$,
+respectively. Their gap contains a reachable observation
+for every gain. With exact fixes, $v_n$ can vary from
+zero to $0.8$ and $\nu_n=hv_n$. At zero, coasting fails.
+At $0.8$, coverage gives $k\nu_n+R\ge0.8>2c$, so braking
+fails. If either endpoint is uncovered we are done.
+Otherwise continuity forces $k\nu_n=c$ in between,
+where both tests fail. This comparison concerns the two
+specified tests and the same product cover. Tighter
+physical priors or other decision rules may change it.
 
 #### Transition From a Broad Velocity Prior
 
@@ -2280,10 +2418,12 @@ For the same unforced chain with radar radius $\epsilon$,
 the equality in the metric LMI reduces to
 
 $$
- W_{k+1}=\tfrac12 T^{-\top}W_kT^{-1}
-             +H_o^\top H_o/(2\epsilon^2).
+ W_{k+1}=\alpha_k T^{-\top}W_kT^{-1}
+             +\gamma_k H_o^\top H_o/\epsilon^2.
 $$
 
+Use $\alpha_k=\gamma_k=1/2$ except for the first
+transition in the coupled example at $0.0188$ m.
 Direct substitution gives the steady solution
 
 $$
@@ -2300,9 +2440,9 @@ $2.43$ m/s. Starting at $W_0=P_0^{-1}$ gives a first
 radius below $0.198$ m/s. For all three radar radii in
 this example, ten substitutions give
 $W_{10}^{-1}\preceq1.05P_\infty$. For $\epsilon$ equal to
-$0.01$, $0.01757$ and $0.01812$ m, respectively, the
+$0.01$, $0.01757$ and $0.0188$ m, respectively, the
 largest generalized eigenvalues of $(W_{10}^{-1},P_\infty)$
-are below $1.045$, $1.041$ and $1.041$. One may therefore switch
+are below $1.045$, $1.041$ and $1.046$. One may therefore switch
 to the enlarged invariant shape at frame ten, using
 its recomputed gain thereafter.
 
@@ -2316,7 +2456,7 @@ compatible states. In the first coast hold,
 $\sqrt{\ell_\eta P_0\ell_\eta^\top}<0.520$ m. Hence
 
 $$
- b_0(\ell_\eta)\ge D/2+(1.2-0.01812)/2-0.520>D/2 .
+ b_0(\ell_\eta)\ge D/2+(1.2-0.0188)/2-0.520>D/2 .
 $$
 
 Here $D_C=M_E=0$. The first hold therefore satisfies

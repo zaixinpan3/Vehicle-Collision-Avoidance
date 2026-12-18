@@ -70,6 +70,14 @@ classdef nrmmEllipsoidObserverTest < matlab.unittest.TestCase
                 state.x,[.1;.1;.1],state.z,[.03;.1;.01],c),'nrmmEllipsoid:design');
         end
 
+        function missingChannelLimitsRequireOfflineRegeneration(testCase)
+            state = localPrior();
+            c = state.cfg;
+            c.radar = rmfield(c.radar,'channelBounds');
+            testCase.verifyError(@() onlineNrmmTrackingRuntime("ellipsoidInitialize",0, ...
+                state.x,[.1;.1;.1],state.z,[.03;.1;.01],c),'nrmmEllipsoid:design');
+        end
+
         function unforcedTransitionPreservesInitialVelocityInformation(testCase)
             c = nrmmEllipsoidConfig(0.25);
             c.radarError = 0.01812;
@@ -85,14 +93,96 @@ classdef nrmmEllipsoidObserverTest < matlab.unittest.TestCase
             testCase.verifyGreaterThan(c.radar.inflation,1);
         end
 
+        function localScaleUsesCompletedHoldBoundsForBothSensors(testCase)
+            state = localPrior();
+            [~,out] = onlineNrmmTrackingRuntime("ellipsoidStep",state,localFrame());
+            cfg = state.cfg;
+            h = cfg.sampleTime;
+            er = cfg.yawRateError;
+            ea = cfg.accelerationError;
+            lc = hypot(cfg.targetAccelerationMax,cfg.curvatureMax*cfg.targetSpeedMax^2);
+            speed = sqrt(state.p(2,2));
+            d = 25+sqrt(state.p(1,1))+h*speed+h^2*(lc+ea)/2;
+            u = speed+h*(lc+ea);
+            ratios = [d/cfg.rangeMax (ea+er*u)/(ea+er*cfg.relativeSpeedMax) ...
+                (out.jerkErrorBound+er*lc)/(cfg.radar.jerkBound+er*lc) 0];
+            wr = cfg.radar.weights;
+            we = cfg.gnss.weights;
+            testCase.verifyEqual(out.radarRatios,ratios,'AbsTol',1e-13);
+            testCase.verifyEqual(out.tau,wr*[1 ratios.^2 1].','AbsTol',1e-13);
+            testCase.verifyLessThan(out.tau,1-wr(5));
+            testCase.verifyEqual(out.egoTau,we*[1;(ea/(ea+40))^2;1],'AbsTol',1e-13);
+        end
+
+        function firstTransitionRescalesProcessAndSensorWeightsTogether(testCase)
+            c = nrmmEllipsoidConfig();
+            c.radarInitialAlpha = .63;
+            c = nrmmInvariantDesign(c,[.1;.1;.1],[.03;.1;.01],.5);
+            table = c.radar;
+            bounds = .5*table.channelBounds;
+            bounds(end) = 0;
+            budget = onlineNrmmTrackingRuntime("ellipsoidBudget",table,1,.3,bounds);
+            expected = .63*.3+.37/.5*(.25*sum(table.weights(2:4))+table.weights(end));
+            testCase.verifyEqual(budget,expected,'AbsTol',1e-13);
+            testCase.verifyEqual(table.phase(2).weights,table.weights);
+        end
+
+        function possibleStopRetainsJumpWeight(testCase)
+            state = localPrior();
+            state.x(2) = -10;
+            frame = localFrame();
+            frame.relativePosition(1) = 24.5;
+            [~,out] = onlineNrmmTrackingRuntime("ellipsoidStep",state,frame);
+            testCase.verifyTrue(out.stopCovered);
+            testCase.verifyEqual(out.radarRatios(4),1);
+            testCase.verifyFalse(out.nonlinearUsed);
+        end
+
+        function noProcessChannelsStillChargeMeasurement(testCase)
+            [plan,~,~,~] = localPolicyFixture();
+            table = plan.root.cfg.gnss;
+            [budget,ratios] = onlineNrmmTrackingRuntime("ellipsoidBudget",table,1,.2,0);
+            testCase.verifyEmpty(ratios);
+            testCase.verifyEqual(budget,.6,'AbsTol',1e-14);
+            testCase.verifyError(@() onlineNrmmTrackingRuntime("ellipsoidBudget",table,1,.2,eps), ...
+                'nrmmEllipsoid:domain');
+        end
+
+        function fullProcessBudgetRecoversUniformBound(testCase)
+            state = localPrior();
+            table = state.cfg.radar;
+            budget = onlineNrmmTrackingRuntime("ellipsoidBudget",table,1,.3,table.channelBounds);
+            testCase.verifyEqual(budget,1-.7*table.weights(1),'AbsTol',1e-14);
+        end
+
+        function localBudgetRejectsGloballyPlausibleInnovation(testCase)
+            state = localPrior();
+            frame = localFrame();
+            [~,out] = onlineNrmmTrackingRuntime("ellipsoidStep",state,frame);
+            frame.relativePosition(2) = sqrt(state.cfg.radar.phase(1).s*(1+out.priorScales(1))/2);
+            testCase.verifyError(@() onlineNrmmTrackingRuntime("ellipsoidStep",state,frame), ...
+                'nrmmEllipsoid:innovation');
+        end
+
+        function uncertainPriorScaleEnclosesEitherSlopeSign(testCase)
+            state = localPrior();
+            step = state.cfg.radar.phase(1);
+            rows = terminalSafeSet.innovationRows(state.x,step.m,step.noise,1, ...
+                [1 0 0;-1 0 0],[0;0],[.25 1],.01);
+            a = step.gain(1)*sqrt(step.s);
+            testCase.verifyEqual(rows(:,2:3),[.5*a a;-a -.5*a],'AbsTol',1e-13);
+            testCase.verifyEqual(rows(:,4),sqrt(step.pi(1,1))*ones(2,1),'AbsTol',1e-13);
+        end
+
         function nonunitBudgetControlsGainProjectionAndFloor(testCase)
             state = localPrior();
             state.tau = .5;
             state.headingRadius = 2;
             state.phase = numel(state.cfg.radar.phase);
             step = state.cfg.radar.phase(end);
-            budget = 1-state.cfg.radar.weights(1)/2;
             frame = localFrame();
+            [~,prior] = onlineNrmmTrackingRuntime("ellipsoidStep",state,frame);
+            budget = prior.priorScales(1);
             frame.relativePosition(2) = sqrt(step.s*budget)*.999;
             [next,out] = onlineNrmmTrackingRuntime("ellipsoidStep",state,frame);
             [rows,~] = terminalSafeSet.innovationRows(state.x,step.m,step.noise,1i, ...
@@ -243,6 +333,36 @@ classdef nrmmEllipsoidObserverTest < matlab.unittest.TestCase
             expected = (1-out.headingChord)*(row*state.x)-sqrt(row*state.p*row.') ...
                 -law.jerkLoss-state.cfg.targetAccelerationMax*row(3)-0.5*law.threshold;
             testCase.verifyEqual(point(3),expected,'AbsTol',1e-12);
+        end
+
+        function bodyAxisRemovesOnlyTheAbsoluteHeadingPenalty(testCase)
+            [plan,c,shapes,cfg] = localPolicyFixture();
+            state = plan.root;
+            state.headingRadius = 1.2;
+            fixed = terminalSafeSet.directionalLaw(state,c,shapes,cfg);
+            c.feedback.resetBodyAxis = true;
+            reset = terminalSafeSet.directionalLaw(state,c,shapes,cfg);
+            old = terminalSafeSet.directionalSummary(state,0,[0;0],fixed);
+            point = terminalSafeSet.directionalSummary(state,0,[0;0],reset);
+            testCase.verifyLessThan(old(1),0);
+            testCase.verifyEqual(point(1),25-sqrt(state.p(1,1)),'AbsTol',1e-13);
+            testCase.verifyEqual(point(10),0);
+            testCase.verifyEqual(point(6),old(6));
+            testCase.verifyGreaterThan(point(6),12);
+        end
+
+        function resetAxisRequiresNewEntryAfterRotation(testCase)
+            [plan,c,shapes,cfg] = localPolicyFixture();
+            c.feedback.resetBodyAxis = true;
+            proof = terminalSafeSet.feedbackHandoff(plan,c,shapes,cfg);
+            testCase.assertTrue(proof.valid);
+            rotated = plan.root;
+            rotated.z(2:3) = 1i*rotated.z(2:3);
+            [u,proof] = terminalSafeSet.feedbackCommand(proof,rotated,0,[0;0]);
+            testCase.verifyEqual(u,[0;0]);
+            rotated.x(1) = -25i;
+            testCase.verifyError(@() terminalSafeSet.feedbackCommand(proof,rotated,0,u), ...
+                'ellipsoidPcbf:outsidePolicy');
         end
 
         function validHoldAloneCannotEstablishClosure(testCase)
@@ -453,22 +573,40 @@ classdef nrmmEllipsoidObserverTest < matlab.unittest.TestCase
         function conditionalRadiusClosesTheVelocityGap(testCase)
             h = 0.25;
             t = [1 h h^2/2;0 1 h;0 0 1];
-            radar = 0.01812;
-            m = 6*t*diag([radar 0.8 0.001].^2)*t.';
-            [rows,~] = terminalSafeSet.innovationRows([10;0;0],m,radar^2/0.5,1, ...
-                [0 1 0;0.5 0.375 0.09375],[0;0]);
+            radar = 0.0188;
+            options = nrmmEllipsoidConfig(h);
+            options.radarError = radar;
+            options.radarInitialAlpha = .63;
+            options.accelerationError = 0;
+            options.yawRateError = 0;
+            options.targetAccelerationMax = 0;
+            options.curvatureMax = 0;
+            options.imuAccelerationMax = 0;
+            options = nrmmInvariantDesign(options,[radar;.8;.001],[.04;.1;.01]);
+            table = options.radar;
+            step = table.phase(1);
+            b = t*table.prior*t.';
+            optimum = (radar*b(1,2)+sqrt((b(1,1)-radar^2)*det(b(1:2,1:2))))/b(1,1);
+            budget = onlineNrmmTrackingRuntime("ellipsoidBudget",table,1,1,zeros(1,4));
+            [rows,~] = terminalSafeSet.innovationRows([10;0;0],step.m,step.noise,1, ...
+                [0 1 0;0.5 0.375 0.09375],[0;0],budget,options.innovationFloor);
             v = rows(1,:);
             c = (1.4-0.45*0.9*9.81*h)/2;
             x = c/v(2);
             brake = v.*[-1 -1 -1 1];
             coastRegion = terminalSafeSet.innovationIntervals(v,0,[x 1],0.01);
-            brakeRegion = terminalSafeSet.innovationIntervals(brake,-2*c+0.00058,[-1 x],0.01);
+            brakeRegion = terminalSafeSet.innovationIntervals(brake,-2*c+0.00072,[-1 x],0.01);
             fixed = [terminalSafeSet.innovationIntervals(v,0,[-1 1],1); ...
                 terminalSafeSet.innovationIntervals(brake,-2*c,[-1 1],1)];
             testCase.verifyFalse(terminalSafeSet.coversInnovations(fixed));
             testCase.verifyTrue(terminalSafeSet.coversInnovations([brakeRegion;coastRegion]));
-            testCase.verifyEqual(c-v(4)*sqrt(1-x^2),0.00058989,'AbsTol',1e-8);
-            testCase.verifyGreaterThan(0.2-2*rows(2,4),0.0328);
+            testCase.verifyEqual(c-v(4)*sqrt(1-x^2),0.00072827,'AbsTol',1e-8);
+            testCase.verifyGreaterThan(0.2-2*rows(2,4),0.02672);
+            testCase.verifyEqual(optimum,.20403066,'AbsTol',1e-8);
+            testCase.verifyGreaterThan(optimum,c);
+            testCase.verifyEqual(step.weights,[.63 .37],'AbsTol',1e-14);
+            testCase.verifyEqual(table.phase(2).weights,[.5 .5]);
+            testCase.verifyEqual(table.inflation,1.045385,'AbsTol',1e-6);
         end
 
         function earlierHandoffSurvivesAndMoreHoldsCanReduceLoss(testCase)

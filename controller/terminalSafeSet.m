@@ -67,7 +67,7 @@ classdef terminalSafeSet
         end
 
         function law = directionalLaw(observer,contract,shapes,cfg)
-            % One inertial normal for this policy, including all its shifts.
+            % Freeze the axis for a hold or for the entire policy.
             f = contract.feedback;
             assert(~isfield(f,'windows') || isfield(f,'neutral'), ...
                 'ellipsoidPcbf:layers','Innovation windows require a ranked policy.');
@@ -81,7 +81,15 @@ classdef terminalSafeSet
                 'ellipsoidPcbf:feedback','Require ordered cells and a joint reach enclosure.');
             o = onlineNrmmTrackingRuntime("ellipsoidOutput",observer);
             n = contract.normal/norm(contract.normal);
-            law.normal = o.heading*complex(n(1),n(2));
+            law.resetBodyAxis = false;
+            if isfield(f,'resetBodyAxis')
+                validateattributes(f.resetBodyAxis,{'logical'},{'scalar'});
+                law.resetBodyAxis = f.resetBodyAxis;
+            end
+            law.normal = complex(n(1),n(2));
+            if ~law.resetBodyAxis
+                law.normal = o.heading*law.normal;
+            end
             law.lambda = f.lambda;
             law.eta = f.eta;
             law.accelerationBound = f.accelerationBound;
@@ -106,14 +114,22 @@ classdef terminalSafeSet
         function summary = directionalSummary(observer,yawRate,previous,law)
             % Enclose the axis rotation separately from the joint row support.
             o = onlineNrmmTrackingRuntime("ellipsoidOutput",observer);
-            n = conj(o.heading)*law.normal;
+            % In reset mode the actual physical axis is R_E(t_i)*m.
+            % Entry is retested in this frame at every successor.
+            if law.resetBodyAxis
+                n = law.normal;
+                axisChord = 0;
+            else
+                n = conj(o.heading)*law.normal;
+                axisChord = o.headingChord;
+            end
             nominal = law.rows*observer.x;
             support = vecnorm(chol(observer.p)*law.rows.').';
-            low = real(conj(n)*nominal)-o.headingChord*abs(nominal)-support;
+            low = real(conj(n)*nominal)-axisChord*abs(nominal)-support;
             a = observer.cfg.targetAccelerationMax;
             stop = a*law.moment*(o.speedLower<=a*law.h);
             low(3) = low(3)-law.jerkLoss-stop-(1-law.eta)*law.threshold;
-            summary = [low;real(o.v);imag(o.v);o.rv;yawRate;real(n);imag(n);o.headingChord;previous];
+            summary = [low;real(o.v);imag(o.v);o.rv;yawRate;real(n);imag(n);axisChord;previous];
         end
 
         function proof = feedbackHandoff(plan,contract,shapes,cfg)
@@ -167,8 +183,12 @@ classdef terminalSafeSet
         end
 
         function [rows,lower] = innovationRows(center,m,noise,normal,l,offset,budget,floorValue)
-            % Fixed radar prior, actual measurement noise term epsilon^2/gamma
-            % and one known body axis. offset may include a uniform bound
+            % Fixed radar prior and noise term epsilon^2/gamma. Supply
+            % the exact prior scale or [lower upper] over the whole family
+            % and one known body axis. For a range, rows bound the slope
+            % and width separately. To keep their dependence, intersect
+            % the tests from two scalar calls at the endpoints instead.
+            % offset may include a uniform bound
             % on heading loss, D_C and the requested contraction threshold.
             validateattributes(center,{'double'},{'size',[3 1],'finite'});
             validateattributes(m,{'double'},{'size',[3 3],'real','finite'});
@@ -177,19 +197,19 @@ classdef terminalSafeSet
             validateattributes(normal,{'double'},{'scalar','finite','nonzero'});
             validateattributes(l,{'double'},{'2d','ncols',3,'real','finite'});
             validateattributes(offset,{'double'},{'size',[size(l,1) 1],'real','finite'});
-            if nargin<7,budget = 1;end
-            if nargin<8,floorValue = 0.01;end
-            validateattributes(budget,{'double'},{'scalar','real','finite','positive'});
+            validateattributes(budget,{'double'},{'row','real','finite','positive','nonempty'});
+            assert(numel(budget)<=2 && budget(1)<=budget(end),'ellipsoidPcbf:innovation', ...
+                'Expected a scale or ordered pair of scale bounds.');
             validateattributes(floorValue,{'double'},{'scalar','real','>=',0,'<=',1});
             s = m(1,1)+noise;
             gain = m(:,1)/s;
             residual = eye(3)-gain*[1 0 0];
             posterior = residual*m*residual'+noise*(gain*gain');
-            sigma = sqrt(budget)*vecnorm(chol(posterior)*l.').';
+            sigma = sqrt(budget(end))*vecnorm(chol(posterior)*l.').';
             c = real(conj(normal/abs(normal))*(l*center))-offset;
-            a = sqrt(s*budget)*(l*gain);
-            rows = [c a a sigma];
-            lower = c-max(sqrt(budget)*vecnorm(chol(m)*l.').',abs(a)+sqrt(floorValue)*sigma);
+            a = (l*gain)*sqrt(s*budget);
+            rows = [c min(a,[],2) max(a,[],2) sigma];
+            lower = c-max(sqrt(budget(end))*vecnorm(chol(m)*l.').',abs(a(:,end))+sqrt(floorValue)*sigma);
         end
 
         function intervals = innovationIntervals(rows,threshold,window,floorValue)
@@ -514,7 +534,7 @@ classdef terminalSafeSet
             [lo,hi] = bounds(motion.slab);
             if ~terminalSafeSet.admissibleSlab(lo,hi,cfg),return;end
             [al,ah] = bounds(motion.acceleration);
-            % |R(psi)-I| <= min(2,|psi|). Include the observer heading chord.
+            % |R(psi)-I| <= min(2,|psi|). Include only the initial axis chord.
             chord = min(2,u(10)+max(abs([lo(3),hi(3)])));
             nl = max(-1,l(8:9)-chord);
             nh = min(1,u(8:9)+chord);

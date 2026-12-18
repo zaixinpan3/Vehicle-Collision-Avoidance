@@ -2,7 +2,9 @@ function varargout = onlineNrmmTrackingRuntime(action, varargin)
 % GNSS/IMU and radar tracking. Prepare cfg offline using nrmmInvariantDesign.
 % The invariant ellipsoid observer uses
 % ellipsoidInitialize(time,X,rX,Z,rZ,cfg), [state,out]=ellipsoidStep(state,frame)
-% and ellipsoidOutput(state).
+% and ellipsoidOutput(state). ellipsoidBudget(table,phase,tau,bounds)
+% returns the prior scale and active ratios using the radar or GNSS
+% table. Supply whole-hold bounds in table.channelBounds order.
 % Sampled set-membership observer in SI units. Complex x+iy denotes a plane.
 % X = [relative position; inertial velocity difference; target acceleration]
 % in current ego axes. Z = [ego position; inertial velocity; heading phasor]
@@ -30,6 +32,8 @@ function varargout = onlineNrmmTrackingRuntime(action, varargin)
             varargout{1} = localEllipsoidInitialize(varargin{:});
         case "ellipsoidstep"
             [varargout{1},varargout{2}] = localEllipsoidStep(varargin{:});
+        case "ellipsoidbudget"
+            [varargout{1},varargout{2}] = localBudget(varargin{:});
         case "ellipsoidoutput"
             varargout{1} = localEllipsoidOutput(varargin{:});
         case "egoblock"
@@ -916,7 +920,9 @@ function state = localEllipsoidInitialize(time,x,rx,z,rz,cfg)
         validateattributes(cfg.(name),{'logical'},{'scalar'});
     end
     inputs = rmfield(cfg,intersect(fieldnames(cfg),{'radar','gnss','designInputs','rearDistance'}));
-    assert(isfield(cfg,'designInputs') && isequaln(inputs,cfg.designInputs), ...
+    assert(isfield(cfg,'designInputs') && isequaln(inputs,cfg.designInputs) && ...
+        isfield(cfg,'radar') && isfield(cfg,'gnss') && ...
+        isfield(cfg.radar,'channelBounds') && isfield(cfg.gnss,'channelBounds'), ...
         'nrmmEllipsoid:design','Prepare a matching offline table with nrmmInvariantDesign.');
     assert(all(3*rx.^2<=diag(cfg.radar.prior)) && all(2*rz(1:2).^2<=diag(cfg.gnss.prior)), ...
         'nrmmEllipsoid:prior','Admission error exceeds the scheduled initial shape.');
@@ -961,21 +967,24 @@ function [state,out] = localEllipsoidStep(state,frame)
     d = abs(state.x(1))+old.rx(1)+h*u0+h^2*rate/2;
     % The heading set is propagated independently of GNSS translation.
     chord = min(2,old.headingChord+h*er);
-    assert((er==0 || (d<=cfg.rangeMax && u<=cfg.relativeSpeedMax)) && ...
-        bound<=cfg.radar.jerkBound && ea+m*chord<=cfg.gnss.accelerationBound, ...
-        'nrmmEllipsoid:domain','Hold exceeds the offline disturbance envelope.');
-    zMinus = [state.z(1)+h*state.z(2);state.z(2)]+old.heading*[i1;i0];
     phase = state.phase;
+    radarBounds = [er*d ea+er*u bound+er*lc jump*aMax];
+    [radarBudget,radarRatios] = localBudget(cfg.radar,phase,state.tau,radarBounds);
+    [egoBudget,egoRatios] = localBudget(cfg.gnss,phase,state.egoTau,ea+m*chord);
+    zMinus = [state.z(1)+h*state.z(2);state.z(2)]+old.heading*[i1;i0];
     [translation,state.pe,state.egoTau,gnssRatio] = localFeedback(zMinus, ...
-        cfg.gnss,phase,state.egoTau,frame.position,cfg.innovationFloor,"GNSS");
+        cfg.gnss.phase(phase),egoBudget,frame.position,cfg.innovationFloor,"GNSS");
     state.z = [translation;rotation*old.heading];
     state.headingRadius = chord;
     [state.x,state.p,state.tau,radarRatio,state.normalizedInnovation] = ...
-        localFeedback(xMinus,cfg.radar,phase,state.tau,frame.relativePosition,cfg.innovationFloor,"radar");
+        localFeedback(xMinus,cfg.radar.phase(phase),radarBudget,frame.relativePosition,cfg.innovationFloor,"radar");
     state.phase = min(phase+1,numel(cfg.radar.phase));
     state.time = frame.time;
     out = localEllipsoidOutput(state);
     out.normalizedInnovation = state.normalizedInnovation;
+    out.priorScales = [radarBudget;egoBudget];
+    out.radarRatios = radarRatios;
+    out.egoRatios = egoRatios;
     out.innovationRatios = [radarRatio;gnssRatio];
     out.nonlinearUsed = used;
     out.jerkErrorBound = bound;
@@ -1084,11 +1093,21 @@ function [theta,i0,i1,m] = localPreintegrate(frame,h,start)
     end
 end
 
-function [center,shape,tau,ratio,normalized] = localFeedback(prediction,design,phase,tau,y,floorValue,sensor)
+function [budget,ratios] = localBudget(design,phase,tau,localBounds)
+    limits = design.channelBounds;
+    validateattributes(localBounds,{'double'},{'real','finite','nonnegative','size',size(limits)});
+    validateattributes(tau,{'double'},{'real','finite','scalar','nonnegative'});
+    % Check omitted channels too. Clipping an overrun would lose coverage.
+    assert(all(localBounds<=limits),'nrmmEllipsoid:domain', ...
+        'Hold exceeds the offline disturbance envelope.');
+    active = limits>0;
+    ratios = reshape(localBounds(active)./limits(active),1,[]);
+    w = design.phase(phase).weights;
+    budget = w(1)*tau+w(2:end-1)*(ratios.^2).'+w(end);
+end
+
+function [center,shape,tau,ratio,normalized] = localFeedback(prediction,step,budget,y,floorValue,sensor)
     validateattributes(y,{'double'},{'real','finite','size',[2 1]});
-    step = design.phase(phase);
-    alpha = design.weights(1);
-    budget = alpha*tau+(1-alpha);
     innovation = complex(y(1),y(2))-prediction(1);
     normalized = innovation/sqrt(step.s*budget);
     ratio = abs(normalized)^2;
