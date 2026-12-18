@@ -9,9 +9,10 @@ is reserved for future work.
 - Section II gives the vehicle and measurement models. The target travels
   at positive speed in the analysis.
 - Section III derives the continuous injection gains and the deterministic
-  error bounds. The ego observer separates GNSS and IMU signals, then
-  combines motion and tire information in a complex heading state.
-- Section IV retains a heading arc across decisions. It derives position
+  error bounds. Filtered GNSS and inertial signals give a joint bound
+  on translation and heading. The controller reads velocity and heading
+  directly from this bound.
+- Section IV derives position
   and directional bounds in the current ego frame, including the dependence
   between the innovation and the remaining error budget.
 - Section V certifies rectangle clearance and intersample loss. The
@@ -21,12 +22,14 @@ is reserved for future work.
   support recursive feasibility and the barrier decrease test. The horizon
   monotonicity result concerns the best certifiable peak loss when shorter
   policies remain available.
-- Appendices A–F cover target prediction, examples of terminal continuation,
-  clearance calculations, suboptimal shortfall, a longitudinal feedback
-  example and ego initialization. The longitudinal example is an existence
-  result with a small margin.
+- Appendices A–E cover target prediction, terminal continuation,
+  clearance calculations, suboptimal shortfall and ego initialization.
 
 ## Implementation
+
+The runtime also includes a tire-based heading cue and a stored heading
+arc. The paper derives its bounds directly from the GNSS and inertial
+filters. The analysis covers the readouts defined in the manuscript.
 
 See the [controller entry point](../src/controller/collisionAvoidanceController.m)
 for the admission contract. The [continuous design](../src/estimator/nrmmContinuousDesign.m)
