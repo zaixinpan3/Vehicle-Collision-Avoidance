@@ -68,6 +68,23 @@ classdef predictiveSafetyGeometry
             tube.observerRadius = vecnorm(chol(state.p)*l);
             tube.center = state.x.'*l;
             tube.radius = tube.observerRadius+loss;
+            if isfield(o,'parameterBox') && any(time<=cfg.sampleTime)
+                % Recompute from the current cover. The last measured
+                % innovation belongs to the preceding schedule.
+                upcoming = nrmmTargetParameters.hold(o.parameterBox,o,cfg);
+                if upcoming.forward
+                    idx = find(time<=upcoming.duration);
+                    held = l(:,idx);
+                    [held(3,:),model] = nrmmTargetParameters.heldMoment(upcoming,time(idx),0);
+                    observer = vecnorm(chol(state.p)*held);
+                    total = observer+model;
+                    better = total<tube.radius(idx);
+                    chosen = idx(better);
+                    tube.center(chosen) = state.x.'*held(:,better);
+                    tube.observerRadius(chosen) = observer(better);
+                    tube.radius(chosen) = total(better);
+                end
+            end
             tube.yaw = zeros(size(time));
             tube.yawRadius = pi*ones(size(time));
             tube.speed = [zeros(size(time));vmax];

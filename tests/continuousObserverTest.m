@@ -21,6 +21,84 @@ classdef continuousObserverTest < matlab.unittest.TestCase
             testCase.verifyLessThan(max(eig(top+minus+minus')),0);
         end
 
+        function zeroDriftHasContinuousMomentLimit(testCase)
+            schedule = struct('center',0,'bound',3,'duration',.5);
+            t = [0 1e-8 .5];
+            [coef,loss] = nrmmTargetParameters.heldMoment(schedule,t,1);
+            testCase.verifyEqual(coef,t+t.^2/2,'AbsTol',1e-15);
+            testCase.verifyEqual(loss,3*(t.^2/2+t.^3/6),'AbsTol',1e-15);
+            schedule.center = 2i;
+            [turn,rotated] = nrmmTargetParameters.heldMoment(schedule,t,1);
+            testCase.verifyEqual(rotated,loss,'AbsTol',1e-15);
+            testCase.verifyEqual(turn(3),expm1(1i)/(2i)+(expm1(1i)-1i)/(2i)^2,'AbsTol',1e-14);
+            testCase.verifyError(@() nrmmTargetParameters.heldMoment(schedule,.51,0), ...
+                'MATLAB:notLessEqual');
+        end
+
+        function mismatchBoundsPositionAndMomentDuringTurn(testCase)
+            schedule = struct('center',.13125+.25286i,'bound',.24,'duration',.5,'forward',true);
+            [~,position] = nrmmTargetParameters.heldMoment(schedule,.5,0);
+            [coef,moment] = nrmmTargetParameters.heldMoment(schedule,.5,1);
+            testCase.verifyEqual(position,.005083119797,'AbsTol',1e-12);
+            testCase.verifyEqual(moment,.03575027927,'AbsTol',1e-12);
+            exact = nrmmTargetParameters.moment([1.6/19 1.6/19;.209 .209],.5,1);
+            testCase.verifyLessThan(abs((exact-coef)*(1.6+3.971i)),moment);
+            box = [1.4/21 1.6/19;.171 .231];
+            o.x = [0;0;1.5+4i];
+            o.rx = [0;0;1];
+            floor = nrmmTargetParameters.signedAcceleration(box,o,schedule,.5,1i,0,18.25);
+            testCase.verifyGreaterThan(floor,1.5);
+            unknown = nrmmTargetParameters.signedAcceleration(box,o,schedule,.5,1i,2,18.25);
+            testCase.verifyLessThanOrEqual(unknown,-5);
+        end
+
+        function forecastPairsEachRadiusWithItsOwnCenterAndPeriod(testCase)
+            cfg = nrmmContinuousDesign(nrmmEllipsoidConfig());
+            state = initial(cfg,1,.01);
+            state.x(3) = 1+2i;
+            state.p = .001*eye(3);
+            state.parameterBox = [.09 .11;.19 .21];
+            o = onlineNrmmTrackingRuntime("ellipsoidOutput",state);
+            schedule = nrmmTargetParameters.hold(o.parameterBox,o,cfg);
+            tube = predictiveSafetyGeometry.ellipsoidForecast(state,[.05 .10]);
+            [coef,loss] = nrmmTargetParameters.heldMoment(schedule,.05,0);
+            [arc,spread] = nrmmTargetParameters.moment(o.parameterBox,.1,0);
+            rows = [1 .05 coef;1 .10 arc];
+            radius = sqrt(real(diag(rows*o.p*rows')))+[loss;spread*(abs(o.x(3))+o.rx(3))];
+            testCase.verifyEqual(tube.center,(rows*o.x).','AbsTol',1e-12);
+            testCase.verifyEqual(tube.radius,radius.','AbsTol',1e-12);
+        end
+
+        function branchCoverageIncludesTheSignedFloor(testCase)
+            cellBox = zeros(13,2);
+            cellBox(13,:) = [2 4];
+            image.box = cellBox;
+            testCase.verifyTrue(terminalSafeSet.layerCovered(image,[0;0],cellBox,[-1 1],true,0));
+            image.box(13,1) = 1;
+            image.rows = repmat([100 0 0 0],3,1);
+            testCase.verifyFalse(terminalSafeSet.layerCovered(image,[0;0],cellBox,[-1 1],true,0));
+        end
+
+        function signedCellChecksEntryAndMomentAtSameThreshold(testCase)
+            cfg = collisionAvoidanceControllerConfig();
+            sensors = nrmmContinuousDesign(nrmmEllipsoidConfig());
+            observer = initial(sensors,1,.01);
+            f = struct('lambda',1,'eta',.5,'accelerationBound',25, ...
+                'actions',[0;0],'enclose',@(~,~) []);
+            f.cells = [20 30;20 40;1 25;10 10;0 0;0 .0002;0 0;1 1;0 0;0 .02;0 0;0 0;3 4];
+            contract = struct('normal',[1;0],'feedback',f);
+            law = terminalSafeSet.directionalLaw(observer,contract,repmat([2;1;0;0],1,2),cfg);
+            law.cells(2,1) = law.distance+.01;
+            law.cells(3,1) = -.1;
+            [valid,loss] = terminalSafeSet.feedbackHold(law,1,sensors,zeros(4,1),cfg);
+            testCase.verifyTrue(valid);
+            testCase.verifyEqual(loss,0);
+            law.cells(13,1) = -law.targetBound;
+            [valid,loss] = terminalSafeSet.feedbackHold(law,1,sensors,zeros(4,1),cfg);
+            testCase.verifyFalse(valid);
+            testCase.verifyGreaterThan(loss,0);
+        end
+
         function coefficientExtremaIncludeInteriorStationaryPoints(testCase)
             [center,radius] = nrmmTargetParameters.generatorDisk([-2 2;-1 1]);
             testCase.verifyEqual(center,0,'AbsTol',1e-14);
@@ -89,7 +167,11 @@ classdef continuousObserverTest < matlab.unittest.TestCase
             row = [.5 .55 coef];
             offset = err*min(cfg.flow.lc,abs(o.x(3))+o.rx(3));
             expected = imag(row*o.x)-sqrt(real(row*o.p*row'))-offset;
-            testCase.verifyEqual(summary(3),expected,'AbsTol',1e-11);
+            upcoming = nrmmTargetParameters.hold(o.parameterBox,o,cfg);
+            [coef,loss] = nrmmTargetParameters.heldMoment(upcoming,.05,1);
+            alt = [.5 .55 coef];
+            held = imag(alt*o.x)-sqrt(real(alt*o.p*alt'))-loss;
+            testCase.verifyEqual(summary(3),max(expected,held),'AbsTol',1e-11);
             bounds = terminalSafeSet.continuousInnovationRows(o.freeCenter,cfg.flow.radar, ...
                 .05,1i,row,offset,o.windowBudget,g);
             x = imag(o.normalizedInnovation);

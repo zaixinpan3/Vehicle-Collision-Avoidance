@@ -24,11 +24,12 @@ classdef nrmmTargetParameters
 
         function [schedule,next] = hold(box,o,cfg)
             h = cfg.sampleTime;
-            schedule = struct('center',0,'bound',cfg.flow.jerk);
+            schedule = struct('center',0,'bound',cfg.flow.jerk,'duration',h,'forward',false);
             next = [];
             if ~all(isfinite(box),'all') || 1+h*box(1,1)<=0
                 return
             end
+            schedule.forward = true;
             scale = 1+h*box(1,:);
             next = [box(1,:)./scale;productRange(box(2,:),scale)];
             span = [min(box(:,1),next(:,1)) max(box(:,2),next(:,2))];
@@ -41,7 +42,8 @@ classdef nrmmTargetParameters
             bound = delta*min(cfg.flow.lc,amplitude);
             % Never combine the zero-center budget with a different center.
             if bound<schedule.bound
-                schedule = struct('center',center,'bound',bound);
+                schedule.center = center;
+                schedule.bound = bound;
             end
         end
 
@@ -67,6 +69,41 @@ classdef nrmmTargetParameters
 
         function g = generator(sigma,omega)
             g = 1i*omega+2i*crossRatio(sigma,omega);
+        end
+
+        function [coef,loss] = heldMoment(schedule,time,lambda)
+            % A single frozen generator and its matching model residual.
+            validateattributes(time,{'double'},{'real','finite','nonnegative','<=',schedule.duration});
+            validateattributes(lambda,{'double'},{'scalar','real','finite','nonnegative'});
+            x = schedule.center*time;
+            coef = lambda*time.*phi(x,1)+time.^2.*phi(x,2);
+            loss = schedule.bound*(lambda*time.^2.*phi(real(x),2)+time.^3.*phi(real(x),3));
+        end
+
+        function lower = signedAcceleration(box,o,schedule,h,n,chord,limit)
+            % Bound the projection for every time, including uncertain axes.
+            % All intervals below enclose the whole hold, with no time grid.
+            lower = -limit;
+            if ~schedule.forward || h>schedule.duration,return;end
+            angleError = 2*asin(min(1,chord/2));
+            a = conj(n)*o.x(3);
+            ra = o.rx(3);
+            x = schedule.center*h;
+            base = projectedMinimum(a,sort([0 imag(x)]),angleError)-ra;
+            drift = min(base,base*exp(real(x)))-schedule.bound*h*phi(real(x),1);
+
+            % Direct arc. For fixed phase and initial acceleration the
+            % projection is affine in 2*t+sigma*t^2. Test both endpoints.
+            mid = mean(box,2);
+            width = max(diff(box,1,2))/2;
+            ratio = crossRatio(mid(1),mid(2));
+            turns = productRange(box(2,:),[0 h*(1+box(1,2)*h/2)]);
+            extent = 2*h+box(1,2)*h^2;
+            factor = 1+1i*extent*ratio;
+            first = projectedMinimum(a,turns,angleError)-ra;
+            last = projectedMinimum(a*factor,turns,angleError)-abs(factor)*ra ...
+                -extent*width*min(limit,abs(a)+ra);
+            lower = max([lower drift min(first,last)]);
         end
 
         function [coef,error] = moment(box,time,lambda)
@@ -124,4 +161,37 @@ end
 function range = productRange(a,b)
     values = a.'*b;
     range = [min(values,[],'all') max(values,[],'all')];
+end
+
+function value = projectedMinimum(vector,turns,angleError)
+    % The greatest angular deviation from the projection axis is capped at pi.
+    center = vector*exp(1i*mean(turns));
+    deviation = abs(angle(center))+diff(turns)/2+angleError;
+    value = abs(vector)*cos(min(pi,deviation));
+end
+
+function value = phi(x,order)
+    % Power series near zero avoids cancellation through the cubic term.
+    persistent coefficients
+    if isempty(coefficients)
+        coefficients = 1./cumprod(1:19);
+    end
+    small = abs(x)<0.5;
+    y = x(small);
+    z = x(~small);
+    value = zeros(size(x));
+    if ~isempty(y)
+        series = ones(size(y))*coefficients(16+order);
+        for j = 15:-1:0
+            series = coefficients(j+order)+y.*series;
+        end
+        value(small) = series;
+    end
+    if ~isempty(z)
+        direct = expm1(z)./z;
+        for j = 1:order-1
+            direct = (direct-coefficients(j))./z;
+        end
+        value(~small) = direct;
+    end
 end

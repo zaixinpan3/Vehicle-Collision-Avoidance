@@ -76,7 +76,11 @@ classdef terminalSafeSet
             validateattributes(f.eta,{'double'},{'scalar','real','finite','>=',0,'<',1});
             validateattributes(f.accelerationBound,{'double'},{'scalar','real','finite','nonnegative'});
             validateattributes(f.actions,{'double'},{'2d','nrows',2,'nonempty','real','finite'});
-            validateattributes(f.cells,{'double'},{'size',[12 2 size(f.actions,2)],'real','finite'});
+            count = size(f.cells,1);
+            assert(count==12 || (count==13 && isfield(observer.cfg,'flow')), ...
+                'ellipsoidPcbf:feedback','Signed acceleration requires the continuous observer.');
+            validateattributes(f.cells,{'double'},{'size',[count 2 size(f.actions,2)],'real','finite'});
+            law.signed = count==13;
             assert(all(f.cells(:,1,:)<=f.cells(:,2,:),'all') && isa(f.enclose,'function_handle'), ...
                 'ellipsoidPcbf:feedback','Require ordered cells and a joint reach enclosure.');
             o = onlineNrmmTrackingRuntime("ellipsoidOutput",observer);
@@ -114,7 +118,7 @@ classdef terminalSafeSet
             law.actions = f.actions;
         end
 
-        function summary = directionalSummary(observer,yawRate,previous,law)
+        function [summary,targetLower] = directionalSummary(observer,yawRate,previous,law)
             % Enclose the axis rotation separately from the joint row support.
             o = onlineNrmmTrackingRuntime("ellipsoidOutput",observer);
             % In reset mode the actual physical axis is R_E(t_i)*m.
@@ -142,14 +146,34 @@ classdef terminalSafeSet
             nominal = rows*observer.x;
             support = vecnorm(chol(observer.p)*rows.').';
             low = real(conj(n)*nominal)-axisChord*abs(nominal)-support;
-            low(3) = low(3)-loss-(1-law.eta)*law.threshold;
+            low(3) = low(3)-loss;
+            targetLower = -law.targetBound;
+            if isfield(o,'parameterBox')
+                % Use the upcoming schedule, never the last measurement window.
+                schedule = nrmmTargetParameters.hold(o.parameterBox,o,observer.cfg);
+                targetLower = nrmmTargetParameters.signedAcceleration(o.parameterBox,o, ...
+                    schedule,law.h,n,axisChord,law.targetBound);
+                if schedule.forward && law.h<=schedule.duration
+                    [coef,model] = nrmmTargetParameters.heldMoment(schedule,law.h,law.lambda);
+                    row = rows(3,:);
+                    row(3) = coef;
+                    center = row*observer.x;
+                    held = real(conj(n)*center)-axisChord*abs(center) ...
+                        -norm(chol(observer.p)*row.')-model;
+                    low(3) = max(low(3),held);
+                end
+            end
+            low(3) = low(3)-(1-law.eta)*law.threshold;
             summary = [low;real(o.v);imag(o.v);o.rv;yawRate;real(n);imag(n);axisChord;previous];
+            if isfield(law,'signed') && law.signed
+                summary(13) = targetLower;
+            end
         end
 
         function proof = feedbackHandoff(plan,contract,shapes,cfg)
             % enclose(ctx,0) covers every possible terminal observation.
             % enclose(ctx,j) covers every successor from the entire jth
-            % information cell under its action. Each 12x2 page bounds
+            % information cell under its action. Each page bounds
             % directionalSummary in row order. Soundness of this supplied
             % reach map, including sensing availability, is a premise.
             assert(~isfield(contract.feedback,'maxLoss') || isfield(contract.feedback,'neutral'), ...
@@ -182,7 +206,7 @@ classdef terminalSafeSet
                 end
                 images = enclose(ctx,j);
                 if isempty(images),return;end
-                validateattributes(images,{'double'},{'size',[12 2 NaN],'real','finite'});
+                validateattributes(images,{'double'},{'size',[size(law.cells,1) 2 NaN],'real','finite'});
                 for k = 1:size(images,3)
                     box = images(:,:,k);
                     if any(box(:,1)>box(:,2)) || any(box(11:12,:)~=applied,'all') || ...
@@ -229,7 +253,7 @@ classdef terminalSafeSet
             % and width separately. To keep their dependence, intersect
             % the tests from two scalar calls at the endpoints instead.
             % offset may include a uniform bound
-            % on heading loss, D_C and the requested contraction threshold.
+            % on heading loss, model error and the contraction threshold.
             validateattributes(center,{'double'},{'size',[3 1],'finite'});
             validateattributes(m,{'double'},{'size',[3 3],'real','finite'});
             assert(issymmetric(m),'ellipsoidPcbf:innovation','Require a symmetric prior shape.');
@@ -343,7 +367,10 @@ classdef terminalSafeSet
                 plan = ctx.prefix;
                 validateattributes(plan.inputs,{'double'},{'size',[2 1],'real','finite'});
                 root = law;
-                point = terminalSafeSet.directionalSummary(plan.root,plan.rootYawRate,plan.previous,law);
+                % The current information is available even with a legacy
+                % 12-row table for future branches.
+                root.signed = law.continuous;
+                point = terminalSafeSet.directionalSummary(plan.root,plan.rootYawRate,plan.previous,root);
                 root.cells = [point point];
                 root.actions = plan.inputs;
                 [~,rootLoss] = terminalSafeSet.feedbackHold(root,1,plan.root.cfg,ctx.parameterRadius,cfg);
@@ -470,7 +497,7 @@ classdef terminalSafeSet
             if isempty(images) || ~any(eligible),return;end
             for k = 1:numel(images)
                 box = images(k).box;
-                validateattributes(box,{'double'},{'size',[12 2],'real','finite'});
+                validateattributes(box,{'double'},{'size',[size(cells,1) 2],'real','finite'});
                 if any(box(:,1)>box(:,2)) || any(box(11:12,:)~=previous,'all'),return;end
                 % Every hidden prior family must pass independently.
                 parts = cell(1,numel(eligible));
@@ -580,11 +607,20 @@ classdef terminalSafeSet
             nh = min(1,u(8:9)+chord);
             if any(nl>nh),return;end
             upper = sum(max([nl.*al,nl.*ah,nh.*al,nh.*ah],[],2));
-            if ~isfinite(upper) || law.targetBound+upper>law.accelerationBound,return;end
-            % Row 3 already subtracts D_C and (1-eta)*zStar. A single
-            % loss relaxes both entry rows and the moment guard.
-            loss = max([0,law.distance-l(1),law.threshold-l(2), ...
-                (law.moment*upper-l(3))/(1-law.eta)]);
+            if ~isfinite(upper),return;end
+            threshold = law.threshold;
+            target = -law.targetBound;
+            if numel(l)==13
+                % All realizations in this action cell must meet its floor.
+                target = max(target,l(13));
+                if target>law.targetBound,return;end
+                threshold = law.distance+law.lambda*h*max(0,upper-target)/2;
+            end
+            if upper-target>law.accelerationBound,return;end
+            % Undo the common row-3 reference, then use the same local
+            % threshold for both the entry and the contraction test.
+            loss = max([0,law.distance-l(1),threshold-l(2), ...
+                (law.moment*upper-l(3))/(1-law.eta)+(threshold-law.threshold)]);
             valid = loss==0;
         end
 

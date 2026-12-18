@@ -27,12 +27,19 @@ function [command,predictedInput,prediction,controllerState] = ...
 % and tire family. Positive slopes require straight outgoing targets.
 % For a feedback policy supply
 % contract.feedback with lambda (s), eta, accelerationBound (m/s^2),
-% actions (2xN), cells (12x2xN) and enclose(ctx,j). Each cell contains
+% actions (2xN), cells (12x2xN or 13x2xN) and enclose(ctx,j). Each cell contains
 % lower and upper bounds on the following directionalSummary entries
 %   1:3    lower position, lower safety coordinate, allowed ego moment
 %   4:7    estimated vx, estimated vy, velocity error radius, gyro rate
 %   8:10   body normal x and y, initial axis chord bound
 %   11:12  last applied steering angle and longitudinal ratio
+%   13     optional certified target acceleration floor in m/s^2
+% Row 13 uses the continuous observer. Bound it on every successor
+% family, including heading error. For each such cell accelerationBound
+% caps the allowed relative deceleration. Both the entry and moment
+% tests use the action-specific threshold. Row 3 still subtracts
+% (1-eta)*law.threshold before the action-specific adjustment.
+% A continuous branching root always uses its actual signed floor.
 % By default the normal is frozen in inertial axes at the root.
 % With feedback.resetBodyAxis=true, normal is chosen in current ego
 % axes at every node. Rows 8:10 then contain the unit body normal and
@@ -42,7 +49,7 @@ function [command,predictedInput,prediction,controllerState] = ...
 % ctx contains prefix, law,
 % configuration and parameterRadius. For indefinite feedback use the first
 % matching cell. enclose(ctx,0) must return a covering
-% union of 12x2 boxes for ALL prefix-end summaries. For j>0 cover ALL
+% union of matching boxes for ALL prefix-end summaries. For j>0 cover ALL
 % next summaries from cell j under actions(:,j), including the next
 % observer update. For law.continuous include zE, u, cPsi, sPsi, the
 % translation scale, retained arc, fixes and innovation integral in the
@@ -62,13 +69,16 @@ function [command,predictedInput,prediction,controllerState] = ...
 % radar innovation projected onto the estimated body normal. Cover all
 % hidden states in each assigned cell and window. ctx.windows includes
 % defaults. In this mode enclose returns [] or a struct array with
-% .box (12x2) and optional .rows (3x4). Each row bounds a summary entry
+% .box (matching cell size) and optional .rows (3x4). Each row bounds a summary entry
 % 1:3 by [cLower,aLower,aUpper,sigmaUpper] as in innovationIntervals.
 % For law.continuous use terminalSafeSet.continuousInnovationRows
 % with the injection-free center, cfg.flow.radar, duration and window
 % budget and the held schedule.center. Carry the motion box in every
 % successor. Enclose the scheduled kernel and parameter-dependent moment
 % row over each family, including its coefficient error in the offset.
+% The alternative held-generator row uses the NEXT hold's generator
+% and residual in heldMoment, while the injection kernel always uses
+% the preceding measurement window. Bound the maximum for upper faces.
 % Dispatch uses the constant unit L2 residual moment. Otherwise
 % use the scheduled M, noise, local prior scale from the runtime action
 % ellipsoidBudget (or enclosing [lower upper] for a fixed phase) and

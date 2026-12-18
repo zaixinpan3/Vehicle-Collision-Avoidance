@@ -29,8 +29,10 @@ During combined braking and steering, ego rotation and
 acceleration enter the radar measurements used for collision
 avoidance. We estimate relative position, inertial velocity
 difference and target acceleration in rotating ego axes.
-The same two motion parameters determine the target
-acceleration dynamics and its displacement over a hold.
+Two motion parameters determine the target acceleration
+and displacement. A single bound on acceleration model
+mismatch covers observer injection, displacement and the
+directional control constraint over a hold.
 We design a common invariant ellipsoid offline to limit
 the error in three clearance tests. Continuous output injection
 drives the estimates. Local process bounds and innovation
@@ -209,7 +211,7 @@ rotation in the joint error bound (Theorem~\ref{thm:ego}).
 \item We retain the dependence between center and shape
 when bounding a directional feedback constraint. A scalar
 innovation test combines this bound with a signed ego
-acceleration moment and an exact target motion map
+acceleration moment and a signed target acceleration bound
 (Propositions~\ref{prop:innovation} and~\ref{prop:direction}).
 \item We allow feedback from the next measurement and
 propagate a single clearance loss through all decisions.
@@ -799,6 +801,70 @@ and radius $r_{P_k}(L_{z_0})+E_H L_C+R_E$, by bounding
 the coefficient difference on the true acceleration.
 This retains center variation even for a small ellipsoid.
 
+\subsection{Forecast From the Observer Mismatch}
+Freeze the observer schedule $\hat G=g_1I_2+g_2J$ over
+the upcoming hold. Use the same initial parameter cover
+and the same swept family as in \eqref{eq:forcing}.
+In the decision axes write $a(t)=a_C^{[k]}(t)$. Then
+\begin{equation}\label{eq:residualFlow}
+ \dot a=\hat G a+\delta_C,\qquad
+ \delta_C=(G_c-\hat G)a,\qquad |\delta_C(t)|\le B(t).
+\end{equation}
+All planar blocks commute with rotations. The bound $B$
+covers the physical model mismatch. The gyro term in the
+observer channel accounts for uncertain frame motion and
+does not enter this frozen-axis identity.
+
+For $j\ge1$ let $\varphi_j(X)=\sum_{r\ge0}X^r/(r+j)!$.
+For $\lambda\ge0$ integration of the exponential series gives
+\begin{equation}\label{eq:heldKernel}
+\begin{aligned}
+ \widehat H^\lambda(t)
+ &=\int_0^t(\lambda+t-s)e^{\hat Gs}\,ds\\
+ &=\lambda t\varphi_1(\hat Gt)+t^2\varphi_2(\hat Gt).
+\end{aligned}
+\end{equation}
+Variation of constants in \eqref{eq:residualFlow} and
+exchange of the two integrations give
+\[
+\begin{aligned}
+ \int_0^t(\lambda+t-s)a(s)\,ds
+ &=\widehat H^\lambda(t)a(0)+d^\lambda(t),\\
+ d^\lambda(t)&=\int_0^t\widehat H^\lambda(t-u)\delta_C(u)\,du .
+\end{aligned}
+\]
+Since $e^{\hat Gs}=e^{g_1s}R(g_2s)$, for $B(u)\le B$,
+\begin{equation}\label{eq:sharedLoss}
+\begin{aligned}
+ |d^\lambda(t)|&\le\int_0^t\|\widehat H^\lambda(t-u)\|_2 B(u)\,du\\
+ &\le B\big[\lambda t^2\varphi_2(g_1t)+t^3\varphi_3(g_1t)\big]
+ =:D_B^\lambda(t).
+\end{aligned}
+\end{equation}
+Only $g_1$ enters the exponential norm. The turn component
+can still affect $B$ and the nominal center.
+At $g_1=0$ the two scalar functions have values $1/2$
+and $1/6$. For $\hat G=0$ this recovers the ordinary
+integrated disturbance bound. With exact time-varying
+scheduling the mismatch vanishes, but the corresponding
+transition must replace the constant exponential.
+
+Set $\widehat L(t)=[I_2,tI_2,\widehat H^0(t)]$.
+A second forecast disk has center and radius
+\[
+ \widehat L(t)\hat X_k-\hat{\mathcal A}_E,\qquad
+ r_{P_k}(\widehat L(t))+D_B^0(t)+R_E .
+\]
+This follows by the projection argument of
+Proposition~\ref{prop:forecast}. Choose the smaller valid
+radius together with its own center. Changing the center
+requires adding the distance between centers. For a row
+change only in the third block one can instead bound the
+coefficient difference times $|a_C(0)|$ and recompute
+the support of the chosen row. A local pair $(\hat G,B)$
+may be used only over its certified interval. Future holds
+require bounds for their own compatible branches.
+
 \subsection{Enclosing Ego Motion and Target Arcs}
 For a held command, enclose the bicycle state
 $(p_E^{[k]},\psi_E^{[k]},v,r)$ from initial pose $(0,0)$,
@@ -905,7 +971,18 @@ body projection. Define the robust moment bound by
 \end{equation}
 Alternatively use $b_i(L_{\eta,z_0})-E_H L_C$ with a
 uniform coefficient error from Appendix~\ref{app:motion}.
-This directly bounds the true projected moment. If no ratio
+This directly bounds the true projected moment.
+For an alternative requiring no parameter minimization,
+replace $H_z^\lambda(h)$ in $L_{\eta,z}$ by
+$\widehat H^\lambda(h)$ and denote the row by $\widehat L_\eta$.
+By \eqref{eq:sharedLoss} the projected target contribution
+is bounded below by
+\begin{equation}\label{eq:heldRow}
+ b_i(\widehat L_\eta)-D_B^\lambda(h).
+\end{equation}
+Use the largest of the valid lower bounds as $\underline b_i$,
+including the axis penalty in each inertial projection.
+If no ratio
 is resolved, a valid lower bound uses a zero third block and
 subtracts $c_h L_C$. In all cases each real scalar row below
 is implicitly lifted. Write $X_{n,i}$ for the componentwise
@@ -1013,6 +1090,13 @@ For the moment test, use $l=L_{\eta,z}$ and impose the
 inequality for all covered $z$, or subtract the coefficient
 allowance from the midpoint intercept. A different projection
 for each hidden parameter cannot select a causal action.
+For \eqref{eq:heldRow} take $l=\widehat L_\eta$ and
+subtract $D_B^\lambda(h)$ from the intercept. The transition
+in the innovation kernel covers the preceding measurement
+window. The row and mismatch allowance cover the upcoming
+hold. Bound both over each observable region, even when
+the two schedules differ. A lower test may use either valid
+row. An upper enclosure of their maximum must cover both.
 For each candidate action require $f_l(x)\ge d$ on
 every applicable row. With $b=c_l-d$ this is equivalent to
 \begin{equation}\label{eq:innovationCuts}
@@ -1089,8 +1173,37 @@ For the nonlinear bicycle, enclose the held flow as in
 Section~\ref{sec:errors}. Rotate its body acceleration
 through every compatible yaw. If $A^+$ bounds this
 signed projection from above throughout the hold, use
-$\overline M_E=c_h A^+$ and $M\ge\max(0,L_C+A^+)$.
-A negative $A^+$ credits motion away from the target.
+$\overline M_E=c_h A^+$. A negative $A^+$ credits
+motion away from the target.
+
+\subsection{Signed Target Acceleration Between Decisions}
+For any planar block $T$ write
+\[
+ p_i(T)=m^\top T\hat a_C-r_{\rm ax}|T\hat a_C|-R_a\|T\|_2 ,
+\]
+where $m$ is the chosen body direction or the estimated
+representation of the inertial axis. By the acceleration
+disk and Appendix~\ref{app:motion}, a valid floor is
+\[
+ A_{\rm arc}=\inf_{0\le t\le h,\ z\in\mathcal Z_i}p_i(T_a(t,z)).
+\]
+The same argument on \eqref{eq:residualFlow} gives
+\[
+ A_{\rm hold}=\inf_{0\le t\le h}
+ \{p_i(e^{\hat Gt})-Bt\varphi_1(g_1t)\}.
+\]
+Indeed the convolution norm is at most
+$B\int_0^t e^{g_1s}\,ds$. Use any verified lower enclosures
+of these infima, dropping unavailable terms. Therefore
+\begin{equation}\label{eq:signedFloor}
+\begin{aligned}
+ \underline A_C&=\max\{-L_C,A_{\rm arc},A_{\rm hold}\},\\
+ M&=[A^+-\underline A_C]_+\le[A^++L_C]_+ .
+\end{aligned}
+\end{equation}
+This proves $\ddot q_n\ge-M$ for the whole hold.
+Even $M=0$ leaves the footprint supports, required
+clearance and state uncertainty in the tests.
 The same input must satisfy the tire, state and transition
 limits throughout. This test requires no inverse tire map.
 
@@ -1253,14 +1366,19 @@ $\ddot q_n\ge-M$ on the hold, set
 \begin{equation}\label{eq:threshold}
  D=d_*+\bar b_n,\qquad z_*=D+\lambda hM/2 .
 \end{equation}
-For $\Delta\ge0$ in meters let $\mathcal K_\Delta$ require
-admissibility and, for every compatible state,
+The threshold $z_*=z_*(\mathcal I,u)$ can depend on the
+action through \eqref{eq:signedFloor}. Evaluate it over the
+whole information cell assigned to that action. For
+$\Delta\ge0$ in meters let $\mathcal K_\Delta$ contain the
+admissible information states for which at least one
+admissible hold satisfies, for every compatible state,
 \begin{equation}\label{eq:lossEntry}
  q_n\ge D-\Delta,\qquad z_n\ge z_*-\Delta .
 \end{equation}
 Let $\mathcal U_\Delta(\mathcal I)$ contain admissible
-holds satisfying the acceleration and support bounds
-and the shifted guard
+holds satisfying the acceleration and support bounds,
+both entry tests \eqref{eq:lossEntry} and the shifted guard
+with the same threshold
 \begin{equation}\label{eq:lossGuard}
  \overline M_E(u)\le \underline b_i
                   -(1-\eta)(z_*-\Delta).
@@ -1287,7 +1405,8 @@ satisfies
 \end{aligned}
 \end{equation}
 Thus $g(t)\ge d_*-\Delta$ and the endpoint obeys the
-same physical bounds \eqref{eq:lossEntry}.
+same physical bounds \eqref{eq:lossEntry} for the
+threshold and direction of this hold.
 \end{lemma}
 \begin{proof}
 Use \eqref{eq:momentGuard} with $z_r=z_*-\Delta$ and
@@ -1302,8 +1421,8 @@ of the next information state. Its observer cover may
 include extra states. With a body axis chosen anew, the
 endpoint inequalities apply only along the preceding
 physical direction. Recompute the entry and moment rows
-along the next axis for each successor outside the terminal
-seed. Inside the seed use its own certified selector.
+for each successor and its proposed action outside the
+terminal seed, even if the axis remains unchanged. Inside the seed use its own certified selector.
 For any set $K$ define
 \begin{equation}\label{eq:pre}
 \begin{aligned}
@@ -1921,6 +2040,43 @@ inequality on the two factors of $T_a$ gives
 \]
 When the entire box has $\omega=0$ take $E_H=0$.
 
+\subsection{Whole-Hold Directional Enclosures}
+The following scalar bounds avoid sampling time. Let
+$\Theta=2\arcsin(r_{\rm ax}/2)$. For a vector $y$ and a
+rotation interval $I$ with midpoint $c_I$ and half width
+$d_I$, define
+\[
+ \mathcal P_I(y)=|y|\cos\!\left(\min\{\pi,
+ |\angle(m,R(c_I)y)|+d_I+\Theta\}\right),
+\]
+using the shortest angle and $\mathcal P_I(0)=0$.
+This bounds all rotated projections from below.
+Let $I_g$ span $0,g_2h$ and $b_g=\mathcal P_{I_g}(\hat a_C)-R_a$.
+A lower enclosure of the physical acceleration from the
+held flow is
+\[
+ \min(b_g,e^{g_1h}b_g)-Bh\varphi_1(g_1h).
+\]
+Here the chord penalty is implemented by optimizing over
+the angular interval directly. This can improve on the
+triangle inequality used in $p_i$.
+
+For the exact arc let $I$ enclose $\omega t(1+\sigma t/2)$
+on the initial box and $0\le t\le h$. Put
+$k=2t+\sigma t^2\in[0,k_+]$ with
+$k_+=2h+\sigma_{\max}h^2$, using positive forward speed.
+For $D_k=I_2+kJC(z_0)$ a valid physical floor is the
+minimum over $k=0,k_+$ of
+\[
+ \mathcal P_I(D_k\hat a_C)-R_a\|D_k\|_2
+ -kd\min(L_C,|\hat a_C|+R_a).
+\]
+Indeed, for fixed phase, parameter and initial acceleration
+the true projection is affine in $k$. Enlarge the domain
+to independent phase and $k$ intervals and use the bound
+on $C(z)-C(z_0)$ at both endpoints. Either physical floor
+can enter the maximum in \eqref{eq:signedFloor} directly.
+
 \section{Examples of Terminal Continuation}\label{app:terminal}
 Two constructions illustrate Assumption~\ref{ass:terminal}.
 The first uses a new observation at every decision. The
@@ -1929,8 +2085,9 @@ then applies zero input. Neither construction restricts
 the shape of the terminal set in the main results.
 
 \subsection{Persistent Feedback}
-Let $\mathcal K_0$ require admissibility and $q_n\ge D$,
-$z_n\ge z_*$ for every compatible state. Sufficient
+At zero loss use $\mathcal K_0$ with the candidate
+action witnessing $q_n\ge D$, $z_n\ge z_*$ for every
+compatible state. Sufficient
 entry tests are $b_i((1,0,0))\ge D$ and
 $b_i((1,\lambda,0))\ge z_*$. Write $\operatorname{Pre}$ for
 $\operatorname{Pre}_0$ in \eqref{eq:pre}. At zero loss
