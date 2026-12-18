@@ -527,8 +527,8 @@ we separate the GNSS and IMU contributions as
 \[
  \boxed{Z=z_E+qU+e_E .}
 \]
-Here the rates $\alpha,\gamma,\beta_j$ refer to the ego
-design and may differ from the radar rates. Set $N_E=\left[\begin{smallmatrix}0&1\\0&0\end{smallmatrix}\right]$,
+Here $\alpha,\gamma,\beta_j,\chi$ are the ego observer
+parameters and may differ from their radar counterparts. Set $N_E=\left[\begin{smallmatrix}0&1\\0&0\end{smallmatrix}\right]$,
 $H_E=(1,0)$, $B=(0,1)^\top$ and $F=N_E-K_EH_E$.
 Run two parallel filters with the same $F$,
 \begin{equation}\label{eq:egoParallel}
@@ -799,7 +799,7 @@ covers the physical model mismatch. The gyro term in the
 observer channel accounts for uncertain frame motion and
 does not enter this frozen-axis identity.
 
-For $j\ge1$ let $\varphi_j(X)=\sum_{r\ge0}X^r/(r+j)!$.
+For $j\ge1$ let $\varphi_j(\zeta)=\sum_{k\ge0}\zeta^k/(k+j)!$.
 For $\lambda\ge0$ integration of the exponential series gives
 \begin{equation}\label{eq:heldKernel}
 \begin{aligned}
@@ -922,36 +922,25 @@ Design rows for radar are $(1,0,0)$, $(1,\lambda,0)$ and $L_{\eta,z}/(1-\eta)$, 
 $z=0$. Use $(1,0)$ and $(1,\lambda)$ for ego translation.
 Each support is in meters.
 
-Represent $n$ in the current body frame by its estimated
-unit vector $\hat n_i=\overline{q_c(t_i)} n$. The true vector differs
-by at most $r_{q,i}$. For a complex row $L$ define
-\begin{equation}\label{eq:lowRow}
- b_i(L)=\ip{\hat n_i}{L\hat X_i}-r_{q,i}|L\hat X_i|
-                  -r_{P_i}(L).
-\end{equation}
-Project the estimation error along the true unit
-axis and use the chord bound on the center. This proves
-$\ip{m}{LX_i}\ge b_i(L)$, with no independence assumption.
+Let $\hat m_i$ be the observable unit direction in ego axes,
+with $|m-\hat m_i|\le r_{\rm ax}$. For a fixed inertial normal
+$n$, use $\hat m_i=\hat n_i=\overline{q_c(t_i)}n$ and
+$r_{\rm ax}=r_{q,i}$. Alternatively, choose a common unit
+direction $m_i$ in body axes and freeze $n=q(t_i)m_i$ over
+the hold for each realization. Then $m=\hat m_i=m_i$ and
+$r_{\rm ax}=0$. All realizations use the same $m_i$ and
+command. Relative yaw still enters the acceleration and
+footprint bounds, and heading uncertainty still enters
+velocity recovery and any inertial terminal test.
 
-For a direction specified in body axes, choose
-a unit vector $m_i$ in the current ego frame. For each
-compatible realization freeze $n_i=q(t_i)m_i$ during
-the hold. Then $\overline{q(t_i)} n_i=m_i$ identically, so
-\[
- b_i^{\rm body}(L)=\ip{m_i}{L\hat X_i}-r_{P_i}(L).
-\]
-This lower bound follows by projecting the same error
-ellipsoid. All realizations use the same observable
-$m_i$ and command. The physical axis need never be
-reconstructed. In the following directional tests one
-may use this row with zero initial axis error. Bound
-the relative yaw throughout the hold when projecting
-accelerations and footprints. Retain the heading
-uncertainty in velocity recovery and in any separate
-inertial terminal test. In the next bound let $b_i$ denote
-the chosen row and $r_{\rm ax}$ its axis error allowance,
-equal to $r_{q,i}$ for the inertial axis and zero for the
-body projection. Define the robust moment bound by
+For either choice and any complex row $L$, define
+\begin{equation}\label{eq:lowRow}
+ b_i(L)=\ip{\hat m_i}{L\hat X_i}-r_{\rm ax}|L\hat X_i|-r_{P_i}(L).
+\end{equation}
+Project the estimation error along $m$ and apply the chord
+bound to $L\hat X_i$. This gives $\ip{m}{LX_i}\ge b_i(L)$
+without an independence assumption. The robust moment
+bound is
 \begin{equation}\label{eq:robustRow}
  \underline b_i=\inf_{z\in\mathcal Z_i} b_i(L_{\eta,z}).
 \end{equation}
@@ -970,25 +959,28 @@ Use the largest of the valid lower bounds as $\underline b_i$,
 including the axis penalty in each inertial projection.
 If no ratio
 is resolved, a valid lower bound uses a zero third coefficient and
-subtracts $c_h L_C$. Write $X_{n,i}$ for the componentwise
-projection of $X_i$ onto $m$.
+subtracts $c_h L_C$.
 
 \begin{lemma}[Future guard bounds]\label{lem:guard}
-For a real scalar row $l$ on a reachable family suppose $P_i\preceq\bar P_i$,
-$r_{\rm ax}\le r_*$, $|lX_i|\le U_l$ and
-$lX_{n,i}\in[L_l,H_l]$. Put
-$\sigma_l=\sqrt{l\bar P_i l^*}$. Every compatible
+Fix $l\in\mathbb C^{1\times3}$. Suppose that throughout
+a reachable family $P_i\preceq\bar P_i$, $r_{\rm ax}\le r_*$,
+$|lX_i|\le U_l$ and $\ip{m}{lX_i}\in[L_l,H_l]$.
+Put $\sigma_l=\sqrt{l\bar P_i l^*}$. Every compatible
 measurement gives
 \begin{equation}\label{eq:futureGuard}
  L_l-2\sigma_l-2r_*(U_l+\sigma_l)\le b_i(l)\le H_l .
 \end{equation}
 \end{lemma}
 \begin{proof}
-The projection error is at most $\sigma_l+r_{\rm ax}|l\hat X_i|$.
-The chosen row subtracts at most this much again.
-Use $|l\hat X_i|\le U_l+\sigma_l$ for the lower bound and
-$b_i(l)\le lX_{n,i}$ for the upper bound.
+Since $|l(X_i-\hat X_i)|\le r_{P_i}(l)\le\sigma_l$,
+\[
+ 0\le\ip{m}{lX_i}-b_i(l)
+ \le 2\big(\sigma_l+r_{\rm ax}|l\hat X_i|\big).
+\]
+Use $|l\hat X_i|\le U_l+\sigma_l$.
 \end{proof}
+The lemma applies to $\widehat L_\eta$ and, for each
+covered $z$, to $L_{\eta,z}$ with the corresponding bounds.
 Even with exact heading this sufficient test subtracts
 twice the support radius. A state on the safety boundary
 may therefore fail the next observer-based entry test.
@@ -996,19 +988,19 @@ may therefore fail the next observer-based entry test.
 \subsection{A Directional Test on the Innovation Signal}
 The controller can condition its next action on a scalar
 functional of the continuous radar residual. Consider any
-window $[s,t]$ ending at a decision. Write $r=t-u$,
-$\theta(u,t)=\int_u^t r_m(v)\,dv$ and let $T(t,u)$ be the
+window $[s,t]$ ending at the decision $t=t_i$. Write
+$\theta(u,t)=\int_u^t r_m(v)\,dv$ and let $\mathcal T(t,u)$ be the
 transition of $\mathcal A(\hat G)$ along the same schedule.
-For a constant center it is $\exp(r\mathcal A(\hat G))$.
+For a constant center it is $\exp((t-u)\mathcal A(\hat G))$.
 Let $X_b(t)$ solve the observer equation from $\hat X(s)$
 with the injection term suppressed and all other inputs
 held to the same histories. Define
 \[
 \begin{aligned}
  B_\nu={}&e^{-\alpha(t-s)}\tau(s)
-       +\int_s^t e^{-\alpha r}\omega_o(u)\,du,\\
- F(u)={}&\sqrt{\chi}\,e^{-\alpha r/2-\ii\theta(u,t)}\nu(u),\\
- K_l(u)={}&e^{\alpha r/2}lT(t,u)K/\sqrt{\chi}.
+       +\int_s^t e^{-\alpha(t-u)}\omega_o(u)\,du,\\
+ F(u)={}&\sqrt{\chi}\,e^{-\alpha(t-u)/2-\ii\theta(u,t)}\nu(u),\\
+ K_l(u)={}&e^{\alpha(t-u)/2}l\mathcal T(t,u)K/\sqrt{\chi}.
 \end{aligned}
 \]
 The common phase factor commutes with the drift. Variation of
@@ -1023,14 +1015,14 @@ Here $\|\cdot\|_2$ denotes the time $L^2$ norm. These
 identities analyze the continuous trajectory. The
 controller reads its output without resetting either state.
 
-Fix one observable unit body direction $m$ and a common
-real time function $p$ of unit $L^2$ norm. For each complex row $l$ set $k_l(u)=\overline{K_l(u)}m$ and
+Fix the observable direction $\hat m_i$ and a common
+real time function $p$ of unit $L^2$ norm. For each complex row $l$ set $k_l(u)=\overline{K_l(u)}\hat m_i$ and
 \[
 \begin{aligned}
- x&=B_\nu^{-1/2}\int_s^t p(u)\ip{m}{F(u)}\,du,\qquad |x|\le1,\\
- c_l&=\ip{m}{lX_b(t)},\qquad d_l=\int_s^t p(u)\ip{m}{k_l(u)}\,du,\\
+ x&=B_\nu^{-1/2}\int_s^t p(u)\ip{\hat m_i}{F(u)}\,du,\qquad |x|\le1,\\
+ c_l&=\ip{\hat m_i}{lX_b(t)},\qquad d_l=\int_s^t p(u)\ip{\hat m_i}{k_l(u)}\,du,\\
  A_l&=\sqrt{B_\nu}\,d_l,\qquad r_l=r_{P_\infty}(l),\\
- \sigma_l^2&=B_\nu\big(r_l^2+\|k_l-d_lp m\|_2^2\big).
+ \sigma_l^2&=B_\nu\big(r_l^2+\|k_l-d_lp\hat m_i\|_2^2\big).
 \end{aligned}
 \]
 All quantities used for dispatch must be computable
@@ -1039,7 +1031,7 @@ polynomial times an exponential allows the integrals to
 be accumulated with finitely many moments.
 
 \begin{proposition}[Directional innovation envelope]\label{prop:innovation}
-Fix $X_b(t)$, $B_\nu$, $p$ and $m$. Over the closed
+Fix $X_b(t)$, $B_\nu$, $p$ and $\hat m_i$. Over the closed
 ball $\|F\|_2^2\le B_\nu$, the minimum of the body
 projection bound at given $x$ obtained from \eqref{eq:energyWindow} is
 \begin{equation}\label{eq:innovationRow}
@@ -1051,18 +1043,18 @@ On the closed ball its minimum over all $x$ is
 \end{equation}
 \end{proposition}
 \begin{proof}
-Write $F=\sqrt{B_\nu}\,xp m+F_\perp$
+Write $F=\sqrt{B_\nu}\,xp\hat m_i+F_\perp$
 using the real inner product $\int_s^t\ip{f(u)}{g(u)}\,du$
 on complex signals. Then
-$F_\perp$ is orthogonal to $pm$. The remaining squared
+$F_\perp$ is orthogonal to $p\hat m_i$. The remaining squared
 energy $B_\nu(1-x^2)$ splits between $\|F_\perp\|_2^2$
 and the output scale. The projected center contribution
 of $F_\perp$ is bounded below by
-$-\|k_l-d_lp m\|_2\|F_\perp\|_2$. Equality is obtained along
-$-(k_l-d_lp m)$ when this function is nonzero.
+$-\|k_l-d_lp\hat m_i\|_2\|F_\perp\|_2$. Equality is obtained along
+$-(k_l-d_lp\hat m_i)$ when this function is nonzero.
 Cauchy--Schwarz allocates the remaining norm between
 this term and the support radius in proportion to
-$\|k_l-d_lp m\|_2$ and $r_l$, proving \eqref{eq:innovationRow}.
+$\|k_l-d_lp\hat m_i\|_2$ and $r_l$, proving \eqref{eq:innovationRow}.
 The zero coefficients follow by continuity. Maximizing
 $-A_lx+\sigma_l\sqrt{1-x^2}$ gives \eqref{eq:innovationMinimum}.
 \end{proof}
@@ -1119,7 +1111,7 @@ $\sigma$ rejects both at $x_0$. This comparison concerns
 the row tests alone. Physical reachability of $x_0$ and
 the other constraints require separate checks.
 
-Use the same observable $p,m$ for all rows. For an
+Use the same $p$ and $\hat m_i$ for all rows. For an
 inertial direction with uncertain heading, project along
 its estimated body direction and subtract a uniform
 bound on the heading penalty from $c_l$. For families
@@ -1163,13 +1155,17 @@ $\overline M_E=c_h A^+$. A negative $A^+$ credits
 motion away from the target.
 
 \subsection{Signed Target Acceleration Between Decisions}
-For any $T\in\mathbb C$ write
+For $\zeta\in\mathbb C$, the acceleration row of
+\eqref{eq:lowRow} with $R_a=\sqrt{(P_i)_{33}}$ gives
 \[
- p_i(T)=\ip{m}{T\hat a_C}-r_{\rm ax}|T\hat a_C|-R_a|T| ,
+\begin{aligned}
+ p_i(\zeta)&=b_i((0,0,\zeta))\\
+ &=\ip{\hat m_i}{\zeta\hat a_C}
+   -r_{\rm ax}|\zeta\hat a_C|-|\zeta|R_a .
+\end{aligned}
 \]
-where $m$ is the chosen body direction or the estimated
-representation of the inertial axis. By the acceleration
-disk and Appendix~\ref{app:motion}, a valid floor is
+Thus $\ip{m}{\zeta a_C}\ge p_i(\zeta)$. By
+Appendix~\ref{app:motion}, a valid floor is
 \[
  A_{\rm arc}=\inf_{0\le t\le h,\ z\in\mathcal Z_i}p_i(T_a(t,z)).
 \]
@@ -1282,7 +1278,7 @@ where $o_i$ is the body-fixed center offset. We take congruent
 rectangles as the nominal geometry. The support formula
 also allows distinct dimensions. At one pose in frozen axes,
 \begin{equation}\label{eq:distance}
- g(z)=\max_{|n|=1}\{\Real(\bar n p)-h_E(n,\psi_E)-h_C(-n,\psi_C)\}.
+ g(z)=\max_{|n|=1}\{\ip{n}{p}-h_E(n,\psi_E)-h_C(-n,\psi_C)\}.
 \end{equation}
 The two support terms sum to the support of the Minkowski
 difference. Outside this polygon the projection normal
@@ -1357,16 +1353,16 @@ $\ddot q_n\ge-M$ on the hold, set
 The threshold $z_*=z_*(\mathcal I,u)$ can depend on the
 action through \eqref{eq:signedFloor}. Evaluate it over the
 whole information cell assigned to that action. For
-$\Delta\ge0$ in meters let $\mathcal K_\Delta$ contain the
-admissible information states for which at least one
-admissible hold satisfies, for every compatible state,
+$\Delta\ge0$ in meters, define $\mathcal K_\Delta$ as the set
+of admissible information states for which some admissible
+hold satisfies, for every compatible state,
 \begin{equation}\label{eq:lossEntry}
  q_n\ge D-\Delta,\qquad z_n\ge z_*-\Delta .
 \end{equation}
-Let $\mathcal U_\Delta(\mathcal I)$ contain admissible
-holds satisfying the acceleration and support bounds,
-both entry tests \eqref{eq:lossEntry} and the shifted guard
-with the same threshold
+At each admissible $\mathcal I$, define $\mathcal U_\Delta(\mathcal I)$
+as the set of admissible holds satisfying the acceleration
+and support bounds, both tests in \eqref{eq:lossEntry}
+and the shifted guard with the same threshold
 \begin{equation}\label{eq:lossGuard}
  \overline M_E(u)\le \underline b_i
                   -(1-\eta)(z_*-\Delta).
@@ -1418,13 +1414,15 @@ For any set $K$ define
  &\mathcal R(\mathcal I,u)\subseteq K\}.
 \end{aligned}
 \end{equation}
-Fix $\mathcal F$ independently of $\Delta$ and $N$. Define
+The hold in \eqref{eq:pre} also satisfies \eqref{eq:lossEntry}, so
+$\operatorname{Pre}_\Delta(K)\subseteq\mathcal K_\Delta$
+for every $K$. Fix $\mathcal F$ independently of $\Delta$
+and $N$. Define
 \begin{equation}\label{eq:lossLayers}
 \boxed{\begin{aligned}
  \mathcal C_0(\Delta)&=\mathcal F,\\
  \mathcal C_{j+1}(\Delta)&=\mathcal C_j(\Delta)\cup
- \big[\mathcal K_\Delta\cap
- \operatorname{Pre}_\Delta(\mathcal C_j(\Delta))\big].
+ \operatorname{Pre}_\Delta(\mathcal C_j(\Delta)).
 \end{aligned}}
 \end{equation}
 The initial action must work before the next measurement.
@@ -2034,7 +2032,7 @@ rotation interval $I$ with midpoint $c_I$ and half width
 $d_I$, define
 \[
  \mathcal P_I(y)=|y|\cos\!\left(\min\{\pi,
- |\arg(\bar m e^{\ii c_I}y)|+d_I+\Theta\}\right),
+ |\arg(\overline{\hat m_i}e^{\ii c_I}y)|+d_I+\Theta\}\right),
 \]
 using the shortest angle and $\mathcal P_I(0)=0$.
 This bounds all rotated projections from below.
@@ -2105,7 +2103,7 @@ predicted physical image before any further measurement.
 Define
 \begin{equation}\label{eq:layers}
  \boxed{\mathcal B_{j+1}=\mathcal B_j\cup
-   [\mathcal K_0\cap\operatorname{Pre}(\mathcal B_j)].}
+   \operatorname{Pre}(\mathcal B_j).}
 \end{equation}
 In this construction $\mathcal R$ includes the successor
 certificate and mode. At a neutral transition it includes
@@ -2128,8 +2126,8 @@ most $j$ holds from $\mathcal B_j$.
 \begin{proof}
 At rank zero execute the saved neutral law.
 At rank $r>0$, first membership in \eqref{eq:layers}
-requires both $\mathcal K_0$ and a common admissible
-action into $\mathcal B_{r-1}$. Equation~\eqref{eq:interHold}
+gives a common action satisfying the entry tests and
+sending every successor into $\mathcal B_{r-1}$. Equation~\eqref{eq:interHold}
 gives $q_n(t)\ge D+Mt(h-t)/2$ throughout that action.
 Every successor has smaller rank by the universal
 quantifier in \eqref{eq:pre}. Induction proves the claim.
