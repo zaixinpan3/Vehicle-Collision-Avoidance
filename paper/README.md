@@ -6,14 +6,19 @@ is reserved for future work.
 
 ## Reading guide
 
+The main text proves continuous observer coverage, the directional
+innovation envelope and the stored maneuver barrier. For other results,
+click the parenthesized title in the PDF to open its proof. Click the
+result number in the proof heading to return.
+
 - Section II gives the vehicle and measurement models. The target travels
   at positive speed in the analysis.
-- Section III derives the continuous injection gains and the deterministic
+- Section III presents the continuous injection gains and the deterministic
   error bounds. Filtered GNSS and inertial signals give a joint bound
   on translation and heading. The controller reads velocity and heading
   directly from this bound.
-- Section IV derives position
-  and directional bounds in the current ego frame, including the dependence
+- Section IV gives position and directional bounds in the current ego
+  frame, including the dependence
   between the innovation and the remaining error budget.
 - Section V certifies rectangle clearance and intersample loss. The
   controller selects a causal policy with an executable terminal law.
@@ -22,10 +27,13 @@ is reserved for future work.
   support recursive feasibility and the barrier decrease test. The horizon
   monotonicity result concerns the best certifiable peak loss when shorter
   policies remain available.
-- Appendices A–E cover target prediction, terminal continuation,
-  clearance calculations, suboptimal shortfall and ego initialization.
+- Appendices A–E cover target motion, terminal continuation, clearance
+  calculations, suboptimal shortfall, observer proofs and initialization.
 - Appendix F derives the optional heading correction for steady straight
   travel and the velocity bound about the updated heading.
+- Appendix G proves the prediction and directional feedback bounds.
+  Appendix H proves the horizon, ordering and invariance results and the
+  minimum-area barrier corollary.
 
 ## Implementation
 
