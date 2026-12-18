@@ -325,8 +325,9 @@ separate model and coverage argument beyond that instant.
 
 \section{Continuous-Time Ellipsoidal Observers}\label{sec:estimator}
 \subsection{A Physical Integration Chain}
-Identify a plane with $\mathbb C$, so $J$ acts by multiplication
-by $\mathrm i$ and $^*$ denotes conjugate transpose. Write
+All planar vectors lie in $\mathbb R^2$. On stacked vectors,
+a channel matrix $C$ acts as $C\otimes I_2$ and a planar
+map acts on each block. Write
 $s=w-v$, $a_C=\nabla_r w$ and $j_C=\nabla_r a_C$.
 Since $\nabla_r v=a_E$, \eqref{eq:relativeMotion} gives
 \begin{equation}\label{eq:chain}
@@ -339,10 +340,10 @@ expressed in ego axes. Choosing target acceleration for the
 third component avoids differentiating either IMU signal.
 
 Abbreviate $(V_C,A_C,\kappa_C)$ by $(V,A,\kappa)$.
-Differentiating $Vd$ twice using $\nabla_r d=\mathrm i\kappa Vd$ gives
+Differentiating $Vd$ twice using $\nabla_r d=\kappa VJd$ gives
 \begin{equation}\label{eq:jerk}
- a_C=(A+\mathrm i\kappa V^2)d,\quad
- j_C=(-\kappa^2V^3+3\mathrm i\kappa VA)d .
+ a_C=Ad+\kappa V^2Jd,\quad
+ j_C=-\kappa^2V^3d+3\kappa VAJd .
 \end{equation}
 For $V\le\bar V$, $|A|\le\bar A$, $|\kappa|\le\bar\kappa$ on
 the entire interval, set $\Omega=\bar\kappa\bar V$. Orthogonality gives
@@ -371,7 +372,7 @@ Almost everywhere,
 \begin{equation}\label{eq:forcing}
 \begin{aligned}
  \nabla_{r_m}e&=Ne+\xi-K\nu,\qquad \nu=H_o e+v_o,\\
- \xi&=\mathrm i n_r X+(0,n_a,j_C-\hat j_C)^\top.
+ \xi&=n_r JX+(0,n_a,j_C-\hat j_C)^\top.
 \end{aligned}
 \end{equation}
 For $|\rho|\le D$, $|s|\le U$ and $|j_C-\hat j_C|\le B$,
@@ -394,10 +395,10 @@ An omitted channel must vanish. If a local estimate is unavailable, use the
 verified global limit. An invalid limit voids the certificate. These channel bounds allow correlated errors.
 
 \subsection{Continuous-Time Invariant Ellipsoid Synthesis}
-For $W=W^\top\succ0$ real, put $V=e^*We$. The planar
-metric is $W\otimes I_2$. The common rotation contributes
-$2\Re(-\mathrm i r_m e^*We)=0$ to $\dot V$. Thus a
-single real metric covers arbitrary measured yaw histories.
+For $W=W^\top\succ0$ put $V=e^\top(W\otimes I_2)e$.
+The common rotation contributes
+$-2r_m e^\top(W\otimes J)e=0$ to $\dot V$ by skew symmetry.
+Thus one metric covers arbitrary measured yaw histories.
 The gyro error remains in \eqref{eq:forcing}.
 
 Fix a decay rate $\alpha>0$ in inverse seconds. For
@@ -474,9 +475,9 @@ Evaluate \eqref{eq:flowLmi} on $(e,d)$ and use
 $WK=\chi H_o^\top$. The process and drift terms in
 $\dot V+\alpha V$ are bounded by
 $\sum_j\beta_j|d_j|^2+\chi|H_o e|^2$. Injection adds
-$-2\chi\Re((H_o e)^*\nu)$. Since
+$-2\chi(H_o e)^\top\nu$. Since
 \[
- |H_o e|^2-2\Re((H_o e)^*\nu)=|v_o|^2-|\nu|^2,
+ |H_o e|^2-2(H_o e)^\top\nu=|v_o|^2-|\nu|^2,
 \]
 this gives \eqref{eq:observerDissipation}. Subtraction
 from \eqref{eq:update} yields
@@ -519,12 +520,17 @@ $|le|\le\sqrt{lP(t)l^\top}$. Thus
 $R_j(t)=\sqrt{P_{jj}(t)}$ bounds component $j$.
 
 \subsection{Ego Translation and Heading}\label{sec:egoObserver}
-Let $q=e^{\mathrm i\psi_E}$, $b_E=qv$ and $Z=(p_E,b_E)^\top$.
-Then $\dot p_E=b_E$, $\dot b_E=qa_E$ and $\dot q=\mathrm i rq$.
-We decompose the state into a GNSS term $z_E$, a rotated
-IMU term $qU$ and a residual $e_E$,
+For $x\in\mathbb R^2$ define $M(x)=[x,\ Jx]$. Then
 \[
- \boxed{Z=z_E+qU+e_E .}
+ M(x)^\top M(x)=|x|^2I_2,\qquad M(x)y=M(y)x .
+\]
+In particular $q=e(\psi_E)$ gives $M(q)=R_E$ and
+$R_E x=M(x)q$. With $b_E=R_Ev$ and $Z=(p_E,b_E)^\top$,
+$\dot p_E=b_E$, $\dot b_E=R_Ea_E$ and $\dot q=rJq$.
+We decompose the state into a GNSS term $z_E$, a rotated
+IMU term $R_E U$ and a residual $e_E$,
+\[
+ \boxed{Z=z_E+R_E U+e_E .}
 \]
 Here the rates $\alpha,\gamma,\beta_j$ refer to the ego
 design and may differ from the radar rates. Set $N_E=\left[\begin{smallmatrix}0&1\\0&0\end{smallmatrix}\right]$,
@@ -538,12 +544,12 @@ Run two parallel filters with the same $F$,
 \end{equation}
 Neither filter uses heading. Write $Y=p_m-z_p$ and
 $n_p=p_m-p_E$. Subtracting the filter dynamics and using
-$\frac{d}{dt}(qU)=FqU+Bqa_m-\mathrm i n_rqU$ gives
+$\frac{d}{dt}(R_E U)=R_E(FU+Ba_m-n_r JU)$ gives
 \begin{equation}\label{eq:egoError}
 \begin{aligned}
  \dot e_E&=Fe_E-K_En_p+\xi_E,\\
- \xi_E&=q(\mathrm i n_rU-Bn_a),\\
- Y&=qU_p+H_E e_E+n_p .
+ \xi_E&=R_E(n_r JU-Bn_a),\\
+ Y&=R_E U_p+H_E e_E+n_p .
 \end{aligned}
 \end{equation}
 Use \eqref{eq:flowLmi}--\eqref{eq:flowGain} with
@@ -557,10 +563,10 @@ Set $P_E=W_E^{-1}$, $\chi=\gamma/\epsilon_p^2$
 and $K_E=\chi P_EH_E^\top$. Verify the uniform channel
 limits for this gain as in Appendix~\ref{app:ego}.
 Let $\omega_E$ use the corresponding local ratios in
-\eqref{eq:update}. For $V_{\rm tr}=e_E^*W_Ee_E$ the proof of
+\eqref{eq:update}. For $V_{\rm tr}=e_E^\top(W_E\otimes I_2)e_E$ the proof of
 Theorem~\ref{thm:observer} gives
 \begin{equation}\label{eq:latent}
- \dot V_{\rm tr}+\alpha V_{\rm tr}\le\omega_E-\chi|Y-qU_p|^2 .
+ \dot V_{\rm tr}+\alpha V_{\rm tr}\le\omega_E-\chi|Y-R_E U_p|^2 .
 \end{equation}
 The residual here involves the true heading. When $U_p$
 vanishes, the position equation alone gives no instantaneous
@@ -571,36 +577,40 @@ measurable weight $k_F\ge0$, for example
 $\bar k_F[1-d_F^2/d_0^2]_+$ with $d_0>0$. Set $k_F=0$
 and omit the tire terms whenever that bound is unavailable.
 
-Use one complex state and one real scalar. Put
+Since $R_E U_p=M(U_p)q$, the heading enters the
+position residual linearly. Use $c_\psi\in\mathbb R^2$ and
+$s_\psi\in\mathbb R$. Put
 $S_\psi=|c_\psi|$, $\rho_r=\sqrt{\alpha^2+\epsilon_r^2}$ and run
 \begin{equation}\label{eq:headingFlow}
 \boxed{\begin{aligned}
- \dot c_\psi&=(-2\alpha+\mathrm i r_m)c_\psi
-             +\chi\overline{U_p}Y+k_Fq_F,\\
+ \dot c_\psi&=-2\alpha c_\psi+r_m Jc_\psi
+             +\chi M(U_p)^\top Y+k_Fq_F,\\
  \dot s_\psi&=-\alpha s_\psi+\omega_E+2\rho_r S_\psi\\
    &\quad-\chi(|Y|^2+|U_p|^2)+k_F(d_F^2-2),\\
  \tau_E&=s_\psi+2S_\psi .
 \end{aligned}}
 \end{equation}
 For $S_\psi>0$ use $q_c=c_\psi/S_\psi$ and
-$\psi_c=\arg c_\psi$. At zero use any unit center
+$\psi_c=\operatorname{atan2}(q_{c,y},q_{c,x})$. Write
+$R_c=M(q_c)$. At zero use any unit center
 with the entire circle as its uncertainty set. Define
 \begin{equation}\label{eq:egoRead}
- \hat Z=z_E+q_cU,\qquad \hat v_c=\bar q_c z_b+U_b .
+ \hat Z=z_E+R_c U,\qquad \hat v_c=R_c^\top z_b+U_b .
 \end{equation}
-In particular $\hat p_E=z_p+q_cU_p$. For $S_\psi>0$,
+In particular $\hat p_E=z_p+R_c U_p$. For $S_\psi>0$,
 taking the angular component of \eqref{eq:headingFlow} gives
 \[
+\begin{aligned}
  S_\psi(\dot\psi_c-r_m)
- =\chi\Im\{\overline{q_c U_p}(p_m-\hat p_E)\}
- +k_F\Im(\bar q_c q_F).
+ &=\chi(JR_c U_p)^\top(p_m-\hat p_E)\\
+ &\quad+k_F(Jq_c)^\top q_F .
+\end{aligned}
 \]
-For exact gyro and ideal regressions $Y=qU_p$ and
-$q_F=q$ whenever used, put $w_\psi=\bar q c_\psi$.
-Then $\dot w_\psi=-2\alpha w_\psi+\chi|U_p|^2+k_F$.
-For $c_\psi(t_0)=0$,
+For exact gyro and ideal regressions $Y=R_E U_p$ and
+$q_F=q$ whenever used, the forcing is parallel to $q$
+since $M(U_p)^\top Y=|U_p|^2q$. With $c_\psi(t_0)=0$,
 \[
- w_\psi(t)=\int_{t_0}^t e^{-2\alpha(t-u)}
+ c_\psi(t)=q(t)\int_{t_0}^t e^{-2\alpha(t-u)}
              (\chi|U_p(u)|^2+k_F(u))\,du .
 \]
 Whenever this integral is positive, $q_c=q$ without an
@@ -616,21 +626,22 @@ holds throughout observation, including at zeros of
 $c_\psi$, provided it holds at $t_0$.
 \end{theorem}
 \begin{proof}
-Set $D=V_{\rm tr}-2\Re(\bar q c_\psi)=\mathcal V_E-2S_\psi$.
-Differentiation uses only the unnormalized state,
-\[
- \tfrac{d}{dt}(\bar q c_\psi)=
- (-2\alpha+\mathrm i n_r)\bar q c_\psi
- +\bar q(\chi\overline{U_p}Y+k_Fq_F).
-\]
-In $\dot D+\alpha D$, the mixed term from
-$-\chi|Y-qU_p|^2$ in \eqref{eq:latent} cancels the term
-$-2\chi\Re(\bar q\overline{U_p}Y)$. The gyro and tire
-contributions satisfy
+Set $D=V_{\rm tr}-2q^\top c_\psi=\mathcal V_E-2S_\psi$.
+Since $\dot q=rJq$ and $J^\top=-J$,
 \[
 \begin{aligned}
- 2\Re((\alpha-\mathrm i n_r)\bar q c_\psi)&\le2\rho_r S_\psi,\\
- -2k_F\Re(\bar q q_F)&\le k_F(d_F^2-2).
+ \tfrac{d}{dt}(q^\top c_\psi)
+ &=-2\alpha q^\top c_\psi-n_r(Jq)^\top c_\psi\\
+ &\quad+\chi(R_E U_p)^\top Y+k_F q^\top q_F .
+\end{aligned}
+\]
+In $\dot D+\alpha D$ the mixed term cancels that from
+$-\chi|Y-R_E U_p|^2$ in \eqref{eq:latent}. Orthogonality
+of $q,Jq$ and the tire bound give
+\[
+\begin{aligned}
+ 2(\alpha q+n_r Jq)^\top c_\psi&\le2\rho_r S_\psi,\\
+ -2k_F q^\top q_F&\le k_F(d_F^2-2).
 \end{aligned}
 \]
 Thus $\dot D+\alpha D\le\dot s_\psi+\alpha s_\psi$.
@@ -656,7 +667,7 @@ to bound its error by
  \sqrt{\tau_E\big((P_E)_{jj}+L^2/S_\psi\big)}\right\}.
 \end{equation}
 Omit the second term at zero. Indeed
-$v-\hat v_c=(\bar q-\bar q_c)z_b+\bar q(e_E)_2$.
+$v-\hat v_c=(R_E-R_c)^\top z_b+R_E^\top(e_E)_2$.
 For all three outputs apply the triangle inequality,
 then Cauchy--Schwarz to $\sqrt{V_{\rm tr}}$ and
 $\sqrt{S_\psi}|q-q_c|$ using \eqref{eq:egoJoint}.
@@ -667,14 +678,16 @@ Denote the bound about $\hat v_c$ by $R_{v,c}$.
 Let $(\hat v,R_v)$ be a certified body velocity pair,
 such as $(\hat v_c,R_{v,c})$. Write $R_a$ for the target
 acceleration radius. Set $\hat w=\hat v+\hat s$, $R_w=R_v+R_s$, $\hat V=|\hat w|$.
-Only if $V_-=\hat V-R_w>0$ use
+For $V_-=\hat V-R_w>0$, resolve acceleration along
+$w$ and $Jw$ using \eqref{eq:jerk},
 \begin{equation}\label{eq:ratio}
- z_c=a_C/w=A/V+\mathrm i\kappa V=\sigma+\mathrm i\omega .
+ z_c=\binom{\sigma}{\omega}
+ =\frac{M(w)^\top a_C}{V^2}=\binom{A/V}{\kappa V}.
 \end{equation}
-Hats denote evaluation at the estimates. The tangent from
-zero to the velocity disk gives a course half-angle
-$\eta_d=\arcsin(R_w/\hat V)$. Subtract the ratios over
-the true denominator and use $A=\Re(\bar d a_C)$ to obtain
+Hats denote evaluation at the estimates. The velocity disk
+gives a course half-angle $\eta_d=\arcsin(R_w/\hat V)$.
+Since $M(w)(z_c-\hat z_c)=a_C-\hat a_C-M(w-\hat w)\hat z_c$,
+taking norms and using $A=d^\top a_C$ gives
 \[
 \begin{aligned}
  R_z&=(R_a+|\hat z_c|R_w)/V_-,\\
@@ -701,10 +714,10 @@ the continuous observer and its proof unchanged.
 For a unit center $u$ and half-width $\theta\in[0,\pi]$ let
 \[
  \mathcal A(u,\theta)=
- \{q\in\mathbb S^1:|\arg(\bar u q)|\le\theta\}.
+ \{q\in\mathbb S^1:u^\top q\ge\cos\theta\}.
 \]
-Initialize with $(q_g,\theta_g)=(1,\pi)$. Between decisions
-propagate $\dot q_g=\mathrm i r_m q_g$. Increase the half-width
+Initialize with $(q_g,\theta_g)=(e_x,\pi)$. Between decisions
+propagate $\dot q_g=r_m Jq_g$. Increase the half-width
 at rate $\epsilon_r$ up to $\pi$. At $t_k$ intersect
 \begin{equation}\label{eq:headingArc}
 \boxed{\begin{aligned}
@@ -761,17 +774,17 @@ argument from the latest such decision, including the
 elapsed fraction of the current hold.
 
 \subsubsection{Controller readout}
-Use $\hat\psi_{E,k}=\arg\hat q_k$ and
+Use $R(\hat\psi_{E,k})=M(\hat q_k)$ and
 $\bar r_{q,k}=2\sin(\theta_k/2)$. Suppressing $k$, set
 \begin{equation}\label{eq:arcVelocity}
 \begin{aligned}
- \hat v&=\overline{\hat q}\,z_b+U_b,\\
+ \hat v&=M(\hat q)^\top z_b+U_b,\\
  R_v&=\min\bigg\{R_2^0+|z_b|\bar r_q,\\
  &\quad\sqrt{\tau_E\big((P_E)_{22}+|z_b|^2/S_\psi\big)}
             +|z_b||\hat q-q_c|\bigg\}.
 \end{aligned}
 \end{equation}
-The first bound follows from $v=\bar q z_b+U_b+\bar q(e_E)_2$.
+The first bound follows from $v=R_E^\top z_b+U_b+R_E^\top(e_E)_2$.
 The second translates the joint bound by the distance
 between velocity centers. Omit it for $S_\psi=0$.
 Use this pair for target recovery and the ego forecast.
@@ -860,7 +873,7 @@ A second target bound avoids growth from a uniform jerk
 estimate. Evaluate $S=V\tau+A\tau^2/2$ at the lower
 and upper parameter endpoints. Monotonicity gives
 $S\in[S_-,S_+]$. Write
-$D=\int_0^S e^{\mathrm i(\gamma+\kappa l)}dl$, with initial
+$D=\int_0^S e(\gamma+\kappa l)\,dl$, with initial
 course $\gamma$ in frozen axes. For nominal arc length
 $\hat S\ge0$, set $s_m=\min(S_+,\hat S)$ and
 $\Delta_S=\max_\pm|S_\pm-\hat S|$. Comparing common arc
@@ -915,14 +928,13 @@ jerk onto the fixed axis. Integrating $c_{h-t}\ge0$ gives
 
 Represent $n$ in the current body frame by its estimated
 unit vector $\hat n_i=R(\hat\psi_{E,i})^\top n$, using
-$\hat\psi_{E,i}=\arg\hat q_i$. The true vector differs
+$R(\hat\psi_{E,i})=M(\hat q_i)$. The true vector differs
 by at most $\bar r_{q,i}$. For a real row $l$ define
 \begin{equation}\label{eq:lowRow}
  b_i(l)=\hat n_i^\top(l\hat X_i)-\bar r_{q,i}|l\hat X_i|
                   -\sqrt{lP_i l^\top}.
 \end{equation}
-Here the complex number $l\hat X_i$ denotes a planar
-vector. Project the estimation error along the true unit
+Project the estimation error along the true unit
 axis and use the chord bound on the center. This proves
 $lX_{n,i}\ge b_i(l)$, with no independence assumption.
 
@@ -980,7 +992,7 @@ held to the same histories. Define
 \begin{aligned}
  B_\nu={}&e^{-\alpha(t-s)}\tau(s)
        +\int_s^t e^{-\alpha r}\omega(u)\,du,\\
- F(u)={}&\sqrt{\chi}\,e^{-\alpha r/2-\mathrm i\theta(u,t)}\nu(u),\\
+ F(u)={}&\sqrt{\chi}\,e^{-\alpha r/2}R(-\theta(u,t))\nu(u),\\
  k_l(u)={}&e^{\alpha r/2}lT(r)K/\sqrt{\chi}.
 \end{aligned}
 \]
@@ -1146,7 +1158,7 @@ $(z_E,U,c_\psi,s_\psi)$, the initialization data and clock
 for $R_j^0$, the stored arc $(q_g,\theta_g)$ and any
 residual moments used for dispatch.
 For every compatible motion impose the joint ego bound
-on $Z=(p_E,qv)^\top$ with the same $q$ used for the radar
+on $Z=(p_E,R_E v)^\top$ with the same $q$ used for the radar
 frame. Enclose tire feedback over all admissible signals
 and actuator states, including its inactive case whenever
 the test is undecided. At each successor propagate and
@@ -1871,7 +1883,7 @@ the two projections gives
 \]
 For $|l_C\kappa|<1$ recover $p_C=p_E+R_E\rho$ and
 \[
- \psi_C=\psi_E+\arg w-\arcsin(l_C\kappa)\pmod{2\pi}.
+ \psi_C=\psi_E+\operatorname{atan2}(w_y,w_x)-\arcsin(l_C\kappa)\pmod{2\pi}.
 \]
 Using \eqref{eq:relativeMotion} gives $\dot p_C=R_Ew$
 and $\dot\psi_C=\kappa V$. Thus the relative model recovers
@@ -1884,10 +1896,9 @@ $u_t=1+\sigma t$ and $\phi_t=\omega t(1+\sigma t/2)$.
 Integration by arc length and differentiation give
 \[
 \begin{aligned}
- D(t)&=wt(1+\sigma t/2)e^{\mathrm i\phi_t/2}
-                    \operatorname{sinc}(\phi_t/2),\\
- w_t&=wu_te^{\mathrm i\phi_t},\qquad
- a_t=w(\sigma+\mathrm i\omega u_t^2)e^{\mathrm i\phi_t}.
+ D(t)&=t(1+\sigma t/2)\operatorname{sinc}(\phi_t/2)R(\phi_t/2)w,\\
+ w_t&=u_tR(\phi_t)w,\\
+ a_t&=R(\phi_t)(\sigma w+\omega u_t^2Jw).
 \end{aligned}
 \]
 Here $\operatorname{sinc}(x)=\sin(x)/x$ with value one at zero.
@@ -1898,7 +1909,7 @@ integral in \eqref{eq:future} is
  \hat{\mathcal J}_C(t)=\hat D(t)-t\hat w-t^2\hat a_C/2 .
 \]
 Differentiation gives the jerk
-$wu_t(-\omega^2u_t^2+3\mathrm i\sigma\omega)e^{\mathrm i\phi_t}$.
+$u_tR(\phi_t)(-\omega^2u_t^2w+3\sigma\omega Jw)$.
 For the forecast horizon $H$, set $W_v=\hat V$,
 $s_0=|\hat\sigma|$, $o=|\hat\omega|$ and define
 \[
@@ -2516,11 +2527,11 @@ GNSS bounds also at both endpoints. At $t_0=T_b$ set
 \begin{aligned}
  z_p&=p_m(T_b),\qquad z_b=(p_m(T_b)-p_m(0))/T_b,\\
  U_p&=0,\qquad U_b=T_b^{-1}\int_0^{T_b}
- t e^{-\mathrm i\int_t^{T_b}r_m(u)\,du}a_m(t)\,dt .
+ t R\big(-\int_t^{T_b}r_m(u)\,du\big)a_m(t)\,dt .
 \end{aligned}
 \]
 Integration by parts gives $T_b b_E(T_b)=p_E(T_b)-p_E(0)
-+\int_0^{T_b}tq(t)a_E(t)\,dt$. Relative to $q(T_b)$,
++\int_0^{T_b}tR_E(t)a_E(t)\,dt$. Relative to $R_E(T_b)$,
 the gyro rotation error in chord length is at most
 $(T_b-t)\epsilon_r$. Thus for $|a_m|\le A_m$,
 \[
@@ -2589,13 +2600,13 @@ $|\tan\alpha_r|\le s_r$, giving the second bound in
 already suffices. For uncertain actuators and tires use
 bounds valid over all compatible realizations.
 
-From $v=\bar q z_b+U_b+\bar q(e_E)_2$, put
+From $v=R_E^\top z_b+U_b+R_E^\top(e_E)_2$, put
 \[
- H_y=V_y+|\Im U_b|+R_2^0,\qquad H_x=|\Re U_b|+R_2^0 .
+ H_y=V_y+|e_y^\top U_b|+R_2^0,\qquad H_x=|e_x^\top U_b|+R_2^0 .
 \]
-Then $|\Im(\bar q z_b)|\le H_y$ and
-$\Re(\bar q z_b)>-H_x$ by $v_x>0$.
-If $|z_b|^2>H_x^2+H_y^2$, its real part must be positive.
+For $z=R_E^\top z_b$ we have $|z_y|\le H_y$ and
+$z_x>-H_x$ by $v_x>0$. If $|z_b|^2>H_x^2+H_y^2$,
+then $z_x>0$.
 Consequently
 \[
  q_F=z_b/|z_b|,\qquad
@@ -2612,7 +2623,7 @@ Define the observable quantities
 \begin{aligned}
  A_\psi&=\tfrac{\chi}{2}(|Y|^2+|U_p|^2)+k_F,\\
  N_\psi&=\omega_E+k_Fd_F^2,\qquad d_r=2(\rho_r-\alpha),\\
- L_\psi&=\chi|Y-q_cU_p|^2+k_F|q_c-q_F|^2 .
+ L_\psi&=\chi|Y-R_c U_p|^2+k_F|q_c-q_F|^2 .
 \end{aligned}
 \]
 Omit inactive tire terms. Taking the radial component
@@ -2624,7 +2635,7 @@ gives almost everywhere
  \dot\tau_E+\alpha\tau_E&=N_\psi+d_r S_\psi-L_\psi .
 \end{aligned}
 \end{equation}
-Indeed $\dot S_\psi=\Re(\bar q_c\dot c_\psi)$ for $S_\psi>0$.
+Indeed $\dot S_\psi=q_c^\top\dot c_\psi$ for $S_\psi>0$.
 On its zero set both $\dot c_\psi$ and $\dot S_\psi$
 vanish almost everywhere, so these identities still hold.
 
