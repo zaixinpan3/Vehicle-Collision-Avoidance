@@ -31,7 +31,11 @@ difference and target acceleration in rotating ego axes.
 We design an invariant ellipsoid offline to limit the
 error in three clearance tests. Continuous output injection
 drives the estimates. Local process bounds and innovation
-energy determine their uncertainty. Projecting the radar
+energy determine their uncertainty. Parallel position and
+acceleration filters yield a heading correction that combines
+motion information with a tire force bound. A single
+inequality covers ego translation and heading.
+Projecting the radar
 residual signal onto a common time function gives a scalar
 test for coverage by future feedback actions.
 We certify one command now and a causal choice at every
@@ -131,6 +135,15 @@ $H_\infty$ analyses do not provide explicit, time-varying state-error
 enclosures under sensor noise, model mismatch, and initial transients, which a
 safety-critical controller needs online to tighten collision constraints.
 
+Attitude observers for accelerated vehicles fuse GPS
+velocity and inertial measurements \cite{Hua2010}.
+Nonlinear vehicle velocity observers exploit tire forces
+and lateral acceleration \cite{ImslandEtAl2006}.
+Here GNSS supplies position. We separate the heading
+dependence of its filtered residual and use the tire model
+to bound a second direction when acceleration provides
+little information.
+
 Coupled tire limits and uncertain relative-motion estimates together pose a
 central control problem: certifying closed-loop collision avoidance for
 rectangular vehicles under actuator and friction bounds while preserving
@@ -191,6 +204,8 @@ limits the error in three directional safety tests.
 A differential dissipation inequality gives a scalar
 error bound driven by local disturbances and innovation energy
 (Theorem~\ref{thm:observer} and Proposition~\ref{prop:bounded}).
+For ego motion the heading feedback cancels the unknown
+rotation in the joint error bound (Theorem~\ref{thm:ego}).
 \item We retain the dependence between center and shape
 when bounding a directional feedback constraint. A scalar
 innovation test combines this bound with a signed ego
@@ -496,39 +511,147 @@ For any real row $l$, Cauchy--Schwarz gives
 $|le|\le\sqrt{lP(t)l^\top}$. Thus
 $R_j(t)=\sqrt{P_{jj}(t)}$ bounds component $j$.
 
-\subsection{Ego Translation and Heading}
-Use inertial velocity $b_E=qv$ with $q=e^{\mathrm i\psi_E}$.
-Then $\dot p_E=b_E$ and $\dot b_E=qa_E$.
-Propagate a unit heading center $q_c$ by
-$\dot q_c=\mathrm i r_m q_c$. The chord bound
+\subsection{Ego Translation and Heading}\label{sec:egoObserver}
+Let $q=e^{\mathrm i\psi_E}$, $b_E=qv$ and $Z=(p_E,b_E)^\top$.
+Then $\dot p_E=b_E$, $\dot b_E=qa_E$ and $\dot q=\mathrm i rq$.
+We decompose the state into a GNSS term $z_E$, a rotated
+IMU term $qU$ and a residual $e_E$,
 \[
- |q-q_c|\le r_q(t)=\min\{2,r_q(a)+\epsilon_r(t-a)\}
+ \boxed{Z=z_E+qU+e_E .}
 \]
-follows by integrating the phase error. If the initial
-heading disk has center $\hat q\ne0$ and radius $R_q$,
-normalize its center and use
-$|q-\hat q|^2=(1-|\hat q|)^2+|\hat q||q-q_c|^2$
-to bound the chord. Reject an empty intersection with the
-unit circle. For a disk centered at zero containing the
-circle use any unit center and radius two.
+Here the rates $\alpha,\gamma,\beta_j$ refer to the ego
+design and may differ from the radar rates. Set $N_E=\left[\begin{smallmatrix}0&1\\0&0\end{smallmatrix}\right]$,
+$H_E=(1,0)$, $B=(0,1)^\top$ and $F=N_E-K_EH_E$.
+Run two parallel filters with the same $F$,
+\begin{equation}\label{eq:egoParallel}
+\boxed{\begin{aligned}
+ \dot z_E&=Fz_E+K_Ep_m,\qquad z_E=(z_p,z_b)^\top,\\
+ \nabla_{r_m}U&=FU+Ba_m,\qquad U=(U_p,U_b)^\top .
+\end{aligned}}
+\end{equation}
+Neither filter uses heading. Write $Y=p_m-z_p$ and
+$n_p=p_m-p_E$. Subtracting the filter dynamics and using
+$\frac{d}{dt}(qU)=FqU+Bqa_m-\mathrm i n_rqU$ gives
+\begin{equation}\label{eq:egoError}
+\begin{aligned}
+ \dot e_E&=Fe_E-K_En_p+\xi_E,\\
+ \xi_E&=q(\mathrm i n_rU-Bn_a),\\
+ Y&=qU_p+H_E e_E+n_p .
+\end{aligned}
+\end{equation}
+Use \eqref{eq:flowLmi}--\eqref{eq:flowGain} with
+$N_E,H_E,\epsilon_p$ and the two channel bounds
+\[
+ b_p=\epsilon_r|U_p|,\qquad b_b=\epsilon_a+\epsilon_r|U_b|.
+\]
+Take $G_E=\operatorname{diag}(\bar b_p,\bar b_b)$ with
+inactive channels removed. Denote the metric by $W_E$.
+Set $P_E=W_E^{-1}$, $\chi=\gamma/\epsilon_p^2$
+and $K_E=\chi P_EH_E^\top$. Verify the uniform channel
+limits for this gain as in Appendix~\ref{app:ego}.
+Let $\omega_E$ use the corresponding local ratios in
+\eqref{eq:update}. For $V_{\rm tr}=e_E^*W_Ee_E$ the proof of
+Theorem~\ref{thm:observer} gives
+\begin{equation}\label{eq:latent}
+ \dot V_{\rm tr}+\alpha V_{\rm tr}\le\omega_E-\chi|Y-qU_p|^2 .
+\end{equation}
+The residual here involves the true heading. When $U_p$
+vanishes, the position equation alone gives no instantaneous
+heading information. A second direction $q_F$ with
+$|q-q_F|\le d_F$ follows from the tire forces under the
+conditions of Appendix~\ref{app:ego}. Choose a bounded
+measurable weight $k_F\ge0$, for example
+$\bar k_F[1-d_F^2/d_0^2]_+$ with $d_0>0$. Set $k_F=0$
+and omit the tire terms whenever that bound is unavailable.
 
-For $Z=(p_E,b_E)^\top$, $H_E=(1,0)$ and $(N_E)_{12}=1$
-with all other entries zero, use
+Use one complex state and one real scalar. Put
+$S_\psi=|c_\psi|$, $\rho_r=\sqrt{\alpha^2+\epsilon_r^2}$ and run
+\begin{equation}\label{eq:headingFlow}
+\boxed{\begin{aligned}
+ \dot c_\psi&=(-2\alpha+\mathrm i r_m)c_\psi
+             +\chi\overline{U_p}Y+k_Fq_F,\\
+ \dot s_\psi&=-\alpha s_\psi+\omega_E+2\rho_r S_\psi\\
+   &\quad-\chi(|Y|^2+|U_p|^2)+k_F(d_F^2-2),\\
+ \tau_E&=s_\psi+2S_\psi .
+\end{aligned}}
+\end{equation}
+For $S_\psi>0$ use $q_c=c_\psi/S_\psi$ and
+$\hat\psi_E=\arg c_\psi$. At zero use any unit center
+with the entire circle as its uncertainty set. Define
+\begin{equation}\label{eq:egoRead}
+ \hat Z=z_E+q_cU,\qquad \hat v=\bar q_c z_b+U_b .
+\end{equation}
+In particular $\hat p_E=z_p+q_cU_p$. For $S_\psi>0$,
+taking the angular component of \eqref{eq:headingFlow} gives
 \[
- \dot{\hat Z}=N_E\hat Z+(0,q_c a_m)^\top+K_E(p_m-H_E\hat Z).
+ S_\psi(\dot{\hat\psi}_E-r_m)
+ =\chi\Im\{\overline{q_c U_p}(p_m-\hat p_E)\}
+ +k_F\Im(\bar q_c q_F).
 \]
-The only process channel has bound
-$|qa_E-q_ca_m|\le\epsilon_a+r_q|a_m|$.
-Use its uniform limit for synthesis and the local bound
-in \eqref{eq:update}. The same proof with $N_E,H_E,\epsilon_p$
-gives the translation shape.
-Writing $R_b$ for its velocity radius gives
+With exact gyro, $Y=qU_p$ and $q_F=q$ whenever used,
+the right side is $(\chi|U_p|^2+k_F)\sin(\psi_E-\hat\psi_E)$.
+On any interval with $S_\psi>0$ and these ideal signals,
+$\theta=\psi_E-\hat\psi_E$ satisfies
+$\dot\theta=-g_\psi\sin\theta$ with
+$g_\psi=(\chi|U_p|^2+k_F)/S_\psi$. Away from the
+antipodal direction, $\tan(\theta/2)$ thus decays by
+the factor $\exp(-\int g_\psi\,dt)$. Convergence requires
+a divergent gain integral for nonzero initial error.
+
+\begin{theorem}[Joint ego coverage]\label{thm:ego}
+Under the preceding bounds, the joint inequality
+\begin{equation}\label{eq:egoJoint}
+ \boxed{\mathcal V_E=V_{\rm tr}+S_\psi|q-q_c|^2<\tau_E .}
+\end{equation}
+holds throughout observation, including at zeros of
+$c_\psi$, provided it holds at $t_0$.
+\end{theorem}
+\begin{proof}
+Set $D=V_{\rm tr}-2\Re(\bar q c_\psi)=\mathcal V_E-2S_\psi$.
+Differentiation uses only the unnormalized state,
 \[
- \hat v=\bar q_c\hat b_E,\qquad R_v=R_b+|\hat b_E|r_q .
+ \tfrac{d}{dt}(\bar q c_\psi)=
+ (-2\alpha+\mathrm i n_r)\bar q c_\psi
+ +\bar q(\chi\overline{U_p}Y+k_Fq_F).
 \]
-At zero acceleration the position history alone cannot
-identify heading for a given inertial velocity. No heading
-contraction is assumed.
+In $\dot D+\alpha D$, the mixed term from
+$-\chi|Y-qU_p|^2$ in \eqref{eq:latent} cancels the term
+$-2\chi\Re(\bar q\overline{U_p}Y)$. The gyro and tire
+contributions satisfy
+\[
+\begin{aligned}
+ 2\Re((\alpha-\mathrm i n_r)\bar q c_\psi)&\le2\rho_r S_\psi,\\
+ -2k_F\Re(\bar q q_F)&\le k_F(d_F^2-2).
+\end{aligned}
+\]
+Thus $\dot D+\alpha D\le\dot s_\psi+\alpha s_\psi$.
+The initial strict gap persists by integration.
+\end{proof}
+
+For $S_\psi>0$ put $r_q=\min\{2,\sqrt{\tau_E/S_\psi}\}$,
+and otherwise put $r_q=2$. The angle error modulo $2\pi$
+is at most $2\arcsin(r_q/2)$. Let $R_j^0$ bound the
+components of $e_E$ independently of heading as in
+Appendix~\ref{app:ego}. For each output use the corresponding
+column of
+\[
+ \begin{array}{c|ccc}
+ \text{output}&p_E&b_E&v\\ \hline
+ j&1&2&2\\
+ L&|U_p|&|U_b|&|z_b|
+ \end{array}
+\]
+to bound its error by
+\begin{equation}\label{eq:egoRadius}
+ \min\left\{R_j^0+Lr_q,\
+ \sqrt{\tau_E\big((P_E)_{jj}+L^2/S_\psi\big)}\right\}.
+\end{equation}
+Omit the second term at zero. Indeed
+$v-\hat v=(\bar q-\bar q_c)z_b+\bar q(e_E)_2$.
+For all three outputs apply the triangle inequality,
+then Cauchy--Schwarz to $\sqrt{V_{\rm tr}}$ and
+$\sqrt{S_\psi}|q-q_c|$ using \eqref{eq:egoJoint}.
+Denote the velocity bound by $R_v$.
 
 \subsection{Target Motion Recovery}
 
@@ -910,8 +1033,15 @@ $\mathcal X_t(h;u)=\Phi_h^u(\Theta_t)$ and the stored
 first endpoint cover by $D_1$. Express both covers at the
 same physical time and in common coordinates, retaining
 the original frame of each certificate.
-Include both centers, scalar states,
-heading set and any residual moments used for dispatch.
+Carry the radar states $(\hat X,\tau)$, the ego states
+$(z_E,U,c_\psi,s_\psi)$, the initialization data and clock
+for $R_j^0$, and any residual moments used for dispatch.
+For every compatible motion impose the joint ego bound
+on $Z=(p_E,qv)^\top$ with the same $q$ used for the radar
+frame. Enclose tire feedback over all admissible signals
+and actuator states, including its inactive case whenever
+the test is undecided. If $S_\psi$ may vanish, include
+the full heading circle and the velocity bound valid at zero.
 Enclose all required observer flows over the full
 signal histories. In set images $\Phi_h^u$ takes the union
 over compatible future signals and trajectories. In a
@@ -936,7 +1066,7 @@ For the exact family and the restricted policy,
 \end{equation}
 \end{theorem}
 \begin{proof}
-Theorem~\ref{thm:observer} applies to each compatible
+Theorems~\ref{thm:observer} and~\ref{thm:ego} cover each compatible
 history. Every such history also followed the executed
 input from the old entry set, so its image belongs to
 $D_1$. This proves \eqref{eq:cover} by induction.
@@ -1591,9 +1721,9 @@ reference for the tracking cost in \eqref{eq:pcbf}.
 \smallskip\hrule\smallskip
 \begin{enumerate}
 \item \textbf{Observe.} Run \eqref{eq:observerFlow} and
-\eqref{eq:update} continuously together with ego translation
-and heading propagation. At a control decision read the
-current centers, shapes and any required residual projection.
+\eqref{eq:update} continuously with \eqref{eq:egoParallel} and
+\eqref{eq:headingFlow}. At a control decision read the estimates,
+joint bounds and any required residual projection.
 \item \textbf{Predict.} Propose a current command. Bound
 one hold at each information node, including the continuous
 observer flow for all required measurement histories.
@@ -1632,8 +1762,11 @@ represent it. A stored selector requires no further solve.
 \section{Experiment}\label{sec:experiments}
 
 \section{Conclusion}\label{sec:conclusion}
-Local process bounds and innovations refine the
-invariant ellipsoids using one scale per observer.
+The radar innovation refines the relative error ellipsoid.
+The ego observer combines a GNSS residual and a tire
+direction in one joint translation and heading bound.
+The bound improves on the full circle when
+$\tau_E<4|c_\psi|$.
 A body axis removes the absolute heading penalty in
 each projection when subsequent entries are certified
 afresh. A common clearance loss covers each hold of a
@@ -1973,6 +2106,134 @@ forever, which fails for every finite loss. Hence
 \]
 This construction relies on the speed-independent
 longitudinal force and strict positive-speed constraint.
+
+\section{Ego Observer Bounds and Initialization}\label{app:ego}
+Use the notation and rates of Section~\ref{sec:egoObserver}.
+
+\subsection{Initialization Without Heading or Speed}
+On a preparation interval $[0,T_b]$ with $T_b>0$, require
+GNSS bounds also at both endpoints. At $t_0=T_b$ set
+\[
+\begin{aligned}
+ z_p&=p_m(T_b),\qquad z_b=(p_m(T_b)-p_m(0))/T_b,\\
+ U_p&=0,\qquad U_b=T_b^{-1}\int_0^{T_b}
+ t e^{-\mathrm i\int_t^{T_b}r_m(u)\,du}a_m(t)\,dt .
+\end{aligned}
+\]
+Integration by parts gives $T_b b_E(T_b)=p_E(T_b)-p_E(0)
++\int_0^{T_b}tq(t)a_E(t)\,dt$. Relative to $q(T_b)$,
+the gyro rotation error in chord length is at most
+$(T_b-t)\epsilon_r$. Thus for $|a_m|\le A_m$,
+\[
+\begin{aligned}
+ |(e_E)_1|&\le r_1=\epsilon_p,\\
+ |(e_E)_2|&\le r_2=2\epsilon_p/T_b+
+ T_b\epsilon_a/2+T_b^2 A_m\epsilon_r/6 .
+\end{aligned}
+\]
+Choose $\bar V_0=\sum_{i,j}|(W_E)_{ij}|r_i r_j$,
+$c_\psi(t_0)=0$ and $s_\psi(t_0)>\bar V_0$. These data
+cover every initial heading. The certificate starts at
+$t_0$. Earlier control requires its own valid prior.
+
+\subsection{Channel Limits and Translation Bounds}
+For fixed trial channel limits, the ego LMI implies
+$F^\top W_E+W_EF\preceq-\alpha W_E$, so $F$ is Hurwitz.
+The gyro acts by a common rotation. With
+$C_F=\sqrt{\lambda_{\max}(W_E)/\lambda_{\min}(W_E)}$,
+variation of constants gives
+\[
+ \|U(t)\|\le C_F\max\{\|U(t_0)\|,2A_m/\alpha\}.
+\]
+Here $\|U(t_0)\|\le T_b A_m/2$ for the preceding start.
+Verify that $b_p,b_b$ fit the trial limits for the resulting
+gain using this bound or tighter component bounds. If
+verification fails, revise the limits and repeat synthesis.
+LMI feasibility for prescribed limits alone does not
+establish consistency. Dropping the residual in
+\eqref{eq:latent} and using $\omega_E\le\alpha$ gives
+\[
+ R_j^0=\sqrt{(P_E)_{jj}
+ [1+e^{-\alpha(t-t_0)}(\bar V_0-1)]}
+\]
+whenever $V_{\rm tr}(t_0)\le\bar V_0$.
+
+\subsection{A Direction From Tire Forces}
+Let $\bar r=|r_m|+\epsilon_r$ and
+$\bar v_x=|z_b|+|U_b|+R_2^0$. Use the applied steering
+angle $|\delta|<\pi/2$ and an upper bound $\bar F_{x,f}$
+on the magnitude of the front longitudinal force. The
+lateral balance in \eqref{eq:egoDynamics} gives
+\[
+ |F_{y,f}\cos\delta+F_{y,r}|
+ \le F_*=m(|a_{m,y}|+\epsilon_a)+\bar F_{x,f}|\sin\delta|.
+\]
+Require $D_r\ge D_->F_*$ and $C_r\ge C_->0$. Put
+\begin{equation}\label{eq:tireSlip}
+\begin{aligned}
+ s_r&=\frac{3D_-}{C_-}\big[1-(1-F_*/D_-)^{1/3}\big],\\
+ V_y&=\max\{l_f\bar r+\bar v_x|\tan\delta|,
+                    l_r\bar r+\bar v_xs_r\}.
+\end{aligned}
+\end{equation}
+Then $|v_y|\le V_y$. Indeed, above both
+$l_f\bar r+\bar v_x|\tan\delta|$ and $l_r\bar r$ in
+magnitude, both slips have the sign of $v_y$. The lateral
+forces cannot cancel, so $|F_{y,r}|\le F_*$. At fixed
+$|\tan\alpha_r|$ the force magnitude increases weakly
+with stiffness and capacity. On the unsaturated branch
+its capacity derivative is $x^2(3-2x)$ for
+$x=C_r|\tan\alpha_r|/(3D_r)$, and on the saturated
+branch it is one. Inverting the lower force curve yields
+$|\tan\alpha_r|\le s_r$, giving the second bound in
+\eqref{eq:tireSlip}. Below either threshold the maximum
+already suffices. For uncertain actuators and tires use
+bounds valid over all compatible realizations.
+
+From $v=\bar q z_b+U_b+\bar q(e_E)_2$, put
+\[
+ H_y=V_y+|\Im U_b|+R_2^0,\qquad H_x=|\Re U_b|+R_2^0 .
+\]
+Then $|\Im(\bar q z_b)|\le H_y$ and
+$\Re(\bar q z_b)>-H_x$ by $v_x>0$.
+If $|z_b|^2>H_x^2+H_y^2$, its real part must be positive.
+Consequently
+\[
+ q_F=z_b/|z_b|,\qquad
+ |q-q_F|\le d_F=2\sin\big(\tfrac12\arcsin(H_y/|z_b|)\big).
+\]
+For any failed premise disable this term. In exact straight
+cruise with $\delta=r=a_{E,y}=0$ and positive rear capacity,
+the force argument yields $V_y=0$ with exact sensor bounds.
+This conclusion uses no prior assumption of zero sideslip.
+
+\subsection{Long-Term Heading Information}
+With $d_r=2(\rho_r-\alpha)$, \eqref{eq:headingFlow} gives
+almost everywhere
+\begin{equation}\label{eq:jointScale}
+\begin{aligned}
+ \dot\tau_E+\alpha\tau_E
+ &=\omega_E+d_r S_\psi-\chi|p_m-\hat p_E|^2\\
+ &\quad+k_F(d_F^2-|q_c-q_F|^2).
+\end{aligned}
+\end{equation}
+For $S_\psi>0$ use $\dot S_\psi=\Re(\bar q_c\dot c_\psi)$.
+On the zero set both $\dot c_\psi$ and $\dot S_\psi$ vanish
+almost everywhere, so the same identity holds there.
+For bounded IMU signals, the filter bound and \eqref{eq:latent}
+bound $U$ and $Y=qU_p+(e_E)_1+n_p$. The stable
+$c_\psi$ equation then bounds $S_\psi$. If
+$S_\psi\le\bar S$, $\omega_E\le\bar\omega_E$ and
+$k_Fd_F^2\le D_F$, integration yields
+\[
+ \limsup_{t\to\infty}\tau_E(t)\le
+ T_E=(\bar\omega_E+d_r\bar S+D_F)/\alpha .
+\]
+If eventually $S_\psi\ge S_*>0$, then
+$\limsup_{t\to\infty} r_q(t)\le\min\{2,\sqrt{T_E/S_*}\}$.
+This bound improves on the full circle if $T_E<4S_*$.
+Neither motion excitation nor a usable tire direction is
+guaranteed throughout the operating domain.
 
 \bibliographystyle{IEEEtran}
 \bibliography{references}
