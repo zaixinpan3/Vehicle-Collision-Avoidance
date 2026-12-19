@@ -61,90 +61,158 @@ of moving and merging vehicles has attracted sustained research interest
 \cite{LiEtAl2022Emergency,ChenChengLiZhaoWang2024}. Avoiding a close encounter
 often requires the ego vehicle to brake and steer simultaneously
 \cite{TanWuLiLiuZhang2025}. Such combined maneuvers couple the longitudinal and
-lateral vehicle dynamics. Speed changes alter lateral tire forces and yaw
+lateral vehicle dynamics: speed changes alter lateral tire forces and yaw
 damping, yaw motion cross-couples the body-frame velocities, and longitudinal
 braking or traction reduces lateral tire force capacity
 \cite{BealBoyd2019,ParkGerdes2017}. Controllers that neglect this coupling can
 incur large prediction errors and command maneuvers beyond the tire--road
-friction limits. We use only relative position from onboard radar, whereas
+friction limits. At the same time, onboard range sensors such as LiDAR and
+radar measure only the relative positions of surrounding vehicles, whereas
 collision-risk prediction requires target velocity, acceleration, and heading.
 Reconstructing those states from relative position alone becomes particularly
 difficult during an evasive maneuver, because the ego vehicle's own
 translational acceleration and yaw rotation enter the relative-motion
 measurements directly \cite{AlaiSharmaAlexanderRajamani2024,SharmaAlaiRajamani2026}.
 
-Estimation accuracy has a direct geometric consequence.
-Position uncertainty along the separating normal reduces
-the certified gap. Errors in velocity and heading also affect future
-gaps through the commands chosen from later measurements.
+Existing vehicle-control formulations trade model fidelity against
+tractability when addressing longitudinal--lateral coupling. Constant-speed
+lateral models decouple steering from longitudinal motion in path-planning and
+tracking controllers
+\cite{JiKhajepourMelekHuang2017,XiongLiuYangLeng2022,ChenAksunGuvenc2025},
+whereas kinematic planners permit speed changes by omitting tire-force
+dynamics altogether \cite{LiZhangGuoLenzoGuo2023}. Linear parameter-varying
+\cite{AtouiSenameMilanesMartinez2022} and gain-scheduled robust controllers
+\cite{LiLamLuLi2022}, together with steering planners evaluated along
+prescribed braking profiles \cite{TurriCarvalhoTsengJohanssonBorrelli2013},
+capture how changing speed alters cornering kinematics, yet speed scheduling
+alone does not represent the loss of lateral tire capacity under heavy
+braking. To limit combined tire demand, several designs impose acceleration
+bounds \cite{ChenPengGrizzle2018}, handling-stability envelopes
+\cite{ChenChengLiZhaoWang2024}, stability-governed speed regulation
+\cite{AttiaOrjuelaBasset2012,AttiaOrjuelaBasset2014}, or assume--guarantee
+contracts between separate longitudinal and lateral controllers
+\cite{XuGrizzleTabuadaAmes2018}. These guarantees hold only while the vehicle
+remains inside the prescribed operating envelope and do not model full
+nonlinear tire saturation. Nonlinear feedback laws address tire coupling more
+directly through backstepping \cite{GuoHuWang2016}, Lyapunov design
+\cite{CheblyTaljCharara2017}, or dynamic inversion
+\cite{SeoLeeBaekHorowitzChoi2022}, while nonlinear predictive controllers
+optimize maneuvers over wheel-slip inputs \cite{ZhouJiaJingLiuGuvenc2018},
+combined-slip tire models \cite{ZhangJiangLiuHuWangChen2023}, load-transfer
+dynamics \cite{ThompsonDallasGohBalachandran2024}, or controlled drift
+\cite{ZhaoChenGaoYaoGaoHua2024}. Although nonlinear tire models capture
+combined saturation faithfully, deploying them in safety-critical control
+requires maintaining feasibility under online state uncertainty at real-time
+update rates.
 
-Inertial target tracking propagates errors in ego pose
-into the reconstructed target state \cite{SharmaRajamani2024}.
-Early sensor-frame observers neglected ego rotation
-\cite{JeonZemoucheRajamani2019,AlaiZemoucheRajamani2024}.
-Alai \emph{et al.} \cite{AlaiSharmaAlexanderRajamani2024}
-introduced a nonlinear relative motion model (NRMM) driven
-by ego velocity and yaw rate. Kyong \emph{et al.}
-\cite{KyongAlaiTamehRajamani2026} showed the importance of
-ego sideslip estimation during sharp turns. Sharma \emph{et al.}
-\cite{SharmaAlaiRajamani2026} used a multistage high-gain
-observer for simultaneous ego and target estimation.
-Related linear matrix inequality (LMI) designs exploit
-state scaling \cite{SharmaZemoucheRajamani2026}.
-The companion chains in \cite{SharmaAlaiRajamani2026}
-assume zero ego jerk and yaw acceleration. Rapid braking
-and steering can violate both assumptions. Nominal
-convergence alone also leaves the controller without a
-bound on the current error during the maneuver.
+Estimating surrounding-vehicle motion presents a parallel trade-off between
+coordinate representation and observer assumptions. Tracking a target in an
+inertial frame using estimated ego pose \cite{SharmaRajamani2024} propagates
+ego localization and heading errors directly into the target state.
+Formulating the observer in the ego sensor frame avoids global pose
+transformation, but early sensor-frame observers neglected ego yaw rotation
+\cite{JeonZemoucheRajamani2019,AlaiZemoucheRajamani2024}. To account for ego
+motion during evasive maneuvers, Alai \emph{et al.}
+\cite{AlaiSharmaAlexanderRajamani2024} introduced a nonlinear relative motion
+model (NRMM) driven by ego velocity and yaw rate, Kyong \emph{et al.}
+\cite{KyongAlaiTamehRajamani2026} established the importance of ego sideslip
+estimation during sharp turns, and Sharma \emph{et al.}
+\cite{SharmaAlaiRajamani2026} developed a multistage high-gain observer (HGO)
+around the NRMM for simultaneous ego-state estimation and target tracking.
+Derivative-based linear matrix inequality (LMI) conditions with state scaling
+for vector-argument nonlinear observers were further developed by Sharma,
+Zemouche, and Rajamani \cite{SharmaZemoucheRajamani2026}. While the NRMM
+captures how an evasive maneuver shapes relative motion in rotating body axes,
+the multistage HGO in \cite{SharmaAlaiRajamani2026} embeds both ego kinematics
+and NRMM relative-position dynamics into third-order companion chains by
+assuming zero ego jerk and zero yaw acceleration. Rapid braking and steering
+violate both assumptions. Moreover, its nominal convergence and scalar yaw
+$H_\infty$ analyses do not provide explicit, time-varying state-error
+enclosures under sensor noise, model mismatch, and initial transients, which a
+safety-critical controller needs online to tighten collision constraints.
 
 Attitude observers for accelerated vehicles fuse GPS
 velocity and inertial measurements \cite{Hua2010}.
 Nonlinear vehicle velocity observers exploit tire forces
 and lateral acceleration \cite{ImslandEtAl2006}.
-Ellipsoidal filters bound state errors under bounded
-disturbances \cite{Schweppe1968,BertsekasRhodes1971,PolyakTopunov2008}.
+Here GNSS supplies position. We align its filtered residual
+with the filtered inertial acceleration to estimate heading.
 
-Control barrier functions (CBFs) enforce forward invariance
-\cite{AmesXuGrizzleTabuada2017,XiaoBelta2022}.
-With bounded actuation a one-step filter can lose feasibility
-\cite{ZengZhangLiSreenath2021}. Multi-step designs use
-barrier constraints in model predictive control (MPC)
-\cite{ZengZhangSreenath2021}, prescribed rollout policies
-\cite{BlackJankovicSharmaPanagou2023}, or predictive control
-barrier functions (PCBFs) with a terminal invariant set
-\cite{WabersichZeilinger2023,HuangWangMargellosGoulart2025}.
-Observer-based CBFs account for moving-obstacle estimation
-errors in one-step filters
-\cite{TezukaNakamura2020,QuanZhouFriskChung2025}.
-Safe MPC for uncertain road users
-\cite{BatkovicGuptaZanonFalcone2023} uses consistent
-predictions and terminal safety with a kinematic ego model
-and known ego state.
+Coupled tire limits and uncertain relative-motion estimates together pose a
+central control problem: certifying closed-loop collision avoidance for
+rectangular vehicles under actuator and friction bounds while preserving
+recursive feasibility as online state enclosures evolve. Field-based planners
+using artificial potential fields \cite{WangGaoLiSunCheng2019} or virtual
+fluid flow \cite{ChengLiLiuLiGuo2021} blend lane keeping with obstacle
+repulsion, yet a collision-free reference path cannot certify closed-loop
+safety once tire saturation, actuator bounds, and tracking errors intervene.
+Control barrier functions (CBFs) enforce set forward invariance directly
+through control-affine inequalities
+\cite{AmesXuGrizzleTabuada2017,XiaoBelta2022}. Under bounded actuation,
+however, myopic one-step CBF quadratic programs can lose feasibility
+\cite{ZengZhangLiSreenath2021}. Input-constrained CBFs have been analyzed on
+constant-speed lateral models \cite{BruggemannSteevesKrstic2022}, whereas
+omitted hardware limits, cut-in delays, and unmodeled actuation disturbances
+have caused saturation and safety violations in high-speed corner cases and
+full-scale vehicle experiments
+\cite{TayalEtAl2026,GunterNiceBuntingSprinkleWork2022,AlanTaylorHeAmesOrosz2023}.
+Multi-step lookahead mitigates myopic infeasibility by embedding discrete-time
+barrier constraints within model predictive control (MPC)
+\cite{ZengZhangSreenath2021}, evaluating barriers along prescribed rollout
+policies \cite{BlackJankovicSharmaPanagou2023}, or formulating predictive
+control barrier functions (PCBFs) that combine finite-horizon constraint
+relaxations with terminal invariants to establish recursive feasibility and
+safety recovery \cite{WabersichZeilinger2023,HuangWangMargellosGoulart2025}.
+Observer-based CBFs accommodate
+moving-obstacle estimation errors through input-to-state safety margins
+\cite{TezukaNakamura2020} or bounded-error observer sets
+\cite{QuanZhouFriskChung2025}, but act as one-step filters without multi-step
+prediction over coupled tire limits. Safe MPC for uncertain road users
+\cite{BatkovicGuptaZanonFalcone2023} establishes recursive feasibility through
+reachable-set tightening, terminal safety, and step-to-step prediction
+consistency, yet assumes a kinematic ego model with ego sensing and
+localization already solved. When nonlinear ego dynamics and target motion are
+estimated simultaneously during an evasive maneuver, refreshing the observer
+enclosure and re-tightening collision constraints at each sample can
+invalidate the shifted backup plan unless successive joint uncertainty sets
+remain consistent along the closed-loop flow.
+
+Recursive ellipsoidal estimation under bounded errors has
+a long history \cite{Schweppe1968,BertsekasRhodes1971}.
+Polyak and Topunov design filters using invariant error
+ellipsoids and linear matrix inequalities (LMIs)
+\cite{PolyakTopunov2008}.
 Robust output-feedback MPC uses online estimation bounds
 to adapt a prediction tube \cite{KohlerMullerAllgower2021}.
 Sampled-data barrier conditions address motion between
-control updates \cite{BreedenGargPanagou2021}.
-
-The difficulty in combining these ideas is that a new
-measurement can move the observer ellipsoid beyond the
-previous prediction. A controller that replaces its old
-prediction may then lose its only certified maneuver.
-We address two questions.
+control updates \cite{BreedenGargPanagou2021}. We combine
+these ideas by propagating the error of sampled feedback
+along a nominal maneuver and bounding clearance continuously
+between its knots.
 \begin{enumerate}
-\item \emph{What can be estimated during an evasive maneuver?}
-Two continuous observers use heading feedback and radar
-innovation to bound ego and target state errors online
-(Theorems~\ref{thm:ego} and~\ref{thm:observer}). Using
-target acceleration as a state avoids differentiating
-the ego inertial measurements.
-\item \emph{When do these estimates certify separation?}
-We bound clearance under future feedback and retain the
-certified maneuver in its original frame. The resulting
-PCBF preserves feasibility and strict separation on an
-explicit invariant set without requiring nested observer
-ellipsoids (Theorem~\ref{thm:shift} and
-Proposition~\ref{prop:separation}).
+\item We design a common invariant ellipsoid in clearance
+coordinates for a scheduled acceleration model. Its
+fixed injection gain and a continuous scalar budget
+use the same dissipation inequality (Theorem~\ref{thm:observer}).
+The ego observer combines motion and tire feedback without
+differentiating sensor outputs. A second scalar budget
+bounds heading and translation jointly (Theorem~\ref{thm:ego}).
+\item We propagate the joint response of states and commands
+to observer errors and model mismatch. Projecting this response
+onto a slew constraint preserves cancellation between
+consecutive commands (Theorem~\ref{thm:coverage} and \eqref{eq:inputRows}).
+\item One scalar per hold represents the area of a continuous
+shortfall bound for moving rectangles. A linear program (LP)
+determines the best certified peak and a margin for the area
+program (Proposition~\ref{prop:cap}). The stored trajectory
+preserves two clearance levels without nested observer
+ellipsoids (Theorem~\ref{thm:shift} and Proposition~\ref{prop:separation}).
 \end{enumerate}
+Section~\ref{sec:systemDesign} defines the models.
+Sections~\ref{sec:estimator} and~\ref{sec:errors} derive the
+continuous observers and prediction tube. Sections~\ref{sec:control}
+and~\ref{sec:proofs} establish the clearance and barrier
+guarantees. Appendix~\ref{sec:reduction} gives the online rule.
 
 \section{Vehicle Dynamics and Measurements}\label{sec:systemDesign}
 \subsection{Ego Vehicle Dynamics}
@@ -1863,28 +1931,9 @@ new tube needs this velocity bound.
 
 \section{Computing Model and Motion Bounds}\label{app:forecast}
 \subsection{Combined Braking and Steering}
-A reference path, for example one generated by potential
-fields \cite{WangGaoLiSunCheng2019} or fluid flow
-\cite{ChengLiLiuLiGuo2021}, still requires a check of
-tracking errors and actuation limits. These limits matter
-even with barrier constraints
-\cite{BruggemannSteevesKrstic2022,TayalEtAl2026,GunterNiceBuntingSprinkleWork2022,AlanTaylorHeAmesOrosz2023}.
-Lateral and kinematic models
-\cite{JiKhajepourMelekHuang2017,XiongLiuYangLeng2022,ChenAksunGuvenc2025,LiZhangGuoLenzoGuo2023}
-simplify the prediction. Speed scheduling and prescribed
-braking profiles
-\cite{AtouiSenameMilanesMartinez2022,LiLamLuLi2022,TurriCarvalhoTsengJohanssonBorrelli2013}
-account for changes in speed. Bounds on combined demand
-can enter through handling envelopes or controller
-contracts \cite{ChenPengGrizzle2018,ChenChengLiZhaoWang2024,AttiaOrjuelaBasset2012,AttiaOrjuelaBasset2014,XuGrizzleTabuadaAmes2018}.
-
 Here the same tire forces determine the acceleration
 available for a maneuver and the model error to be bounded
-around it. Nonlinear feedback laws
-\cite{GuoHuWang2016,CheblyTaljCharara2017,SeoLeeBaekHorowitzChoi2022}
-and predictive controllers
-\cite{ZhouJiaJingLiuGuvenc2018,ZhangJiangLiuHuWangChen2023,ThompsonDallasGohBalachandran2024,ZhaoChenGaoYaoGaoHua2024}
-also model coupled tire forces. For \eqref{eq:egoDynamics}
+around it. For \eqref{eq:egoDynamics}
 we use the modified Fiala law
 \cite[eq.~(4)]{GrayAliGaoHedrickBorrelli2013}. Set
 $F_{x,i}=\beta_r\mu_i F_{z,i}$ at friction $\mu_i$ and static
