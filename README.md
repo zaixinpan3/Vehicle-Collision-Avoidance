@@ -15,7 +15,9 @@ See the [continuous-time theory](paper/manuscript.tex) for the safety assumption
 
 Use MATLAB R2026a and CasADi 3.8.2 with IPOPT. Set `CASADI_PATH` to the folder
 containing `+casadi` if CasADi is outside the default installation.
-The structured observer comparison also requires YALMIP and SeDuMi.
+Offline radar synthesis and the structured observer comparison require
+YALMIP and SeDuMi. Put them on the MATLAB path or under
+`solver/YALMIP` and `solver/sedumi`.
 
 Prepare gains once for the actual sensor bounds and operating domain.
 The example assumes an existing admission prior, a terminal contract, a

@@ -1,9 +1,7 @@
 function cfg = nrmmContinuousDesign(cfg, rates)
 %NRMMCONTINUOUSDESIGN Prepare fixed continuous injection gains before admission.
-% rates lists candidate decay rates in inverse seconds. Each candidate uses
-% fixed positive rate fractions and a stabilizing Riccati solution with
-% strict slack. Check the actual LMI and minimize the worst row support
-% over this finite family. No optimization is performed at a reading.
+% Solve the radar minimax SDP at each requested decay rate. The ego
+% filter uses a verified Riccati candidate while closing its IMU limits.
     arguments
         cfg (1,1) struct
         rates (1,:) double {mustBePositive,mustBeFinite,mustBeReal,mustBeNonempty} = [1 2 4 8]
@@ -37,12 +35,19 @@ function cfg = nrmmContinuousDesign(cfg, rates)
     l = cfg.lambda;
     rows = [1 0 0;1 l 0;1 l+h/(1-cfg.eta) (l*h+h^2/2)/(1-cfg.eta)];
     b = [er*cfg.rangeMax;ea+er*cfg.relativeSpeedMax;jerk+er*lc];
-    radar = bestMetric(b,ey,rates,rows,turn);
+    radar = bestMetric(b,ey,rates,rows);
+    radar.reference = rows(3,:);
+    radar.duration = h;
+    kernel = @(u) exp(radar.alpha*u/2)/sqrt(radar.chi) ...
+        *[1 u u^2/2;0 1 u;0 0 1]*radar.gain;
+    radar.gram = integral(@(u) kernel(u)*kernel(u)',0,h,'ArrayValued',true);
+    radar.s0 = sqrt(radar.reference*radar.gram*radar.reference');
+    assert(isfinite(radar.s0) && radar.s0>0,'nrmmFlow:design','Degenerate matched projection.');
     % U starts at zero. A quadratic Lyapunov estimate for F holds under
     % every common gyro rotation. Recheck the limits after gain recovery.
     limits = [0;0];
     for attempt = 1:20
-        ego = bestMetric([er*limits(1);ea+er*limits(2)],ep,rates,[1 0;1 l],0);
+        ego = bestMetric([er*limits(1);ea+er*limits(2)],ep,rates,[1 0;1 l]);
         f = ego.f;
         op = kron(eye(2),f')+kron(f',eye(2));
         y = reshape(-op\reshape(eye(2),4,1),2,2);
@@ -53,14 +58,22 @@ function cfg = nrmmContinuousDesign(cfg, rates)
         limits = max(limits,1.1*required);
     end
     assert(all(required<=limits),'nrmmFlow:design','Unable to verify IMU channel bounds.');
+    jMax = ego.chi*limits(1)^2/(2*ego.alpha);
+    ego.noiseConstant = 1+er^2*jMax/ego.alpha^2;
     cfg.innovationFloor = 0;
     cfg.nonlinear = false; % Disable the separate sampled predictor.
     cfg.designInputs = cfg;
     cfg.flow = struct('ego',ego,'radar',radar,'imuLimits',limits,'lc',lc,'jerk',jerk);
 end
 
-function best = bestMetric(limits,epsilon,rates,rows,turn)
+function best = bestMetric(limits,epsilon,rates,rows)
+    persistent radarKey radarMetric
     n = numel(limits);
+    key = {limits,epsilon,rates,rows};
+    if n==3 && isequal(key,radarKey)
+        best = radarMetric;
+        return
+    end
     chain = diag(ones(n-1,1),1);
     h = eye(1,n);
     active = limits>0;
@@ -68,48 +81,81 @@ function best = bestMetric(limits,epsilon,rates,rows,turn)
     g = g(:,active);
     bestCost = Inf;
     for alpha = rates
-        gamma = alpha/(1+nnz(active));
-        beta = gamma*double(active);
-        chi = gamma/epsilon^2;
-        % Young majorant of d*E*P + conj(d)*P*E, E = e_n*e_n'.
-        % Candidate generation only. Check the actual Hermitian LMIs below.
-        proj = zeros(n);
-        weights = 1;
-        if turn>0
-            proj(n,n) = 1;
-            weights = logspace(-4,6,41)*max(1,limits(end)^2/gamma);
-        end
-        vertices = turn*[1+3i,1-3i,-1+3i,-1-3i];
-        for delta = weights
+        beta = zeros(n,1);
+        if n==3
+            [w,weights] = clearanceMetric(chain,g,epsilon,alpha,rows);
+            if isempty(w),continue;end
+            beta(active) = weights;
+        else
+            rate = alpha/(1+nnz(active));
+            beta(active) = rate;
             a = chain+0.51*alpha*eye(n);
-            c = chi*(h'*h)-(10*turn^2/delta)*proj;
-            q = g*g'/gamma+delta*proj;
-            [vectors,values] = eig([a' -c;-q -a],'vector');
+            [vectors,values] = eig([a' -rate/epsilon^2*(h'*h);-g*g'/rate -a],'vector');
             basis = vectors(:,real(values)<0);
             if size(basis,2)~=n || rcond(basis(1:n,:))<eps,continue;end
-            p = real(basis(n+1:end,:)/basis(1:n,:));
-            p = (p+p')/2;
-            if min(eig(p))<=0,continue;end
-            w = p\eye(n);
-            w = (w+w')/2;
-            cost = max(diag(rows*p*rows'));
-            if cost>=bestCost,continue;end
-            margin = Inf;
-            for d = vertices
-                f = chain+d*proj;
-                top = f'*w+w*f+alpha*w-chi*h'*h;
-                lmi = [top w*g;g'*w -diag(beta(active))];
-                margin = min(margin,-max(eig(lmi)));
-            end
-            if margin>0
-                bestCost = cost;
-                gain = chi*p(:,1);
-                best = struct('w',w,'p',p,'gain',gain,'f',chain-gain*h, ...
-                    'alpha',alpha,'chi',chi,'beta',beta,'gamma',gamma, ...
-                    'limits',limits,'epsilon',epsilon,'rowRadius',sqrt(cost), ...
-                    'omegaMax',turn,'vertexMargin',margin);
-            end
+            w = real(basis(1:n,:)/basis(n+1:end,:));
+        end
+        w = (w+w')/2;
+        gamma = alpha-sum(beta);
+        chi = gamma/epsilon^2;
+        if gamma<=0 || any(beta(active)<=0) || min(eig(w))<=0,continue;end
+        top = chain'*w+w*chain+alpha*w-chi*h'*h;
+        lmi = [top w*g;g'*w -diag(beta(active))];
+        if max(eig(lmi))>=0,continue;end
+        p = w\eye(n);
+        p = (p+p')/2;
+        cost = max(diag(rows*p*rows'));
+        if cost<bestCost
+            bestCost = cost;
+            gain = chi*p(:,1);
+            best = struct('w',w,'p',p,'gain',gain,'f',chain-gain*h, ...
+                'alpha',alpha,'chi',chi,'beta',beta,'gamma',gamma, ...
+                'limits',limits,'epsilon',epsilon,'rowRadius',sqrt(cost),'rows',rows);
         end
     end
     assert(isfinite(bestCost),'nrmmFlow:design','No verified continuous LMI candidate.');
+    if n==3
+        radarKey = key;
+        radarMetric = best;
+    end
+end
+
+function [w,weights] = clearanceMetric(chain,g,epsilon,alpha,rows)
+    root = fullfile(fileparts(fileparts(fileparts(mfilename('fullpath')))),'solver');
+    if isempty(which('sdpvar')),addpath(genpath(fullfile(root,'YALMIP')));end
+    if isempty(which('sedumi')),addpath(genpath(fullfile(root,'sedumi')));end
+    % Congruence preconditioning. The same scalar normalizes all three
+    % supports, so the objective still compares errors in meters.
+    rate = max([alpha 1 (norm(g)/epsilon)^(1/3)]);
+    scale = diag(epsilon*rate.^(0:2));
+    a = scale\chain*scale;
+    g = scale\g;
+    rows = rows*scale;
+    rows = rows/max(vecnorm(rows,2,2));
+    metric = sdpvar(3,3,'symmetric');
+    t = sdpvar(1);
+    n = size(g,2);
+    weights = zeros(0,1);
+    gamma = alpha;
+    if n>0
+        weights = sdpvar(n,1);
+        gamma = alpha-sum(weights);
+    end
+    lmi = a'*metric+metric*a+alpha*metric-gamma*diag([1 0 0]);
+    if n>0
+        lmi = [lmi metric*g;g'*metric -diag(weights)];
+    end
+    slack = 1e-7*min(1,alpha);
+    constraints = [metric>=slack*eye(3),lmi<=-slack*eye(3+n)];
+    if n>0,constraints = [constraints,gamma>=slack];end
+    for j = 1:3
+        row = rows(j,:);
+        constraints = [constraints,[t row;row' metric]>=0]; %#ok<AGROW>
+    end
+    result = optimize(constraints,t,sdpsettings('solver','sedumi','verbose',0));
+    w = [];
+    if ~ismember(result.problem,[0 4]),return;end
+    w = scale\value(metric)/scale;
+    if n>0,weights = value(weights);end
+    if any(~isfinite([w(:);weights])),w = [];end
 end

@@ -13,13 +13,13 @@ result number in the proof heading to return.
 
 - Section II gives the vehicle and measurement models. The target travels
   at positive speed in the analysis.
-- Section III presents the continuous injection gains and the deterministic
-  error bounds. Filtered GNSS and inertial signals give a joint bound
+- Section III sizes a fixed invariant ellipsoid in three clearance
+  coordinates measured in meters. Filtered GNSS and inertial signals give a joint bound
   on translation and heading. The controller reads velocity and heading
   directly from this bound.
 - Section IV gives position and directional bounds in the current ego
-  frame, including the dependence
-  between the innovation and the remaining error budget.
+  frame. A matched correction bounds physical rows on histories
+  carrying a measurement witness. Fresh plans use fixed supports.
 - Section V certifies rectangle clearance and intersample loss. The
   controller selects a causal policy with an executable terminal law.
   Terminal safety and closure must hold for the covered information states.
@@ -29,20 +29,21 @@ result number in the proof heading to return.
   policies remain available.
 - Appendices A–E cover target motion, terminal continuation, clearance
   calculations, suboptimal shortfall, observer proofs and initialization.
-- Appendix F derives the optional heading correction for steady straight
-  travel and the velocity bound about the updated heading.
+- Appendix F derives the optional instantaneous tire direction for
+  steady straight travel.
 - Appendix G proves the prediction and directional feedback bounds.
   Appendix H proves the horizon, ordering and invariance results and the
   minimum-area barrier corollary.
 
 ## Implementation
 
-The runtime uses the tire force bound and stored heading arc described
-in Appendix F. Section III gives the underlying GNSS and inertial observer.
+The tire direction can replace a weak regression at readout. The runtime
+selects a direction with its paired error bound and keeps no heading arc.
 
 See the [controller entry point](../src/controller/collisionAvoidanceController.m)
 for the admission contract. The [continuous design](../src/estimator/nrmmContinuousDesign.m)
-checks a finite family of LMI candidates. The [runtime](../src/estimator/nrmmContinuousObserver.m)
+solves the radar SDP for each candidate decay rate, verifies the physical
+LMI and checks the ego channel limits after gain recovery. The [runtime](../src/estimator/nrmmContinuousObserver.m)
 integrates reconstructed measurements numerically. A feedback certificate
 also requires an enclosure of all compatible successors and a valid
 terminal continuation. ODE tolerances alone give no rigorous integration

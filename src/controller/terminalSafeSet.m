@@ -111,14 +111,12 @@ classdef terminalSafeSet
             omega = c.curvatureMax*c.targetSpeedMax;
             lateral = omega*c.targetSpeedMax;
             law.targetBound = hypot(a,lateral);
-            if ~law.continuous
-                law.jerkLoss = omega*hypot(3*a,lateral)*(f.lambda*h^2/2+h^3/6);
-            end
+            law.jerkLoss = omega*hypot(3*a,lateral)*(f.lambda*h^2/2+h^3/6);
             law.cells = f.cells;
             law.actions = f.actions;
         end
 
-        function [summary,targetLower] = directionalSummary(observer,yawRate,previous,law)
+        function [summary,targetLower] = directionalSummary(observer,yawRate,previous,law,retained)
             % Enclose the axis rotation separately from the joint row support.
             o = onlineNrmmTrackingRuntime("ellipsoidOutput",observer);
             % In reset mode the actual physical axis is R_E(t_i)*m.
@@ -131,38 +129,28 @@ classdef terminalSafeSet
                 axisChord = o.headingChord;
             end
             rows = law.rows;
-            if isfield(o,'parameterBox')
-                if 1+law.h*o.parameterBox(1,1)>0
-                    [rows(3,3),radius] = nrmmTargetParameters.moment(o.parameterBox,law.h,law.lambda);
-                    loss = radius*min(law.targetBound,abs(observer.x(3))+o.rx(3));
-                else
-                    rows(3,3) = 0;
-                    loss = law.targetBound*law.moment;
-                end
-            else
-                a = observer.cfg.targetAccelerationMax;
-                loss = law.jerkLoss+a*law.moment*(o.speedLower<=a*law.h);
-            end
+            a = observer.cfg.targetAccelerationMax;
+            jump = a*(o.speedLower<=a*law.h);
+            loss = law.jerkLoss+jump*law.moment;
             nominal = rows*observer.x;
             support = vecnorm(chol(observer.p)*rows.').';
             low = real(conj(n)*nominal)-axisChord*abs(nominal)-support;
-            low(3) = low(3)-loss;
             targetLower = -law.targetBound;
-            if isfield(o,'parameterBox')
-                % Use the upcoming schedule, never the last measurement window.
-                schedule = nrmmTargetParameters.hold(o.parameterBox,o,observer.cfg);
-                targetLower = nrmmTargetParameters.signedAcceleration(o.parameterBox,o, ...
-                    schedule,law.h,n,axisChord,law.targetBound);
-                if schedule.forward && law.h<=schedule.duration
-                    [coef,model] = nrmmTargetParameters.heldMoment(schedule,law.h,law.lambda);
-                    row = rows(3,:);
-                    row(3) = coef;
-                    center = row*observer.x;
-                    held = real(conj(n)*center)-axisChord*abs(center) ...
-                        -norm(chol(observer.p)*row.')-model;
-                    low(3) = max(low(3),held);
+            if isfield(observer.cfg,'flow')
+                targetLower = max(targetLower,real(conj(n)*o.x(3))-axisChord*abs(o.x(3)) ...
+                    -o.rx(3)-observer.cfg.flow.jerk*law.h-jump);
+                if nargin>=5 && retained
+                    % Only reachable physical histories carry this witness.
+                    % An inertial axis rotates the actual row, including error.
+                    bounds = terminalSafeSet.continuousInnovationRows(o.freeCenter, ...
+                        observer.cfg.flow.radar,law.h,n,rows, ...
+                        axisChord*(abs(nominal)+support),o.supportFactor);
+                    x = real(conj(n)*o.normalizedInnovation);
+                    assert(abs(x)<=1,'ellipsoidPcbf:innovation','Invalid branch projection.');
+                    low = max(low,bounds(:,1)+bounds(:,2)*x-bounds(:,4)*sqrt(1-x^2));
                 end
             end
+            low(3) = low(3)-loss;
             low(3) = low(3)-(1-law.eta)*law.threshold;
             summary = [low;real(o.v);imag(o.v);o.rv;yawRate;real(n);imag(n);axisChord;previous];
             if isfield(law,'signed') && law.signed
@@ -220,28 +208,24 @@ classdef terminalSafeSet
             proof.lastCell = 0;
         end
 
-        function [rows,lower] = continuousInnovationRows(center,design,h,normal,l,offset,budget,generator)
-            % Constant unit L2 kernel on this hold. For a family, enclose
-            % the injection-free centers, offsets and supply budgets jointly.
+        function [rows,lower] = continuousInnovationRows(center,design,h,normal,l,offset,factor)
+            % Common matched projection for all physical rows of a branch.
+            % Enclose both factors if prior inflation varies over a family.
+            if nargin<7,factor = 1;end
             validateattributes(center,{'double'},{'size',[3 1],'finite'});
             validateattributes(normal,{'double'},{'scalar','finite','nonzero'});
-            validateattributes(h,{'double'},{'scalar','real','positive','finite'});
             validateattributes(l,{'double'},{'2d','ncols',3,'finite'});
             validateattributes(offset,{'double'},{'size',[size(l,1) 1],'real','finite'});
-            validateattributes(budget,{'double'},{'row','real','finite','positive','nonempty'});
-            assert(numel(budget)<=2 && budget(1)<=budget(end),'ellipsoidPcbf:innovation', ...
-                'Expected a scale or ordered pair of scale bounds.');
-            validateattributes(generator,{'double'},{'scalar','finite'});
-            assert(abs(real(generator))<=design.omegaMax && abs(imag(generator))<=3*design.omegaMax, ...
-                'nrmmFlow:generator','Generator outside the verified vertex family.');
-            drift = [0 1 0;0 0 1;0 0 generator];
-            kernel = @(t) exp(design.alpha*t/2)/sqrt(design.chi)*(l*expm(drift*t)*design.gain);
-            % Only the real component lies along the common projected signal.
-            slope = real(integral(kernel,0,h,'ArrayValued',true))/sqrt(h);
-            residual = integral(@(t) abs(kernel(t)-slope/sqrt(h)).^2,0,h,'ArrayValued',true);
-            width = sqrt(budget(end)*(real(sum((l*design.p).*conj(l),2))+residual));
+            validateattributes(factor,{'double'},{'row','real','finite','>=',1,'nonempty'});
+            assert(isequal(h,design.duration) && numel(factor)<=2 && factor(1)<=factor(end), ...
+                'ellipsoidPcbf:innovation','Require the design window and ordered inflation bounds.');
+            slope = real(l*design.gram*design.reference')/design.s0;
+            % Evaluate the orthogonal residual separately to retain the
+            % full physical support even for a nearly matched row.
+            orthogonal = real(sum((l*design.gram).*conj(l),2))-slope.^2;
+            width = sqrt(factor(end)*(real(sum((l*design.p).*conj(l),2))+max(0,orthogonal)));
             c = real(conj(normal/abs(normal))*(l*center))-offset;
-            a = slope*sqrt(budget);
+            a = slope*sqrt(factor);
             rows = [c min(a,[],2) max(a,[],2) width];
             lower = c-hypot(a(:,end),width);
         end
@@ -548,7 +532,14 @@ classdef terminalSafeSet
         function [command,proof] = feedbackCommand(proof,observer,yawRate,previous)
             assert(proof.valid,'ellipsoidPcbf:feedback','Missing invariant policy certificate.');
             law = proof.law;
-            point = terminalSafeSet.directionalSummary(observer,yawRate,previous,law);
+            matched = isfield(proof,'rank') && law.continuous;
+            point = terminalSafeSet.directionalSummary(observer,yawRate,previous,law,matched);
+            if matched
+                normal = complex(point(8),point(9));
+                proof.witness = struct('normal',normal,'center',observer.freeCenter, ...
+                    'factor',observer.supportFactor,'lower',point(1:3), ...
+                    'x',real(conj(normal)*observer.normalizedInnovation));
+            end
             if isfield(proof,'rank')
                 j = terminalSafeSet.layeredCell(proof,point,observer);
             else

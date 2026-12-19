@@ -9,64 +9,24 @@ classdef continuousObserverTest < matlab.unittest.TestCase
     end
 
     methods (Test)
-        function scheduledMetricCoversTurningVertices(testCase)
+        function designReportsWorstClearanceSupport(testCase)
             cfg = nrmmContinuousDesign(nrmmEllipsoidConfig());
             r = cfg.flow.radar;
-            c = zeros(6);
-            c(1:3,1:3) = r.w(:,3)*[0 0 1];
-            top = flowLmi(r);
-            plus = (1+3i)*r.omegaMax*c;
-            minus = (-1+3i)*r.omegaMax*c;
-            testCase.verifyLessThan(max(eig(top+plus+plus')),0);
-            testCase.verifyLessThan(max(eig(top+minus+minus')),0);
+            rows = [1 0 0;1 1 0;1 1.1 .1025];
+            testCase.verifyEqual(r.rows,rows,'AbsTol',1e-14);
+            testCase.verifyEqual(r.rowRadius,sqrt(max(diag(rows*r.p*rows'))),'AbsTol',1e-12);
+            testCase.verifyEqual(r.gain,r.chi*r.p(:,1),'AbsTol',1e-12);
+            testCase.verifyEqual(sum(r.beta)+r.gamma,r.alpha,'AbsTol',1e-12);
         end
 
-        function zeroDriftHasContinuousMomentLimit(testCase)
-            schedule = struct('center',0,'bound',3,'duration',.5);
-            t = [0 1e-8 .5];
-            [coef,loss] = nrmmTargetParameters.heldMoment(schedule,t,1);
-            testCase.verifyEqual(coef,t+t.^2/2,'AbsTol',1e-15);
-            testCase.verifyEqual(loss,3*(t.^2/2+t.^3/6),'AbsTol',1e-15);
-            schedule.center = 2i;
-            [turn,rotated] = nrmmTargetParameters.heldMoment(schedule,t,1);
-            testCase.verifyEqual(rotated,loss,'AbsTol',1e-15);
-            testCase.verifyEqual(turn(3),expm1(1i)/(2i)+(expm1(1i)-1i)/(2i)^2,'AbsTol',1e-14);
-            testCase.verifyError(@() nrmmTargetParameters.heldMoment(schedule,.51,0), ...
-                'MATLAB:notLessEqual');
-        end
-
-        function mismatchBoundsPositionAndMomentDuringTurn(testCase)
-            schedule = struct('center',.13125+.25286i,'bound',.24,'duration',.5,'forward',true);
-            [~,position] = nrmmTargetParameters.heldMoment(schedule,.5,0);
-            [coef,moment] = nrmmTargetParameters.heldMoment(schedule,.5,1);
-            testCase.verifyEqual(position,.005083119797,'AbsTol',1e-12);
-            testCase.verifyEqual(moment,.03575027927,'AbsTol',1e-12);
-            exact = nrmmTargetParameters.moment([1.6/19 1.6/19;.209 .209],.5,1);
-            testCase.verifyLessThan(abs((exact-coef)*(1.6+3.971i)),moment);
-            box = [1.4/21 1.6/19;.171 .231];
-            o.x = [0;0;1.5+4i];
-            o.rx = [0;0;1];
-            floor = nrmmTargetParameters.signedAcceleration(box,o,schedule,.5,1i,0,18.25);
-            testCase.verifyGreaterThan(floor,1.5);
-            unknown = nrmmTargetParameters.signedAcceleration(box,o,schedule,.5,1i,2,18.25);
-            testCase.verifyLessThanOrEqual(unknown,-5);
-        end
-
-        function forecastPairsEachRadiusWithItsOwnCenterAndPeriod(testCase)
+        function fixedForecastUsesWholeHoldJerk(testCase)
             cfg = nrmmContinuousDesign(nrmmEllipsoidConfig());
             state = initial(cfg,1,.01);
-            state.x(3) = 1+2i;
-            state.p = .001*eye(3);
-            state.parameterBox = [.09 .11;.19 .21];
-            o = onlineNrmmTrackingRuntime("ellipsoidOutput",state);
-            schedule = nrmmTargetParameters.hold(o.parameterBox,o,cfg);
-            tube = predictiveSafetyGeometry.ellipsoidForecast(state,[.05 .10]);
-            [coef,loss] = nrmmTargetParameters.heldMoment(schedule,.05,0);
-            [arc,spread] = nrmmTargetParameters.moment(o.parameterBox,.1,0);
-            rows = [1 .05 coef;1 .10 arc];
-            radius = sqrt(real(diag(rows*o.p*rows')))+[loss;spread*(abs(o.x(3))+o.rx(3))];
-            testCase.verifyEqual(tube.center,(rows*o.x).','AbsTol',1e-12);
-            testCase.verifyEqual(tube.radius,radius.','AbsTol',1e-12);
+            t = cfg.sampleTime;
+            tube = predictiveSafetyGeometry.ellipsoidForecast(state,t);
+            row = [1 t t^2/2];
+            testCase.verifyEqual(tube.center,row*state.x,'AbsTol',1e-12);
+            testCase.verifyEqual(tube.radius,sqrt(row*state.p*row')+cfg.flow.jerk*t^3/6,'AbsTol',1e-12);
         end
 
         function branchCoverageIncludesTheSignedFloor(testCase)
@@ -99,96 +59,75 @@ classdef continuousObserverTest < matlab.unittest.TestCase
             testCase.verifyGreaterThan(loss,0);
         end
 
-        function coefficientExtremaIncludeInteriorStationaryPoints(testCase)
-            [center,radius] = nrmmTargetParameters.generatorDisk([-2 2;-1 1]);
-            testCase.verifyEqual(center,0,'AbsTol',1e-14);
-            testCase.verifyEqual(radius,hypot(1,2.6),'AbsTol',1e-14);
-            [center,radius] = nrmmTargetParameters.generatorDisk([1.4/21.8 1.6/19;.171 .2398]);
-            testCase.verifyEqual(center,.131247745141921+.25286278677711i,'AbsTol',1e-14);
-            testCase.verifyLessThan(radius*hypot(1.6,.2398*21.8),.24);
-        end
-
-        function arcMomentMatchesPositionAndTerminalVelocity(testCase)
-            s = -.08;
-            w = .17;
-            g = nrmmTargetParameters.generator(s,w);
-            testCase.verifyEqual(g*(s+1i*w),-w^2+3i*s*w,'AbsTol',1e-15);
-            t = [0 .05 .5 2];
-            [coef,width] = nrmmTargetParameters.moment([s s;w w],t,1);
-            phase = w*t.*(1+s*t/2);
-            direct = expm1(1i*phase)/(1i*w)+(1+s*t).*exp(1i*phase)-t-1;
-            testCase.verifyEqual(coef*(s+1i*w),direct,'AbsTol',1e-14);
-            testCase.verifyEqual(width,zeros(size(t)));
-            testCase.verifyEqual(nrmmTargetParameters.generator(0,0),0);
-            testCase.verifyEqual(nrmmTargetParameters.moment(zeros(2),t,1),t.*(1+t/2));
-        end
-
-        function motionBoxBoundsWholeHoldAndForecast(testCase)
+        function retainedHistorySharpensOnlyThePhysicalRow(testCase)
             cfg = nrmmContinuousDesign(nrmmEllipsoidConfig());
-            state = initial(cfg,1,.01);
-            state.x(3) = 1+2i;
-            state.p = diag([.001 .001 .001]);
-            o = onlineNrmmTrackingRuntime("ellipsoidOutput",state);
-            box = nrmmTargetParameters.observe(o,cfg,[.09 .11;.19 .21]);
-            [sched,next] = nrmmTargetParameters.hold(box,o,cfg);
-            testCase.verifyNotEqual(sched.center,0);
-            testCase.verifyLessThan(sched.bound,cfg.flow.jerk);
-            point = [.1/1.005;.2*1.005];
-            testCase.verifyLessThanOrEqual(next(:,1),point);
-            testCase.verifyGreaterThanOrEqual(next(:,2),point);
-            last = nrmmTargetParameters.generator(point(1),point(2));
-            testCase.verifyLessThanOrEqual(abs(last-sched.center)*hypot(1,2*1.005^2),sched.bound);
-            state.parameterBox = box;
-            tube = predictiveSafetyGeometry.ellipsoidForecast(state,.5);
-            truth = 25-5+10*expm1(.1025i)/.2i;
-            testCase.verifyLessThanOrEqual(abs(tube.center-truth),tube.radius);
-            testCase.verifyError(@() nrmmTargetParameters.observe(o,cfg,[2 3;2 3]), ...
-                'nrmmFlow:parameters');
-        end
-
-        function scheduledInjectionAndGuardShareTheArc(testCase)
-            cfg = nrmmContinuousDesign(nrmmEllipsoidConfig());
-            state = onlineNrmmTrackingRuntime("ellipsoidInitialize",0,[25;0;1+2i], ...
-                [1e-5;1e-5;1e-5],[0;10;1],[1e-5;1e-5;1e-5],cfg);
+            state = onlineNrmmTrackingRuntime("ellipsoidInitialize",0,[25;0;0], ...
+                1e-5*ones(3,1),[0;10;1],1e-5*ones(3,1),cfg);
             frame = reading();
-            phase = .2*.05*(1+.1*.05/2);
-            position = 25-.5+10*expm1(1i*phase)/.2i;
-            frame.relativePosition = [real(position);imag(position)];
+            frame.relativePosition(1) = 25.04;
             [next,o] = onlineNrmmTrackingRuntime("ellipsoidStep",state,frame);
-            g = o.schedule.center;
-            testCase.verifyNotEqual(g,0);
-            testCase.verifyEqual(o.freeCenter(3),exp(.05*g)*(1+2i),'AbsTol',1e-10);
-            testCase.verifyEqual(next.parameterBox,o.parameterBox);
+            r = cfg.flow.radar;
+            testCase.verifyEqual(next.p,r.p);
+            testCase.verifyEqual(o.freeCenter,[25;0;0],'AbsTol',1e-12);
+            x = real(o.normalizedInnovation);
+            testCase.verifyEqual(x,real(r.reference*(next.x-o.freeCenter))/r.s0,'AbsTol',1e-12);
+            law = struct('normal',1,'resetBodyAxis',true,'h',.05,'lambda',1, ...
+                'eta',.5,'moment',.05125,'threshold',0,'targetBound',cfg.flow.lc, ...
+                'jerkLoss',cfg.flow.jerk*(.05^2/2+.05^3/6),'rows',diag([1 1 .5])*r.rows);
+            fresh = terminalSafeSet.directionalSummary(next,0,[0;0],law);
+            branch = terminalSafeSet.directionalSummary(next,0,[0;0],law,true);
+            row = law.rows(3,:);
+            radius = sqrt(row*next.p*row');
+            jump = cfg.targetAccelerationMax*law.moment*(o.speedLower<=cfg.targetAccelerationMax*law.h);
+            testCase.verifyEqual(fresh(3),real(row*next.x)-radius-law.jerkLoss-jump,'AbsTol',1e-10);
+            testCase.verifyEqual(branch(3)-fresh(3),radius*(1-sqrt(1-x^2)),'AbsTol',1e-10);
+            testCase.verifyGreaterThan(branch(3),fresh(3));
+        end
+
+        function rankedDispatchCarriesObservedProjection(testCase)
+            cfg = nrmmContinuousDesign(nrmmEllipsoidConfig());
+            frame = reading();
+            frame.relativePosition(2) = .04;
+            [next,o] = onlineNrmmTrackingRuntime("ellipsoidStep",initial(cfg,1,.01),frame);
             law = struct('normal',1i,'resetBodyAxis',true,'h',.05,'lambda',1, ...
                 'eta',.5,'moment',.05125,'threshold',0,'targetBound',cfg.flow.lc, ...
-                'rows',[1 0 0;1 1 0;.5 .55 .05125]);
-            summary = terminalSafeSet.directionalSummary(next,0,[0;0],law);
-            [coef,err] = nrmmTargetParameters.moment(o.parameterBox,.05,1);
-            row = [.5 .55 coef];
-            offset = err*min(cfg.flow.lc,abs(o.x(3))+o.rx(3));
-            expected = imag(row*o.x)-sqrt(real(row*o.p*row'))-offset;
-            upcoming = nrmmTargetParameters.hold(o.parameterBox,o,cfg);
-            [coef,loss] = nrmmTargetParameters.heldMoment(upcoming,.05,1);
-            alt = [.5 .55 coef];
-            held = imag(alt*o.x)-sqrt(real(alt*o.p*alt'))-loss;
-            testCase.verifyEqual(summary(3),max(expected,held),'AbsTol',1e-11);
-            bounds = terminalSafeSet.continuousInnovationRows(o.freeCenter,cfg.flow.radar, ...
-                .05,1i,row,offset,o.windowBudget,g);
-            x = imag(o.normalizedInnovation);
-            envelope = bounds(1)+bounds(2)*x-bounds(4)*sqrt(1-x^2);
-            testCase.verifyGreaterThanOrEqual(summary(3)+1e-10,envelope);
+                'jerkLoss',cfg.flow.jerk*(.05^2/2+.05^3/6),'continuous',true, ...
+                'actions',[0;-.2],'rows',diag([1 1 .5])*cfg.flow.radar.rows);
+            point = terminalSafeSet.directionalSummary(next,0,[0;0],law,true);
+            law.cells = [point point];
+            proof = struct('law',law,'valid',true,'rank',1,'lastCell',0,'windows',[0 1]);
+            proof.images = {struct('box',law.cells)};
+            proof.leaves = {[]};
+            [command,chosen] = terminalSafeSet.feedbackCommand(proof,next,0,[0;0]);
+            testCase.verifyEqual(command,law.actions);
+            testCase.verifyEqual(chosen.witness.x,imag(o.normalizedInnovation));
+            testCase.verifyEqual(chosen.witness.lower,point(1:3));
+            proof.windows = [-1 0];
+            testCase.verifyError(@() terminalSafeSet.feedbackCommand(proof,next,0,[0;0]), ...
+                'ellipsoidPcbf:outsidePolicy');
         end
 
-        function unresolvedRatioUsesPhysicalIntegralWithoutDivision(testCase)
-            state = initial(nrmmContinuousDesign(nrmmEllipsoidConfig()),0,1);
-            o = onlineNrmmTrackingRuntime("ellipsoidOutput",state);
-            testCase.verifyFalse(o.resolved);
-            [sched,prior] = nrmmTargetParameters.hold(o.parameterBox,o,state.cfg);
-            testCase.verifyEqual(sched.center,0);
-            testCase.verifyEmpty(prior);
-            tube = predictiveSafetyGeometry.ellipsoidForecast(state,[0 .05]);
-            testCase.verifyTrue(all(isfinite(tube.radius)));
-            testCase.verifyGreaterThan(tube.radius(2),tube.observerRadius(2));
+        function measuredImuDefinesUninjectedCenterAcrossFixes(testCase)
+            state = initial(nrmmContinuousDesign(nrmmEllipsoidConfig()),1,.01);
+            frame = reading();
+            frame.acceleration = [2 0;0 1];
+            frame.yawRate = [0 0];
+            frame.durations = [.02 .03];
+            frame.fixes = [.2 .5;0 0;25 25;0 0];
+            [~,o] = onlineNrmmTrackingRuntime("ellipsoidStep",state,frame);
+            testCase.verifyEqual(o.freeCenter,[25-.0016-.00045i;-.04-.03i;0],'AbsTol',1e-12);
+        end
+
+        function oversizedPriorUsesElapsedTimeOnly(testCase)
+            cfg = nrmmContinuousDesign(nrmmEllipsoidConfig());
+            state = onlineNrmmTrackingRuntime("ellipsoidInitialize",0,[25;0;0], ...
+                [.5;.1;.1],[0;10;1],[.04;.1;.01],cfg);
+            r = cfg.flow.radar;
+            [next,o] = onlineNrmmTrackingRuntime("ellipsoidStep",state,reading());
+            expected = 1+(state.initialRadar-1)*exp(-r.alpha*.05);
+            testCase.verifyGreaterThan(expected,1);
+            testCase.verifyEqual(next.p,expected*r.p,'AbsTol',1e-12);
+            testCase.verifyFalse(any(isfield(o,{'tau','egoTau','parameterBox','headingArc'})));
         end
 
         function bothOfflineMetricsPassThePhysicalLmi(testCase)
@@ -205,7 +144,7 @@ classdef continuousObserverTest < matlab.unittest.TestCase
             testCase.verifyError(@() initial(cfg,1,.1),'nrmmFlow:design');
         end
 
-        function unexcitedHeadingRetainsGyroArcThroughTheCut(testCase)
+        function unexcitedHeadingUsesFullCircleWithoutCue(testCase)
             cfg = nrmmContinuousDesign(nrmmEllipsoidConfig());
             q = exp(1i*(pi-.002));
             state = initial(cfg,q,.01);
@@ -213,8 +152,7 @@ classdef continuousObserverTest < matlab.unittest.TestCase
             frame.yawRate = .1;
             frame.relativePosition = 25*[cos(.005);-sin(.005)];
             [next,o] = onlineNrmmTrackingRuntime("ellipsoidStep",state,frame);
-            testCase.verifyEqual(o.heading,q*exp(.005i),'AbsTol',1e-12);
-            testCase.verifyEqual(o.headingArc.radius,state.arc.radius+.05*cfg.yawRateError,'AbsTol',1e-12);
+            testCase.verifyEqual(o.headingChord,2);
             testCase.verifyEqual(next.cPsi,0,'AbsTol',1e-12);
             testCase.verifyEqual(o.v,conj(o.heading)*10,'AbsTol',1e-10);
             testCase.verifyEqual(o.relativePosition,25*exp(-.005i),'AbsTol',1e-9);
@@ -225,19 +163,12 @@ classdef continuousObserverTest < matlab.unittest.TestCase
             frame = reading();
             frame.tire = validTire();
             [next,o] = onlineNrmmTrackingRuntime("ellipsoidStep",state,frame);
-            testCase.verifyGreaterThan(real(next.cPsi),0);
+            testCase.verifyEqual(next.cPsi,0);
             testCase.verifyEqual(o.heading,1,'AbsTol',1e-12);
-            testCase.verifyLessThan(o.headingArc.radius,.1);
-            testCase.verifyLessThan(o.rv,1);
+            testCase.verifyLessThan(o.headingChord,.15);
+            radius = sqrt(next.translationBound*next.cfg.flow.ego.p(2,2));
+            testCase.verifyEqual(o.rv,radius+10*o.headingChord,'AbsTol',1e-10);
             testCase.verifyEqual(o.v,10,'AbsTol',1e-10);
-        end
-
-        function emptyIntersectionCannotAdmitANewAction(testCase)
-            state = initial(nrmmContinuousDesign(nrmmEllipsoidConfig()),-1,.01);
-            frame = reading();
-            frame.tire = validTire();
-            testCase.verifyError(@() onlineNrmmTrackingRuntime("ellipsoidStep",state,frame), ...
-                'nrmmFlow:heading');
         end
 
         function saturationLeavesUnknownHeadingUnresolved(testCase)
@@ -246,7 +177,7 @@ classdef continuousObserverTest < matlab.unittest.TestCase
             frame.tire = validTire();
             frame.tire.capacity = 0;
             [~,o] = onlineNrmmTrackingRuntime("ellipsoidStep",state,frame);
-            testCase.verifyEqual(o.headingArc.radius,pi,'AbsTol',1e-12);
+            testCase.verifyEqual(o.headingChord,2,'AbsTol',1e-12);
             testCase.verifyFalse(o.resolved);
         end
 
@@ -261,7 +192,7 @@ classdef continuousObserverTest < matlab.unittest.TestCase
             e = truth-next.zE-next.u;
             storage = real(e'*state.cfg.flow.ego.w*e)+2*(abs(next.cPsi)-real(next.cPsi));
             testCase.verifyGreaterThan(real(next.cPsi),0);
-            testCase.verifyLessThan(storage,o.egoTau);
+            testCase.verifyLessThan(storage,o.egoBound);
             testCase.verifyLessThanOrEqual(abs(o.v-10.1),o.rv);
         end
 
@@ -273,11 +204,11 @@ classdef continuousObserverTest < matlab.unittest.TestCase
             [next,o] = onlineNrmmTrackingRuntime("ellipsoidStep",state,frame);
             rows = [1 0 0;1 1 0;.5 .55 .05125];
             [bounds,lower] = terminalSafeSet.continuousInnovationRows(o.freeCenter, ...
-                cfg.flow.radar,.05,1,rows,zeros(3,1),o.windowBudget,o.schedule.center);
+                cfg.flow.radar,.05,1,rows,zeros(3,1),o.supportFactor);
             x = real(o.normalizedInnovation);
             envelope = bounds(:,1)+bounds(:,2)*x-bounds(:,4)*sqrt(1-x^2);
-            actual = real(rows*next.x)-sqrt(diag(rows*next.p*rows'));
-            testCase.verifyLessThan(o.tau,o.windowBudget);
+            actual = rows*[25;0;0];
+            testCase.verifyEqual(bounds(3,4),sqrt(rows(3,:)*next.p*rows(3,:)'),'AbsTol',1e-10);
             testCase.verifyGreaterThan(x,0);
             testCase.verifyGreaterThanOrEqual(actual+1e-10,envelope);
             testCase.verifyGreaterThanOrEqual(envelope+1e-10,lower);
@@ -365,7 +296,7 @@ classdef continuousObserverTest < matlab.unittest.TestCase
             testCase.verifyEqual(u,[0;0]);
             testCase.verifyEqual(info.source,"suffix");
             testCase.verifyEqual(info.pcbfValue,.0005,'AbsTol',1e-12);
-            testCase.verifyLessThan(next.observer.arc.radius,.1);
+            testCase.verifyLessThan(next.observer.headingRadius,.2);
             testCase.verifyGreaterThan(abs(next.observer.normalizedInnovation),1e-6);
             testCase.verifyEqual(next.storedPlan.first,2);
             block.samples(1).radarAvailable = false;

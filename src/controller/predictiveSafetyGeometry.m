@@ -47,44 +47,18 @@ classdef predictiveSafetyGeometry
             k = cfg.curvatureMax;
             v = min(cfg.targetSpeedMax,o.speed+o.rw);
             vmax = v+a*time;
-            l = [ones(size(time));time;zeros(size(time))];
-            if isfield(o,'parameterBox')
-                % A physical acceleration integral covers unresolved motion.
-                % Use the coupled coefficient wherever forward flow is valid.
-                loss = hypot(a,k*vmax.^2).*time.^2/2;
-                forward = isfinite(o.parameterBox(1,1)) & 1+o.parameterBox(1,1)*time>0;
-                if any(forward)
-                    [coef,spread] = nrmmTargetParameters.moment(o.parameterBox,time(forward),0);
-                    l(3,forward) = coef;
-                    bound = min(cfg.flow.lc,abs(state.x(3))+o.rx(3));
-                    loss(forward) = spread*bound;
-                end
-            else
-                % Compatibility with the separate sampled observer.
-                l(3,:) = time.^2/2;
-                jerk = k*vmax.*hypot(k*vmax.^2,3*a);
-                loss = jerk.*time.^3/6+a*time.^2/2.*(o.speedLower<=a*time);
+            l = [ones(size(time));time;time.^2/2];
+            jerk = k*vmax.*hypot(k*vmax.^2,3*a);
+            if isfield(cfg,'flow')
+                % The continuous filter and its next hold share the
+                % declared operating domain. Allow growth beyond it.
+                jerk(time<=cfg.sampleTime) = cfg.flow.jerk;
             end
+            jump = a*(o.speedLower<=a*time);
+            loss = jerk.*time.^3/6+jump.*time.^2/2;
             tube.observerRadius = vecnorm(chol(state.p)*l);
             tube.center = state.x.'*l;
             tube.radius = tube.observerRadius+loss;
-            if isfield(o,'parameterBox') && any(time<=cfg.sampleTime)
-                % Recompute from the current cover. The last measured
-                % innovation belongs to the preceding schedule.
-                upcoming = nrmmTargetParameters.hold(o.parameterBox,o,cfg);
-                if upcoming.forward
-                    idx = find(time<=upcoming.duration);
-                    held = l(:,idx);
-                    [held(3,:),model] = nrmmTargetParameters.heldMoment(upcoming,time(idx),0);
-                    observer = vecnorm(chol(state.p)*held);
-                    total = observer+model;
-                    better = total<tube.radius(idx);
-                    chosen = idx(better);
-                    tube.center(chosen) = state.x.'*held(:,better);
-                    tube.observerRadius(chosen) = observer(better);
-                    tube.radius(chosen) = total(better);
-                end
-            end
             tube.yaw = zeros(size(time));
             tube.yawRadius = pi*ones(size(time));
             tube.speed = [zeros(size(time));vmax];

@@ -2,7 +2,7 @@ function varargout = onlineNrmmTrackingRuntime(action, varargin)
 % GNSS/IMU and radar tracking. Prepare cfg offline with nrmmContinuousDesign.
 % The continuous path integrates on each completed IMU interval. Supply
 % frame.fixes = [GNSS positions; radar positions] (4xN) and matching
-% endpoint fields. Heading memory is read at control decisions. Tables
+% endpoint fields. Use current heading cues at each readout. Tables
 % prepared with nrmmInvariantDesign select the sampled comparator below.
 % The invariant ellipsoid observer uses
 % ellipsoidInitialize(time,X,rX,Z,rZ,cfg), [state,out]=ellipsoidStep(state,frame)
@@ -15,7 +15,7 @@ function varargout = onlineNrmmTrackingRuntime(action, varargin)
 % in world axes. Initial radii cover the three component errors separately.
 % In the sampled comparator state.pe is the 2x2 translation shape and
 % state.phase indexes the next gains. The continuous observer retains
-% zE, u, cPsi, sPsi and the propagated arc. headingRadius is a chord.
+% zE, u and cPsi with fixed ego bounds. headingRadius is a chord.
 % frame.time is the endpoint of the completed interval. position and
 % relativePosition are current GNSS and radar columns (2x1). acceleration
 % (2xN) and yawRate (1xN) describe consecutive measured IMU holds of
@@ -954,7 +954,10 @@ function [state,out] = localEllipsoidStep(state,frame)
     h = cfg.sampleTime;
     [theta,i0,i1,m] = localPreintegrate(frame,h,state.time);
     if isfield(cfg,'flow')
-        state = nrmmContinuousObserver.step(state,frame);
+        % Reuse the same measured IMU integral for the window witness.
+        chain = [1 h h^2/2;0 1 h;0 0 1];
+        freeCenter = exp(-1i*theta)*(chain*state.x-[i1;i0;0]);
+        state = nrmmContinuousObserver.step(state,frame,freeCenter);
         out = localEllipsoidOutput(state);
         return
     end
@@ -1013,21 +1016,18 @@ function out = localEllipsoidOutput(state)
     out.rx = sqrt(diag(state.p));
     if isfield(cfg,'flow')
         out.rz = [state.translationRadii;state.headingRadius];
-        out.headingArc = state.arc;
-        out.headingSet = state.headingSet;
-        if isfield(state,'parameterBox'),out.parameterBox = state.parameterBox;end
-        if isfield(state,'windowBudget')
+        out.egoBound = state.egoBound;
+        if isfield(state,'freeCenter')
             out.normalizedInnovation = state.normalizedInnovation;
-            out.windowBudget = state.windowBudget;
+            out.supportFactor = state.supportFactor;
             out.freeCenter = state.freeCenter;
-            out.schedule = state.schedule;
         end
     else
         out.rz = [sqrt(diag(state.pe));state.headingRadius];
         out.nextPhase = state.phase;
+        out.tau = state.tau;
+        out.egoTau = state.egoTau;
     end
-    out.tau = state.tau;
-    out.egoTau = state.egoTau;
     out.egoPosition = state.z(1);
     out.egoVelocity = state.z(2);
     out.relativePosition = state.x(1);
