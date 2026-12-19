@@ -1,39 +1,40 @@
-# Vehicle Collision Avoidance With a Closed-Loop Predictive Control Barrier Function
+# State Estimation and Predictive Control Barrier Functions for Vehicle Collision Avoidance
 
-[The manuscript](manuscript.tex) gives the continuous-time derivation for the
-observer and controller. The experiment section
-is reserved for future work.
+The [manuscript](manuscript.tex) asks how to estimate ego and target motion
+during combined braking and steering, and when the resulting error bounds
+guarantee separation of the two vehicles. Experiment and Conclusion are reserved.
 
 ## Reading guide
 
-Start with the [two-page tube formulation](tube_pcbf_two_pages.tex).
-The manuscript proves observer coverage, joint response bounds and the
-stored trajectory barrier. Linked result titles jump to their proofs.
+- Section II specifies the vehicle dynamics, measurements and safety objective.
+- Section III estimates ego heading and body velocity, then relative motion and
+  target acceleration. The two observers supply the error bounds for recovering
+  target velocity and heading.
+- Section IV follows the effect of these errors on predicted motion and future
+  feedback commands. A projection onto a separating normal bounds the clearance
+  of the two rectangles throughout a command hold.
+- Section V constructs the predictive control barrier function (PCBF). Each
+  feasible maneuver must reach the terminal domain by the deadline. The peak
+  shortfall identifies a certificate of separation and the area ranks plans
+  within each class.
+- Section VI proves recursive feasibility and barrier decrease by retaining
+  the unexecuted feedback policy. The zero level preserves the design clearance.
+  The larger strict sublevel guarantees positive separation.
 
-- Section II gives the vehicle and measurement models. The target travels
-  at positive speed in the analysis.
-- Section III designs one gain in three clearance coordinates and verifies
-  a common metric at the acceleration drift vertices. Continuous innovation
-  and local forcing determine the radar scale. A separate scalar bounds
-  ego translation and heading under motion and tire feedback.
-- Section IV maps the current observer shape and future readout errors
-  into a sampled feedback tube. Slew limits use the support of the
-  difference between consecutive command responses.
-- Section V uses a common rectangle distance dual witness across each
-  hold. The peak LP sets a clearance cap. One epigraph variable per
-  hold represents the area of the continuous shortfall envelope.
-- Sections VI and VII retain the original tube and executable handoff
-  when shifting. A newly optimized candidate competes with the original
-  suffix on separation class, area and fixed-cruise cost. The horizon
-  result concerns the best certified peak when all shorter choices remain
-  available.
-- Appendices A–E cover target motion, terminal continuation, clearance
-  calculations, suboptimal shortfall, observer proofs and initialization.
-- Appendix F derives the tire direction, a second bound on joint
-  storage and an excitation condition over time windows.
-- Appendix G constructs the affine held model, comparison exponential
-  and monitoring reserves. Appendix H proves the barrier ordering,
-  invariance and minimum-area results.
+The two main proofs cover radar innovation and the shift of a certified
+maneuver. Click a linked result title for its proof and the result number
+in the proof heading to return.
+
+- Appendices A–D give motion recovery and prediction, terminal entry,
+  clearance geometry and shortfall estimates.
+- Appendices E–F give the observer gains, initialization, heading feedback,
+  excitation conditions and alternative readouts for weak motion cues.
+- Appendix G constructs the error responses, model bounds and continuous
+  constraint checks. Appendix H proves the ordering and invariance results
+  and compares the stored barrier with minimum-area values.
+- Appendix I gives the online optimization and verification steps. The
+  [two-page formulation](tube_pcbf_two_pages.tex) summarizes the prediction
+  tube and control program separately.
 
 ## Implementation
 
