@@ -5156,7 +5156,7 @@ function [result,info] = localEllipsoidStep(request,cfg)
                 witness = plan.terminal;
                 plan.first = numel(plan.times);
                 plan.inputs = zeros(2,0);
-                plan.density = zeros(0,2);
+                plan.density = plan.density([],:);
                 previous.storedPlan = plan;
                 previous.pcbfValue = 0;
             else
@@ -5270,7 +5270,7 @@ function [result,info] = localEllipsoidStep(request,cfg)
     end
     assert(~isempty(best),'ellipsoidPcbf:noCertificate', ...
         'No complete maneuver including an invariant terminal handoff was certified.');
-    area = h*sum(best.density,'all')/2;
+    area = h*sum(predictiveSafetyGeometry.shortfallMean(best.density));
     peak = max([0;best.density(:)]);
     margin = cfg.outputFeedback.clearanceMeters;
     score = area+h*cfg.controller.maximumHorizonSteps*margin*(peak>=margin);
@@ -5330,6 +5330,11 @@ function localCheckContract(c,cfg)
     end
     if ~isfield(c,'feedback') || isfield(c.feedback,'neutral')
         validateattributes(c.egoSupport,{'double'},{'scalar','real','finite','nonnegative'});
+    end
+    if isfield(c,'egoTransient')
+        validateattributes(c.egoTransient,{'double'},{'vector','numel',2,'real','finite','positive'});
+        assert(isfield(c.observer,'flow') && c.egoTransient(1)<=c.egoSupport, ...
+            'tubePcbf:contract','A transient needs a continuous tube and a valid entry support.');
     end
     assert(isfinite(norm(c.normal)) && norm(c.normal)>0 && all(c.terminalDomain(:,1)<=c.terminalDomain(:,2)), ...
         'ellipsoidPcbf:contract','Invalid terminal continuation contract.');
@@ -5555,7 +5560,7 @@ function options = localTubeOptions(c)
     m = c.steps;
     gain = [0 .005;.02 0]*[eye(2),c.observer.lambda*eye(2),zeros(2)];
     options = struct('stateWidth',[.04;.45;.12;.08],'inputWidth',[.01;.05], ...
-        'fraction',.75,'gains',repmat(gain,1,1,m));
+        'fraction',.75,'gains',repmat(gain,1,1,m),'refineSupports',false);
     if m>0,options.gains(:,:,1) = 0;end
     if isfield(c,'tube')
         assert(isstruct(c.tube) && isscalar(c.tube),'tubePcbf:contract','Expected one tube design.');
@@ -5568,6 +5573,7 @@ function options = localTubeOptions(c)
     validateattributes(options.stateWidth,{'double'},{'real','finite','size',[4 1],'positive'});
     validateattributes(options.inputWidth,{'double'},{'real','finite','size',[2 1],'positive'});
     validateattributes(options.gains,{'double'},{'real','finite','size',[2 6 m]});
+    validateattributes(options.refineSupports,{'logical'},{'scalar'});
     assert(m==0 || ~any(options.gains(:,:,1),'all'),'tubePcbf:gain','Fresh plans require a zero first gain.');
 end
 
@@ -5593,7 +5599,7 @@ function [best,status] = localTubeSearch(data,cfg,timer,budget)
     n = 2*m;
     a = p.deficit(:,2:end);
     offset = p.deficit(:,1);
-    peakRows = [p.hard zeros(size(p.hard,1),1);a -ones(n,1);zeros(1,n) -1];
+    peakRows = [p.hard zeros(size(p.hard,1),1);a -ones(4*m,1);zeros(1,n) -1];
     peakBound = [p.limit;-offset;0];
     initial = [seed;max([0;offset+a*seed])];
     [value,status] = localTubeOptimize(peakRows,peakBound,[zeros(n,1);1],initial, ...
@@ -5621,21 +5627,20 @@ function [best,status] = localTubeSearch(data,cfg,timer,budget)
     end
     best.peakCap = cap;
     best.peakWitness = q;
-    % Epigraph of max(0,a0,a1,a0+a1) for each held command.
-    pairSum = p.deficit(1:2:end,:)+p.deficit(2:2:end,:);
-    faces = [zeros(m,n+1);p.deficit(1:2:end,:);p.deficit(2:2:end,:);pairSum];
-    rows = [p.hard zeros(size(p.hard,1),m);faces(:,2:end) -repmat(eye(m),4,1)];
+    % A scalar per hold bounds all weighted subsets of the four deficits.
+    faces = predictiveSafetyGeometry.tubeAreaRows(p.deficit);
+    rows = [p.hard zeros(size(p.hard,1),m);faces(:,2:end) -repelem(eye(m),16,1)];
     bound = [p.limit;-faces(:,1)];
     if isfinite(cap)
-        rows = [rows;a zeros(n,m)];
+        rows = [rows;a zeros(4*m,m)];
         bound = [bound;cap-offset];
     end
-    cost = [zeros(n,1);ones(m,1)*cfg.controller.sampleTime/2];
+    cost = [zeros(n,1);ones(m,1)*cfg.controller.sampleTime];
     dimensions = [size(peakRows,2) size(rows,2) size(rows,2)];
     best.programSizes = dimensions;
     for stage = 1:2
         if toc(timer)>=budget,return;end
-        initial = [best.originalInputs(:);sum(best.density,2)];
+        initial = [best.originalInputs(:);predictiveSafetyGeometry.shortfallMean(best.density)];
         reference = [];
         weights = [];
         if stage==2
@@ -5703,12 +5708,12 @@ function plan = localTubeCandidate(p,v,cap)
     end
     % Replay hard and clearance rows in the original state coordinates.
     % Optimization epigraph variables are never used for the stored score.
-    density = zeros(size(controls,2),2);
+    density = zeros(size(controls,2),4);
     for i = 1:numel(p.steps)
         step = p.steps(i);
         if any(~(step.monitor*[nominal(:,i);controls(:,i)]<=step.room)),return;end
-        gaps = step.normal.'*nominal(1:2,i:i+1)-step.padding;
-        density(i,:) = max(0,p.design-gaps);
+        gaps = p.blend*(nominal(1:2,i:i+1).'*step.normal)-step.padding;
+        density(i,:) = max(0,p.design-gaps).';
     end
     if any(~isfinite(nominal),'all') || any(~isfinite(density) | density>cap,'all'),return;end
     term = p.terminal;
@@ -5744,22 +5749,29 @@ function p = localTubeRows(data,options,cfg)
     [lo,hi] = nonlinearBicycleModel.inputBounds(cfg);
     hi(1) = cfg.outputFeedback.steeringMaximum;
     lo(1) = -hi(1);
-    [normal,slope,loss] = terminalSafeSet.neutralPlane(data.target,data.shapes,c);
+    [normal,slope,loss,entrySupport] = terminalSafeSet.tubeNeutralPlane(data.target,data.shapes,c);
     domain = c.terminalDomain;
     egoSupport = predictiveSafetyGeometry.rotationSupport(data.shapes(:,1), ...
         mean(domain(1,:)),diff(domain(1,:))/2,normal.');
-    if ~isfinite(loss) || egoSupport>c.egoSupport || any(lo>0 | hi<0) || ...
+    if ~isfinite(loss) || egoSupport>entrySupport || any(lo>0 | hi<0) || ...
             any(data.target.speed(2,:)>sensor.targetSpeedMax)
         p = [];
         return
     end
     hard = cell(m+1,1);
-    deficit = zeros(n,n+1);
+    blend = predictiveSafetyGeometry.tubeNodes();
+    deficit = zeros(4*m,n+1);
     steps = cell(1,m);
     previous = [data.previous zeros(2,n)];
     oldResponse = zeros(2,sum(widths));
     reference = data.initial;
-    support = @predictiveSafetyGeometry.tubeSupport;
+    leftYaw = [0 0];
+    link = [];
+    joint = [];
+    if options.refineSupports
+        joint = state;
+        lastError = -response(1:6,:);
+    end
     for i = 1:m
         % Append one six-dimensional radar ball and three phase-error disks.
         readout = response(1:6,:);
@@ -5775,6 +5787,15 @@ function p = localTubeRows(data,options,cfg)
             phase = min(2,time*sensor.yawRateError);
             radius = phase*[sensor.rangeMax;sensor.relativeSpeedMax;sensor.flow.lc];
             e = [scale*kron(chol(design.p,'lower'),eye(2)),kron(diag(radius),eye(2))];
+            if options.refineSupports
+                columns = size(readout,2)+(1:6);
+                currentError = [zeros(size(readout)),e];
+                link = [];
+                if all(data.target.speed(1,1:i)>0)
+                    link = localReadoutLink(state,lastError,currentError,columns,time,h);
+                end
+                lastError = currentError;
+            end
             readout = [readout,e];
             widths = [widths 6 2 2 2];
             response(:,sum(widths)) = 0;
@@ -5783,14 +5804,14 @@ function p = localTubeRows(data,options,cfg)
         input(:,2*i:2*i+1) = eye(2);
         uResponse = options.gains(:,:,i)*readout;
         oldResponse(:,end+1:sum(widths)) = 0;
-        slew = support(uResponse-oldResponse,widths);
-        margin = support(uResponse,widths);
+        slew = predictiveSafetyGeometry.tubeSupport(uResponse-oldResponse,widths,link);
+        margin = predictiveSafetyGeometry.tubeSupport(uResponse,widths,link);
         [model,next] = localTubeField(reference,data.guide(:,i),options,c,cfg);
         [drift,mismatch,jump] = localTubeDrift(o,sensor,data.target,i,h);
         model.a(5:6,5:6) = [real(drift) -imag(drift);imag(drift) real(drift)];
         model.noise(5:6) = mismatch;
         [monitor,room,step] = localTubeMonitor(model,sensor,range,cfg,jump, ...
-            response,uResponse,widths,i<m);
+            response,uResponse,widths,i<m,link);
         rows = [input;-input;input-previous;previous-input;monitor*[z;input]];
         limits = [min(hi,model.hi)-margin;-max(lo,model.lo)-margin;rate-slew;rate-slew;room];
         hard{i} = [rows(:,1)-limits,rows(:,2:end)];
@@ -5804,25 +5825,45 @@ function p = localTubeRows(data,options,cfg)
         axis = -gradient(1:2);
         if norm(axis)==0,axis = normal;end
         axis = axis/norm(axis);
-        acceleration = localCornerBound(data,i,model);
+        acceleration = localCornerBound(data,i,model,axis);
         zNext = step.phi*z+step.gamma*input;
         zNext(:,1) = zNext(:,1)+step.bias;
         nextResponse = [step.phi*response+step.gamma*uResponse,diag(step.error)];
         nextWidths = [widths ones(1,10)];
-        padding = [support(axis.'*response(1:2,:),widths), ...
-            support(axis.'*nextResponse(1:2,:),nextWidths)]+acceleration*h^2/8;
-        ego = predictiveSafetyGeometry.rotationSupport(data.shapes(:,1), ...
-            reference(3),options.stateWidth(1),axis.');
+        % Interpolate first, then take the adverse support. Later residuals
+        % have zero coefficients at the left knot. Keep corner labels fixed.
+        adverse = [-axis.'*response(1:2,:),zeros(1,numel(step.error)); ...
+            -axis.'*nextResponse(1:2,:)];
+        % All contributing yaw intervals follow from hard rows. At a shared
+        % knot use both regions and the yaw reachable within this hold.
+        nextYaw = domain(1,:);
+        if i<m,nextYaw = next(3)+[-1 1]*options.stateWidth(1);end
+        yawRanges = [model.region(1,:);nextYaw;leftYaw+h*model.region(4,:)];
+        rightYaw = [max(yawRanges(:,1)),min(yawRanges(:,2))];
+        if rightYaw(1)>rightYaw(2)
+            p = [];
+            return
+        end
+        step.yaw = [leftYaw;rightYaw];
+        leftYaw = rightYaw;
+        egoCorners = zeros(2,4);
+        targetCorners = zeros(2,4);
         for endpoint = 1:2
             k = i+endpoint-1;
-            padding(endpoint) = padding(endpoint)+ego+predictiveSafetyGeometry.rotationSupport( ...
+            yaw = step.yaw(endpoint,:);
+            [~,~,egoCorners(endpoint,:)] = predictiveSafetyGeometry.rotationSupport( ...
+                data.shapes(:,1),mean(yaw),diff(yaw)/2,axis.');
+            [~,~,targetCorners(endpoint,:)] = predictiveSafetyGeometry.rotationSupport( ...
                 data.shapes(:,2),data.target.yaw(k),data.target.yawRadius(k),-axis.');
         end
+        padding = predictiveSafetyGeometry.tubeClearance(adverse,nextWidths, ...
+            egoCorners,targetCorners,acceleration*h^2/2,link,joint);
         nodes = -axis.'*[z(1:2,:) zNext(1:2,:)];
-        pair = reshape(nodes,n+1,2).';
-        pair(:,1) = pair(:,1)+d+padding.';
-        deficit(2*i-1:2*i,:) = pair;
+        projected = blend*reshape(nodes,n+1,2).';
+        projected(:,1) = projected(:,1)+d+padding;
+        deficit(4*i-3:4*i,:) = projected;
         step.normal = axis;
+        step.acceleration = acceleration;
         step.padding = padding;
         step.inputResponse = uResponse;
         step.knotResponse = nextResponse;
@@ -5832,6 +5873,7 @@ function p = localTubeRows(data,options,cfg)
         step.room = room;
         step.drift = drift;
         step.mismatch = mismatch;
+        step.link = link;
         steps{i} = step;
         reference = next;
         z = zNext;
@@ -5840,9 +5882,9 @@ function p = localTubeRows(data,options,cfg)
     end
     % Joint terminal position projection, state domain and final transition.
     oldResponse(:,end+1:sum(widths)) = 0;
-    terminalRate = rate-support(oldResponse,widths);
-    radius = support(response(7:10,:),widths);
-    padding = loss+support(normal.'*response(1:2,:),widths);
+    terminalRate = rate-predictiveSafetyGeometry.tubeSupport(oldResponse,widths,link);
+    radius = predictiveSafetyGeometry.tubeSupport(response(7:10,:),widths,link);
+    padding = loss+predictiveSafetyGeometry.adverseSupport(-normal.'*response(1:2,:),widths,link,joint);
     limits = [domain(:,2)-radius;-domain(:,1)-radius;-d-padding;terminalRate;terminalRate];
     rows = [z(7:10,:);-z(7:10,:);-normal.'*z(1:2,:);previous;-previous];
     hard{end} = [rows(:,1)-limits,rows(:,2:end)];
@@ -5853,7 +5895,29 @@ function p = localTubeRows(data,options,cfg)
         'egoSupport',c.egoSupport,'egoSlope',slope,'input',terminalSafeSet.continuationControl(cfg,true));
     p = struct('initial',initial,'steps',[steps{:}],'times',state.time+data.time,'design',d, ...
         'hard',hard(:,2:end),'limit',-hard(:,1),'deficit',deficit,'gains',options.gains, ...
-        'widths',widths,'radar',state.x,'terminal',terminal);
+        'widths',widths,'radar',state.x,'terminal',terminal,'blend',blend);
+end
+
+function link = localReadoutLink(state,last,current,columns,time,h)
+    % Bound the actual readout difference over the PRECEDING hold.
+    % The observer signal through this knot is covered by earlier hard rows.
+    sensor = state.cfg;
+    design = sensor.flow.radar;
+    phase = min(2,time*sensor.yawRateError);
+    tau = 1+max(exp(-design.alpha*[time-h,time])*(state.tau-1));
+    acceleration = sensor.flow.lc+sqrt(tau*design.p(3,3));
+    b = [design.epsilon+phase*sensor.rangeMax; ...
+        sensor.accelerationError+phase*(sensor.imuAccelerationMax+sensor.accelerationError); ...
+        sqrt(10)*design.omegaMax*acceleration+sensor.flow.jerk];
+    % A Metzler comparison bounds the entire convolution in each planar pair.
+    f = design.f;
+    comparison = abs(f)-diag(abs(diag(f)))+diag(diag(f));
+    forcing = abs(design.gain)*b(1)+[0;b(2:3)];
+    envelope = expm(h*[comparison forcing;zeros(1,4)]);
+    last(:,end+1:size(current,2)) = 0;
+    link = struct('columns',columns,'factor',current(:,columns), ...
+        'difference',current-kron(expm(h*f),eye(2))*last, ...
+        'radius',max(0,envelope(1:3,4)));
 end
 
 function [model,next] = localTubeField(reference,guide,options,contract,cfg)
@@ -5891,6 +5955,7 @@ function [model,next] = localTubeField(reference,guide,options,contract,cfg)
     model.noise(indices) = sum(abs(field.generator(:,7:end)),2)+field.remainder;
     model.speed = abs(field.center)+radius(field);
     model.acceleration = norm(abs(acc.center)+radius(acc));
+    model.negativeEgo = field(1:2);
     model.imuMap = acc.generator(:,1:6)./[widths;half].';
     model.imuBias = acc.center-model.imuMap*[center;u];
     model.imuError = sum(abs(acc.generator(:,7:end)),2)+acc.remainder;
@@ -5929,7 +5994,7 @@ function [drift,bound,jump] = localTubeDrift(o,cfg,target,index,h)
     end
 end
 
-function [monitor,room,step] = localTubeMonitor(model,sensor,range,cfg,jump,s,u,widths,needsFix)
+function [monitor,room,step] = localTubeMonitor(model,sensor,range,cfg,jump,s,u,widths,needsFix,link)
     % Left-grid rate reserves rule out a first exit even between knots.
     % Use inscribed diamonds for range, relative speed and IMU limits.
     count = max(8,cfg.outputFeedback.validationSubsteps);
@@ -5974,7 +6039,7 @@ function [monitor,room,step] = localTubeMonitor(model,sensor,range,cfg,jump,s,u,
         hard(:,11:12) = hard(:,11:12)+direct;
         idx = j*numel(limits)+(1:numel(limits));
         monitor(idx,:) = hard(:,1:12);
-        margin = predictiveSafetyGeometry.tubeSupport(hard(:,1:12)*[s;u],widths);
+        margin = predictiveSafetyGeometry.tubeSupport(hard(:,1:12)*[s;u],widths,link);
         room(idx) = limits-hard(:,13)-margin-abs(rows)*local;
         nominal = flow*nominal;
         envelope = growth*envelope;
@@ -5982,13 +6047,12 @@ function [monitor,room,step] = localTubeMonitor(model,sensor,range,cfg,jump,s,u,
     step = struct('phi',map(:,1:10),'gamma',map(:,11:12),'bias',map(:,13),'error',local);
 end
 
-function bound = localCornerBound(data,i,model)
+function bound = localCornerBound(data,i,model,axis)
+    % Upper bound on the signed second derivative of the pair projection.
     arm = vecnorm(data.shapes(1:2,:))+vecnorm(data.shapes(3:4,:));
     rate = max(abs(model.region(4,:)));
-    ego = model.acceleration+arm(1)*(model.speed(end)+rate^2);
-    k = max(abs(data.target.curvature));
-    a = max(abs(data.target.acceleration));
-    speed = max(data.target.speed(2,i:i+1));
-    target = hypot(a,k*speed^2)+arm(2)*(k*a+(k*speed)^2);
-    bound = ego+target;
+    negativeEgo = axis.'*model.negativeEgo;
+    ego = min(model.acceleration,negativeEgo.center+radius(negativeEgo));
+    [target,spin] = predictiveSafetyGeometry.targetAccelerationCeiling(data.target,i,axis);
+    bound = max(0,ego+target+arm(1)*(model.speed(end)+rate^2)+arm(2)*spin);
 end

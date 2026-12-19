@@ -72,6 +72,81 @@ classdef terminalSafeSet
             cost = support+loss+contract.egoSupport;
         end
 
+        function [n,slope,cost,entrySupport] = tubeNeutralPlane(tube,shapes,contract)
+            % Use the same neutral law and preserve the original sufficient
+            % plane whenever the tighter time-dependent bound is unavailable.
+            [n,slope,cost] = terminalSafeSet.neutralPlane(tube,shapes,contract);
+            transient = 0;
+            decay = 1;
+            if isfield(contract,'egoTransient')
+                transient = contract.egoTransient(1);
+                decay = contract.egoTransient(2);
+            end
+            entrySupport = contract.egoSupport-transient;
+            speed = tube.speed(1,end);
+            acceleration = tube.acceleration(1);
+            if speed<=0 || acceleration<0,return;end
+            direction = tube.course(end)-atan2(n(2),n(1));
+            if all(tube.curvature==0)
+                angleError = abs(angle(exp(1i*direction)))+tube.courseRadius(end);
+                if angleError>=pi/2,return;end
+                cosine = cos(angleError);
+                reserve = terminalSafeSet.straightReserve(slope-cosine*speed, ...
+                    cosine*acceleration,transient,decay);
+                support = predictiveSafetyGeometry.rotationSupport(shapes(:,2), ...
+                    tube.yaw(end),tube.yawRadius(end),-n.');
+                cost = min(cost,entrySupport+support+reserve);
+            elseif slope==0 && prod(tube.curvature)>0
+                % For each fixed turn radius, enclose the center projection
+                % and the largest corner radius about that center separately.
+                turn = sign(tube.curvature(1));
+                angleError = abs(angle(exp(1i*(direction+turn*pi/2))))+tube.courseRadius(end);
+                cosine = cos(min(pi,angleError));
+                radius = 1./abs(tube.curvature(:));
+                shape = shapes(:,2);
+                vertices = shape(3:4)+shape(1:2).*[-1,1,1,-1;-1,-1,1,1];
+                [~,~,opposite] = predictiveSafetyGeometry.rotationSupport(shape, ...
+                    tube.yaw(end)-tube.course(end),tube.yawRadius(end)+tube.courseRadius(end),[0 -turn]);
+                arms = sqrt(max(0,radius.^2+sum(vertices.^2,1)+2*radius*opposite));
+                % The projected floor is concave in radius. Check both ends.
+                floorProjection = min(radius*cosine-max(arms,[],2));
+                cost = min(cost,contract.egoSupport-floorProjection);
+            end
+        end
+
+        function reserve = straightReserve(b,a,transient,decay)
+            % Supremum of b*t-a*t^2/2 + transient*(1-exp(-decay*t)).
+            if b+transient*decay<=0
+                reserve = 0;
+            elseif a==0
+                if b>0
+                    reserve = Inf;
+                elseif b==0
+                    reserve = transient;
+                else
+                    t = log(-transient*decay/b)/decay;
+                    reserve = b*t-transient*expm1(-decay*t);
+                end
+            elseif transient==0
+                reserve = b^2/(2*a);
+            else
+                % A tangent to the transient gives an upper bound at every
+                % iterate. Evaluating at an approximate maximizer alone does not.
+                lo = 0;
+                hi = (b+transient*decay)/a;
+                for j = 1:40
+                    t = (lo+hi)/2;
+                    if b-a*t+transient*decay*exp(-decay*t)>0
+                        lo = t;
+                    else
+                        hi = t;
+                    end
+                end
+                slope = transient*decay*exp(-decay*t);
+                reserve = -transient*expm1(-decay*t)-slope*t+max(0,b+slope)^2/(2*a);
+            end
+        end
+
         function law = directionalLaw(observer,contract,shapes,cfg)
             % Freeze the axis for a hold or for the entire policy.
             f = contract.feedback;

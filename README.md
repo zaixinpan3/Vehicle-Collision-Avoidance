@@ -51,6 +51,11 @@ limits requires a new offline design before admission.
 
 The continuous ellipsoid path prepares the joint error response once per
 design. Each trial fixes the separating dual directions and feedback gains.
+Within a hold, the two endpoint projections share the same error columns
+and physical corner labels. The certificate interpolates four shortfalls
+at fractions 0, 1/4, 3/4 and 1 of the hold. Their exact area weights are
+`[1 3 3 1]/8`. Sixteen affine inequalities encode that area with one
+variable per hold.
 At 20 holds the peak LP has 41 variables. The area LP and fixed-cruise QP
 each have 60. The quadratic preparation cost excludes solver time.
 See the [two-page formulation](paper/tube_pcbf_two_pages.tex).
@@ -58,10 +63,16 @@ See the [two-page formulation](paper/tube_pcbf_two_pages.tex).
 Set `prior.contract.steps` to the number of planned holds, or zero to
 test immediate transfer. Optional `prior.contract.tube` fields specify the
 gain sequence, trial widths and retained gap fraction (default 0.75).
+Set `prior.contract.tube.refineSupports=true` to use the latest causal
+radar error constraint and a directional ego velocity bound. This option
+defaults to false and requires valid continuous readout error bounds.
 The applied command includes the measured correction. The returned command
 prefix ends before the first unknown reading. Pass the returned controller
 state unchanged to preserve the suffix, its original frame and handoff.
-The neutral support bound is an application assumption. Old feedback cell
+The neutral support bound is an application assumption. Supply
+`prior.contract.egoTransient=[R decay]` only if the neutral projection is
+bounded by `egoSupport + egoSlope*t - R*exp(-decay*t)` at every time
+from handoff, including entry. The default uses zero transient. Old feedback cell
 contracts are incompatible with the continuous tube interface. The sampled
 comparator and the exact-initial-state benchmark have separate paths.
 

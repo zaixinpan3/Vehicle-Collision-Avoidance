@@ -1,13 +1,115 @@
 classdef predictiveSafetyGeometry
     %predictiveSafetyGeometry Target prediction, uncertainty tubes and polygon geometry.
     methods (Static)
-        function margin = tubeSupport(rows,widths)
+        function margin = tubeSupport(rows,widths,link)
             % Support of each row on a product of unit Euclidean balls.
             assert(all(widths>=1 & widths==fix(widths)) && sum(widths)==size(rows,2), ...
                 'tubePcbf:blocks','Every error column must belong to one block.');
             group = repelem(1:numel(widths),widths);
             incidence = sparse(1:numel(group),group,1,numel(group),numel(widths));
             margin = sum(sqrt((rows.^2)*incidence),2);
+            if nargin<3 || isempty(link),return;end
+            % Subtract the newest readout difference with a multiplier
+            % cancelling the fresh radar factor. Zero is always a candidate.
+            lambda = rows(:,link.columns)/link.factor;
+            cols = 1:size(link.difference,2);
+            rows(:,cols) = rows(:,cols)-lambda*link.difference;
+            supply = hypot(lambda(:,1:2:6),lambda(:,2:2:6))*link.radius;
+            margin = min(margin,sum(sqrt((rows.^2)*incidence),2)+supply);
+        end
+
+        function margin = adverseSupport(rows,widths,link,state)
+            % Signed clearance rows may use an asymmetric velocity bound.
+            % The radar link has no coefficient in velocity columns 7:8.
+            if nargin<3,link = [];end
+            margin = predictiveSafetyGeometry.tubeSupport(rows,widths,link);
+            if nargin<4 || isempty(state) || state.velocityRadius==0,return;end
+            lever = state.zE(2);
+            c = state.cPsi;
+            s = abs(c);
+            budget = min(state.egoTau,state.egoBound);
+            p = state.cfg.flow.ego.p(2,2);
+            q = state.z(3);
+            theta = 2*asin(state.headingRadius/2);
+            % Support of Re(y*a) for y=conj(qTrue) on the paired heading arc.
+            arc = @(a) abs(a).*cos(max(0,abs(angle(conj(q)*a))-theta));
+            coeff = complex(rows(:,7),-rows(:,8));
+            disk = abs(coeff);
+            a = exp(1i*angle(coeff))*lever;
+            center = real(conj(q)*a);
+            bound = sqrt(state.translationScale*p)+arc(a)-center;
+            % Each positive multiplier gives a valid joint storage bound.
+            t = .5*sqrt(p/budget);
+            if s>0
+                t = [t .5*sqrt((p+abs(lever)^2/s)/budget)];
+            end
+            joint = t*(budget-2*s)+p./(4*t)+arc(a+2*c*t)-center;
+            bound = max(0,min(bound,min(joint,[],2)));
+            margin = max(0,margin-disk.*max(0,1-bound/state.velocityRadius));
+        end
+
+        function [blend,weights] = tubeNodes()
+            % Breakpoints of min(s,1/4,1-s) and exact chord integrals.
+            s = [0;.25;.75;1];
+            blend = [1-s s];
+            weights = [1;3;3;1]/8;
+        end
+
+        function averages = shortfallMean(density)
+            % Keep the sampled comparator's linear two-endpoint envelope.
+            if size(density,2)==2
+                averages = sum(density,2)/2;
+            else
+                [~,weights] = predictiveSafetyGeometry.tubeNodes();
+                averages = density*weights;
+            end
+        end
+
+        function faces = tubeAreaRows(deficit)
+            % One set of 16 affine faces per hold. Column one is the offset.
+            [~,weights] = predictiveSafetyGeometry.tubeNodes();
+            subsets = (dec2bin(0:15,4)-'0').*weights.';
+            faces = kron(speye(size(deficit,1)/4),sparse(subsets))*deficit;
+        end
+
+        function gap = scalarHoldGap(g0,g1,c)
+            % Sharp scalar certificate for a common normal, c = A^+ h^2/2.
+            validateattributes(c,{'double'},{'scalar','real','nonnegative','finite'});
+            gap = min(g0,g1);
+            if c>0
+                gap = gap-max(0,c-abs(g1-g0)).^2/(4*c);
+            end
+        end
+
+        function padding = tubeClearance(rows,widths,ego,target,c,link,state)
+            % Two adverse projection rows in the same padded error columns.
+            % Each column of a 2-by-4 support array names one physical corner.
+            if nargin<6,link = [];end
+            if nargin<7,state = [];end
+            blend = predictiveSafetyGeometry.tubeNodes();
+            projection = predictiveSafetyGeometry.adverseSupport(blend*rows,widths,link,state);
+            penalty = c*min([blend,.25*ones(4,1)],[],2);
+            padding = projection+max(blend*ego,[],2)+max(blend*target,[],2)+penalty;
+        end
+
+        function [ceiling,spin] = targetAccelerationCeiling(tube,i,axis)
+            % The unwrapped course is monotone on each constant-curvature
+            % arc. Enclose the rotating [A;kappa*V^2] over this entire hold.
+            k = max(abs(tube.curvature));
+            a = max(abs(tube.acceleration));
+            high = max(tube.speed(2,i:i+1));
+            low = min(tube.speed(1,i:i+1));
+            spin = k*a+(k*high)^2;
+            ceiling = hypot(a,k*high^2);
+            if low<=0,return;end
+            course = tube.course(i:i+1);
+            spread = tube.courseRadius(i:i+1);
+            angles = [min(course-spread),max(course+spread)];
+            lateral = tube.curvature(:)*[low^2 high^2];
+            box = [tube.acceleration;min(lateral,[],'all') max(lateral,[],'all')];
+            shape = [diff(box,1,2)/2;mean(box,2)];
+            ceiling = min(ceiling,predictiveSafetyGeometry.rotationSupport( ...
+                shape,mean(angles),diff(angles)/2,axis.'));
         end
 
         function plan = tubeReadout(plan,x)
@@ -62,7 +164,8 @@ classdef predictiveSafetyGeometry
                 u = zeros(size(nominal));
                 u(:,1:size(plan.inputs,2)) = plan.inputs;
                 tracking = (u-nominal)./[cfg.outputFeedback.steeringMaximum;1];
-                value = [max([0;plan.density(:)])>=margin,sum(plan.density,'all'),sum(tracking.^2,'all')];
+                area = sum(predictiveSafetyGeometry.shortfallMean(plan.density));
+                value = [max([0;plan.density(:)])>=margin,area,sum(tracking.^2,'all')];
             end
         end
 
@@ -509,7 +612,7 @@ classdef predictiveSafetyGeometry
             end
         end
 
-        function [support,inflation] = rotationSupport(shape,yaw,yawRadius,normal)
+        function [support,inflation,byCorner] = rotationSupport(shape,yaw,yawRadius,normal)
             % Exact directional support of a rectangle over a yaw interval.
             % Each offset vertex contributes a*cos(delta)+b*sin(delta).
             % Its maximum is at an endpoint or its interior angular maximum.
@@ -519,12 +622,13 @@ classdef predictiveSafetyGeometry
             vertices=rotation*(shape(3:4)+shape(1:2).*[-1,1,1,-1;-1,-1,1,1]);
             a=normal*vertices;nominal=max(a,[],2);
             radius=min(pi,yawRadius);
-            if radius==0,support=nominal;inflation=zeros(size(nominal));return;end
+            if radius==0,support=nominal;inflation=zeros(size(nominal));byCorner=a;return;end
             b=normal*[-vertices(2,:);vertices(1,:)];
             values=a*cos(radius)+abs(b)*sin(radius);
             interior=abs(atan2(b,a))<=radius;
             magnitude=hypot(a,b);values(interior)=magnitude(interior);
-            support=max(nominal,max(values,[],2));
+            byCorner=max(a,values);
+            support=max(byCorner,[],2);
             inflation=max(0,support-nominal);
         end
 

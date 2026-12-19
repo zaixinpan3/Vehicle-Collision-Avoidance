@@ -10,9 +10,9 @@ guarantee separation of the two vehicles. Experiment and Conclusion are reserved
 - Section III estimates ego heading and body velocity, then relative motion and
   target acceleration. The two observers supply the error bounds for recovering
   target velocity and heading.
-- Section IV follows the effect of these errors on predicted motion and future
-  feedback commands. A projection onto a separating normal bounds the clearance
-  of the two rectangles throughout a command hold.
+- Section IV follows the same errors through prediction, feedback and
+  clearance. Interpolating the response rows and matching physical corners
+  across the endpoints gives a four-node bound throughout a command hold.
 - Section V constructs the predictive control barrier function (PCBF). Each
   feasible maneuver must reach the terminal domain by the deadline. The peak
   shortfall identifies a certificate of separation and the area ranks plans
@@ -60,17 +60,36 @@ The region, sensing, command, slew and neutral entry rows are hard.
 The full signed distance dual supplies a reference direction for each
 hold. Fixing that direction is sufficient and can lose feasible plans.
 The MATLAB implementation uses CasADi with IPOPT for the three condensed
-programs. It checks the returned commands against the rows and reconstructs
-endpoint deficits before comparing plans. A solver status cannot establish
+programs. It checks the commands and reconstructs four signed deficits per
+hold before comparing plans. Their positive parts define three linear
+segments, stored with the original feedback plan. The 16 area inequalities
+include the empty subset. A solver status cannot establish
 the peak optimum or the area-cost bound for a numerical iterate.
+
+The default uses the product of error balls. The optional
+`prior.contract.tube.refineSupports` setting tests a multiplier for the most
+recent radar error constraint and directional upper bounds from the joint
+ego storage. Each calculation retains the original bound as a fallback.
+The area used for the barrier integrates the pointwise envelope. Appendix C
+distinguishes the alternative bound for individual whole-hold executions.
 
 The neutral support and admissibility contract must cover the supplied
 terminal box indefinitely. The rolling cone in Appendix B is one
 sufficient construction. The implementation checks entry and transition
-and assumes the supplied continuation contract. Its observer integration,
+and assumes the supplied continuation contract. For a straight target
+it accounts for projected speed and acceleration. An optional exponential
+transient requires the stronger ego support assumption described in the
+controller help. For turns with curvature separated from zero it bounds
+each corner's radius about the turning center. Observer integration,
 floating-point arithmetic and command delivery timing require external
 bounds. The tests check algebra and interfaces. They establish neither
 general nonlinear feasibility nor a hardware deadline.
+
+From the repository root, `python3 tests/clearanceCertificateTest.py`
+checks the pointwise inequalities and area identity on 10,000 synthetic
+algebraic cases with 401 time fractions each. The MATLAB tests in
+[`tubePcbfTest`](../tests/tubePcbfTest.m) also check the signed projections,
+terminal bounds, program dimensions and stored-plan comparison.
 
 ## Build
 

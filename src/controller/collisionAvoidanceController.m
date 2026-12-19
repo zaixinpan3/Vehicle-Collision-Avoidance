@@ -22,9 +22,12 @@ function [command,predictedInput,prediction,controllerState] = ...
 %   normal           2x1 terminal direction in the decision frame
 %   egoSupport       neutral projection intercept in meters
 %   egoSlope         optional nonnegative neutral projection slope (default 0)
+%   egoTransient     optional positive [R in m, decay rate in 1/s] for the
+%                    continuous tube. Requires a stronger neutral contract.
 % At neutral entry assume admissible dynamics and ego footprint projection
 % <= egoSupport + egoSlope*t from the handoff center for the entire domain
-% and tire family. Positive slopes require straight outgoing targets.
+% and tire family. With egoTransient subtract R*exp(-decay*t) from that
+% envelope, including at t=0. Positive slopes require straight outgoing targets.
 %
 % For the continuous observer the controller prepares one joint tube,
 % then solves the peak LP, area LP and cruise QP via CasADi/IPOPT.
@@ -33,6 +36,9 @@ function [command,predictedInput,prediction,controllerState] = ...
 %                     [px py sx sy ax ay] in the original plan frame.
 %                     The first gain must vanish. The default uses lookahead.
 %   fraction          retained fraction of strict gap in (0,1], default .75
+%   refineSupports    logical, default false. Use the joint velocity bound
+%                     and a causal radar link through each sensed knot.
+%                     Requires a valid continuous readout error equation.
 %   stateWidth        four positive half widths [yaw;vx;vy;r] about
 %                     the one planner reference, default [.04;.45;.12;.08]
 %   inputWidth        half widths [steering;ratio], default [.01;.05]
@@ -41,6 +47,8 @@ function [command,predictedInput,prediction,controllerState] = ...
 % and any integration error. Terminal entry uses the existing neutral law.
 % PredictedInput contains only the known prefix. The stored plan retains
 % the nominal commands, response columns, gains, original frame and timing.
+% Each stored density row holds the shortfall in meters at fractions
+% [0 1/4 3/4 1]. Its exact mean uses weights [1 3 3 1]/8.
 % The optional sampled comparator retains its own terminal policy contract.
 % Yaw in terminalDomain is relative to the decision frame.
 % Inputs are held exactly. Use one persistent target with configured
