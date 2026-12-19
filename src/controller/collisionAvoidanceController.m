@@ -25,7 +25,7 @@ function [command,predictedInput,prediction,controllerState] = ...
 %                    Every contract must allow neutral input after transfer.
 %
 % For the continuous observer the controller prepares one joint tube,
-% then solves the peak LP, area LP and cruise QP via CasADi/IPOPT.
+% then solves the peak LP, shortfall LP and cruise QP via CasADi/IPOPT.
 % Optional prior.contract.tube fields (SI units)
 %   gains             2x6xsteps, acting on measured minus nominal
 %                     [px py sx sy ax ay] in the original plan frame.
@@ -39,9 +39,11 @@ function [command,predictedInput,prediction,controllerState] = ...
 % and any integration error. Terminal entry uses the existing neutral law.
 % PredictedInput contains only the known prefix. The stored plan retains
 % the nominal commands, response columns, gains, original frame and timing.
-% Density stores remaining LP node shortfalls. For the barrier, sharp
-% stores original signed rows, curvature and analytic scores indexed by
-% first. Reported area (m s) and peak (m) use the positive quadratic pieces.
+% shortfall stores one value in meters per pre-handoff control node.
+% first selects the active suffix. shortfallSum, peak and pcbfValue are
+% in meters. nodeSeparationCertified requires peak < clearanceMeters.
+% nodeClearanceCertified requires zero peak. Contact between nodes is
+% possible even when both tests pass. Handoff has no clearance slack.
 % Yaw in terminalDomain is relative to the decision frame.
 % Inputs are held exactly. Use one persistent target with configured
 % dimensions. Later blocks omit the prior, span one command hold and use

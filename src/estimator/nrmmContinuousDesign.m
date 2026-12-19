@@ -2,7 +2,7 @@ function cfg = nrmmContinuousDesign(cfg, rates, samples)
 %NRMMCONTINUOUSDESIGN Prepare fixed continuous injection gains before admission.
 % Optional samples are vertically stacked cells from
 % predictiveSafetyGeometry.radarRows(plan,tau). Each cell holds a matrix
-% of scaled radar rows for one clearance test. The initial sample uses two zero-drift holds.
+% of scaled radar rows for one control node. The initial design uses 0, h and 2h.
 % Solve the common-vertex radar minimax SDP at each requested decay rate. The ego
 % filter uses a verified Riccati candidate while closing its IMU limits.
     arguments
@@ -39,12 +39,9 @@ function cfg = nrmmContinuousDesign(cfg, rates, samples)
     ep = cfg.positionError+accel*h^2/8;
     ey = cfg.radarError+(accel+lc)*h^2/8+er*cfg.rangeMax*h/2;
     l = cfg.lambda;
-    % Two zero-drift holds with unit scale and zero tracking gain give
-    % the first four-node design sample before a verified plan exists.
+    % Reference position rows at three control nodes under zero drift.
     t = (0:2)'*h;
-    knots = [ones(3,1) t t.^2/2];
-    blend = [1 0;.75 .25;.25 .75;0 1];
-    rows = [blend*knots(1:2,:);blend*knots(2:3,:)];
+    rows = [ones(3,1) t t.^2/2];
     if isempty(samples)
         samples = num2cell(kron(rows,[1 0]),2);
     end
@@ -52,7 +49,7 @@ function cfg = nrmmContinuousDesign(cfg, rates, samples)
     radar = bestMetric(b,ey,rates,rows,turn,samples);
     radar.sampleCount = numel(samples);
     radar.omegaMax = turn;
-    radar.reference = knots(2,:);
+    radar.reference = rows(2,:);
     radar.duration = h;
     % The reference is common to every action. Compute its norm for
     % the actual generator of the completed window at the readout.

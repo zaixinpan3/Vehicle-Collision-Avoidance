@@ -1,6 +1,6 @@
 function [result,diagnostics,problem] = solvePredictiveControl(interface,request)
 %solvePredictiveControl Raw-sensor PCBF with CasADi/IPOPT.
-% Rank eligible replays by strict separation, common area and cruise cost.
+% Rank eligible replays by strict node separation, summed shortfall and cruise cost.
     assert(nargin==2 && (ischar(interface) || isstring(interface)) && isequal(string(interface),"outputFeedback"), ...
         'collisionAvoidanceController:invalidSolverInterface','Expected the outputFeedback interface.');
     if ~isfield(request,'callTimer'),request.callTimer=tic;end
@@ -9,8 +9,8 @@ function [result,diagnostics,problem] = solvePredictiveControl(interface,request
     assert(ismember(string(request.operation),["step","prepareStep"]), ...
         'collisionAvoidanceController:invalidAction','Expected a raw sensor step.');
     assert(isempty(request.previousState) || (isfield(request.previousState,'kind') && ...
-        isequal(request.previousState.kind,"tubePcbf-v2")), ...
-        'ellipsoidPcbf:continuation','Expected a retained directional tube.');
+        isequal(request.previousState.kind,"tubePcbf-v3")), ...
+        'ellipsoidPcbf:continuation','Expected a retained node certificate. Start a new plan after a format change.');
     assert(~isfield(request.block,'initialEgoState') && ~isfield(request.block,'initialHypotheses') && ...
         (~isempty(request.previousState) || isfield(request.block,'ellipsoidPrior')), ...
         'collisionAvoidanceController:missingInitialInformation','Admission requires one ellipsoid prior.');
@@ -146,7 +146,7 @@ function [result,info] = localEllipsoidStep(request,cfg)
         if isfield(previous,'neutralTime'),lastTime = previous.neutralTime;end
         compatible = previous.configuration;
         compatible.outputFeedback.maximumSolveSeconds = cfg.outputFeedback.maximumSolveSeconds;
-        assert(previous.kind=="tubePcbf-v2" && isequaln(compatible,cfg) && ...
+        assert(previous.kind=="tubePcbf-v3" && isequaln(compatible,cfg) && ...
             isequaln(request.reference,previous.reference) && ~isfield(block,'ellipsoidPrior') && ...
             isequal(previous.appliedInput,block.heldInput) && abs(block.time-lastTime-h)<1e-10, ...
             'ellipsoidPcbf:continuation','The stored certificate does not match this interval.');
@@ -157,7 +157,8 @@ function [result,info] = localEllipsoidStep(request,cfg)
         expected = plan.terminal.input;
         if ~isempty(checked.inputs),expected = checked.inputs(:,1);end
         assert(isequal(checked.inputs,plan.inputs) && plan.terminal.valid && ...
-            size(plan.density,1)==size(plan.originalInputs,2)-plan.first+1, ...
+            isequal(size(plan.shortfall),[size(plan.originalInputs,2) 1]) && ...
+            all(isfinite(plan.shortfall) & plan.shortfall>=0), ...
             'ellipsoidPcbf:continuation','Invalid stored tube or handoff.');
         consistent = plan.first>=1 && abs(plan.times(plan.first)-observer.time)<1e-9;
         if isfield(previous,'neutralTime'),consistent = isempty(plan.inputs);end
@@ -167,14 +168,14 @@ function [result,info] = localEllipsoidStep(request,cfg)
             witness = plan.terminal;
             plan.first = numel(plan.times);
             plan.inputs = zeros(2,0);
-            plan.density = plan.density([],:);
             previous.storedPlan = plan;
             previous.pcbfValue = 0;
             assert(witness.valid,'ellipsoidPcbf:neutral','Missing neutral membership witness.');
             previous.neutralTime = block.time;
             previous.appliedInput = witness.input;
-            info = struct('source',"terminalNeutral",'status',"retained",'area',0, ...
-                'peak',0,'pcbfValue',0,'certificate',plan);
+            info = struct('source',"terminalNeutral",'status',"retained",'shortfallSum',0, ...
+                'peak',0,'nodeSeparationCertified',true,'nodeClearanceCertified',true, ...
+                'pcbfValue',0,'certificate',plan);
             result = struct('command',witness.input,'inputs',witness.input, ...
                 'state',previous,'prediction',info);
             return
@@ -193,7 +194,6 @@ function [result,info] = localEllipsoidStep(request,cfg)
         frame.tire = localTireContract(block.heldInput,contract.parameterRadius,cfg);
         observer = onlineNrmmTrackingRuntime("ellipsoidStep",observer,frame);
         plan.first = plan.first+1;
-        plan.density = plan.density(2:end,:);
         plan.gyroAngle = plan.gyroAngle+sum(frame.durations.*frame.yawRate);
         stored = predictiveSafetyGeometry.tubeReadout(plan,observer.x);
         % A correction outside the retained bound signals incompatible
@@ -230,20 +230,21 @@ function [result,info] = localEllipsoidStep(request,cfg)
     end
     assert(~isempty(best),'ellipsoidPcbf:noCertificate', ...
         'No complete maneuver including an invariant terminal handoff was certified.');
-    [meanSum,peak] = predictiveSafetyGeometry.planCost(best);
-    area = h*meanSum;
+    [total,peak] = predictiveSafetyGeometry.planCost(best);
     margin = cfg.outputFeedback.clearanceMeters;
-    score = area+h*cfg.controller.maximumHorizonSteps*margin*(peak>=margin);
+    score = total+cfg.controller.maximumHorizonSteps*margin*(peak>=margin);
     commands = best.inputs;
     if isempty(commands)
         commands = best.terminal.input;
         info.source = "terminal";
     end
-    info.area = area;
+    info.shortfallSum = total;
+    info.nodeSeparationCertified = peak<margin;
+    info.nodeClearanceCertified = peak==0;
     info.peak = peak;
     info.pcbfValue = score;
     info.certificate = best;
-    state = struct('kind',"tubePcbf-v2",'configuration',cfg,'contract',contract, ...
+    state = struct('kind',"tubePcbf-v3",'configuration',cfg,'contract',contract, ...
         'observer',observer,'storedPlan',best,'appliedInput',commands(:,1), ...
         'reference',request.reference,'pcbfValue',score);
     result = struct('command',commands(:,1),'inputs',commands,'state',state,'prediction',info);
@@ -347,7 +348,7 @@ function options = localTubeOptions(c)
 end
 
 function [best,status] = localTubeSearch(data,cfg,timer,budget)
-    % One propagation for the guide, peak LP, area LP and cruise QP.
+    % One propagation for the guide, peak LP, shortfall LP and cruise QP.
     m = data.contract.steps;
     options = localTubeOptions(data.contract);
     p = localTubeRows(data,options,cfg);
@@ -368,61 +369,42 @@ function [best,status] = localTubeSearch(data,cfg,timer,budget)
     n = 2*m;
     a = p.deficit(:,2:end);
     offset = p.deficit(:,1);
-    peakRows = [p.hard zeros(size(p.hard,1),1);a -ones(4*m,1);zeros(1,n) -1];
+    peakRows = [p.hard zeros(size(p.hard,1),1);a -ones(m,1);zeros(1,n) -1];
     peakBound = [p.limit;-offset;0];
-    guide = best;
-    peak = [];
+    alternative = [];
     initial = [seed;max([0;offset+a*seed])];
     [value,status] = localTubeOptimize(peakRows,peakBound,[zeros(n,1);1],initial, ...
         [],[],timer,budget,cfg);
     if ~isempty(value)
-        peak = localTubeCandidate(p,value(1:n),Inf);
-        if ~isempty(peak)
-            if isempty(best)
-                best = peak;
-            else
-                q = max(peak.density,[],'all');
-                old = max(best.density,[],'all');
-                if q<old || (q==old && predictiveSafetyGeometry.ellipsoidBetter(peak,best,data.nominal,cfg))
-                    best = peak;
-                end
-            end
+        alternative = localTubeCandidate(p,value(1:n),Inf);
+        if ~isempty(alternative) && (isempty(best) || max(alternative.shortfall)<max(best.shortfall))
+            [best,alternative] = deal(alternative,best);
         end
     end
     if isempty(best),return;end
-    q = max(best.density,[],'all');
+    q = max(best.shortfall);
     d = cfg.outputFeedback.clearanceMeters;
     if q<d
         cap = max(q,d-options.fraction*(d-q));
         if cap>=d,cap = q;end
     end
-    % Keep the linear witness for the LP. Compare eligible candidates
-    % by the actual stored quadratic score, including an uncapped guide.
-    if ~isempty(guide) && all(guide.density<=cap,'all') && ...
-            predictiveSafetyGeometry.ellipsoidBetter(guide,best,data.nominal,cfg)
-        best = guide;
+    % The other peak candidate may have a smaller sum under the cap.
+    if ~isempty(alternative) && all(alternative.shortfall<=cap) && ...
+            predictiveSafetyGeometry.ellipsoidBetter(alternative,best,data.nominal,cfg)
+        best = alternative;
     end
-    if ~isempty(peak) && all(peak.density<=cap,'all') && ...
-            predictiveSafetyGeometry.ellipsoidBetter(peak,best,data.nominal,cfg)
-        best = peak;
-    end
-    best.peakCap = cap;
-    best.peakWitness = q;
-    % A scalar per hold bounds all weighted subsets of the four deficits.
-    faces = predictiveSafetyGeometry.tubeAreaRows(p.deficit);
-    rows = [p.hard zeros(size(p.hard,1),m);faces(:,2:end) -repelem(eye(m),16,1)];
-    bound = [p.limit;-faces(:,1)];
+    % One positive part per nonterminal node. The terminal test is hard.
+    rows = [p.hard zeros(size(p.hard,1),m);a -eye(m);zeros(m,n) -eye(m)];
+    bound = [p.limit;-offset;zeros(m,1)];
     if isfinite(cap)
-        rows = [rows;a zeros(4*m,m)];
+        rows = [rows;a zeros(m,m)];
         bound = [bound;cap-offset];
     end
-    cost = [zeros(n,1);ones(m,1)*cfg.controller.sampleTime];
+    cost = [zeros(n,1);ones(m,1)];
     dimensions = [size(peakRows,2) size(rows,2) size(rows,2)];
-    best.programSizes = dimensions;
-    linear = best;
     for stage = 1:2
-        if toc(timer)>=budget,return;end
-        initial = [linear.originalInputs(:);predictiveSafetyGeometry.shortfallMean(linear.density)];
+        if toc(timer)>=budget,break;end
+        initial = [best.originalInputs(:);best.shortfall];
         reference = [];
         weights = [];
         if stage==2
@@ -439,16 +421,13 @@ function [best,status] = localTubeSearch(data,cfg,timer,budget)
         if isempty(value),continue;end
         trial = localTubeCandidate(p,value(1:n),cap);
         if isempty(trial),continue;end
-        if sum(predictiveSafetyGeometry.shortfallMean(trial.density))<sum(initial(n+1:end))
-            linear = trial;
-        end
         if predictiveSafetyGeometry.ellipsoidBetter(trial,best,data.nominal,cfg)
             best = trial;
-            best.programSizes = dimensions;
-            best.peakCap = cap;
-            best.peakWitness = q;
         end
     end
+    best.programSizes = dimensions;
+    best.peakCap = cap;
+    best.peakWitness = q;
 end
 
 function [value,status] = localTubeOptimize(rows,bound,cost,initial,reference,weights,timer,budget,cfg)
@@ -488,31 +467,16 @@ function plan = localTubeCandidate(p,v,cap)
     if any(~isfinite(v)) || any(~(p.hard*v<=p.limit)),return;end
     controls = reshape(v,2,[]);
     nominal = p.initial;
-    for i = 1:size(controls,2)
-        step = p.steps(i);
-        nominal(:,i+1) = step.phi*nominal(:,i)+step.gamma*controls(:,i)+step.bias;
-    end
-    % Replay hard and clearance rows in the original state coordinates.
-    % Optimization epigraph variables are never used for the stored score.
-    signed = zeros(size(controls,2),4);
-    bend = zeros(size(controls,2),1);
+    % Replay each node once before applying its command. Ignore solver slacks.
+    signed = zeros(numel(p.steps),1);
     for i = 1:numel(p.steps)
         step = p.steps(i);
         if any(~(step.monitor*[nominal(:,i);controls(:,i)]<=step.room)),return;end
-        gaps = p.blend*(nominal(1:2,i:i+1).'*step.normal)-step.padding;
-        signed(i,:) = (p.design-gaps).';
-        bend(i) = step.bend;
+        signed(i) = p.design+step.padding+step.yawSlope*nominal(7,i) ...
+            -step.normal.'*nominal(1:2,i);
+        nominal(:,i+1) = step.phi*nominal(:,i)+step.gamma*controls(:,i)+step.bias;
     end
-    if any(~isfinite(nominal),'all') || any(~isfinite(signed) | signed>cap,'all'),return;end
-    density = max(0,signed);
-    for i = 1:numel(p.steps)
-        step = p.steps(i);
-        yaw = nominal(7,i:i+1).';
-        bounds = step.joint.bounds+p.blend*(step.joint.slopes.*yaw);
-        signed(i,:) = signed(i,:)+min(0,min(bounds,[],2)-step.padding).';
-    end
-    sharp = predictiveSafetyGeometry.quadraticShortfall(signed,bend);
-    if any(~isfinite([sharp.average;sharp.maximum])),return;end
+    if any(~isfinite(nominal),'all') || any(~isfinite(signed) | signed>cap),return;end
     term = p.terminal;
     final = nominal(:,end);
     term.gap = min(term.axes.'*final(1:2)-term.padding);
@@ -522,8 +486,8 @@ function plan = localTubeCandidate(p,v,cap)
     term.gap = min(term.gap,p.design);
     if ~term.valid,return;end
     plan = struct('times',p.times,'first',1,'gyroAngle',0,'originalInputs',controls, ...
-        'nominal',nominal,'gains',p.gains,'density',density,'terminal',term, ...
-        'tube',p,'sharp',sharp,'scope',"conditional real-arithmetic tube, floating point unverified");
+        'nominal',nominal,'gains',p.gains,'shortfall',max(0,signed),'terminal',term, ...
+        'tube',p,'scope',"Control nodes only. Conditional on model and sensor bounds. Rounding unverified.");
     plan = predictiveSafetyGeometry.tubeReadout(plan,p.radar);
 end
 
@@ -559,8 +523,7 @@ function p = localTubeRows(data,options,cfg)
         return
     end
     hard = cell(m+1,1);
-    blend = predictiveSafetyGeometry.tubeNodes();
-    deficit = zeros(4*m,n+1);
+    deficit = zeros(m,n+1);
     steps = cell(1,m);
     previous = [data.previous zeros(2,n)];
     oldResponse = zeros(2,sum(widths));
@@ -575,7 +538,6 @@ function p = localTubeRows(data,options,cfg)
     arc = struct('z',cells(:).','half',half,'initial',response, ...
         'w',o.w,'a',state.x(3),'vmax',sensor.targetSpeedMax);
     [arc.map,arc.error] = predictiveSafetyGeometry.arcMap(0,arc.z,arc.half);
-    joint = state;
     lastError = -response(1:6,:);
     for i = 1:m
         % Append one six-dimensional radar ball and three phase-error disks.
@@ -624,55 +586,38 @@ function p = localTubeRows(data,options,cfg)
         axis = -gradient(1:2);
         if norm(axis)==0,axis = normal;end
         axis = axis/norm(axis);
-        acceleration = localCornerBound(data,i,model,axis);
+        % Node i uses only the response at its own control time.
+        targetSupport = predictiveSafetyGeometry.rotationSupport(data.shapes(:,2), ...
+            data.target.yaw(i),data.target.yawRadius(i),-axis.');
+        [padding,slope] = predictiveSafetyGeometry.nodePadding(-axis.'*response(1:2,:), ...
+            response(7,:),leftYaw,data.shapes(:,1),axis.',targetSupport,reference(3), ...
+            widths,link,state,arc);
+        deficit(i,:) = slope*z(7,:)-axis.'*z(1:2,:);
+        deficit(i,1) = deficit(i,1)+d+padding;
+        step.normal = axis;
+        step.yaw = leftYaw;
+        step.yawSlope = slope;
+        step.padding = padding;
+
         zNext = step.phi*z+step.gamma*input;
         zNext(:,1) = zNext(:,1)+step.bias;
         nextResponse = [step.phi*response+step.gamma*uResponse,diag(step.error)];
         nextWidths = [widths ones(1,10)];
-        % Interpolate first, then take the adverse support. Later residuals
-        % have zero coefficients at the left knot. Keep corner labels fixed.
-        adverse = [-axis.'*response(1:2,:),zeros(1,numel(step.error)); ...
-            -axis.'*nextResponse(1:2,:)];
-        % All contributing yaw intervals follow from hard rows. At a shared
-        % knot use both regions and the yaw reachable within this hold.
-        nextYaw = domain(1,:);
-        if i<m,nextYaw = next(3)+[-1 1]*options.stateWidth(1);end
-        yawRanges = [model.region(1,:);nextYaw;leftYaw+h*model.region(4,:)];
-        rightYaw = [max(yawRanges(:,1)),min(yawRanges(:,2))];
-        if rightYaw(1)>rightYaw(2)
-            p = [];
-            return
+        if i<m
+            % Both model regions and the yaw rate constrain the next node.
+            nextYaw = next(3)+[-1 1]*options.stateWidth(1);
+            ranges = [model.region(1,:);nextYaw;leftYaw+h*model.region(4,:)];
+            leftYaw = [max(ranges(:,1)),min(ranges(:,2))];
+            if leftYaw(1)>leftYaw(2)
+                p = [];
+                return
+            end
+            plant = step.plant;
+            plant.phi = step.phi(1:6,1:6);
+            arc.plants{i} = plant;
+            [arc.map(3*i+(1:3),:),arc.error(3*i+(1:3),:)] = ...
+                predictiveSafetyGeometry.arcMap(i*h,arc.z,arc.half);
         end
-        step.yaw = [leftYaw;rightYaw];
-        leftYaw = rightYaw;
-        egoCorners = zeros(2,4);
-        targetCorners = zeros(2,4);
-        for endpoint = 1:2
-            k = i+endpoint-1;
-            yaw = step.yaw(endpoint,:);
-            [~,~,egoCorners(endpoint,:)] = predictiveSafetyGeometry.rotationSupport( ...
-                data.shapes(:,1),mean(yaw),diff(yaw)/2,axis.');
-            [~,~,targetCorners(endpoint,:)] = predictiveSafetyGeometry.rotationSupport( ...
-                data.shapes(:,2),data.target.yaw(k),data.target.yawRadius(k),-axis.');
-        end
-        padding = predictiveSafetyGeometry.tubeClearance(adverse,nextWidths, ...
-            egoCorners,targetCorners,acceleration*h^2/2,link,joint);
-        plant = step.plant;
-        plant.phi = step.phi(1:6,1:6);
-        arc.plants{i} = plant;
-        [arc.map(3*i+(1:3),:),arc.error(3*i+(1:3),:)] = ...
-            predictiveSafetyGeometry.arcMap(i*h,arc.z,arc.half);
-        turn = [response(7,:) zeros(1,10);nextResponse(7,:)];
-        step.joint = predictiveSafetyGeometry.jointPadding(adverse,turn,step.yaw, ...
-            data.shapes(:,1),axis.',targetCorners,acceleration*h^2/2,nextWidths,link,joint,arc);
-        nodes = -axis.'*[z(1:2,:) zNext(1:2,:)];
-        projected = blend*reshape(nodes,n+1,2).';
-        projected(:,1) = projected(:,1)+d+padding;
-        deficit(4*i-3:4*i,:) = projected;
-        step.normal = axis;
-        step.acceleration = acceleration;
-        step.bend = acceleration*h^2/2;
-        step.padding = padding;
         step.inputResponse = uResponse;
         step.knotResponse = nextResponse;
         step.slew = slew;
@@ -692,7 +637,7 @@ function p = localTubeRows(data,options,cfg)
     oldResponse(:,end+1:sum(widths)) = 0;
     terminalRate = rate-predictiveSafetyGeometry.tubeSupport(oldResponse,widths,link);
     radius = predictiveSafetyGeometry.tubeSupport(response(7:10,:),widths,link);
-    padding = loss+predictiveSafetyGeometry.adverseSupport(-axes.'*response(1:2,:),widths,link,joint);
+    padding = loss+predictiveSafetyGeometry.adverseSupport(-axes.'*response(1:2,:),widths,link,state);
     limits = [domain(:,2)-radius;-domain(:,1)-radius;-d-padding;terminalRate;terminalRate];
     rows = [z(7:10,:);-z(7:10,:);-axes.'*z(1:2,:);previous;-previous];
     rangeLimit = c.directionalHandoff(3);
@@ -709,7 +654,7 @@ function p = localTubeRows(data,options,cfg)
         'input',zeros(2,1),'directionalHandoff',c.directionalHandoff);
     p = struct('initial',initial,'steps',[steps{:}],'times',state.time+data.time,'design',d, ...
         'hard',hard(:,2:end),'limit',-hard(:,1),'deficit',deficit,'gains',options.gains, ...
-        'widths',widths,'radar',state.x,'terminal',terminal,'blend',blend);
+        'widths',widths,'radar',state.x,'terminal',terminal);
 end
 
 function history = localLinkHistory(history,count)
@@ -786,8 +731,6 @@ function [model,next] = localTubeField(reference,guide,options,contract,cfg)
     model.noise = zeros(10,1);
     model.noise(indices) = sum(abs(field.generator(:,7:end)),2)+field.remainder;
     model.speed = abs(field.center)+radius(field);
-    model.acceleration = norm(abs(acc.center)+radius(acc));
-    model.negativeEgo = field(1:2);
     model.imuMap = acc.generator(:,1:6)./[widths;half].';
     model.imuBias = acc.center-model.imuMap*[center;u];
     model.imuError = sum(abs(acc.generator(:,7:end)),2)+acc.remainder;
@@ -875,14 +818,4 @@ function [monitor,room,step] = localTubeMonitor(model,sensor,range,cfg,s,u,width
     other = expm(cfg.controller.sampleTime*[comparison noise;zeros(1,11)]);
     step.plant = struct('columns',sum(widths)+(1:6),'error',local(1:6), ...
         'other',max(0,other(1:6,end)));
-end
-
-function bound = localCornerBound(data,i,model,axis)
-    % Upper bound on the signed second derivative of the pair projection.
-    arm = vecnorm(data.shapes(1:2,:))+vecnorm(data.shapes(3:4,:));
-    rate = max(abs(model.region(4,:)));
-    negativeEgo = axis.'*model.negativeEgo;
-    ego = min(model.acceleration,negativeEgo.center+radius(negativeEgo));
-    [target,spin] = predictiveSafetyGeometry.targetAccelerationCeiling(data.target,i,axis);
-    bound = max(0,ego+target+arm(1)*(model.speed(end)+rate^2)+arm(2)*spin);
 end

@@ -137,7 +137,7 @@ function localValidate(cfg)
     validateattributes(cfg.controller.sampleTime,{'double'},{'scalar','real','finite','positive'});
     % A common finite handoff bound fixes the separation offset across previews.
     validateattributes(cfg.controller.maximumHorizonSteps,{'double'},{'scalar','integer','positive','finite'});
-    validateattributes(cfg.controller.maximumHorizonSteps*cfg.controller.sampleTime*of.clearanceMeters, ...
+    validateattributes(cfg.controller.maximumHorizonSteps*of.clearanceMeters, ...
         {'double'},{'finite','positive'});
     validateattributes(cfg.nonlinear.integrationStep,{'double'},{'scalar','real','finite','positive'});
     validateattributes(cfg.planner.velocityResponseSeconds,{'double'},{'scalar','real','finite','positive'});

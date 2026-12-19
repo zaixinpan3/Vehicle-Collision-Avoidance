@@ -2,8 +2,8 @@
 
 This project combines relative-motion estimation from raw vehicle sensors with
 predictive collision avoidance. The controller uses CasADi and IPOPT to plan
-steering and longitudinal force.
-See the [continuous-time theory](paper/manuscript.tex) for the safety assumptions.
+steering and longitudinal force. The [PCBF](paper/manuscript.tex) certifies
+rectangle clearance at control updates only. Contact between updates is possible.
 
 - [src](src/) contains the controller, estimator, perception, configuration and numerical routines.
 - [scripts](scripts/README.md) contains setup and calibration tools.
@@ -66,22 +66,39 @@ cell arrays to include more trials. Each row uses the same radar block
 through all feedback paths. The metric minimizes the largest sum of radar
 radii on this fixed sample. A new gain may change the admission scale.
 Reinitialize and verify the new plan before use. Never swap filters inside
-a stored maneuver. Without plan data the same SDP uses the four node responses on each of two zero-drift reference holds.
+a stored maneuver. Without plan data the observer design uses
+position rows at 0, h and 2h with zero prediction drift. A readout first
+affects the next position, so the final readout of a plan contributes
+no pre-handoff position row.
 
-## Condensed output-feedback tube
+## Control-node PCBF
 
-The continuous ellipsoid path prepares the joint error response once per
-design. Each trial fixes the separating dual directions and feedback gains.
-Within a hold, the two endpoint projections share the same error columns
-and physical corner labels. The LP interpolates four shortfalls
-at fractions 0, 1/4, 3/4 and 1 of the hold. Their exact area weights are
-`[1 3 3 1]/8`. Sixteen affine inequalities encode that area with one
-variable per hold. The verifier interpolates signed deficits, subtracts
-the tangent excess and integrates the positive part of each quadratic.
-The barrier uses those integrals and peaks. LP caps still use linear scores.
-At 20 holds the peak LP has 41 variables. The area LP and fixed-cruise QP
-each have 60. The quadratic preparation cost excludes solver time.
-See the [two-page formulation](paper/tube_pcbf_two_pages.tex).
+For M held commands there are M+1 control nodes. Each nonterminal node
+gets one robust lower gap using the joint position and yaw response.
+The current node counts once. Node M must pass the terminal test.
+The model and sensing checks within a hold remain necessary for the
+state bounds. They provide no intersample clearance guarantee.
+
+The peak LP chooses a clearance margin. The sum LP minimizes the sum of
+positive node deficits under that margin. The cruise QP breaks ties.
+At M = 20 the programs have 41, 60 and 60 variables. Each sum slack
+requires only a lower bound of zero and one affine deficit inequality.
+The verifier recomputes the same deficits from the nominal rollout.
+
+The returned prediction reports `shortfallSum`, `peak` and `pcbfValue`
+in meters. `nodeClearanceCertified` means the peak is zero.
+`nodeSeparationCertified` means the peak is strictly less than
+`clearanceMeters`. A recovery plan may fail the latter test.
+Both flags refer to the current and remaining nodes under the model,
+estimation and terminal assumptions.
+
+The stored plan keeps its original `shortfall` column. The active suffix
+starts at `first` and advances one entry per applied command. Its PCBF
+value is the remaining sum plus `maximumHorizonSteps * clearanceMeters`
+when separation is uncertified. A replacement must score no higher.
+Start a fresh admission with `previousState=[]` for the `tubePcbf-v3`
+state format. The [two-page formulation](paper/tube_pcbf_two_pages.tex)
+gives the equations.
 
 Set `prior.contract.steps` to the number of planned holds, or zero to
 test immediate transfer. Optional `prior.contract.tube` fields specify the
@@ -119,6 +136,6 @@ matlab -batch "results = runtests('tests'); assertSuccess(results)"
 python3 -m unittest discover -s tests -p '*Test.py'
 ```
 
-The checks cover algebra, interfaces, synthetic holds and plan replay.
+The checks cover algebra, interfaces, node bounds, suffix replay and hard handoff.
 They do not validate on-vehicle deadlines, roundoff bounds or the extent
 of the closed-loop feasible domain.

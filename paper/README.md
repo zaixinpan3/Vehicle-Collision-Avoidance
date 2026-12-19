@@ -1,40 +1,31 @@
 # State Estimation and Predictive Control Barrier Functions for Vehicle Collision Avoidance
 
-The [manuscript](manuscript.tex) asks how to estimate ego and target motion
-during combined braking and steering, and when the resulting error bounds
-guarantee separation of the two vehicles. Experiment and Conclusion are reserved.
+The [manuscript](manuscript.tex) studies separation at the times when
+the controller issues commands. The [two-page formulation](tube_pcbf_two_pages.tex)
+summarizes the tube, the node constraint and the one-step proof.
+Experiment and Conclusion remain reserved.
 
 ## Reading guide
 
-- Section II specifies the vehicle dynamics, measurements and safety objective.
-- Section III estimates ego heading and body velocity, then relative motion and
-  target acceleration. The two observers supply the error bounds for recovering
-  target velocity and heading.
-- Section IV follows the same errors through prediction, feedback and
-  clearance. Interpolating the response rows and matching physical corners
-  across the endpoints gives a four-node bound throughout a command hold.
-- Section V constructs the predictive control barrier function (PCBF). Each
-  feasible maneuver must reach the terminal domain by the deadline. The peak
-  shortfall identifies a certificate of separation and the area ranks plans
-  within each class.
-- Section VI proves recursive feasibility and barrier decrease by retaining
-  the unexecuted feedback policy. The zero level preserves the design clearance.
-  The larger strict sublevel guarantees positive separation.
+- Sections II and III define the vehicle model and derive continuous
+  error bounds for ego motion, heading and the relative state.
+- Section IV propagates common errors through measured feedback.
+  Projecting position and yaw together gives one affine lower bound
+  on the gap at each preterminal node.
+- Section V minimizes the peak and then the sum of node shortfalls.
+  The terminal node has a hard entry test.
+- Section VI proves recursive feasibility by retaining the original
+  feedback policy. Deleting one command removes the current node
+  shortfall. Zero score preserves the design clearance. Scores below
+  the fixed separation threshold ensure a positive gap at every node.
 
-The two main proofs cover radar innovation and the shift of a certified
-maneuver. Click a linked result title for its proof and the result number
-in the proof heading to return.
+Contact between nodes remains possible. The monitoring mesh checks
+model and sensing assumptions that make the node bounds valid.
 
-- Appendices A–D give motion recovery and prediction, terminal entry,
-  clearance geometry and shortfall estimates.
-- Appendices E–F give the observer gains, initialization, heading feedback,
-  excitation conditions and paired bounds under weak motion cues.
-- Appendix G constructs the error responses, model bounds and continuous
-  constraint checks. Appendix H proves the ordering and invariance results
-  and compares the stored barrier with minimum-area values.
-- Appendix I gives the online optimization and verification steps. The
-  [two-page formulation](tube_pcbf_two_pages.tex) summarizes the prediction
-  tube and control program separately.
+Appendix A derives the target motion and Appendix B gives the neutral
+handoff. Appendices C and D cover observer design, initialization,
+heading excitation and velocity readout. Appendix E derives the held
+model and bounds the shared plant and observer errors.
 
 ## Implementation
 
@@ -48,24 +39,22 @@ equation and the scalar budget. It can also improve the current output.
 When direction information is weak the chord bound can reach two.
 
 The [controller](../src/controller/collisionAvoidanceController.m) requires a
-prepared continuous observer. The same minimax SDP uses four-node rows
-from two reference holds at initialization or from supplied design data.
-The estimator evolves both error budgets. The planner propagates one
-shared response, including the joint target and radar residual over up to
-three completed links. Verification also evaluates one initial target arc
-across the horizon with two subdivisions per ratio axis.
+prepared continuous observer. Its offline radar design uses the signed
+position and yaw responses of the node constraints. Without sample
+plans the reference rows use times 0, h and 2h. The planner retains
+up to three completed radar links and one initial target arc over the
+whole horizon with two subdivisions per ratio axis.
 
-The LP uses four nodes per hold. Verification combines position and yaw
-on each corner and integrates the positive quadratic pieces. The stored
-suffix retains these pieces, the original frame and the measured feedback
-law. At transfer the six directional rows require the neutral travel
+The optimizer and verifier use the same signed deficit at each control
+node. The stored suffix retains the original shortfalls, frame, gains
+and response columns. At transfer the six directional rows require the neutral travel
 bounds, range, terminal state and actuator checks in Appendix B. A target
 directly ahead may fail the lateral test despite a large separation.
 
 The [MATLAB tests](../tests/tubePcbfTest.m) exercise the solver, shift,
 directional handoff and rejection of incompatible contracts. The
 [Python check](../tests/clearanceCertificateTest.py) verifies the
-clearance algebra on synthetic holds. Neither establishes vehicle-level
+node projection and score inequalities on synthetic data. Neither establishes vehicle-level
 feasibility or a real-time deadline.
 
 ## Build

@@ -5,7 +5,7 @@
 \usepackage[scale=.94]{tgheros}
 \usepackage{xcolor,booktabs,microtype}
 \usepackage[hidelinks]{hyperref}
-\hypersetup{pdftitle={Output-feedback tube PCBF | Prediction and recourse}}
+\hypersetup{pdftitle={Output-feedback tube PCBF | Clearance at control nodes}}
 \pagestyle{empty}
 \definecolor{navy}{HTML}{172F44}
 \definecolor{accent}{HTML}{006B66}
@@ -30,14 +30,14 @@
 \newcommand{\ii}{\mathrm i}
 \begin{document}
 \topline{01 \enspace OF \enspace 02}{Propagate the joint error once}
-Use one nominal steering and braking maneuver over $M$ holds of length $h$.
-Fix the reference, gains, regions and dual directions for each trial.
+A plan has $M$ held commands and $M+1$ control nodes $t_i^p=t_k+ih$.
+Check the two rectangles at nodes $0,\ldots,M-1$ and impose a hard handoff at node $M$.
 
 \parthead{1}{Start in the vehicle frame}
 Freeze the axes at the planning instant $t_k$. With $\theta=\int_{t_k}^t r(s)\,ds$ and
 $X=(\rho,s,a_C)$, stack planar quantities as real pairs. The state
 $x=(e^{\ii\theta}X,\theta,v,r)$ has ten real coordinates.
-Let $C$ select the first six. At admission to a fresh plan,
+Let $C$ select the first six. A fresh plan starts from
 \[
  z_0=(\hat X_k,0,\hat v_k,r_{m,k}),\qquad
  x_0=z_0+S_0\zeta,\quad
@@ -51,15 +51,15 @@ extract the resulting rows $a_{\mu b}$ of test $\mu$. For fixed scales, minimize
 $\sum_b\sqrt{\bar\tau_b}\|a_{\mu b}(W^{-1/2}\otimes I_2)\|_2$ under the observer LMIs.
 
 \parthead{2}{Specify the feedback before solving}
-At knot $t_i^p=t_k+ih$ rotate the readout by the measured gyro integral since $t_k$.
+At node $i$ rotate the readout by the measured gyro integral since $t_k$.
 Hold the resulting command for one period,
 \[
- y_i^p=e^{\ii\int_{t_k}^{t_i^p} r_m(s)\,ds}\hat X(t_i^p)=Cx_i+E_i\zeta,
+ y_i^p=e^{\ii\int_{t_k}^{t_i^p} r_m(s)\,ds}\hat X(t_i^p)=Cx_i+T_i\zeta,
  \qquad u_i=\upsilon_i+K_i^u(y_i^p-Cz_i).
 \]
-Set $K_0^u=0$ only at a fresh start. For $i>0$ give $E_i$ a new joint radar block
+At creation $K_0^u=0$ and $T_0=-CS_0$. For $0<i<M$ give $T_i$ a new joint radar block
 $\sqrt{1+e^{-\alpha ih}(\tau(t_k)-1)}(P_\infty^{1/2}\otimes I_2)$
-and three rotation disks of radii $\min(2,ih\epsilon_r)(D,U,L_C)$, using the
+and three rotation disks of radii $\min(2,ih\epsilon_r)(D,U_s,L_C)$, using the
 range, speed and acceleration limits. Include gyro integration error. Each new block
 keeps the same columns wherever it acts later.
 
@@ -71,7 +71,7 @@ entries by absolute values. Use $\Phi=e^{At}$, $[\Gamma,\gamma]=\mathcal J(A,t)[
 and fresh scalar blocks with radii $\mathcal J(A^\#,t)\bar w$ in $W_i(t)$.
 \strip{\centering$\displaystyle
  \begin{aligned}
- U_i&=K_i^u(CS_i+E_i), & u_i&=\upsilon_i+U_i\zeta,\\
+ U_i&=K_i^u(CS_i+T_i), & u_i&=\upsilon_i+U_i\zeta,\\
  z_i(t)&=\Phi z_i+\Gamma\upsilon_i+\gamma, &
  S_i(t)&=\Phi S_i+\Gamma U_i+W_i(t).
  \end{aligned}$}
@@ -88,87 +88,80 @@ For state, command and signed actuator slew limits, impose
  b(\upsilon_i-\upsilon_{i-1})+\supt\big(b(U_i-U_{i-1})\big)&\le d_b .
  \end{aligned}
 \]
-At a fresh start the last applied input is known. Equal contributions to consecutive commands
-cancel. A shared target residual enters the plant and readout error with opposite signs.
-Combining both coefficients before projection preserves this cancellation.
-
-Apply the same rule at transfer. For every verified terminal row
-$l_fx+b_fu_{\rm prev}\le c_f$, require
+Use the actual last command and $U_{-1}=0$ at creation. Equal contributions
+to consecutive commands cancel. For each terminal row $l_fx+b_fu_{\rm prev}\le c_f$, impose
 \[
  l_fz_M+b_f\upsilon_{M-1}+\supt(l_f S_M+b_f U_{M-1})\le c_f .
 \]
-Check the six directional separation rows, range, state box and transition to zero. At $M=0$ use the current cover and last input. A failed handoff rejects the plan.
+The neutral law must preserve the design clearance at and after node $M$. Check the six
+directional rows, range, state box and transition to zero. At $M=0$ check the current cover
+and actual last input. A failed handoff rejects the plan.
 \bottom{For fixed dimensions, monitoring density, link depth and partition count, each hold adds a fixed number of blocks.
 Preparing all response and constraint rows costs $O(M^2)$ arithmetic. Solver time is additional.}
 
 \newpage
-\topline{02 \enspace OF \enspace 02}{Optimize the nominal maneuver}
-Stack the two commands per hold in $V_u$. Write $H_uV_u\le b_u$ for all hard rows,
-including entry into a continuation that preserves $g\ge d_*$ indefinitely.
+\topline{02 \enspace OF \enspace 02}{Certify clearance at control nodes}
+Fix $d_*>0$ and $0\le M\le N_{\max}$ with the same positive $N_{\max}$ at every update.
+The current node counts once. The terminal node has no slack.
 
-\parthead{5}{Keep the same error and corner through the hold}
-Fix a unit normal $n$ from the rectangle distance dual. Write $[v]_s=(1-s)v_0+sv_1$,
-$s=t/h$. Pad $r_m=-n^\top S_{i+m}^p$ into common columns and put $p_m^0=z_{i+m}^p$.
-For each corner $k$ of body $a$, maximize its projection over each endpoint yaw interval.
-Use $n$ for ego and $-n$ for target. Interpolate each corner's two maxima and take the
-largest interpolant $H_a(s)$. The adverse deficit before curvature correction is
+\parthead{5}{Project position and yaw together}
+At each preterminal node choose a unit normal $n_i$ from the reference rectangles.
+Let $h_j(n,\psi)$ be the support of body $j$ about its measured point at heading $\psi$.
+Fix an ego yaw slope $\ell_i$ and use the verified yaw intervals to compute
 \[
- F(s)=d_*-n^\top[p^0]_s+\supt([r]_s)+H_E(s)+H_C(s).
+ c_{E,i}=\max_{\theta\in\Psi_{E,i}}\{h_E(n_i,\theta)-\ell_i\theta\},
+ \qquad c_{C,i}=\max_{\psi\in\Psi_{C,i}} h_C(-n_i,\psi).
 \]
-If each projected corner difference $f$ satisfies $\ddot f\le A^+$, put $c=A^+h^2/2$.
-Concavity of $f(sh)+cs(1-s)$ gives $d_*-g(sh)\le F(s)+cs(1-s)$.
-Enclose the quadratic by its tangents at $0,1/2,1$.
+With $\mathcal P_n p=n^\top p$ and $\bar\sigma$ an upper bound on the adverse error
+projection, the true signed gap $g_{k+i}$ satisfies
 \strip{\centering$\displaystyle
  \begin{aligned}
- (s_j)&=(0,1/4,3/4,1), & (w_j)&=(1,3,3,1)/8,\\
- D_{ij}&=F(s_j)+c\min(s_j,1/4,1-s_j), &
- \xi_i^{\rm LP}(s_j h)&=[D_{ij}]_+ .
+ a_i^g&=-\mathcal P_{n_i} S_i^p+\ell_i S_i^\theta,\\
+ g_{k+i}&\ge\underline g_i=n_i^\top z_i^p-\ell_i z_i^\theta-c_{E,i}-c_{C,i}-\bar\sigma(a_i^g),\\
+ D_i&=d_*-\underline g_i,\qquad
+ [d_*-g_{k+i}]_+\le\xi_i=[D_i]_+ .
  \end{aligned}$}
-For consecutive nodes $a,b$, let $\mathcal L_{ab}$ interpolate the signed values.
-On the three pieces use $m=0,1/2,1$, respectively. Convexity of $F$ and the exact tangent excess give
-\[
- d_*-g(sh)\le R_i(s)=\mathcal L_{ab}D_i(s)-c(s-m)^2,\qquad
- [R_i(s)]_+\le\mathcal L_{ab}([D_i]_+)(s).
-\]
-Compute $Q_i=[\max_s R_i(s)]_+$ at the clipped vertices and $B_i=h\int_0^1[R_i(s)]_+\,ds$
-by integrating between clipped roots. For $c=0$ use lines.
-At verification, bound each ego corner by $\lambda_m\theta_m+b_{mk}$ on the yaw interval.
-Combine $r_m+\lambda_m S^\theta_m$ before projection and add $\lambda_m z^\theta_m+b_{mk}$.
-Keep the smaller complete deficit at each node, including the zero slope.
+Indeed the support of the ego vehicle is at most $c_{E,i}+\ell_i\theta_i$.
+The common response gives the single row $a_i^g$. Fix the normal, slope and support
+before solving. Each $D_i$ is affine in the command sequence $v_u$.
 
-\parthead{6}{Choose a clearance margin, then minimize area}
-Minimize $q\ge0$ under the hard rows and $D_{ij}\le q$.
-If $q^\star<d_*$, set $q_{\max}=d_*-\beta(d_*-q^\star)$ with $0<\beta\le1$.
-Otherwise omit the cap for recovery. With $\mathcal J=\{0,1,2,3\}$ solve
+\parthead{6}{Minimize the peak, then the sum}
+Write $H_uv_u\le b_u$ for all hard rows. For $M>0$ minimize $q\ge0$ subject to these
+rows and $D_i\le q$ at every preterminal node. If the verified peak $q_p<d_*$, use
+$q_{\max}=d_*-\beta(d_*-q_p)$ with $0<\beta\le1$. Otherwise omit the cap and seek recovery.
+The second LP and the cruise QP share the constraints
 \[
- \begin{aligned}
- &\underset{V_u,t}{\operatorname{lex\,min}}\ \left(h\sum_i t_i,\ J_{\rm cruise}\right)
- \quad \text{subject to}\quad H_uV_u\le b_u,\quad D_{ij}\le q_{\max}\quad\text{if active},\\
- &\hspace{40pt} t_i\ge\sum_{j\in J}w_j D_{ij}\qquad(J\subseteq\mathcal J).
- \end{aligned}
+ H_uv_u\le b_u,\qquad D_i\le q_{\max},\qquad t_i\ge D_i,\quad t_i\ge0
+ \quad(0\le i<M).
 \]
-The largest of 16 subset sums selects the positive terms. Fix the attained area for the cruise QP.
+Minimize $\sum_i t_i$, then bound the sum by the attained value while minimizing the
+squared cruise tracking error. Replay the commands, check every hard row and cap and
+recompute the shortfalls from the states. A feasible iterate suffices.
 \begin{center}
-\small\sffamily
-\begin{tabular*}{.97\linewidth}{@{\extracolsep{\fill}}llrr@{}}
+\begin{tabular*}{.94\linewidth}{@{\extracolsep{\fill}}llrr@{}}
 \toprule
 \textbf{Program}&\textbf{Variables}&\textbf{Count}&\textbf{20 holds}\\
 \midrule
-Peak LP & Commands and one shared peak & $2M+1$ & 41\\
-Area LP and cruise QP, each & Commands and one shortfall per hold & $3M$ & 60\\
+Peak LP & Commands and one peak & $2M+1$ & 41\\
+Sum LP and cruise QP, each & Commands and $M$ node slacks & $3M$ & 60\\
 \bottomrule
 \end{tabular*}
 \end{center}
-The LP optimizes the linear envelope. Even when $q^\star\ge d_*$, the quadratic check
-may still certify strict separation. Score all candidates by the same quadratic rule.
 
-\parthead{7}{Keep the original feedback law after a shift}
-Verify hard rows and store signed values and $c$. With $B=\sum B_i$, $Q=\max Q_i$,
-$T\ge Mh$ and $V_s=B+Td_*\,\mathbf1_{\{Q\ge d_*\}}$, accept only $V_s^+\le V_s^-$.
-Keep the frame, gyro integral, gains, responses and handoff. Deletion spends one hold's area
-and cannot raise the peak. Under the coverage and continuation assumptions,
-\[
- V_s^++\int_0^h[d_*-g(t)]_+\,dt\le V_s .
-\]
-\bottom{A new peak cap cannot disqualify the stored plan. Timing and numerical error require separate checks.}
+\parthead{7}{Delete one node and keep the feedback policy}
+Store the shortfalls in their original order. Let $B=\sum_i\xi_i$ and $Q=\max_i\xi_i$, both
+zero after transfer. Set $\Lambda=N_{\max}d_*$. Among verified plans, including the
+stored suffix, minimize $V$ with cruise cost breaking ties.
+\strip{\centering$\displaystyle
+ V=B+\Lambda\mathbf1_{\{Q\ge d_*\}},\qquad
+ V_{k+1}+[d_*-g_k]_+\le V_k .
+ $}
+The original frame, gyro integral, gains, response bounds and terminal law remain valid
+for the observed continuation. Deletion spends $\xi_0$ and cannot raise $Q$. Replacement
+cannot raise the suffix score. Since $B\le N_{\max}Q$, $V=0$ guarantees $g\ge d_*$
+and $V<\Lambda$ guarantees $g>0$ at the current and all later nodes.
+
+\bottom{Contact between nodes remains possible. A recovery plan with $Q\ge d_*$ gives no
+separation guarantee. The node proof requires valid sensing and model bounds throughout
+each hold, a verified continuation and allowances for integration error, rounding and delay.}
 \end{document}

@@ -1,77 +1,57 @@
-"""Independent algebra check of the four-node certificate. No plant simulation."""
+"""Independent algebra checks for the control-node PCBF."""
 
-from itertools import product
 import unittest
 
 import numpy as np
 
 
-NODES = np.array([0., .25, .75, 1.])
-WEIGHTS = np.array([1., 3., 3., 1.]) / 8
-FACES = WEIGHTS * np.array(list(product((0, 1), repeat=4)))
-
-
-def check_bounds(seed=20261219):
-    """Report the largest signed violations and the area identity error."""
-    rng = np.random.default_rng(seed)
-    grid = np.linspace(0, 1, 401)
-    # Use exact linear interpolation of the four basis vectors as an oracle.
-    chords = np.array([np.interp(grid, NODES, row) for row in np.eye(4)])
-    tangency = np.array([0., .5, 1.])
-    excess = ((grid - tangency[:, None])**2).min(axis=0)
-    errors = np.zeros(5)
-    for _ in range(40):
-        # One disk and one interval share their columns at both knots.
-        r = rng.normal(size=(250, 2, 3))
-        ego, target = rng.uniform(-1, 1, size=(2, 250, 2, 4))
-        nominal = rng.uniform(-6, 1, size=(250, 2))
-        c = rng.uniform(0, 1, size=(250, 1))
-        c[::10] = 0
-        r[::5, 1] = -r[::5, 0]
-
-        def deficit(s):
-            def blend(pair):
-                return (1-s[:, None])*pair[:, :1] + s[:, None]*pair[:, 1:]
-            adverse = blend(r)
-            support = np.hypot(adverse[..., 0], adverse[..., 1]) + abs(adverse[..., 2])
-            return (nominal[:, :1]*(1-s) + nominal[:, 1:]*s + support
-                    + blend(ego).max(axis=2) + blend(target).max(axis=2))
-
-        nodes = deficit(NODES) + c*np.minimum(.25, np.minimum(NODES, 1-NODES))
-        shortfalls = nodes.clip(min=0)
-        envelope = shortfalls @ chords
-        old = (deficit(NODES[[0, -1]]) + c/4).clip(min=0)
-        old_envelope = old[:, :1]*(1-grid) + old[:, 1:]*grid
-        curve = deficit(grid) + c*grid*(1-grid)
-        sharp = nodes @ chords - c*excess
-        areas = (nodes @ FACES.T).max(axis=1)
-        errors = np.maximum(errors, [
-            (curve.clip(min=0) - sharp.clip(min=0)).max(),
-            (sharp.clip(min=0) - envelope).max(),
-            (envelope - old_envelope).max(),
-            (curve - sharp).max(),
-            np.abs(areas - shortfalls @ WEIGHTS).max(),
-        ])
-    return errors
-
-
 class ClearanceCertificateTest(unittest.TestCase):
-    def test_opposite_endpoint_errors(self):
-        h, acceleration, required = .2, 8., .02
-        c = acceleration*h**2/2
-        old = .15 - .12 - c/4
-        gap = .15 - .12*abs(1-2*NODES) - c*np.minimum(.25, np.minimum(NODES, 1-NODES))
-        np.testing.assert_allclose(gap, [.03, .05, .05, .03], atol=1e-14, rtol=0)
-        shortfall = (required-gap).clip(min=0)
-        self.assertAlmostEqual(old, -.01)
-        self.assertAlmostEqual(h*max(0, required-old), .006)
-        self.assertEqual(shortfall.max(), 0.)
-        self.assertEqual(h*(shortfall @ WEIGHTS), 0.)
+    def test_common_position_yaw_row_covers_every_corner(self):
+        rng = np.random.default_rng(20261219)
+        count = 10000
+        # One disk and one interval drive position and yaw in a fixed direction.
+        position, turn = rng.normal(size=(2, count, 3))
+        errors = rng.uniform(-1, 1, size=(count, 3))
+        errors[:, :2] /= np.maximum(1, np.linalg.norm(errors[:, :2], axis=1))[:, None]
+        center, slope = rng.normal(size=(2, count))
+        yaw = center + (turn*errors).sum(axis=1)
+        # Test a valid affine majorant from a Taylor remainder. The MATLAB
+        # verifier maximizes the intercept exactly over its yaw interval.
+        corners = np.array([2+1j, -2+1j, -2-1j, 2-1j]) + .25
+        rotated = np.exp(1j*center[:, None])*corners
+        radius = np.hypot(turn[:, 0], turn[:, 1]) + abs(turn[:, 2])
+        upper = (rotated.real + abs(-rotated.imag-slope[:, None])*radius[:, None]
+                 + .5*abs(corners)*radius[:, None]**2)
+        adverse = -position + slope[:, None]*turn
+        support = np.hypot(adverse[:, 0], adverse[:, 1]) + abs(adverse[:, 2])
+        projected = (np.exp(1j*yaw[:, None])*corners).real.max(axis=1)
+        actual = projected - (position*errors).sum(axis=1)
+        self.assertTrue(np.all(actual <= upper.max(axis=1) + support + 1e-12))
 
-    def test_joint_envelope_and_epigraph(self):
-        error = check_bounds()
-        print("Max violations (coverage, LP, endpoint, raw deficit, area)", error)
-        self.assertTrue(np.all(error <= 1e-12))
+    def test_deletion_and_both_invariant_levels(self):
+        rng = np.random.default_rng(20261219)
+        maximum, required = 20, .1
+        offset = maximum*required
+        gaps = rng.uniform(-.1, .3, (10000, maximum))
+        gaps[:3000] = abs(gaps[:3000])
+        gaps[:1000] += required
+        gaps[3000, 0] = 0.
+        gaps[3000, 1:] = required
+        shortfalls = np.maximum(0., required-gaps)
+        scores = np.zeros((len(gaps), maximum+1))
+        for i in range(maximum):
+            active = shortfalls[:, i:]
+            scores[:, i] = active.sum(axis=1) + offset*(active.max(axis=1) >= required)
+            np.testing.assert_array_equal(scores[:, i] == 0, gaps[:, i:].min(axis=1) >= required)
+            np.testing.assert_array_equal(scores[:, i] < offset, gaps[:, i:].min(axis=1) > 0)
+        self.assertTrue(np.all(np.diff(scores, axis=1) + shortfalls <= 1e-12))
+
+    def test_nodes_do_not_certify_intersample_separation(self):
+        # An exact scalar projection can cross zero twice in one hold.
+        def gap(s):
+            return .03 - .16*s*(1-s)
+        self.assertGreaterEqual(min(gap(0), gap(1)), .02)
+        self.assertLess(gap(.5), 0)
 
 
 if __name__ == "__main__":

@@ -23,10 +23,8 @@ classdef continuousObserverTest < matlab.unittest.TestCase
         function designReportsWorstClearanceSupport(testCase)
             cfg = nrmmContinuousDesign(nrmmEllipsoidConfig());
             r = cfg.flow.radar;
-            knots = [1 0 0;1 .05 .00125;1 .1 .005];
-            blend = predictiveSafetyGeometry.tubeNodes();
-            rows = [blend*knots(1:2,:);blend*knots(2:3,:)];
-            testCase.verifyEqual(r.sampleCount,8);
+            rows = [1 0 0;1 .05 .00125;1 .1 .005];
+            testCase.verifyEqual(r.sampleCount,3);
             testCase.verifyEqual(r.rows,rows,'AbsTol',1e-14);
             testCase.verifyEqual(r.rowRadius,sqrt(max(diag(rows*r.p*rows'))),'AbsTol',1e-12);
             testCase.verifyEqual(r.gain,r.chi*r.p(:,1),'AbsTol',1e-12);

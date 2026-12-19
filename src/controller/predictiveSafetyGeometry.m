@@ -80,65 +80,11 @@ classdef predictiveSafetyGeometry
             margin = max(0,margin-disk.*max(0,1-bound/state.velocityRadius));
         end
 
-        function [blend,weights] = tubeNodes()
-            % Breakpoints of min(s,1/4,1-s) and exact chord integrals.
-            s = [0;.25;.75;1];
-            blend = [1-s s];
-            weights = [1;3;3;1]/8;
-        end
-
-        function averages = shortfallMean(density)
-            [~,weights] = predictiveSafetyGeometry.tubeNodes();
-            averages = density*weights;
-        end
-
-        function faces = tubeAreaRows(deficit)
-            % One set of 16 affine faces per hold. Column one is the offset.
-            [~,weights] = predictiveSafetyGeometry.tubeNodes();
-            subsets = (dec2bin(0:15,4)-'0').*weights.';
-            faces = kron(speye(size(deficit,1)/4),sparse(subsets))*deficit;
-        end
-
-        function sharp = quadraticShortfall(signed,bend)
-            % Each row stores the four UNCLIPPED deficits and c=A^+ h^2/2.
-            % Integrate in normalized time. At a clipped maximum the two
-            % tails have the form peak - slope*x - c*x^2 with slope >= 0.
-            validateattributes(signed,{'double'},{'real','finite','ncols',4});
-            validateattributes(bend,{'double'},{'real','finite','nonnegative','size',[size(signed,1) 1]});
-            nodes = [0 .25 .75 1];
-            span = diff(nodes);
-            tangent = [0 .5 1];
-            slope = diff(signed,1,2)./span;
-            a = nodes(1:3);
-            b = nodes(2:4);
-            denom = 2*bend;
-            denom(bend==0) = 1;
-            x = min(b,max(a,tangent+slope./denom));
-            linear = bend==0;
-            x(linear,:) = a+span.*(slope(linear,:)>0);
-            fraction = (x-a)./span;
-            peak = (1-fraction).*signed(:,1:3)+fraction.*signed(:,2:4)-bend.*(x-tangent).^2;
-            derivative = slope-2*bend.*(x-tangent);
-            value = max(0,peak);
-            area = tail(x-a,max(0,derivative))+tail(b-x,max(0,-derivative));
-            sharp = struct('signed',signed,'bend',bend,'maximum',max(peak,[],2),'average',sum(area,2));
-
-            function integral = tail(lengths,rate)
-                % Rationalized positive root, also valid for a descending line.
-                divisor = rate/2+hypot(rate/2,sqrt(bend).*sqrt(value));
-                cut = divisor>0;
-                lengths(cut) = min(lengths(cut),value(cut)./divisor(cut));
-                lengths(value==0) = 0;
-                endpoint = max(0,value-lengths.*(rate+bend.*lengths));
-                integral = lengths.*((value+endpoint)/2+bend.*lengths.^2/6);
-            end
-        end
-
-        function [area,peak] = planCost(plan)
-            % Keep the original certificate and advance the stored knot index.
-            remaining = plan.first:numel(plan.sharp.average);
-            area = sum(plan.sharp.average(remaining));
-            peak = max([0;reshape(plan.sharp.maximum(remaining),[],1)]);
+        function [total,peak] = planCost(plan)
+            % M pre-handoff node shortfalls in meters, indexed in the original frame.
+            active = plan.shortfall(plan.first:end);
+            total = sum(active);
+            peak = max([0;active(:)]);
         end
 
         function rows = radarRows(plan,tau)
@@ -149,30 +95,18 @@ classdef predictiveSafetyGeometry
             validateattributes(tau,{'double'},{'real','positive','finite','vector','numel',m});
             weights = repelem(sqrt(tau(:).'),6);
             response = [eye(6);zeros(4,6)];
-            rows = cell(4*m,1);
+            rows = cell(m,1);
             for i = 1:m
                 step = steps(i);
+                row = step.yawSlope*response(7,:)-step.normal.'*response(1:2,:);
+                rows{i} = reshape(row.*weights(1:numel(row)),6,[]).';
+                if i==m,break;end
                 readout = response(1:6,:);
                 if i>1
                     readout = [readout eye(6)]; %#ok<AGROW>
                     response(:,end+1:end+6) = 0;
                 end
-                next = step.phi*response+step.gamma*plan.gains(:,:,i)*readout;
-                pair = -[step.normal.'*response(1:2,:);step.normal.'*next(1:2,:)];
-                nodes = plan.tube.blend*pair.*weights(1:6*i);
-                for j = 1:4
-                    rows{4*i-4+j} = reshape(nodes(j,:),6,[]).';
-                end
-                response = next;
-            end
-        end
-
-        function gap = scalarHoldGap(g0,g1,c)
-            % Sharp scalar certificate for a common normal, c = A^+ h^2/2.
-            validateattributes(c,{'double'},{'scalar','real','nonnegative','finite'});
-            gap = min(g0,g1);
-            if c>0
-                gap = gap-max(0,c-abs(g1-g0)).^2/(4*c);
+                response = step.phi*response+step.gamma*plan.gains(:,:,i)*readout;
             end
         end
 
@@ -198,36 +132,33 @@ classdef predictiveSafetyGeometry
             values(valid) = max(values(valid),candidate(valid));
         end
 
-        function padding = jointPadding(rows,turn,yaw,shape,n,target,c,widths,link,state,arc)
-            % Each column of the result is a complete bound at one slope
-            % pair. The nominal yaw contribution is added on candidate replay.
-            blend = predictiveSafetyGeometry.tubeNodes();
-            scale = sum(turn.^2,2);
-            cancel = -sum(rows.*turn,2)./max(realmin,scale);
-            slope = zeros(2,1);
-            for j = 1:2
-                center = mean(yaw(j,:));
-                [~,~,corners] = predictiveSafetyGeometry.rotationSupport(shape,center,0,n);
-                [~,~,derivative] = predictiveSafetyGeometry.rotationSupport(shape,center,0,[n(2) -n(1)]);
-                [~,active] = max(corners);
-                slope(j) = derivative(active);
+        function [padding,slope] = nodePadding(row,turn,yaw,shape,n,target,referenceYaw,widths,link,state,arc)
+            % Choose one affine ego support at the reference. The solver
+            % and replay use this same slope and the same adverse row.
+            if yaw(1)==yaw(2)
+                slope = 0;
+                ego = predictiveSafetyGeometry.rotationSupport(shape,yaw(1),0,n);
+                padding = target+ego+predictiveSafetyGeometry.adverseSupport(row,widths,link,state);
+                return
             end
-            slopes = [zeros(2,1) cancel slope];
-            base = max(blend*target,[],2)+c*[0;.25;.25;0];
-            bounds = zeros(4,size(slopes,2));
-            for k = 1:size(slopes,2)
-                intercept = zeros(2,4);
-                for j = 1:2
-                    intercept(j,:) = predictiveSafetyGeometry.cornerIntercept(shape,n,yaw(j,:),slopes(j,k));
-                end
-                row = blend*(rows+slopes(:,k).*turn);
-                support = predictiveSafetyGeometry.adverseSupport(row,widths,link,state);
-                if ~isempty(arc)
-                    support = min(support,predictiveSafetyGeometry.arcSupport(row,widths,arc));
-                end
-                bounds(:,k) = base+max(blend*intercept,[],2)+support;
+            center = mean(yaw);
+            [~,~,corners] = predictiveSafetyGeometry.rotationSupport(shape,center,0,n);
+            [~,~,derivative] = predictiveSafetyGeometry.rotationSupport(shape,center,0,[n(2) -n(1)]);
+            [~,active] = max(corners);
+            cancel = -dot(row,turn)/max(realmin,dot(turn,turn));
+            slopes = [0;cancel;derivative(active)];
+            rows = row+slopes.*turn;
+            bounds = predictiveSafetyGeometry.adverseSupport(rows,widths,link,state);
+            if isfield(arc,'plants')
+                bounds = min(bounds,predictiveSafetyGeometry.arcSupport(rows,widths,arc));
             end
-            padding = struct('slopes',slopes,'bounds',bounds);
+            for j = 1:numel(slopes)
+                intercept = predictiveSafetyGeometry.cornerIntercept(shape,n,yaw,slopes(j));
+                bounds(j) = bounds(j)+max(intercept);
+            end
+            [~,index] = min(bounds+slopes*referenceYaw);
+            slope = slopes(index);
+            padding = target+bounds(index);
         end
 
         function [map,error] = arcMap(t,z,half)
@@ -291,37 +222,6 @@ classdef predictiveSafetyGeometry
             margin = margin+cost;
         end
 
-        function padding = tubeClearance(rows,widths,ego,target,c,link,state)
-            % Two adverse projection rows in the same padded error columns.
-            % Each column of a 2-by-4 support array names one physical corner.
-            if nargin<6,link = [];end
-            if nargin<7,state = [];end
-            blend = predictiveSafetyGeometry.tubeNodes();
-            projection = predictiveSafetyGeometry.adverseSupport(blend*rows,widths,link,state);
-            penalty = c*min([blend,.25*ones(4,1)],[],2);
-            padding = projection+max(blend*ego,[],2)+max(blend*target,[],2)+penalty;
-        end
-
-        function [ceiling,spin] = targetAccelerationCeiling(tube,i,axis)
-            % The unwrapped course is monotone on each constant-curvature
-            % arc. Enclose the rotating [A;kappa*V^2] over this entire hold.
-            k = max(abs(tube.curvature));
-            a = max(abs(tube.acceleration));
-            high = max(tube.speed(2,i:i+1));
-            low = min(tube.speed(1,i:i+1));
-            spin = k*a+(k*high)^2;
-            ceiling = hypot(a,k*high^2);
-            if low<=0,return;end
-            course = tube.course(i:i+1);
-            spread = tube.courseRadius(i:i+1);
-            angles = [min(course-spread),max(course+spread)];
-            lateral = tube.curvature(:)*[low^2 high^2];
-            box = [tube.acceleration;min(lateral,[],'all') max(lateral,[],'all')];
-            shape = [diff(box,1,2)/2;mean(box,2)];
-            ceiling = min(ceiling,predictiveSafetyGeometry.rotationSupport( ...
-                shape,mean(angles),diff(angles)/2,axis.'));
-        end
-
         function plan = tubeReadout(plan,x)
             % Evaluate only the prefix known now. Keep the original knot,
             % frame, nominal centers, gains and all error columns.
@@ -354,8 +254,8 @@ classdef predictiveSafetyGeometry
                 u = zeros(size(nominal));
                 u(:,1:size(plan.inputs,2)) = plan.inputs;
                 tracking = (u-nominal)./[cfg.outputFeedback.steeringMaximum;1];
-                [area,peak] = predictiveSafetyGeometry.planCost(plan);
-                value = [peak>=margin,area,sum(tracking.^2,'all')];
+                [total,peak] = predictiveSafetyGeometry.planCost(plan);
+                value = [peak>=margin,total,sum(tracking.^2,'all')];
             end
         end
 
