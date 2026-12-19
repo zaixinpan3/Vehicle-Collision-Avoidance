@@ -5,7 +5,7 @@ function [command,predictedInput,prediction,controllerState] = ...
 % The initial block may supply initialEgoState = [pX;pY;yaw;vX;vY;yawRate]
 % as an exact prior. Subsequent blocks contain the current sensor readings.
 %
-% For the fixed-gain observer and current-frame PCBF, pass a single
+% For the scheduled observer with fixed injection gain and current-frame PCBF, pass a single
 % in-range admission sample, previousState=[], and block.ellipsoidPrior.
 % Its fields s,a,b,q are complex relative velocity, target acceleration,
 % world ego velocity and heading phasor. rs,ra,rb,rq are positive covering
@@ -51,9 +51,10 @@ function [command,predictedInput,prediction,controllerState] = ...
 % matching cell. enclose(ctx,0) must return a covering
 % union of matching boxes for ALL prefix-end summaries. For j>0 cover ALL
 % next summaries from cell j under actions(:,j), including the next
-% observer update. For law.continuous include zE, u, cPsi, fixed
-% admission bounds, fixes and the uninjected window center in the
-% joint reach map. For sampled tables cover phase, scales and chord over
+% observer update. For law.continuous include zE, u, cPsi, sPsi, tau,
+% heading cue validity, local supply, drift, fixes and the uninjected
+% center over the completed window. Bound the upcoming model and signed
+% acceleration across the cell. For sampled tables cover phase, scales and chord over
 % all histories in each cell. Return [] for unknown. Last-input rows must equal
 % the applied command. Joint coverage, continued sensor availability and
 % validity of all physical bounds are external premises. No single
@@ -73,12 +74,13 @@ function [command,predictedInput,prediction,controllerState] = ...
 % 1:3 by [cLower,aLower,aUpper,sigmaUpper] as in innovationIntervals.
 % For law.continuous use terminalSafeSet.continuousInnovationRows
 % with the uninjected center, cfg.flow.radar, design window, common
-% axis, physical rows, offsets and admission inflation. Project the
-% measured correction on the single offline reference row. Each box
-% must enclose directionalSummary(...,true), including upper faces of
-% the maximum with fixed supports. Retain the matched inequality only
-% on reachable histories. Fresh and unranked tests use fixed supports.
-% Include axis error on the entire physical row. For sampled tables
+% axis, complex rows, offsets, windowBudget and schedule.center.
+% Use the completed generator for the matched projection, enclosing
+% its variation across histories. Use the upcoming model for the row
+% and its loss. Include the axis penalty. One valid row suffices for
+% a lower test. Bound every alternative for the upper face of the
+% maximum in directionalSummary. futureGuardBounds supplies a uniform
+% fallback for each fixed row over reachable states. For sampled tables
 % use the scheduled M, noise, local prior scale from the runtime action
 % ellipsoidBudget (or enclosing [lower upper] for a fixed phase) and
 % innovationFloor in terminalSafeSet.innovationRows. The projection

@@ -1,6 +1,6 @@
 function cfg = nrmmContinuousDesign(cfg, rates)
 %NRMMCONTINUOUSDESIGN Prepare fixed continuous injection gains before admission.
-% Solve the radar minimax SDP at each requested decay rate. The ego
+% Solve the common-vertex radar minimax SDP at each requested decay rate. The ego
 % filter uses a verified Riccati candidate while closing its IMU limits.
     arguments
         cfg (1,1) struct
@@ -35,19 +35,17 @@ function cfg = nrmmContinuousDesign(cfg, rates)
     l = cfg.lambda;
     rows = [1 0 0;1 l 0;1 l+h/(1-cfg.eta) (l*h+h^2/2)/(1-cfg.eta)];
     b = [er*cfg.rangeMax;ea+er*cfg.relativeSpeedMax;jerk+er*lc];
-    radar = bestMetric(b,ey,rates,rows);
+    radar = bestMetric(b,ey,rates,rows,turn);
+    radar.omegaMax = turn;
     radar.reference = rows(3,:);
     radar.duration = h;
-    kernel = @(u) exp(radar.alpha*u/2)/sqrt(radar.chi) ...
-        *[1 u u^2/2;0 1 u;0 0 1]*radar.gain;
-    radar.gram = integral(@(u) kernel(u)*kernel(u)',0,h,'ArrayValued',true);
-    radar.s0 = sqrt(radar.reference*radar.gram*radar.reference');
-    assert(isfinite(radar.s0) && radar.s0>0,'nrmmFlow:design','Degenerate matched projection.');
+    % The reference is common to every action. Compute its norm for
+    % the actual generator of the completed window at the readout.
     % U starts at zero. A quadratic Lyapunov estimate for F holds under
     % every common gyro rotation. Recheck the limits after gain recovery.
     limits = [0;0];
     for attempt = 1:20
-        ego = bestMetric([er*limits(1);ea+er*limits(2)],ep,rates,[1 0;1 l]);
+        ego = bestMetric([er*limits(1);ea+er*limits(2)],ep,rates,[1 0;1 l],0);
         f = ego.f;
         op = kron(eye(2),f')+kron(f',eye(2));
         y = reshape(-op\reshape(eye(2),4,1),2,2);
@@ -58,18 +56,19 @@ function cfg = nrmmContinuousDesign(cfg, rates)
         limits = max(limits,1.1*required);
     end
     assert(all(required<=limits),'nrmmFlow:design','Unable to verify IMU channel bounds.');
-    jMax = ego.chi*limits(1)^2/(2*ego.alpha);
-    ego.noiseConstant = 1+er^2*jMax/ego.alpha^2;
+    % With kF = alpha*[1-dF^2]+, kF*dF^2 <= alpha/4.
+    jMax = (ego.chi*limits(1)^2+ego.alpha)/(2*ego.alpha);
+    ego.noiseConstant = 1+1/4+er^2*jMax/ego.alpha^2;
     cfg.innovationFloor = 0;
     cfg.nonlinear = false; % Disable the separate sampled predictor.
     cfg.designInputs = cfg;
     cfg.flow = struct('ego',ego,'radar',radar,'imuLimits',limits,'lc',lc,'jerk',jerk);
 end
 
-function best = bestMetric(limits,epsilon,rates,rows)
+function best = bestMetric(limits,epsilon,rates,rows,turn)
     persistent radarKey radarMetric
     n = numel(limits);
-    key = {limits,epsilon,rates,rows};
+    key = {limits,epsilon,rates,rows,turn};
     if n==3 && isequal(key,radarKey)
         best = radarMetric;
         return
@@ -79,11 +78,12 @@ function best = bestMetric(limits,epsilon,rates,rows)
     active = limits>0;
     g = diag(limits);
     g = g(:,active);
+    vertices = unique(turn*[1+3i,1-3i,-1+3i,-1-3i]);
     bestCost = Inf;
     for alpha = rates
         beta = zeros(n,1);
         if n==3
-            [w,weights] = clearanceMetric(chain,g,epsilon,alpha,rows);
+            [w,weights] = clearanceMetric(chain,g,epsilon,alpha,rows,vertices);
             if isempty(w),continue;end
             beta(active) = weights;
         else
@@ -99,9 +99,16 @@ function best = bestMetric(limits,epsilon,rates,rows)
         gamma = alpha-sum(beta);
         chi = gamma/epsilon^2;
         if gamma<=0 || any(beta(active)<=0) || min(eig(w))<=0,continue;end
-        top = chain'*w+w*chain+alpha*w-chi*h'*h;
-        lmi = [top w*g;g'*w -diag(beta(active))];
-        if max(eig(lmi))>=0,continue;end
+        % Recheck every physical vertex after undoing the congruence.
+        margin = Inf;
+        for generator = vertices
+            drift = chain;
+            drift(n,n) = generator;
+            top = drift'*w+w*drift+alpha*w-chi*h'*h;
+            lmi = [top w*g;g'*w -diag(beta(active))];
+            margin = min(margin,-max(eig(lmi)));
+        end
+        if ~(margin>0),continue;end
         p = w\eye(n);
         p = (p+p')/2;
         cost = max(diag(rows*p*rows'));
@@ -110,7 +117,7 @@ function best = bestMetric(limits,epsilon,rates,rows)
             gain = chi*p(:,1);
             best = struct('w',w,'p',p,'gain',gain,'f',chain-gain*h, ...
                 'alpha',alpha,'chi',chi,'beta',beta,'gamma',gamma, ...
-                'limits',limits,'epsilon',epsilon,'rowRadius',sqrt(cost),'rows',rows);
+                'limits',limits,'epsilon',epsilon,'rowRadius',sqrt(cost),'rows',rows,'vertexMargin',margin);
         end
     end
     assert(isfinite(bestCost),'nrmmFlow:design','No verified continuous LMI candidate.');
@@ -120,7 +127,7 @@ function best = bestMetric(limits,epsilon,rates,rows)
     end
 end
 
-function [w,weights] = clearanceMetric(chain,g,epsilon,alpha,rows)
+function [w,weights] = clearanceMetric(chain,g,epsilon,alpha,rows,vertices)
     root = fullfile(fileparts(fileparts(fileparts(mfilename('fullpath')))),'solver');
     if isempty(which('sdpvar')),addpath(genpath(fullfile(root,'YALMIP')));end
     if isempty(which('sedumi')),addpath(genpath(fullfile(root,'sedumi')));end
@@ -141,12 +148,24 @@ function [w,weights] = clearanceMetric(chain,g,epsilon,alpha,rows)
         weights = sdpvar(n,1);
         gamma = alpha-sum(weights);
     end
-    lmi = a'*metric+metric*a+alpha*metric-gamma*diag([1 0 0]);
-    if n>0
-        lmi = [lmi metric*g;g'*metric -diag(weights)];
-    end
     slack = 1e-7*min(1,alpha);
-    constraints = [metric>=slack*eye(3),lmi<=-slack*eye(3+n)];
+    constraints = [metric>=slack*eye(3)];
+    % Conjugate vertices give equivalent constraints for real W.
+    for generator = vertices(imag(vertices)>=0)
+        drift = a;
+        drift(3,3) = real(generator);
+        lmi = drift'*metric+metric*drift+alpha*metric-gamma*diag([1 0 0]);
+        if n>0
+            lmi = [lmi metric*g;g'*metric -diag(weights)];
+        end
+        % Real representation of the Hermitian inequality for SeDuMi.
+        if imag(generator)~=0
+            e = diag([0 0 imag(generator)]);
+            skew = [metric*e-e*metric zeros(3,n);zeros(n,3+n)];
+            lmi = [lmi -skew;skew lmi];
+        end
+        constraints = [constraints,lmi<=-slack*eye(size(lmi,1))]; %#ok<AGROW>
+    end
     if n>0,constraints = [constraints,gamma>=slack];end
     for j = 1:3
         row = rows(j,:);

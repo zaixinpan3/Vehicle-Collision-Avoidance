@@ -13,13 +13,13 @@ result number in the proof heading to return.
 
 - Section II gives the vehicle and measurement models. The target travels
   at positive speed in the analysis.
-- Section III sizes a fixed invariant ellipsoid in three clearance
-  coordinates measured in meters. Filtered GNSS and inertial signals give a joint bound
-  on translation and heading. The controller reads velocity and heading
-  directly from this bound.
-- Section IV gives position and directional bounds in the current ego
-  frame. A matched correction bounds physical rows on histories
-  carrying a measurement witness. Fresh plans use fixed supports.
+- Section III designs one gain in three clearance coordinates and verifies
+  a common metric at the acceleration drift vertices. Continuous innovation
+  and local forcing determine the radar scale. A separate scalar bounds
+  ego translation and heading under motion and tire feedback.
+- Section IV combines the exact target arc and a held drift with its
+  certified mismatch. It derives signed intersample acceleration, future
+  guard bounds and a common projection of the measured correction.
 - Section V certifies rectangle clearance and intersample loss. The
   controller selects a causal policy with an executable terminal law.
   Terminal safety and closure must hold for the covered information states.
@@ -29,21 +29,29 @@ result number in the proof heading to return.
   policies remain available.
 - Appendices A–E cover target motion, terminal continuation, clearance
   calculations, suboptimal shortfall, observer proofs and initialization.
-- Appendix F derives the optional instantaneous tire direction for
-  steady straight travel.
+- Appendix F derives the tire direction, a second bound on joint
+  storage and an excitation condition over time windows.
 - Appendix G proves the prediction and directional feedback bounds.
   Appendix H proves the horizon, ordering and invariance results and the
   minimum-area barrier corollary.
 
 ## Implementation
 
-The tire direction can replace a weak regression at readout. The runtime
-selects a direction with its paired error bound and keeps no heading arc.
+The [motion bounds](../src/estimator/nrmmTargetParameters.m) use the
+current joint error shape, including velocity and acceleration correlation.
+The controller encloses the drift over a hold. It uses the completed
+hold for the innovation projection and the upcoming hold for prediction.
+Each candidate radius stays with its own forecast center. The observer
+keeps neither a prior parameter box nor a heading arc.
+
+A validated tire direction contributes to the heading differential
+equation and the scalar budget. It can also improve the current output.
+When direction information is weak the chord bound can reach two.
 
 See the [controller entry point](../src/controller/collisionAvoidanceController.m)
 for the admission contract. The [continuous design](../src/estimator/nrmmContinuousDesign.m)
-solves the radar SDP for each candidate decay rate, verifies the physical
-LMI and checks the ego channel limits after gain recovery. The [runtime](../src/estimator/nrmmContinuousObserver.m)
+solves the radar SDP for each candidate decay rate, rechecks all four
+physical vertex inequalities and checks the ego channel limits after gain recovery. The [runtime](../src/estimator/nrmmContinuousObserver.m)
 integrates reconstructed measurements numerically. A feedback certificate
 also requires an enclosure of all compatible successors and a valid
 terminal continuation. ODE tolerances alone give no rigorous integration

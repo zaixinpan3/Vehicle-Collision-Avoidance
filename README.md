@@ -40,6 +40,13 @@ represented by `q=0` and `rq=1`. The terminal contract and the covering
 initial radii must come from the application. A sampled gain table
 explicitly selects the separate sampled comparator.
 
+The continuous design uses a common gain across the target acceleration
+drift range. The observer integrates radar and joint ego error budgets.
+Each decision uses current motion bounds to select the next drift and
+its mismatch allowance. The [reading guide](paper/README.md) describes
+the forecast and feedback certificates. A change to the sensor or model
+limits requires a new offline design before admission.
+
 ## Research drivers and tests
 
 The scenario driver accepts the same prior via `EllipsoidPrior=prior`.

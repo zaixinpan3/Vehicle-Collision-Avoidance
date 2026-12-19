@@ -47,18 +47,26 @@ classdef predictiveSafetyGeometry
             k = cfg.curvatureMax;
             v = min(cfg.targetSpeedMax,o.speed+o.rw);
             vmax = v+a*time;
-            l = [ones(size(time));time;time.^2/2];
-            jerk = k*vmax.*hypot(k*vmax.^2,3*a);
             if isfield(cfg,'flow')
-                % The continuous filter and its next hold share the
-                % declared operating domain. Allow growth beyond it.
-                jerk(time<=cfg.sampleTime) = cfg.flow.jerk;
+                [coef,loss] = nrmmTargetParameters.prediction(o,cfg,time,0);
+            else
+                coef = time.^2/2;
+                jerk = k*vmax.*hypot(k*vmax.^2,3*a);
+                loss = jerk.*time.^3/6+a*(o.speedLower<=a*time).*coef;
             end
-            jump = a*(o.speedLower<=a*time);
-            loss = jerk.*time.^3/6+jump.*time.^2/2;
-            tube.observerRadius = vecnorm(chol(state.p)*l);
-            tube.center = state.x.'*l;
-            tube.radius = tube.observerRadius+loss;
+            root = chol(state.p);
+            tube.observerRadius = zeros(size(time));
+            tube.center = zeros(size(time));
+            tube.radius = inf(size(time));
+            for j = 1:size(coef,1)
+                l = [ones(size(time));time;coef(j,:)];
+                support = vecnorm(root*l);
+                radius = support+loss(j,:);
+                use = radius<tube.radius;
+                tube.observerRadius(use) = support(use);
+                tube.center(use) = state.x.'*l(:,use);
+                tube.radius(use) = radius(use);
+            end
             tube.yaw = zeros(size(time));
             tube.yawRadius = pi*ones(size(time));
             tube.speed = [zeros(size(time));vmax];

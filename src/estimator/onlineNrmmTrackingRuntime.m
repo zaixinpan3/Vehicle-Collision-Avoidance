@@ -15,7 +15,9 @@ function varargout = onlineNrmmTrackingRuntime(action, varargin)
 % in world axes. Initial radii cover the three component errors separately.
 % In the sampled comparator state.pe is the 2x2 translation shape and
 % state.phase indexes the next gains. The continuous observer retains
-% zE, u and cPsi with fixed ego bounds. headingRadius is a chord.
+% zE, u and cPsi with the scalar budgets sPsi and tau. headingRadius is a chord.
+% The motion box and upcoming schedule use only this readout. The fields
+% schedule, freeCenter and windowBudget describe the completed window.
 % frame.time is the endpoint of the completed interval. position and
 % relativePosition are current GNSS and radar columns (2x1). acceleration
 % (2xN) and yawRate (1xN) describe consecutive measured IMU holds of
@@ -954,10 +956,7 @@ function [state,out] = localEllipsoidStep(state,frame)
     h = cfg.sampleTime;
     [theta,i0,i1,m] = localPreintegrate(frame,h,state.time);
     if isfield(cfg,'flow')
-        % Reuse the same measured IMU integral for the window witness.
-        chain = [1 h h^2/2;0 1 h;0 0 1];
-        freeCenter = exp(-1i*theta)*(chain*state.x-[i1;i0;0]);
-        state = nrmmContinuousObserver.step(state,frame,freeCenter);
+        state = nrmmContinuousObserver.step(state,frame,theta,i0,i1);
         out = localEllipsoidOutput(state);
         return
     end
@@ -1019,15 +1018,16 @@ function out = localEllipsoidOutput(state)
         out.egoBound = state.egoBound;
         if isfield(state,'freeCenter')
             out.normalizedInnovation = state.normalizedInnovation;
-            out.supportFactor = state.supportFactor;
+            out.windowBudget = state.windowBudget;
+            out.schedule = state.schedule;
             out.freeCenter = state.freeCenter;
         end
     else
         out.rz = [sqrt(diag(state.pe));state.headingRadius];
         out.nextPhase = state.phase;
-        out.tau = state.tau;
-        out.egoTau = state.egoTau;
     end
+    out.tau = state.tau;
+    out.egoTau = state.egoTau;
     out.egoPosition = state.z(1);
     out.egoVelocity = state.z(2);
     out.relativePosition = state.x(1);
@@ -1042,6 +1042,10 @@ function out = localEllipsoidOutput(state)
         error("nrmmEllipsoid:speed","Speed conflicts with the physical bounds.");
     end
     out.resolved = out.speedLower > 0;
+    if isfield(cfg,'flow')
+        out.parameterBox = nrmmTargetParameters.observe(out,cfg);
+        out.upcoming = nrmmTargetParameters.hold(out.parameterBox,out,cfg);
+    end
     out.ratio = NaN;
     out.ratioRadius = NaN;
     out.course = NaN;

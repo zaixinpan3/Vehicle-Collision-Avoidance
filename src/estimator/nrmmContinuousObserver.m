@@ -7,20 +7,24 @@ classdef nrmmContinuousObserver
                 'nrmmFlow:design','Regenerate the design after changing the sensor or model bounds.');
             r = cfg.flow.radar;
             e = cfg.flow.ego;
+            assert(isfield(r,'omegaMax') && r.omegaMax==cfg.curvatureMax*cfg.targetSpeedMax && ...
+                isfield(r,'vertexMargin') && r.vertexMargin>0 && r.duration==cfg.sampleTime, ...
+                'nrmmFlow:design','Admission requires the scheduled common-metric design.');
             assert(abs(x(1))<=cfg.rangeMax+cfg.radarError && ...
                 abs(x(2))<=cfg.relativeSpeedMax+rx(2), ...
                 'nrmmFlow:domain','Admission conflicts with the observer domain.');
             state.cfg = cfg;
             state.time = time;
             state.x = x;
-            state.admissionTime = time;
-            state.initialRadar = initialScale(r,rx);
-            state.p = state.initialRadar*r.p;
-            state.translationBound = initialScale(e,rz(1:2));
-            state.egoBound = max(e.noiseConstant,state.translationBound);
+            state.tau = initialScale(r,rx);
+            state.p = state.tau*r.p;
+            state.translationScale = initialScale(e,rz(1:2));
+            state.egoBound = max(e.noiseConstant,state.translationScale);
+            state.egoTau = state.translationScale;
             state.zE = z(1:2);
             state.u = zeros(2,1);
             state.cPsi = 0;
+            state.sPsi = state.egoTau;
             state.lastFix = [z(1);x(1)];
             % Admission centers for the two positions are the measured fixes.
             magnitude = abs(z(3));
@@ -31,13 +35,28 @@ classdef nrmmContinuousObserver
             end
             cue = struct('center',exp(1i*angle(z(3))),'chord',2*sin(theta/2));
             state = readHeading(state,cue);
-            o = onlineNrmmTrackingRuntime("ellipsoidOutput",state);
-            state.initialSpeedLower = max(o.speedLower, ...
-                abs(o.w)-rx(2)-rz(2)-abs(z(2))*state.headingRadius);
         end
 
-        function state = step(state,frame,freeCenter)
+        function [gram,s0] = innovationWindow(design,generator)
+            % One matched projection across all actions. Use the drift
+            % of the completed window, never the next command's drift.
+            validateattributes(generator,{'double'},{'scalar','finite'});
+            assert(abs(real(generator))<=design.omegaMax && abs(imag(generator))<=3*design.omegaMax, ...
+                'nrmmFlow:generator','Generator outside the verified vertex family.');
+            a = [0 1 0;0 0 1;0 0 generator]+design.alpha/2*eye(3);
+            q = (design.gain*design.gain')/design.chi;
+            % Upper-right block times exp(A'*h) integrates exp(Au)Q exp(A'u).
+            block = expm(design.duration*[a q;zeros(3) -a']);
+            gram = block(1:3,4:6)*block(1:3,1:3)';
+            gram = (gram+gram')/2;
+            s0 = sqrt(real(design.reference*gram*design.reference'));
+            assert(isfinite(s0) && isreal(s0) && s0>0, ...
+                'nrmmFlow:innovation','Degenerate matched projection.');
+        end
+
+        function state = step(state,frame,theta,i0,i1)
             cfg = state.cfg;
+            h = cfg.sampleTime;
             dt = frame.durations;
             count = numel(dt);
             if isfield(frame,'fixes')
@@ -55,17 +74,40 @@ classdef nrmmContinuousObserver
             assert(all(abs(a)<=cfg.imuAccelerationMax),'nrmmFlow:imu','IMU exceeds its declared domain.');
             old = onlineNrmmTrackingRuntime("ellipsoidOutput",state);
             r = cfg.flow.radar;
-            y = [state.x;state.zE;state.u;state.cPsi];
+            e = cfg.flow.ego;
+            % The common rotation preserves norms. Use a whole-hold upper
+            % bound so an integration stage never assumes its own coverage.
+            rate = max(abs(a))+cfg.accelerationError+cfg.flow.lc;
+            speed = abs(state.x(2))+old.rx(2);
+            range = abs(state.x(1))+old.rx(1)+h*speed+rate*h^2/2;
+            er = cfg.yawRateError;
+            schedule = old.upcoming;
+            state.schedule = schedule;
+            b = [er*min(range,cfg.rangeMax); ...
+                cfg.accelerationError+er*min(speed+h*rate,cfg.relativeSpeedMax);...
+                schedule.bound+er*cfg.flow.lc];
+            omega = supply(r,b);
+            decay = exp(-r.alpha*h);
+            budget = decay*state.tau-expm1(-r.alpha*h)*omega/r.alpha;
+            % The same generator drives injection, its free reference
+            % and the innovation Gramian on the entire completed hold.
+            drift = nrmmTargetParameters.transition(schedule.center,h);
+            state.freeCenter = exp(-1i*theta)*(drift*state.x-[i1;i0;0]);
+            [~,s0] = nrmmContinuousObserver.innovationWindow(r,schedule.center);
+            y = [state.x;state.zE;state.u;state.cPsi;state.sPsi;state.tau];
             options = odeset('RelTol',1e-9,'AbsTol',1e-12);
             tire = tireDomain(frame,old,cfg,dt,a);
             for j = 1:count
                 endpoint = complex(fixes([1 3],j),fixes([2 4],j));
-                input = struct('rate',frame.yawRate(j),'a',a(j),'left',state.lastFix, ...
-                    'right',endpoint,'dt',dt(j),'cfg',cfg);
+                input = struct('generator',schedule.center,'supply',omega, ...
+                    'rate',frame.yawRate(j),'a',a(j),'left',state.lastFix, ...
+                    'right',endpoint,'dt',dt(j),'tire',tire,'cfg',cfg, ...
+                    'translationScale',state.translationScale);
                 [times,values] = ode45(@(t,y) flow(t,y,input),[0 dt(j)],y,options);
                 assert(times(end)==dt(j) && all(isfinite(values(end,:))), ...
                     'nrmmFlow:integration','Incomplete continuous observer update.');
                 y = values(end,:).';
+                state.translationScale = 1+exp(-e.alpha*dt(j))*(state.translationScale-1);
                 state.lastFix = endpoint;
             end
             state.time = frame.time;
@@ -73,29 +115,39 @@ classdef nrmmContinuousObserver
             state.zE = y(4:5);
             state.u = y(6:7);
             state.cPsi = y(8);
-            elapsed = state.time-state.admissionTime;
-            factor = 1+(state.initialRadar-1)*exp(-r.alpha*elapsed);
-            % The executable absorbing-stop extension permits at most
-            % one acceleration jump since admission. Its contribution
-            % to the stacked error and window norm is at most ||jump||_W.
-            if cfg.allowStop && state.initialSpeedLower<=elapsed*cfg.targetAccelerationMax
-                factor = (sqrt(factor)+cfg.targetAccelerationMax*sqrt(r.w(3,3)))^2;
+            state.sPsi = real(y(9));
+            state.egoTau = state.sPsi+2*abs(state.cPsi);
+            state.tau = real(y(10));
+            % The executable stop extension includes a possible impulse in
+            % the stacked error and innovation norm. Preserve the same
+            % energy difference between the prior and posterior budgets.
+            if cfg.allowStop && ~schedule.forward && old.speedLower<=h*cfg.targetAccelerationMax
+                jump = cfg.targetAccelerationMax*sqrt(r.w(3,3));
+                extra = 2*sqrt(budget)*jump+jump^2;
+                budget = budget+extra;
+                state.tau = state.tau+extra;
             end
-            state.p = factor*r.p;
-            state.freeCenter = freeCenter;
-            state.supportFactor = factor;
+            state.p = state.tau*r.p;
+            state.windowBudget = budget;
             correction = r.reference*(state.x-state.freeCenter);
-            state.normalizedInnovation = correction/(r.s0*sqrt(factor));
-            assert(abs(state.normalizedInnovation)<=1, ...
-                'nrmmFlow:inconsistent','Incompatible matched correction or integration error.');
-            cue = tireCue(tire,state.zE,state.u,state.translationBound,input);
+            state.normalizedInnovation = correction/(s0*sqrt(budget));
+            assert(state.tau>0 && state.egoTau>0 && abs(state.normalizedInnovation)<=1, ...
+                'nrmmFlow:inconsistent','Incompatible innovation or integration error.');
+            cue = tireCue(tire,state.zE,state.u,state.translationScale,input);
             state = readHeading(state,cue);
         end
     end
 end
 
-function bound = initialScale(design,radii)
-    bound = max(1,max(eig(diag(radii)*design.w*diag(radii)))*numel(radii));
+function tau = initialScale(design,radii)
+    tau = max(eig(diag(radii)*design.w*diag(radii)))*numel(radii);
+    tau = tau+1e-10*max(1,tau);
+end
+
+function value = supply(d,b)
+    assert(all(b<=d.limits),'nrmmFlow:channel','Process channel exceeds its design limit.');
+    on = d.limits>0;
+    value = d.gamma+sum(d.beta(on).*(b(on)./d.limits(on)).^2);
 end
 
 function dy = flow(t,y,input)
@@ -112,11 +164,23 @@ function dy = flow(t,y,input)
     u = y(6:7);
     nu = radar-x(1);
     residual = position-z(1);
-    dx = [x(2);x(3)-input.a;0]-rotation*x+r.gain*nu;
+    dx = [x(2);x(3)-input.a;input.generator*x(3)]-rotation*x+r.gain*nu;
     dz = e.f*z+e.gain*position;
     du = e.f*u-rotation*u+[0;input.a];
+    er = cfg.yawRateError;
+    omega = supply(e,er*abs(u)+[0;cfg.accelerationError]);
     dc = (-2*e.alpha+rotation)*y(8)+e.chi*conj(u(1))*residual;
-    dy = [dx;dz;du;dc];
+    ds = -e.alpha*y(9)+omega+2*hypot(e.alpha,er)*abs(y(8)) ...
+        -e.chi*(abs(residual)^2+abs(u(1))^2);
+    scale = 1+exp(-e.alpha*t)*(input.translationScale-1);
+    cue = tireCue(input.tire,z,u,scale,input);
+    if ~isempty(cue)
+        weight = e.alpha*max(0,1-cue.chord^2);
+        dc = dc+weight*cue.center;
+        ds = ds+weight*(cue.chord^2-2);
+    end
+    dTau = -r.alpha*y(10)+input.supply-r.chi*abs(nu)^2;
+    dy = [dx;dz;du;dc;ds;dTau];
 end
 
 function tire = tireDomain(frame,old,cfg,dt,a)
@@ -159,14 +223,15 @@ function cue = tireCue(model,z,u,scale,input)
 end
 
 function state = readHeading(state,cue)
-    % A tire direction is an independent instantaneous fallback. It
-    % never drives the regression or changes the fixed joint bound.
+    % The same valid tire cue can also tighten the instantaneous readout.
+    % Neither center nor radius is propagated as a heading arc.
+    jointBound = min(state.egoTau,state.egoBound);
     s = abs(state.cPsi);
     q = 1;
     chord = 2;
     if s>0
         q = state.cPsi/s;
-        chord = min(2,sqrt(state.egoBound/s));
+        chord = min(2,sqrt(jointBound/s));
     end
     if ~isempty(cue) && cue.chord<chord
         q = cue.center;
@@ -177,9 +242,9 @@ function state = readHeading(state,cue)
     p = state.cfg.flow.ego.p;
     lever = abs([state.u;state.zE(2)]);
     weights = diag(p([1 2 2],[1 2 2]));
-    bounds = sqrt(state.translationBound*weights)+chord*lever;
+    bounds = sqrt(state.translationScale*weights)+chord*lever;
     if s>0
-        joint = sqrt(state.egoBound*(weights+lever.^2/s))+lever*abs(q-state.cPsi/s);
+        joint = sqrt(jointBound*(weights+lever.^2/s))+lever*abs(q-state.cPsi/s);
         bounds = min(bounds,joint);
     end
     state.translationRadii = bounds(1:2);

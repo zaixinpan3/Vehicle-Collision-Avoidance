@@ -116,7 +116,7 @@ classdef terminalSafeSet
             law.actions = f.actions;
         end
 
-        function [summary,targetLower] = directionalSummary(observer,yawRate,previous,law,retained)
+        function [summary,targetLower] = directionalSummary(observer,yawRate,previous,law)
             % Enclose the axis rotation separately from the joint row support.
             o = onlineNrmmTrackingRuntime("ellipsoidOutput",observer);
             % In reset mode the actual physical axis is R_E(t_i)*m.
@@ -131,27 +131,23 @@ classdef terminalSafeSet
             rows = law.rows;
             a = observer.cfg.targetAccelerationMax;
             jump = a*(o.speedLower<=a*law.h);
-            loss = law.jerkLoss+jump*law.moment;
+            targetLower = -law.targetBound;
+            if isfield(observer.cfg,'flow')
+                [coef,loss] = nrmmTargetParameters.prediction(o,observer.cfg,law.h,law.lambda);
+                rows = [rows(1:2,:);repmat(rows(3,:),numel(coef),1)];
+                rows(3:end,3) = coef;
+                signed = nrmmTargetParameters.signedAcceleration(o.parameterBox,o, ...
+                    o.upcoming,law.h,n,axisChord,law.targetBound);
+                targetLower = max(signed,real(conj(n)*o.x(3))-axisChord*abs(o.x(3)) ...
+                    -o.rx(3)-observer.cfg.flow.jerk*law.h-jump);
+            else
+                loss = law.jerkLoss+jump*law.moment;
+            end
             nominal = rows*observer.x;
             support = vecnorm(chol(observer.p)*rows.').';
             low = real(conj(n)*nominal)-axisChord*abs(nominal)-support;
-            targetLower = -law.targetBound;
-            if isfield(observer.cfg,'flow')
-                targetLower = max(targetLower,real(conj(n)*o.x(3))-axisChord*abs(o.x(3)) ...
-                    -o.rx(3)-observer.cfg.flow.jerk*law.h-jump);
-                if nargin>=5 && retained
-                    % Only reachable physical histories carry this witness.
-                    % An inertial axis rotates the actual row, including error.
-                    bounds = terminalSafeSet.continuousInnovationRows(o.freeCenter, ...
-                        observer.cfg.flow.radar,law.h,n,rows, ...
-                        axisChord*(abs(nominal)+support),o.supportFactor);
-                    x = real(conj(n)*o.normalizedInnovation);
-                    assert(abs(x)<=1,'ellipsoidPcbf:innovation','Invalid branch projection.');
-                    low = max(low,bounds(:,1)+bounds(:,2)*x-bounds(:,4)*sqrt(1-x^2));
-                end
-            end
-            low(3) = low(3)-loss;
-            low(3) = low(3)-(1-law.eta)*law.threshold;
+            % Maximize complete lower bounds, including each row's offset.
+            low = [low(1:2);max(low(3:end)-loss(:))-(1-law.eta)*law.threshold];
             summary = [low;real(o.v);imag(o.v);o.rv;yawRate;real(n);imag(n);axisChord;previous];
             if isfield(law,'signed') && law.signed
                 summary(13) = targetLower;
@@ -208,24 +204,41 @@ classdef terminalSafeSet
             proof.lastCell = 0;
         end
 
-        function [rows,lower] = continuousInnovationRows(center,design,h,normal,l,offset,factor)
+        function bounds = futureGuardBounds(rows,shape,physical,magnitude,axisChord)
+            % Uniform observer row bounds before the next measurement.
+            % physical encloses the true projected rows. magnitude bounds
+            % their planar norms. Subtract model offsets separately.
+            n = size(rows,1);
+            validateattributes(rows,{'double'},{'2d','ncols',3,'finite','nonempty'});
+            validateattributes(shape,{'double'},{'size',[3 3],'real','finite'});
+            assert(issymmetric(shape),'ellipsoidPcbf:guard','Require a symmetric error shape.');
+            validateattributes(physical,{'double'},{'size',[n 2],'real','finite'});
+            validateattributes(magnitude,{'double'},{'size',[n 1],'real','nonnegative','finite'});
+            validateattributes(axisChord,{'double'},{'scalar','real','>=',0,'<=',2});
+            assert(all(physical(:,1)<=physical(:,2)), ...
+                'ellipsoidPcbf:guard','Inverted physical guard bounds.');
+            support = vecnorm(chol(shape)*rows.').';
+            bounds = [physical(:,1)-2*support-2*axisChord*(magnitude+support) physical(:,2)];
+        end
+
+        function [rows,lower] = continuousInnovationRows(center,design,h,normal,l,offset,budget,generator)
             % Common matched projection for all physical rows of a branch.
-            % Enclose both factors if prior inflation varies over a family.
-            if nargin<7,factor = 1;end
+            % Use the completed hold, even when the next drift differs.
             validateattributes(center,{'double'},{'size',[3 1],'finite'});
             validateattributes(normal,{'double'},{'scalar','finite','nonzero'});
             validateattributes(l,{'double'},{'2d','ncols',3,'finite'});
             validateattributes(offset,{'double'},{'size',[size(l,1) 1],'real','finite'});
-            validateattributes(factor,{'double'},{'row','real','finite','>=',1,'nonempty'});
-            assert(isequal(h,design.duration) && numel(factor)<=2 && factor(1)<=factor(end), ...
-                'ellipsoidPcbf:innovation','Require the design window and ordered inflation bounds.');
-            slope = real(l*design.gram*design.reference')/design.s0;
+            validateattributes(budget,{'double'},{'row','real','finite','>',0,'nonempty'});
+            assert(isequal(h,design.duration) && numel(budget)<=2 && budget(1)<=budget(end), ...
+                'ellipsoidPcbf:innovation','Require the design window and ordered budget bounds.');
+            [gram,s0] = nrmmContinuousObserver.innovationWindow(design,generator);
+            slope = real(l*gram*design.reference')/s0;
             % Evaluate the orthogonal residual separately to retain the
             % full physical support even for a nearly matched row.
-            orthogonal = real(sum((l*design.gram).*conj(l),2))-slope.^2;
-            width = sqrt(factor(end)*(real(sum((l*design.p).*conj(l),2))+max(0,orthogonal)));
+            orthogonal = real(sum((l*gram).*conj(l),2))-slope.^2;
+            width = sqrt(budget(end)*(real(sum((l*design.p).*conj(l),2))+max(0,orthogonal)));
             c = real(conj(normal/abs(normal))*(l*center))-offset;
-            a = slope*sqrt(factor);
+            a = slope*sqrt(budget);
             rows = [c min(a,[],2) max(a,[],2) width];
             lower = c-hypot(a(:,end),width);
         end
@@ -533,11 +546,12 @@ classdef terminalSafeSet
             assert(proof.valid,'ellipsoidPcbf:feedback','Missing invariant policy certificate.');
             law = proof.law;
             matched = isfield(proof,'rank') && law.continuous;
-            point = terminalSafeSet.directionalSummary(observer,yawRate,previous,law,matched);
+            point = terminalSafeSet.directionalSummary(observer,yawRate,previous,law);
             if matched
                 normal = complex(point(8),point(9));
                 proof.witness = struct('normal',normal,'center',observer.freeCenter, ...
-                    'factor',observer.supportFactor,'lower',point(1:3), ...
+                    'budget',observer.windowBudget,'generator',observer.schedule.center, ...
+                    'lower',point(1:3), ...
                     'x',real(conj(normal)*observer.normalizedInnovation));
             end
             if isfield(proof,'rank')
