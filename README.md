@@ -42,6 +42,9 @@ explicitly selects the separate sampled comparator.
 
 The continuous design uses a common gain across the target acceleration
 drift range. The observer integrates radar and joint ego error budgets.
+The radar scale uses the smaller complete supply from physical bounds
+and estimated magnitudes. A missing required channel disables the latter.
+The forecast and normalized innovation retain the physical upper bound.
 Each decision uses current motion bounds to select the next drift and
 its mismatch allowance. The [reading guide](paper/README.md) describes
 the forecast and feedback certificates. A change to the sensor or model
@@ -84,9 +87,18 @@ See the [two-page formulation](paper/tube_pcbf_two_pages.tex).
 Set `prior.contract.steps` to the number of planned holds, or zero to
 test immediate transfer. Optional `prior.contract.tube` fields specify the
 gain sequence, trial widths and retained gap fraction (default 0.75).
-Set `prior.contract.tube.refineSupports=true` to use the latest causal
-radar error constraint and a directional ego velocity bound. This option
-defaults to false and requires valid continuous readout error bounds.
+Set `prior.contract.tube.refineSupports=true` for directional ego velocity,
+backward elimination of radar errors and a joint plant and readout response
+to the same target residual. The default is false. `tube.linkDepth` limits
+the completed holds used per row (default 2). Leave these off without
+valid continuous readout bounds. For a separate signed clearance bound,
+`tube.arcPartitions=N` divides each initial ratio interval into N parts.
+The default 0 disables this calculation. A resolved positive-speed arc is
+required. For N > 0 the verifier compares N squared subboxes, retaining
+one ratio across the horizon. Either refinement also tests joint position
+and yaw slopes during replay. The original zero-slope row stays available.
+The variable counts are unchanged. Preparation remains quadratic in the
+hold count for fixed depth and partition count.
 The applied command includes the measured correction. The returned command
 prefix ends before the first unknown reading. Pass the returned controller
 state unchanged to preserve the suffix, its original frame and handoff.
@@ -106,6 +118,15 @@ neutral control remain within R of the handoff reference point forever.
 The target must retain curvature and positive speed after transfer.
 Finite deceleration before transfer is allowed. No indefinite continuation
 at constant negative acceleration is implied.
+
+An alternative `prior.contract.directionalHandoff=[L R0 P phi delta]`
+uses six projections and the same entry range check. Supply L as a bound
+on total forward travel, R0 as a bound on lateral travel plus ego corner
+radius, and P as the range limit, all in meters. The lifted neutral yaw
+interval `phi + [-delta,delta]` in radians must cover the whole terminal
+yaw box and all subsequent motion, with `0 <= delta < pi/2`.
+Verify these quantities and all neutral physical limits independently.
+The same target continuation is required. Select one handoff before solving.
 
 ## Research drivers and tests
 

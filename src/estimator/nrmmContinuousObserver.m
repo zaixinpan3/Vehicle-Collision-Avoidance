@@ -2,6 +2,17 @@ classdef nrmmContinuousObserver
 % Numerical realization of continuous injection on reconstructed sensor signals.
 % The ODE tolerances do not certify floating-point or integration error.
     methods (Static)
+        function value = radarSupply(design,physical,estimated)
+            % The gyro work cancels only in the full metric. Ratios above
+            % one are allowed in the alternative quadratic inequality.
+            active = design.limits>0;
+            value = physical;
+            if all(estimated(~active)==0)
+                ratios = estimated(active)./design.limits(active);
+                value = min(value,design.gamma+sum(design.beta(active).*ratios.^2));
+            end
+        end
+
         function state = initialize(time,x,rx,z,rz,cfg)
             assert(isequaln(rmfield(cfg,{'flow','designInputs'}),cfg.designInputs), ...
                 'nrmmFlow:design','Regenerate the design after changing the sensor or model bounds.');
@@ -99,7 +110,7 @@ classdef nrmmContinuousObserver
             tire = tireDomain(frame,old,cfg,dt,a);
             for j = 1:count
                 endpoint = complex(fixes([1 3],j),fixes([2 4],j));
-                input = struct('generator',schedule.center,'supply',omega, ...
+                input = struct('generator',schedule.center,'supply',omega,'mismatch',schedule.bound, ...
                     'rate',frame.yawRate(j),'a',a(j),'left',state.lastFix, ...
                     'right',endpoint,'dt',dt(j),'tire',tire,'cfg',cfg, ...
                     'translationScale',state.translationScale);
@@ -179,7 +190,9 @@ function dy = flow(t,y,input)
         dc = dc+weight*cue.center;
         ds = ds+weight*(cue.chord^2-2);
     end
-    dTau = -r.alpha*y(10)+input.supply-r.chi*abs(nu)^2;
+    estimated = er*abs(x)+[0;cfg.accelerationError;input.mismatch];
+    use = nrmmContinuousObserver.radarSupply(r,input.supply,estimated);
+    dTau = -r.alpha*y(10)+use-r.chi*abs(nu)^2;
     dy = [dx;dz;du;dc;ds;dTau];
 end
 

@@ -9,6 +9,17 @@ classdef continuousObserverTest < matlab.unittest.TestCase
     end
 
     methods (Test)
+        function gyroCancellationUsesOnlyCompleteSupplies(testCase)
+            design = struct('limits',ones(3,1),'beta',ones(3,1),'gamma',1);
+            use = @nrmmContinuousObserver.radarSupply;
+            % Physical [1 0 1] and estimated [0 1.2 0] cannot be spliced.
+            testCase.verifyEqual(use(design,3,[0;1.2;0]),2.44,'AbsTol',1e-14);
+            testCase.verifyEqual(use(design,3,[0;2;0]),3);
+            design.limits(2) = 0;
+            testCase.verifyEqual(use(design,3,[0;.1;0]),3);
+            testCase.verifyEqual(use(design,3,[0;0;0]),1);
+        end
+
         function designReportsWorstClearanceSupport(testCase)
             cfg = nrmmContinuousDesign(nrmmEllipsoidConfig());
             r = cfg.flow.radar;
@@ -252,7 +263,15 @@ classdef continuousObserverTest < matlab.unittest.TestCase
             [~,o] = onlineNrmmTrackingRuntime("ellipsoidStep",state,reading());
             expected = 1+(state.tau-1)*exp(-cfg.flow.radar.alpha*.05);
             testCase.verifyGreaterThan(o.windowBudget,expected);
-            testCase.verifyEqual(o.tau,o.windowBudget,'AbsTol',1e-7);
+            % This zero-innovation fixture has constant estimated forcing.
+            r = cfg.flow.radar;
+            estimated = [25*cfg.yawRateError;cfg.accelerationError;o.schedule.bound];
+            power = r.gamma+sum(r.beta.*(estimated./r.limits).^2);
+            decay = exp(-r.alpha*.05);
+            jump = cfg.targetAccelerationMax*sqrt(r.w(3,3));
+            extra = o.windowBudget-(sqrt(o.windowBudget)-jump)^2;
+            testCase.verifyLessThan(o.tau,o.windowBudget);
+            testCase.verifyEqual(o.tau,decay*state.tau+(1-decay)*power/r.alpha+extra,'AbsTol',1e-7);
         end
 
         function futureGuardCoversAxisAndTwoSupportDeductions(testCase)

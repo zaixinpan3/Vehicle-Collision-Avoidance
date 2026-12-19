@@ -37,8 +37,9 @@ relative position, velocity difference and target acceleration
 in rotating ego axes. Under bounded sensor and model errors,
 we derive online bounds on both estimation errors. We trace each error through
 the motion and the feedback commands. Combining its effects
-at both ends of a hold before projection preserves cancellation.
-Four evaluations bound rectangle clearance throughout the hold
+before projection preserves cancellation between position
+and yaw and between the plant and radar readout.
+Four time nodes bound rectangle clearance throughout the hold
 and supply a linear program with one shortfall variable per hold.
 For each candidate we recover three quadratic bounds from
 the same data and integrate their positive parts exactly. With a feasible initial maneuver and
@@ -205,7 +206,7 @@ to estimation errors under measured feedback. Combining
 coefficients before projection preserves cancellation in
 slew and clearance constraints (Theorem~\ref{thm:coverage}).
 \item We match the physical corners at both ends of each
-hold. Four support evaluations supply a linear program (LP)
+hold. Four time nodes supply a linear program (LP)
 and a tighter piecewise quadratic certificate for continuous
 rectangle clearance (Proposition~\ref{prop:segment}).
 \item We use these same clearance responses to size a common
@@ -216,7 +217,8 @@ error (Theorems~\ref{thm:observer} and~\ref{thm:ego}).
 certificate to preserve feasibility and two clearance levels
 (Theorem~\ref{thm:shift} and Proposition~\ref{prop:separation}).
 A terminal test covers curvature intervals crossing zero
-under an explicit continuation assumption.
+using the direction of neutral travel and an explicit
+continuation assumption.
 \end{enumerate}
 Section~\ref{sec:systemDesign} defines the models.
 Sections~\ref{sec:estimator} and~\ref{sec:errors} derive the
@@ -470,11 +472,19 @@ compatible $V_o(a)$. Then
  \dot V_o+\alpha V_o+\chi|\nu|^2
  \le\sum_j\beta_j|d_j|^2+\chi|v_o|^2
 \end{equation}
-almost everywhere. Evolve the scalar
+almost everywhere. Define a second channel vector
+\[
+ b^x=\epsilon_r|\hat X|+(0,\epsilon_a,B_G)^\top
+\]
+with componentwise moduli. For active channels use
+$\omega_x=\gamma+\sum_j\beta_j(b_j^x/\bar b_j)^2$,
+taking $\omega_x=+\infty$ if any omitted channel has
+$b_j^x>0$. Evolve the scalar
 \begin{equation}\label{eq:update}
 \boxed{\begin{aligned}
  \omega_o(t)&=\gamma+\sum_j\beta_j\delta_j(t)^2,\\
- \dot\tau&=-\alpha\tau+\omega_o(t)-\chi|\nu(t)|^2,\qquad
+ \omega_R&=\min\{\omega_o,\omega_x\},\\
+ \dot\tau&=-\alpha\tau+\omega_R-\chi|\nu|^2,\qquad
  \tau(a)=\tau_0 .
 \end{aligned}}
 \end{equation}
@@ -493,14 +503,24 @@ $-2\chi\ip{H_o e}{\nu}$. Since
 \[
  |H_o e|^2-2\ip{H_o e}{\nu}=|v_o|^2-|\nu|^2,
 \]
-this gives \eqref{eq:observerDissipation}. Subtraction
+this gives \eqref{eq:observerDissipation}. Moreover
+\[
+ \Real(e^*W\ii n_r X)=\Real(e^*W\ii n_r\hat X)
+\]
+since $n_r$ and $e^*We$ are real. Replacing $X$ by
+$\hat X$ in this work term leaves $\dot V_o$ unchanged.
+The LMI holds for every normalized input vector, including
+ratios above one. Applying it again with this representation
+bounds the same left side by $\omega_x$. Thus $\omega_R$
+is valid. Taking componentwise minima would lose the
+joint cancellation. Subtraction
 from \eqref{eq:update} yields
 $\tau(t)-V_o(t)\ge e^{-\alpha(t-a)}(\tau_0-V_o(a))>0$.
 \end{proof}
 
 \begin{corollary}[Innovation budgets]\label{cor:budgets}
 Index radar and ego by $j=R,E$, using each filter's own
-rates. Set $(\tau_R,\omega_R,\nu_R)=(\tau,\omega_o,\nu)$
+rates. Set $(\tau_R,\nu_R)=(\tau,\nu)$
 and $\nu_E=p_m-\hat p_E$. Where $S_\psi>0$,
 \[
 \begin{aligned}
@@ -735,6 +755,38 @@ Appendices~\ref{app:cruise} and~\ref{app:forecast} give
 optional restrictions from the joint ego storage and
 successive radar errors.
 
+\subsection{Joint Position and Yaw Projection}
+The position error and ego corner rotation may have
+opposite effects on the same projection. At each endpoint
+write $\theta_m=z_{i+m}^\theta+T_m^\theta\zeta$ on a
+lifted yaw interval $\Psi_m$, with $T_m^\theta=S_{i+m}^\theta$.
+For slopes $\lambda_m$ in meters per radian define
+\begin{equation}\label{eq:jointYaw}
+\begin{aligned}
+ c_{mk}(\lambda_m)&=\max_{\theta\in\Psi_m}
+  \{\ip{n_i}{e^{\ii\theta}b_{Ek}}-\lambda_m\theta\},\\
+ J_s(\lambda)&=\sigma_{\mathcal U}([r+\lambda T^\theta]_s)
+       +[\lambda z^\theta]_s+\max_k[c_{\cdot k}(\lambda)]_s .
+\end{aligned}
+\end{equation}
+Products inside brackets are endpointwise. Evaluate the
+intercepts at both ends and at interior points where the
+projection derivative equals $\lambda_m$. For each fixed
+corner, its projection is at most $\lambda_m\theta_m+c_{mk}$.
+Interpolate this inequality before taking the adverse
+support. Thus $J_s$ bounds the combined position and
+ego corner contribution. Zero slopes give exactly the
+corresponding terms of \eqref{eq:jointDeficit}.
+
+For fixed commands $J_s$ is convex in the two slopes.
+The optional verifier tries zero, active corner derivatives at
+the interval centers and slopes minimizing
+$\|r_m+\lambda_m T_m^\theta\|_2$ at each end. It keeps the
+least complete upper bound at each node. This finite
+search makes no claim of optimality. Fixed slopes give
+affine command rows. Taking their minimum inside the LP
+would generally violate convexity.
+
 \subsection{Four Evaluations per Hold}
 The lower envelope of the tangents to $c_i s(1-s)$
 at $0,1/2,1$ is $p_i(s)=c_i\min\{s,1/4,1-s\}$.
@@ -751,14 +803,16 @@ Use its breakpoints and the two endpoints,
 Interpolate $\xi_i^{\rm LP}$ linearly. For verification keep
 the signed values $D_{ij}$, including negatives. On successive
 node intervals $[a,b]$ take $m=0,1/2,1$, respectively.
-Let $\mathcal L_{ab}$ interpolate the endpoint data. Use
+Let $\mathcal L_{ab}$ interpolate the endpoint data. Write
+$\widetilde D_{ij}\le D_{ij}$ for the verified node bounds
+after optional joint projections, with equality by default. Use
 \begin{equation}\label{eq:parabola}
  \boxed{\begin{aligned}
- R_i(s)&=\mathcal L_{ab}D_i(s)-c_i(s-m)^2,\\
+ R_i(s)&=\mathcal L_{ab}\widetilde D_i(s)-c_i(s-m)^2,\\
  \xi_i(sh)&=[R_i(s)]_+ .
  \end{aligned}}
 \end{equation}
-Both bounds use the same four evaluations. The subtracted
+Both bounds use the same four time nodes. The subtracted
 square is the exact excess of the tangent over the
 quadratic in \eqref{eq:cornerChord}.
 
@@ -817,7 +871,7 @@ use the current cover and last input. Enforce the conditions of Theorem~\ref{thm
 and all physical limits. Only clearance before handoff
 admits a shortfall. Appendix~\ref{app:terminal}
 gives alternative tests for a neutral continuation.
-In particular, \eqref{eq:arcHandoff} treats both turn
+In particular, \eqref{eq:arcHandoff} and \eqref{eq:triangle} treat both turn
 signs and straight travel in one test, at the cost of
 a bound on total ego travel.
 
@@ -1443,6 +1497,58 @@ not establish the size of the full admission domain.
 The preceding measured feedback holds can serve as a
 finite approach to this domain.
 
+\subsection{Retaining the Direction of Ego Travel}
+Keep the continuation, neutral limits and range rows of
+\eqref{eq:arcHandoff}. Suppose $I_f^+=[\phi-\delta,\phi+\delta]$
+with $0\le\delta<\pi/2$. Let
+\[
+\begin{aligned}
+ L_f&=S_f/\ell_-,\quad R_0=a_E^B+Y_f/\lambda_f,\\
+ D_0&=R_0+a_C^B+d_*,\\
+ \mathcal Q&=\{0,L_f e^{\ii\phi}(1\pm\ii\tan\delta)\}.
+\end{aligned}
+\]
+In axes rotated by $\phi$, the forward displacement
+$\int v_x e^{\ii\theta}dt$ has first coordinate in $[0,L_f]$
+and transverse magnitude at most $\tan\delta$ times
+that coordinate. Hence it belongs to the triangle
+$\operatorname{conv}\mathcal Q$. Integrating lateral decay
+puts every ego corner within $R_0$ of this triangle.
+
+Assume $KD_0<1$. Choose a common sign so that the
+corresponding lateral directions $\pm\ii d$ lie on an arc
+of width less than $\pi$ with endpoints $m_-,m_+$.
+For each $q'\in\mathcal Q$ and $m\in\{m_-,m_+\}$ impose
+\begin{equation}\label{eq:triangle}
+ \ip{m+Kq'}{p}\ge\ip{m}{q'}+D_0+
+             \tfrac K2(P^2+|q'|^2-D_0^2).
+\end{equation}
+These six affine rows replace the single lateral row.
+Tighten each with its own unnormalized coefficient.
+
+\begin{proof}[Directional handoff]
+Expanding and using $|p|\le P$ yields, for $x=p-q'$,
+\[
+ \ip{m}{x}\ge D_0+\tfrac K2(|x|^2-D_0^2)>0 .
+\]
+The difference of the two sides is concave in $q'$, so
+the bound extends to the triangle. Normalizing a convex
+combination of the endpoint normals preserves this positive
+lower bound and covers the arc. For $|x|<D_0$ the right
+side exceeds $|x|$ since $KD_0<1$. Thus $|x|\ge D_0$.
+Apply the line and circle argument for \eqref{eq:arcHandoff}
+to $x,D_0$ at each triangle point. The target reference
+stays at least $D_0$ from the triangle. Subtracting the two
+radii $R_0,a_C^B$ proves \eqref{eq:terminalClosure}.
+\end{proof}
+For the preceding geometry take $L_f=8$~m, $D_0=4$~m,
+$\phi=0$, $\delta=0.02$~rad and an arc centered on the
+positive lateral axis with endpoint chord $0.01$ from
+that axis. At $p=(0,y)$ the six rows require $y\ge4.714$~m
+rounded up. This comparison fixes the geometric inputs.
+The disk remains available for other designs. Neither
+test establishes the supplied neutral motion bounds.
+
 \section{Supporting Clearance Calculations}\label{app:geometry}
 \subsection{Distance Dual and Segment Certificate}
 \begin{proof}[Proof of Proposition~\ref{prop:distance}]\hypertarget{proof.prop:distance}{}
@@ -1489,9 +1595,15 @@ Consequently, writing $g_s=g(z(t_i^p+sh))$,
 \]
 A support of an affine row and a maximum of affine functions
 are convex in $s$. On each node interval $p_i$ is affine.
-Hence $F_i+p_i$ and its positive part are both convex
-there. Subtract $p_i(s)-c_i s(1-s)=c_i(s-m)^2$
-from the chord of $F_i+p_i$. This yields
+For the refined nodes, consider the exact supremum of
+the interpolated endpoint deficits over histories and
+fixed corner pairs. Each such interpolant is affine in $s$,
+so its supremum is convex. At nodes this supremum plus
+$p_i$ is bounded by $\widetilde D_{ij}$, even if different
+slopes or support bounds were chosen at each node.
+Thus $\mathcal L_{ab}\widetilde D_i$ bounds this supremum
+plus $p_i$ throughout the piece. Subtract the excess
+$p_i(s)-c_i s(1-s)=c_i(s-m)^2$. This yields
 $d_*-g_s\le R_i(s)$ and proves \eqref{eq:holdMargin}.
 Dropping the square and applying convexity of the positive
 part gives $\xi_i\le\xi_i^{\rm LP}$.
@@ -1518,7 +1630,8 @@ between nodes.
 \end{remark}
 
 \subsection{Exact Scoring After the Linear Program}
-On each interval let $v=(D_b-D_a)/(b-a)$. For $c_i>0$
+On each interval take the slope
+$v=(\widetilde D_b-\widetilde D_a)/(b-a)$ of the verified values. For $c_i>0$
 project $m+v/(2c_i)$ onto $[a,b]$ to get a maximizer
 $x$. At $c_i=0$ choose the larger endpoint. Keep the
 largest signed value across all three pieces for
@@ -1996,7 +2109,7 @@ Integrate \eqref{eq:observerDissipation} with factor
 $e^{\alpha t}$. If the forcing is bounded by $d_{\rm in}$, its contribution is at most
 $d_{\rm in}(1-e^{-\alpha(t-a)})/\alpha$. Use respectively
 $\alpha$ and zero for invariance and decay. For $t\ge s\ge a$, integration of
-\eqref{eq:update} with $\omega_o\le\alpha$ gives
+\eqref{eq:update} with $\omega_R\le\omega_o\le\alpha$ gives
 \begin{equation}\label{eq:scaleBound}
 \begin{aligned}
  \tau(t)&\le e^{-\alpha(t-s)}\tau(s)
@@ -2006,7 +2119,12 @@ $\alpha$ and zero for invariance and decay. For $t\ge s\ge a$, integration of
 \end{equation}
 The last bound gives \eqref{eq:shapeBound}.
 In particular the scalar bound uses no propagation of
-the shape matrix. A nonpositive $\tau$ is inconsistent
+the shape matrix. The implementation uses $\omega_R$
+along the reconstructed flow and the physical upper bound
+on $\omega_o$ for the innovation window. A future reading
+cannot use a smaller supply inferred from the present
+estimate without a bound valid throughout that interval.
+A nonpositive $\tau$ is inconsistent
 with the premises and must not be silently clipped.
 If all reachable motions in a region give
 $\omega_o\le\bar\omega_o<\alpha$, the integral is bounded by
@@ -2546,10 +2664,16 @@ Indeed the three norm derivatives satisfy this comparison
 system componentwise. Thus use $\sum_j r_j\|\lambda_{i,j}\|_2$
 for the three planar blocks of a multiplier. A block
 exponential evaluates the integral as in \eqref{eq:zoh}.
-The implementation tests the newest link and zero.
+For a row containing $\sum_{j=1}^N l_jT_j$, successively
+eliminate the last $k$ eligible readouts. Use
+$\lambda_{N-1}=l_N$ and sweep backwards with
+$\lambda_{i-1}=l_i+\lambda_i e^{F_oh}$. Set unused
+multipliers to zero. Compare complete bounds at each
+depth, including zero. The default depth when enabled
+is two.
 If $R$ is the invertible fresh radar factor and $a_R$
 its columns, $\lambda_i=a_R R^{-1}$ cancels that block.
-This costs linear work in the row length and leaves the
+Each elimination costs linear work in the row length and leaves the
 initial velocity block unchanged.
 
 For example, with fixed bounded data and first future
@@ -2562,6 +2686,153 @@ instead gives
 \]
 Here $CS_1=CS_0+O(h)$, the integrated forcing is $O(h)$
 and numerical allowances must scale accordingly.
+
+\subsection{A Shared Target Residual}\label{sec:shared}
+On a completed prediction hold let $A=\mathcal A(G_i^p)$,
+$F=A-KH_o$ and use the residual $d_C$ of
+\eqref{eq:frozenPlant}. The exact last forcing in
+\eqref{eq:linkedFlow} is
+\[
+ b_3=G_i^p(e_y)_3+b_\Delta-d_C,\quad
+ b_\Delta=(\hat G-G_i^p)y_3^p .
+\]
+Thus the error generator becomes $F$. If
+$|\hat G-G_i^p|\le\Delta_i$ over all eligible histories,
+take $B_\Delta=\Delta_i(L_C+\sup\sqrt{\bar\tau(P_\infty)_{33}})$
+on the hold. The first known matching schedule gives
+zero. Later use $\Delta_i=\sqrt{10}\Omega+|G_i^p|$
+unless a tighter uniform bound is available.
+
+Write $W_i\zeta$ for the integrated plant residual at
+the right endpoint, $J_3$ for injection into the plant
+acceleration derivative and $\mathbf w_i^0$ for the
+component bounds with only $J_3d_C$ removed. In real
+coordinates take arbitrary rows $g_i,\lambda_i$ and set
+\[
+\begin{aligned}
+ \mathcal D_i'&=T_{i+1}-e^{Fh}T_i,\quad
+ p_i=g_i e^{A_i^c(h-t)},\quad q_i=\lambda_i e^{F(h-t)},\\
+ k_i&=p_iJ_3-q_i\mathbf e_3 .
+\end{aligned}
+\]
+The same execution realizes both residuals. Subtract
+$g_iW_i+\lambda_i\mathcal D_i'$ in \eqref{eq:linkDual}
+in place of $\lambda_i\mathcal D_i$ and replace each
+$M_i$ there by
+\begin{equation}\label{eq:sharedKernel}
+\begin{aligned}
+ \int_0^h\big(&|p_i|\mathbf w_i^0+B_\rho\|q_iK\|_2
+               +B_a\|q_i\mathbf e_2\|_2\\
+ &+B_\Delta\|q_i\mathbf e_3\|_2+B_i^p\|k_i\|_2\big)\,dt .
+\end{aligned}
+\end{equation}
+Indeed variation of constants gives $k_i d_C$ before
+taking support. Evaluate sensor radii at $ih+t$.
+Additional defects require separate bounds.
+
+The implementation extracts $g_i$ on the first six
+real coordinates from the diagonal endpoint factor.
+It keeps all other errors, recomputing the comparison
+bound for those six coordinates without $d_C$. To bound
+the common term, isolate the responses of $(X_F,y^p)$
+to $d_C$ alone. Their generator and input are
+\[
+ \begin{bmatrix}A&0\\KH_o&F\end{bmatrix},\qquad
+ \begin{bmatrix}\mathbf e_3\\0\end{bmatrix}.
+\]
+Apply the planar norm comparison to this system with
+output row $(g_i^{X}-\lambda_i,\lambda_i)$, where $g_i^X$
+acts on the relative chain. Take real parts on the diagonal
+and moduli elsewhere. This retains cancellation of matching
+rows even with the comparison bound. The original links
+and product bound remain separate alternatives.
+
+For a matched drift the direct readout kernel is
+\[
+ (e^{Au}-e^{Fu})\mathbf e_3=Ku^3/6+O(u^4).
+\]
+Indeed $H_o\mathbf e_3=H_o A\mathbf e_3=0$ and
+$H_o A^2\mathbf e_3=1$ in complex coordinates.
+For fixed $l=(1,\lambda,0)$, $\lambda>0$, integrating
+the common kernel costs at most
+$B_i^p|lK|h^4/24+O(h^5)$ versus order $h^2$ for separate
+supports. This order concerns only the direct residual
+path with other inputs fixed.
+
+\subsection{One Target Arc Across Holds}\label{sec:oneArc}
+For a moving target with fixed $A_C,\kappa_C$, a single
+initial ratio $z=\sigma+\ii\omega$ and velocity $w_0$
+determine all residuals. At elapsed plan time $t$ use
+$u_t,\phi_t,D_t$ from Appendix~\ref{app:motion}. Then
+$d_C(t)=D_i^r(t,z)w_0$ on hold $i$, with
+\[
+ D_i^r=e^{\ii\phi_t}\big[-\omega^2u_t^3+3\ii\omega\sigma u_t
+                  -G_i^p(\sigma+\ii\omega u_t^2)\big].
+\]
+This follows by differentiating the arc velocity twice.
+Use the signed coefficient
+$\mathcal M(z)=\sum_i\int_0^h k_i(v)[D_i^r(ih+v,z)]_{\mathbb R}\,dv$,
+where brackets represent planar multiplication. Replace
+the last terms of \eqref{eq:sharedKernel} jointly by
+$\mathcal M(z)w_0$ inside the initial support.
+
+For clearance the implementation evaluates a separate
+alternative with $\lambda_i=0$ in this calculation. It
+uses exact endpoint differences. In complex notation set
+\[
+ R(t,z)=(D_t,u_t e^{\ii\phi_t},
+           e^{\ii\phi_t}(\sigma+\ii\omega u_t^2))^\top .
+\]
+The coefficient of $w_0$ in the integrated target residual
+is $R((i+1)h,z)-e^{\mathcal A(G_i^p)h}R(ih,z)$ by
+variation of constants. Combine the signed coefficients
+of each shared knot before bounding any remainder.
+
+Cover the initial ratio box by subboxes. In one subbox
+let $z_c$ be the center, $d_s,d_o$ the half widths and
+$\delta_c=\sqrt{d_s^2+d_o^2}$. At the center write
+$u=u_t$, $d=t(1+\Real(z_c)t/2)$, $o=\Imag z_c$ and set
+\[
+\begin{aligned}
+ b&=td_s,\quad a=tb/2,\quad U=|u|+b,\\
+ \Delta&=d_o(|d|+a)+|o|a,\quad l=\min(2,\Delta).
+\end{aligned}
+\]
+The component variations of $R$ are bounded by
+\[
+\begin{aligned}
+ &a+|d|\min(2,\Delta/2),\qquad b+|u|l,\\
+ &d_s+d_o U^2+|o|b(U+|u|)+|\Real z_c+\ii o u^2|l .
+\end{aligned}
+\]
+The phase changes by at most $\Delta$. The displacement
+uses the average of $e^{\ii v\phi_t}$ over $0\le v\le1$,
+giving the factor $1/2$. The other bounds follow by
+expanding the products. Weight these variations by the
+norms of the combined knot rows to obtain
+$\|\mathcal M(z)-M_c\|_2\le\varepsilon_c$ with
+$M_c=\mathcal M(z_c)$, including numerical error.
+
+Let $e$ collect initial radar and velocity errors in
+$\mathcal E$, $Je=e_s+e_v$ and $b_e e$ their remaining
+row. With $Z_c=[z_c]_{\mathbb R}$, set
+$\Gamma_c e=e_a-Z_cJe$ and $g_c=Z_c\hat w-\hat a_C$.
+Since $a_0=zw_0$, $\|\Gamma_c e-g_c\|\le\delta_c\bar V$.
+For any two-entry multiplier $\mu$, substitution gives
+\[
+\begin{aligned}
+ b_e e+\mathcal M(z)w_0
+ &\le M_c\hat w+\sigma_{\mathcal E}(b_e+M_cJ-\mu\Gamma_c)\\
+ &\quad+\mu g_c+\bar V(\varepsilon_c+\delta_c\|\mu\|_2).
+\end{aligned}
+\]
+The code tests zero and cancellation of the last radar
+factor pair. Maximize once over subboxes and add all
+remaining supports. Target corner bounds stay uniform
+over the family. Compare this complete bound with the
+linked bounds. An unresolved initial ratio or an unverified
+moving arc disables this option. No subbox becomes an
+observer prior.
 
 \subsection{Actuator Transitions and Continuous Constraints}
 By \eqref{eq:cover} and \eqref{eq:support}, a constraint
@@ -3011,7 +3282,9 @@ For fixed dimensions and monitoring density each new
 hold adds a fixed number of blocks. At hold $i$ each of
 a bounded number of rows uses $O(i+1)$ columns of the
 nominal command map and the error response. Propagation
-and assembly therefore cost $O(M^2)$ arithmetic. The peak
+and assembly cost $O(M^2)$ arithmetic at fixed slope
+count, link depth and partition size. Depth $k$ and $C$
+subboxes give $O((1+k+C)M^2)$ with direct row updates. The peak
 LP has $2M+1$ variables. The area LP and cruise QP each
 have $3M$, hence 60 at 20 holds. There are $O(M)$ rows
 but condensed matrices can be dense. Solver time is

@@ -21,6 +21,117 @@ classdef tubePcbfTest < matlab.unittest.TestCase
         end
     end
     methods (Test)
+        function sharedYawCancelsTheLateralPositionColumn(testCase)
+            shape = [2;1;0;0];
+            yaw = [.1 .3;.1 .3];
+            bank = predictiveSafetyGeometry.jointPadding([-.17;-.17],[.1;.1],yaw, ...
+                shape,[0 1],zeros(2,4),0,1,[],[],[]);
+            extra = bank.bounds+.2*bank.slopes(1,:)-(2*sin(.2)+cos(.2));
+            testCase.verifyEqual(extra(:,1),.338972*ones(4,1),'AbsTol',1e-6);
+            testCase.verifyEqual(extra(:,2),.001347*ones(4,1),'AbsTol',1e-6);
+            % Negative slope and multiple revolutions require the last maximizer.
+            b = predictiveSafetyGeometry.cornerIntercept(shape,[0 1],[.1 .3]+4*pi,1.7);
+            testCase.verifyEqual(max(b)+1.7*4*pi,max( ...
+                predictiveSafetyGeometry.cornerIntercept(shape,[0 1],[.1 .3],1.7)),'AbsTol',1e-12);
+            wide = predictiveSafetyGeometry.cornerIntercept(shape,[0 1],[0 6*pi],-1);
+            theta = linspace(0,6*pi,5001).';
+            testCase.verifyGreaterThanOrEqual(max(wide)+1e-12, ...
+                max(2*abs(sin(theta))+abs(cos(theta))+theta));
+        end
+
+        function sixRowsCoverBothTurnSignsAndTheStraightLimit(testCase)
+            tube = struct('speed',[10;11],'course',0,'courseRadius',2*asin(.005), ...
+                'curvature',[-.001 .001]);
+            shapes = [1 1;0 0;0 0;0 0];
+            c = struct('normal',[0;1],'directionalHandoff',[8 2 30 0 .02], ...
+                'terminalDomain',[-.02 .02]);
+            [axes,loss] = terminalSafeSet.directionalHandoff(tube,shapes,c,1);
+            testCase.verifySize(axes,[2 6]);
+            threshold = max((loss+1)./axes(2,:).');
+            testCase.verifyEqual(ceil(1000*threshold),4714);
+            tube.curvature = [0 0];
+            tube.courseRadius = 0;
+            c.directionalHandoff(5) = 0;
+            c.terminalDomain = [0 0];
+            [axes,loss] = terminalSafeSet.directionalHandoff(tube,shapes,c,1);
+            testCase.verifyEqual((loss+1)./axes(2,:).',4*ones(6,1),'AbsTol',1e-13);
+            tube.courseRadius = pi/2;
+            testCase.verifyEmpty(terminalSafeSet.directionalHandoff(tube,shapes,c,1));
+        end
+
+        function directionalEntryStillChecksRangeAndYaw(testCase)
+            [block,cfg] = fixture(testCase.design,0);
+            block.samples.relativePosition = [0;25];
+            c = rmfield(block.ellipsoidPrior.contract,{'egoSupport','egoSlope'});
+            c.normal = [0;1];
+            c.directionalHandoff = [8 4 30 0 .21];
+            block.ellipsoidPrior.contract = c;
+            [~,~,info] = collisionAvoidanceController(block,[],[],cfg,[]);
+            testCase.verifySize(info.certificate.terminal.axes,[2 6]);
+            block.ellipsoidPrior.contract.directionalHandoff(3) = 24;
+            testCase.verifyError(@() collisionAvoidanceController(block,[],[],cfg,[]), ...
+                'ellipsoidPcbf:noCertificate');
+            block.ellipsoidPrior.contract.directionalHandoff = [8 4 30 0 .19];
+            testCase.verifyError(@() collisionAvoidanceController(block,[],[],cfg,[]), ...
+                'ellipsoidPcbf:noCertificate');
+        end
+
+        function backwardSweepKeepsTheSameReadoutAtTwoLinks(testCase)
+            e = eye(6);
+            first = struct('columns',7:12,'factor',e,'difference',[e e],'radius',[.01;0;0]);
+            latest = struct('columns',13:18,'factor',e,'difference',[zeros(6) -e e], ...
+                'radius',[.02;0;0]);
+            plant = struct('difference',latest.difference,'radius',latest.radius, ...
+                'columns',19:24,'error',zeros(6,1),'other',zeros(6,1),'shared',zeros(6,1));
+            latest.joint = plant;
+            latest.previous = first;
+            row = [e(1,:) zeros(1,6) e(1,:) zeros(1,6)];
+            testCase.verifyEqual(predictiveSafetyGeometry.tubeSupport(row,[6 6 6 6],latest), ...
+                .03,'AbsTol',1e-14);
+        end
+
+        function commonJerkEntersTheMeasuredLookaheadAtFourthOrder(testCase)
+            gain = [6;12;8];
+            radius = @predictiveSafetyGeometry.sharedResponse;
+            long = radius(gain,0,.1,1);
+            short = radius(gain,0,.05,1);
+            testCase.verifyGreaterThanOrEqual(sum(long(4:5)),.0681e-3-1e-7);
+            testCase.verifyLessThan(sum(long(4:5)),.0001);
+            testCase.verifyEqual(sum(long(4:5))/sum(short(4:5)),16,'AbsTol',2);
+            testCase.verifyGreaterThan(sum(long(1:2)),.005);
+        end
+
+        function arcRemainderContainsSignedTurnAndSpeedErrors(testCase)
+            t = .75;
+            center = .05-.1i;
+            half = [.015;.03];
+            [map,error] = predictiveSafetyGeometry.arcMap(t,center,half);
+            z = center+half(1)*[-1 1 -1 1]+1i*half(2)*[1 1 -1 -1];
+            u = 1+real(z)*t;
+            phase = imag(z)*t.*(1+real(z)*t/2);
+            exact = [(exp(1i*phase)-1)./(1i*imag(z));u.*exp(1i*phase); ...
+                (real(z)+1i*imag(z).*u.^2).*exp(1i*phase)];
+            testCase.verifyLessThanOrEqual(max(abs(exact-map),[],2),error+1e-13);
+            testCase.verifyEqual(predictiveSafetyGeometry.arcMap(t,0,[0;0]),[t;1;0]);
+        end
+
+        function sharedArcUsesOneVelocityForBothHolds(testCase)
+            % Two opposite coefficients on the same integrated displacement.
+            arc = struct('initial',blkdiag(eye(6),zeros(1,0),eye(3)), ...
+                'z',0,'half',[0;0],'w',10,'a',0,'vmax',20, ...
+                'map',[0;1;0;1;1;0;2;1;0],'error',zeros(9,1));
+            item = struct('columns',10:15,'phi',eye(6),'other',zeros(6,1),'error',ones(6,1));
+            arc.plants{1} = item;
+            item.columns = 16:21;
+            arc.plants{2} = item;
+            row = zeros(1,21);
+            row([10 16]) = [1 -1];
+            widths = [6 2 ones(1,13)];
+            testCase.verifyEqual(predictiveSafetyGeometry.arcSupport(row,widths,arc),0);
+            row(16) = 1;
+            testCase.verifyEqual(predictiveSafetyGeometry.arcSupport(row,widths,arc),24);
+        end
+
         function parabolasRecoverStrictSeparationFromTheSameFourRows(testCase)
             result = predictiveSafetyGeometry.quadraticShortfall([.5 2.5 -1.5 -7.5],16);
             testCase.verifyEqual(2-result.maximum,.5,'AbsTol',1e-13);
@@ -87,12 +198,45 @@ classdef tubePcbfTest < matlab.unittest.TestCase
             c = rmfield(c,{'egoSupport','egoSlope'});
             c.arcHandoff = [8 30];
             c.tube.refineSupports = true;
+            c.tube.arcPartitions = 2;
             block.ellipsoidPrior.contract = c;
             [~,~,info] = collisionAvoidanceController(block,[],[],cfg,[]);
             steps = info.certificate.tube.steps;
             testCase.verifyTrue(info.certificate.terminal.valid);
+            testCase.verifyNotEmpty(steps(3).link.previous);
+            testCase.verifyNotEmpty(steps(3).joint);
+            plan = info.certificate;
+            raw = plan.tube.deficit*[1;plan.originalInputs(:)];
+            testCase.verifyLessThanOrEqual(reshape(plan.sharp.signed.',[],1),raw+1e-12);
             testCase.verifyLessThan(steps(2).link.thirdBound,observer.flow.jerk);
             testCase.verifyGreaterThanOrEqual(steps(3).link.thirdBound,observer.flow.jerk);
+        end
+
+        function fixedGuideSeparatesSlewSavingsFromClearanceSavings(testCase)
+            base = testCase.design.designInputs;
+            base.curvatureMax = .001;
+            base.targetAccelerationMax = .1;
+            [block,cfg] = fixture(nrmmContinuousDesign(base),4);
+            block.samples.relativePosition = [0;25];
+            c = rmfield(block.ellipsoidPrior.contract,{'egoSupport','egoSlope'});
+            c.normal = [0;1];
+            c.arcHandoff = [8 30];
+            block.ellipsoidPrior.contract = c;
+            [~,~,plain] = collisionAvoidanceController(block,[],[],cfg,[]);
+            block.ellipsoidPrior.contract.tube = struct('refineSupports',true,'linkDepth',3);
+            [~,~,linked] = collisionAvoidanceController(block,[],[],cfg,[]);
+            block.ellipsoidPrior.contract.tube.arcPartitions = 2;
+            [~,~,full] = collisionAvoidanceController(block,[],[],cfg,[]);
+            old = plain.certificate;
+            new = full.certificate;
+            testCase.verifyEqual(new.originalInputs,old.originalInputs);
+            testCase.verifyEqual(new.tube.gains,old.tube.gains);
+            testCase.verifyEqual([new.tube.steps.normal],[old.tube.steps.normal]);
+            testCase.verifyLessThan(sum([new.tube.steps.slew],2),sum([old.tube.steps.slew],2));
+            testCase.verifyLessThanOrEqual(new.sharp.signed,linked.certificate.sharp.signed+1e-12);
+            delta = max(old.sharp.maximum)-max(new.sharp.maximum);
+            testCase.verifyEqual(delta,1.39756e-5,'AbsTol',1e-8);
+            testCase.verifyEqual([plain.area full.area plain.peak full.peak],zeros(1,4));
         end
 
         function offlineRowsReproduceTubeRadarContributions(testCase)

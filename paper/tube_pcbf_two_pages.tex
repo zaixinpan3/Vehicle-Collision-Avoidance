@@ -88,9 +88,9 @@ For state, command and signed actuator slew limits, impose
  b(\upsilon_i-\upsilon_{i-1})+\supt\big(b(U_i-U_{i-1})\big)&\le d_b .
  \end{aligned}
 \]
-The previous applied input has zero uncertainty at a fresh start. Equal contributions
-to consecutive commands cancel. The triangle inequality bounds this margin by the sum
-of the separate margins.
+At a fresh start the last applied input is known. Equal contributions to consecutive commands
+cancel. A shared target residual enters the plant and readout error with opposite signs.
+Combining both coefficients before projection preserves this cancellation.
 
 Apply the same rule at transfer. For every verified terminal row
 $l_fx+b_fu_{\rm prev}\le c_f$, require
@@ -99,7 +99,7 @@ $l_fx+b_fu_{\rm prev}\le c_f$, require
 \]
 Include the transition to the first terminal command. A failed entry test rejects the
 plan regardless of the clearance penalty. At $M=0$ use the current cover and actual last input.
-\bottom{For fixed dimensions and monitoring density, each hold adds a fixed number of blocks.
+\bottom{For fixed dimensions, monitoring density, link depth and partition count, each hold adds a fixed number of blocks.
 Preparing all response and constraint rows costs $O(M^2)$ arithmetic. Solver time is additional.}
 
 \newpage
@@ -132,7 +132,10 @@ On the three pieces use $m=0,1/2,1$, respectively. Convexity of $F$ and the exac
  [R_i(s)]_+\le\mathcal L_{ab}([D_i]_+)(s).
 \]
 Compute $Q_i=[\max_s R_i(s)]_+$ at the clipped vertices and $B_i=h\int_0^1[R_i(s)]_+\,ds$
-by integrating between clipped roots. For $c=0$ use lines. No additional supports are needed.
+by integrating between clipped roots. For $c=0$ use lines.
+At verification, bound each ego corner by $\lambda_m\theta_m+b_{mk}$ on the yaw interval.
+Combine $r_m+\lambda_m S^\theta_m$ before projection and add $\lambda_m z^\theta_m+b_{mk}$.
+Keep the smaller complete deficit at each node, including the zero slope.
 
 \parthead{6}{Choose a clearance margin, then minimize area}
 Minimize $q\ge0$ under the hard rows and $D_{ij}\le q$.

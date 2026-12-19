@@ -138,6 +138,32 @@ classdef terminalSafeSet
             cost = reach+arm+chord*range+k*(range^2-inflated^2)/2;
         end
 
+        function [axes,loss] = directionalHandoff(tube,shapes,contract,clearance)
+            % Entry contract [forward m, lateral plus footprint m, range m,
+            % post-transfer yaw center rad, yaw half-width rad].
+            a = contract.directionalHandoff;
+            axes = [];
+            loss = Inf;
+            k = max(abs(tube.curvature));
+            radius = vecnorm(shapes(1:2,:)+abs(shapes(3:4,:)));
+            d = a(2)+radius(2)+clearance;
+            spread = tube.courseRadius(end);
+            if tube.speed(1,end)<=0 || a(2)<radius(1) || a(3)<d || k*d>=1 || ...
+                    spread>=pi/2 || a(5)>=pi/2 || any(abs(contract.terminalDomain(1,:)-a(4))>a(5))
+                return
+            end
+            lateral = tube.course(end)+pi/2;
+            if [cos(lateral) sin(lateral)]*contract.normal(:)<0
+                lateral = lateral+pi;
+            end
+            angles = lateral+[-spread spread];
+            normals = repmat([cos(angles);sin(angles)],1,3);
+            vertices = a(1)*exp(1i*a(4))*[0 1+1i*tan(a(5)) 1-1i*tan(a(5))];
+            q = repelem([real(vertices);imag(vertices)],1,2);
+            axes = normals+k*q;
+            loss = (sum(normals.*q,1)+a(2)+radius(2)+k/2*(a(3)^2+sum(q.^2,1)-d^2)).';
+        end
+
         function reserve = straightReserve(b,a,transient,decay)
             % Supremum of b*t-a*t^2/2 + transient*(1-exp(-decay*t)).
             if b+transient*decay<=0

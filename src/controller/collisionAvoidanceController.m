@@ -26,11 +26,15 @@ function [command,predictedInput,prediction,controllerState] = ...
 %                    of the ego handoff point. Target speed stays positive
 %                    on the same curvature after transfer. The hard rows
 %                    require entry |px|+|py| <= P and lateral separation.
-%   egoSupport       neutral projection intercept in meters without arcHandoff
+%   directionalHandoff  alternative [L R0 P phi delta]. Certify total
+%                    forward travel <= L, lateral travel plus corner radius
+%                    <= R0 (meters), and lifted yaw in phi +/- delta radians
+%                    forever. Same range P and target law as arcHandoff.
+%   egoSupport       neutral projection intercept in meters for a plane
 %   egoSlope         optional nonnegative neutral projection slope (default 0)
 %   egoTransient     optional positive [R in m, decay rate in 1/s] for the
 %                    continuous tube. Requires a stronger neutral contract.
-% Without arcHandoff assume admissible dynamics and ego footprint projection
+% For a plane assume admissible dynamics and ego footprint projection
 % <= egoSupport + egoSlope*t from the handoff center for the entire domain
 % and tire family. With egoTransient subtract R*exp(-decay*t) from that
 % envelope, including at t=0. Positive slopes require straight outgoing targets.
@@ -43,8 +47,12 @@ function [command,predictedInput,prediction,controllerState] = ...
 %                     The first gain must vanish. The default uses lookahead.
 %   fraction          retained fraction of strict gap in (0,1], default .75
 %   refineSupports    logical, default false. Use the joint velocity bound
-%                     and a causal radar link through each sensed knot.
+%                     and shared plant and radar errors at sensed knots.
 %                     Requires a valid continuous readout error equation.
+%   linkDepth         positive integer, default 2 completed links
+%   arcPartitions     subdivisions per ratio axis, default 0 (disabled).
+%                     Positive values bound a single moving target arc.
+%                     Either refinement tests joint yaw and position on replay.
 %   stateWidth        four positive half widths [yaw;vx;vy;r] about
 %                     the one planner reference, default [.04;.45;.12;.08]
 %   inputWidth        half widths [steering;ratio], default [.01;.05]

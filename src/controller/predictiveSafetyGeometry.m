@@ -9,13 +9,53 @@ classdef predictiveSafetyGeometry
             incidence = sparse(1:numel(group),group,1,numel(group),numel(widths));
             margin = sum(sqrt((rows.^2)*incidence),2);
             if nargin<3 || isempty(link),return;end
-            % Subtract the newest readout difference with a multiplier
-            % cancelling the fresh radar factor. Zero is always a candidate.
-            lambda = rows(:,link.columns)/link.factor;
-            cols = 1:size(link.difference,2);
-            rows(:,cols) = rows(:,cols)-lambda*link.difference;
-            supply = hypot(lambda(:,1:2:6),lambda(:,2:2:6))*link.radius;
-            margin = min(margin,sum(sqrt((rows.^2)*incidence),2)+supply);
+            % Sweep backwards. Every depth and both link models give
+            % complete bounds. Never mix separate channel minima.
+            paired = rows;
+            cost = 0;
+            jointCost = 0;
+            pairNorm = @(a) hypot(a(:,1:2:end),a(:,2:2:end));
+            while ~isempty(link)
+                cols = 1:size(link.difference,2);
+                lambda = rows(:,link.columns)/link.factor;
+                rows(:,cols) = rows(:,cols)-lambda*link.difference;
+                cost = cost+pairNorm(lambda)*link.radius;
+                margin = min(margin,sum(sqrt((rows.^2)*incidence),2)+cost);
+                if ~isfield(link,'joint'),break;end
+
+                % In coordinates [target response, measured response] the
+                % common residual enters only the first chain. The difference
+                % g-lambda is taken BEFORE forming any disk support.
+                data = link.joint;
+                lambda = paired(:,link.columns)/link.factor;
+                paired(:,cols) = paired(:,cols)-lambda*data.difference;
+                [paired,g,other] = predictiveSafetyGeometry.extractPlant(paired,data);
+                jointCost = jointCost+other+pairNorm(lambda)*data.radius ...
+                    +pairNorm([g-lambda lambda])*data.shared;
+                margin = min(margin,sum(sqrt((paired.^2)*incidence),2)+jointCost);
+                link = link.previous;
+            end
+        end
+
+        function radius = sharedResponse(gain,drift,h,mismatch)
+            % Planar norm comparison for [X_F, y] due to d_C alone.
+            % Imaginary diagonal terms rotate each pair without work.
+            a = [0 1 0;0 0 1;0 0 real(drift)];
+            injection = gain*[1 0 0];
+            f = a-injection;
+            comparison = [a zeros(3);abs(injection) abs(f)-diag(abs(diag(f)))+diag(diag(f))];
+            flow = expm(h*[comparison [0;0;mismatch;0;0;0];zeros(1,7)]);
+            radius = max(0,flow(1:6,end));
+        end
+
+        function [rows,g,other] = extractPlant(rows,data)
+            % Recover the signed coefficient of the integrated residual.
+            % A zero-width coordinate has identically zero contribution.
+            g = zeros(size(rows,1),6);
+            active = data.error>0;
+            g(:,active) = rows(:,data.columns(active))./data.error(active).';
+            rows(:,data.columns) = 0;
+            other = abs(g)*data.other;
         end
 
         function margin = adverseSupport(rows,widths,link,state)
@@ -152,6 +192,121 @@ classdef predictiveSafetyGeometry
             if c>0
                 gap = gap-max(0,c-abs(g1-g0)).^2/(4*c);
             end
+        end
+
+        function values = cornerIntercept(shape,n,yaw,slope)
+            % Maximize each projected corner minus slope*yaw on a lifted
+            % interval. Only the first or last stationary maximum can win.
+            corners = shape(3:4)+shape(1:2).*[-1 1 1 -1;-1 -1 1 1];
+            a = n*corners;
+            b = n*[-corners(2,:);corners(1,:)];
+            f = @(t) a.*cos(t)+b.*sin(t)-slope*t;
+            values = max(f(yaw(1)),f(yaw(2)));
+            radius = hypot(a,b);
+            valid = radius>abs(slope);
+            phase = atan2(b,a);
+            phase(valid) = phase(valid)-asin(slope./radius(valid));
+            if slope>=0
+                theta = phase+2*pi*ceil((yaw(1)-phase)/(2*pi));
+            else
+                theta = phase+2*pi*floor((yaw(2)-phase)/(2*pi));
+            end
+            valid = valid & theta>=yaw(1) & theta<=yaw(2);
+            candidate = f(theta);
+            values(valid) = max(values(valid),candidate(valid));
+        end
+
+        function padding = jointPadding(rows,turn,yaw,shape,n,target,c,widths,link,state,arc)
+            % Each column of the result is a complete bound at one slope
+            % pair. The nominal yaw contribution is added on candidate replay.
+            blend = predictiveSafetyGeometry.tubeNodes();
+            scale = sum(turn.^2,2);
+            cancel = -sum(rows.*turn,2)./max(realmin,scale);
+            slope = zeros(2,1);
+            for j = 1:2
+                center = mean(yaw(j,:));
+                [~,~,corners] = predictiveSafetyGeometry.rotationSupport(shape,center,0,n);
+                [~,~,derivative] = predictiveSafetyGeometry.rotationSupport(shape,center,0,[n(2) -n(1)]);
+                [~,active] = max(corners);
+                slope(j) = derivative(active);
+            end
+            slopes = [zeros(2,1) cancel slope];
+            base = max(blend*target,[],2)+c*[0;.25;.25;0];
+            bounds = zeros(4,size(slopes,2));
+            for k = 1:size(slopes,2)
+                intercept = zeros(2,4);
+                for j = 1:2
+                    intercept(j,:) = predictiveSafetyGeometry.cornerIntercept(shape,n,yaw(j,:),slopes(j,k));
+                end
+                row = blend*(rows+slopes(:,k).*turn);
+                support = predictiveSafetyGeometry.adverseSupport(row,widths,link,state);
+                if ~isempty(arc)
+                    support = min(support,predictiveSafetyGeometry.arcSupport(row,widths,arc));
+                end
+                bounds(:,k) = base+max(blend*intercept,[],2)+support;
+            end
+            padding = struct('slopes',slopes,'bounds',bounds);
+        end
+
+        function [map,error] = arcMap(t,z,half)
+            % Complex coefficients of target displacement, velocity and
+            % acceleration per unit initial velocity. One ratio box per column.
+            u = 1+t*real(z);
+            distance = t*(1+t*real(z)/2);
+            phase = imag(z).*distance;
+            spin = exp(1i*phase);
+            factor = ones(size(z));
+            active = phase~=0;
+            factor(active) = expm1(1i*phase(active))./(1i*phase(active));
+            acc = real(z)+1i*imag(z).*u.^2;
+            map = [distance.*factor;u.*spin;acc.*spin];
+            du = t*half(1);
+            ds = t*du/2;
+            angleWidth = half(2)*(abs(distance)+ds)+abs(imag(z))*ds;
+            upper = abs(u)+du;
+            error = [ds+abs(distance).*min(2,angleWidth/2); ...
+                du+abs(u).*min(2,angleWidth); ...
+                half(1)+half(2)*upper.^2+abs(imag(z))*du.*(upper+abs(u)) + ...
+                abs(acc).*min(2,angleWidth)];
+        end
+
+        function margin = arcSupport(rows,widths,arc)
+            % The exact defect on hold i is (R_{i+1}-Phi_i R_i)w_0.
+            % Accumulate signed coefficients at common knots first.
+            count = numel(arc.plants);
+            coeff = zeros(size(rows,1),6*(count+1));
+            cost = 0;
+            for i = 1:count
+                plant = arc.plants{i};
+                [rows,g,other] = predictiveSafetyGeometry.extractPlant(rows,plant);
+                cost = cost+other;
+                j = 6*(i-1)+(1:6);
+                coeff(:,j) = coeff(:,j)-g*plant.phi;
+                coeff(:,j+6) = coeff(:,j+6)+g;
+            end
+            coeff = complex(coeff(:,1:2:end),-coeff(:,2:2:end));
+            target = coeff*arc.map;
+            remainder = abs(coeff)*arc.error;
+            velocity = arc.initial(3:4,:)+arc.initial(8:9,:);
+            acceleration = arc.initial(5:6,:);
+            margin = -Inf(size(rows,1),1);
+            for k = 1:numel(arc.z)
+                z = arc.z(k);
+                map = [real(target(:,k)) -imag(target(:,k))];
+                lifted = rows;
+                lifted(:,1:9) = lifted(:,1:9)+map*velocity;
+                value = predictiveSafetyGeometry.tubeSupport(lifted,widths);
+                % Second multiplier cancels the two fresh acceleration columns.
+                mu = lifted(:,5:6)/acceleration(:,5:6);
+                residual = acceleration-[real(z) -imag(z);imag(z) real(z)]*velocity;
+                lifted(:,1:9) = lifted(:,1:9)-mu*residual;
+                offset = z*arc.w-arc.a;
+                alternate = predictiveSafetyGeometry.tubeSupport(lifted,widths) ...
+                    +mu*[real(offset);imag(offset)]+arc.vmax*norm(arc.half)*vecnorm(mu,2,2);
+                value = min(value,alternate)+real(target(:,k)*arc.w)+arc.vmax*remainder(:,k);
+                margin = max(margin,value);
+            end
+            margin = margin+cost;
         end
 
         function padding = tubeClearance(rows,widths,ego,target,c,link,state)

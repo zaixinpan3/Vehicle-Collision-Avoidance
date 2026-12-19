@@ -73,10 +73,17 @@ include the empty subset. A solver status cannot establish
 the peak optimum or the area-cost bound for a numerical iterate.
 
 The default uses the product of error balls. The optional
-`prior.contract.tube.refineSupports` setting tests a multiplier for the most
-recent radar error constraint and directional upper bounds from the joint
-ego storage. The first link uses the already selected acceleration schedule.
-Later links use bounds valid across all admissible schedules. Each calculation retains the original bound as a fallback.
+`prior.contract.tube.refineSupports` setting compares the product bound,
+successive readout constraints and the shared residual comparison in
+Appendix G. The first link uses the known schedule. All later links
+cover the full schedule range. The controller also uses the joint ego
+storage for signed velocity rows. The separate `arcPartitions` option
+combines endpoint defects of the same target arc before supporting
+the initial velocity and acceleration. It uses the zero readout multiplier
+and keeps the target footprint cover common to all subboxes.
+At replay the controller compares the original projection with affine
+bounds on ego corner rotation. Each trial uses the same four time nodes.
+The additional supports and subboxes cost preparation time.
 The area used for the barrier integrates the pointwise envelope. Appendix C
 distinguishes the alternative bound for individual whole-hold executions.
 
@@ -88,8 +95,9 @@ it accounts for projected speed and acceleration. An optional exponential
 transient requires the stronger ego support assumption described in the
 controller help. For turns with curvature separated from zero it bounds
 each corner's radius about the turning center. A separate opt-in spatial
-test covers intervals including zero curvature given an ego reach disk
-and positive target speed along the same curve. Its numerical illustration
+test covers intervals including zero curvature given a neutral reach disk
+or a forward triangle with a lateral disk, and positive target speed
+along the same curve. Its numerical illustration
 checks geometry alone. Observer integration,
 floating-point arithmetic and command delivery timing require external
 bounds. The tests check algebra and interfaces. They establish neither
@@ -100,6 +108,28 @@ checks the pointwise inequalities and area identity on 10,000 synthetic
 algebraic cases with 401 time fractions each. The MATLAB tests in
 [`tubePcbfTest`](../tests/tubePcbfTest.m) also check the signed projections,
 terminal bounds, program dimensions and stored-plan comparison.
+
+### Fixed four-hold comparison
+
+The MATLAB test `fixedGuideSeparatesSlewSavingsFromClearanceSavings`
+holds the command sequence, feedback gains and normals fixed. The initial
+lateral displacement is 25 m. Each of four holds lasts 0.05 s. The table
+sums margins on command **increments** separately for each actuator.
+The final column is the minimum quadratic gap bound over the four holds.
+
+| Readout constraints | Steering (rad) | Longitudinal ratio | Gap (m) |
+|---|---:|---:|---:|
+| Product | 0.00125056 | 0.00373846 | 23.04836040 |
+| Depth 1 | 0.00080836 | 0.00197071 | 23.04836040 |
+| Depth 2 | 0.00077126 | 0.00182345 | 23.04836040 |
+| Depth 3 | 0.00076196 | 0.00178609 | 23.04837437 |
+
+For intermediate rows set `tube.linkDepth` to 1 or 2 with `refineSupports`
+enabled. Read `sum([plan.tube.steps.slew],2)` and
+`plan.tube.design-max(plan.sharp.maximum)` from the returned certificate.
+The extra yaw slopes and two subdivisions per ratio axis gave no further
+gain on this fixture. All plans already had zero shortfall. These figures
+describe one fixed guide and give no estimate of closed-loop feasibility.
 
 ## Build
 
