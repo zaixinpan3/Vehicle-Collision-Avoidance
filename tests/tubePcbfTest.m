@@ -21,6 +21,101 @@ classdef tubePcbfTest < matlab.unittest.TestCase
         end
     end
     methods (Test)
+        function parabolasRecoverStrictSeparationFromTheSameFourRows(testCase)
+            result = predictiveSafetyGeometry.quadraticShortfall([.5 2.5 -1.5 -7.5],16);
+            testCase.verifyEqual(2-result.maximum,.5,'AbsTol',1e-13);
+            testCase.verifyEqual(.2*result.average,.11957057690291283,'AbsTol',1e-13);
+            testCase.verifyEqual(.2*max(0,result.signed)*[1;3;3;1]/8,.2,'AbsTol',1e-13);
+        end
+
+        function verifiedScoreCanReverseTheLinearRanking(testCase)
+            cfg = collisionAvoidanceControllerConfig();
+            cfg.outputFeedback.clearanceMeters = 2;
+            a = struct('inputs',zeros(2,1),'first',1,'density',[.5 2.5 0 0]);
+            b = struct('inputs',zeros(2,1),'first',1,'density',.8*ones(1,4));
+            nominal = zeros(2,1);
+            testCase.verifyFalse(predictiveSafetyGeometry.ellipsoidBetter(a,b,nominal,cfg));
+            a.sharp = predictiveSafetyGeometry.quadraticShortfall([.5 2.5 -1.5 -7.5],16);
+            b.sharp = predictiveSafetyGeometry.quadraticShortfall(b.density,0);
+            testCase.verifyTrue(predictiveSafetyGeometry.ellipsoidBetter(a,b,nominal,cfg));
+        end
+
+        function zeroCurvatureAndTangentRootsAreWellDefined(testCase)
+            signed = [-1 -.5 .5 1;ones(1,4);-ones(1,4);0 1 1 0;-3 1 1 -3;0 0 0 0];
+            result = predictiveSafetyGeometry.quadraticShortfall(signed,[0;0;0;16;16;16]);
+            testCase.verifyEqual(result.maximum,[1;1;-1;1;1;0],'AbsTol',1e-13);
+            testCase.verifyEqual(result.average,[.25;1;0;5/12;1/3;0],'AbsTol',1e-13);
+        end
+
+        function mixedCurvaturesAndFiniteDecelerationAdmitLateralTransfer(testCase)
+            shapes = [2 2;1 1;0 0;0 0];
+            tube = struct('speed',[10;11],'course',0,'courseRadius',.01, ...
+                'acceleration',[-.1 .1],'curvature',[-.001 .001]);
+            c = struct('normal',[0;1],'arcHandoff',[8 30]);
+            cost = terminalSafeSet.arcHandoff(tube,shapes,c,1);
+            testCase.verifyLessThan(cost+1,15);
+            c.normal = [1;0];
+            testCase.verifyGreaterThan(terminalSafeSet.arcHandoff(tube,shapes,c,1),30);
+            tube.speed(1) = 0;
+            testCase.verifyEqual(terminalSafeSet.arcHandoff(tube,shapes,c,1),Inf);
+        end
+
+        function transferEnforcesBothRangeAndLateralProjection(testCase)
+            [block,cfg] = fixture(testCase.design,0);
+            block.samples.relativePosition = [0;25];
+            c = block.ellipsoidPrior.contract;
+            c.normal = [0;1];
+            c = rmfield(c,{'egoSupport','egoSlope'});
+            c.arcHandoff = [8 30];
+            block.ellipsoidPrior.contract = c;
+            [~,~,info] = collisionAvoidanceController(block,[],[],cfg,[]);
+            testCase.verifyTrue(info.certificate.terminal.valid);
+            block.ellipsoidPrior.contract.arcHandoff = [8 24];
+            testCase.verifyError(@() collisionAvoidanceController(block,[],[],cfg,[]), ...
+                'ellipsoidPcbf:noCertificate');
+        end
+
+        function mixedArcUsesTheKnownScheduleOnlyOnTheFirstLink(testCase)
+            base = testCase.design.designInputs;
+            base.curvatureMax = .001;
+            base.targetAccelerationMax = .1;
+            observer = nrmmContinuousDesign(base);
+            [block,cfg] = fixture(observer,3);
+            block.samples.relativePosition = [0;25];
+            c = block.ellipsoidPrior.contract;
+            c.normal = [0;1];
+            c = rmfield(c,{'egoSupport','egoSlope'});
+            c.arcHandoff = [8 30];
+            c.tube.refineSupports = true;
+            block.ellipsoidPrior.contract = c;
+            [~,~,info] = collisionAvoidanceController(block,[],[],cfg,[]);
+            steps = info.certificate.tube.steps;
+            testCase.verifyTrue(info.certificate.terminal.valid);
+            testCase.verifyLessThan(steps(2).link.thirdBound,observer.flow.jerk);
+            testCase.verifyGreaterThanOrEqual(steps(3).link.thirdBound,observer.flow.jerk);
+        end
+
+        function offlineRowsReproduceTubeRadarContributions(testCase)
+            [block,cfg] = fixture(testCase.design,2);
+            [~,~,~,state] = collisionAvoidanceController(block,[],[],cfg,[]);
+            plan = state.storedPlan;
+            radar = testCase.design.flow.radar;
+            tau = state.observer.tau;
+            rows = predictiveSafetyGeometry.radarRows(plan,[tau 1+exp(-radar.alpha*.05)*(tau-1)]);
+            last = plan.tube.steps(2);
+            adverse = -last.normal.'*last.knotResponse(1:2,:);
+            testCase.verifyEqual(rows{8}*kron(chol(radar.p,'lower'),eye(2)), ...
+                [adverse(1:6);adverse(20:25)],'AbsTol',1e-12);
+            design = nrmmContinuousDesign(testCase.design.designInputs,radar.alpha,rows);
+            r = design.flow.radar;
+            supports = cellfun(@(a) sum(vecnorm(a*kron(chol(r.p,'lower'),eye(2)),2,2)),rows);
+            testCase.verifyEqual(r.rowRadius,max(supports),'AbsTol',1e-12);
+            testCase.verifyGreaterThan(r.vertexMargin,0);
+            testCase.verifyEqual(r.sampleCount,8);
+            baseline = cellfun(@(a) sum(vecnorm(a*kron(chol(radar.p,'lower'),eye(2)),2,2)),rows);
+            testCase.verifyLessThanOrEqual(r.rowRadius,max(baseline)+1e-7);
+        end
+
         function commonColumnsCancelBeforeTakingSupport(testCase)
             previous = [3 4 0;1 2 0];
             current = [3 4 1;2 2 -1];
@@ -188,8 +283,9 @@ classdef tubePcbfTest < matlab.unittest.TestCase
             testCase.verifySize(p.tube.deficit,[16 9]);
             testCase.verifyEqual(p.density,xi,'AbsTol',1e-12);
             testCase.verifyGreaterThan(info.area,0);
-            testCase.verifyEqual(info.area,.05*sum(xi*[1;3;3;1])/8,'AbsTol',1e-12);
-            testCase.verifyEqual(info.peak,max(xi,[],'all'),'AbsTol',1e-12);
+            testCase.verifyEqual(info.area,.05*sum(p.sharp.average),'AbsTol',1e-12);
+            testCase.verifyLessThanOrEqual(info.area,.05*sum(xi*[1;3;3;1])/8+1e-12);
+            testCase.verifyEqual(info.peak,max([0;p.sharp.maximum]),'AbsTol',1e-12);
             testCase.verifyLessThanOrEqual(info.peak,p.peakCap);
             testCase.verifyEqual(p.peakCap,20.4-.75*(20.4-p.peakWitness),'AbsTol',1e-12);
             testCase.verifyLessThanOrEqual(p.tube.hard*p.originalInputs(:),p.tube.limit);
@@ -229,7 +325,8 @@ classdef tubePcbfTest < matlab.unittest.TestCase
             testCase.verifyEqual(second.storedPlan.tube,plan.tube);
             testCase.verifyEqual(second.storedPlan.first,2);
             testCase.verifyEqual(second.storedPlan.gyroAngle,2.5e-6,'AbsTol',1e-14);
-            spent = .05*plan.density(1,:)*[1;3;3;1]/8;
+            testCase.verifyEqual(second.storedPlan.sharp,plan.sharp);
+            spent = .05*plan.sharp.average(1);
             testCase.verifyGreaterThan(spent,0);
             testCase.verifyEqual(second.pcbfValue+spent,first.pcbfValue,'AbsTol',1e-12);
         end

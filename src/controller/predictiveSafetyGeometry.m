@@ -72,6 +72,79 @@ classdef predictiveSafetyGeometry
             faces = kron(speye(size(deficit,1)/4),sparse(subsets))*deficit;
         end
 
+        function sharp = quadraticShortfall(signed,bend)
+            % Each row stores the four UNCLIPPED deficits and c=A^+ h^2/2.
+            % Integrate in normalized time. At a clipped maximum the two
+            % tails have the form peak - slope*x - c*x^2 with slope >= 0.
+            validateattributes(signed,{'double'},{'real','finite','ncols',4});
+            validateattributes(bend,{'double'},{'real','finite','nonnegative','size',[size(signed,1) 1]});
+            nodes = [0 .25 .75 1];
+            span = diff(nodes);
+            tangent = [0 .5 1];
+            slope = diff(signed,1,2)./span;
+            a = nodes(1:3);
+            b = nodes(2:4);
+            denom = 2*bend;
+            denom(bend==0) = 1;
+            x = min(b,max(a,tangent+slope./denom));
+            linear = bend==0;
+            x(linear,:) = a+span.*(slope(linear,:)>0);
+            fraction = (x-a)./span;
+            peak = (1-fraction).*signed(:,1:3)+fraction.*signed(:,2:4)-bend.*(x-tangent).^2;
+            derivative = slope-2*bend.*(x-tangent);
+            value = max(0,peak);
+            area = tail(x-a,max(0,derivative))+tail(b-x,max(0,-derivative));
+            sharp = struct('signed',signed,'bend',bend,'maximum',max(peak,[],2),'average',sum(area,2));
+
+            function integral = tail(lengths,rate)
+                % Rationalized positive root, also valid for a descending line.
+                divisor = rate/2+hypot(rate/2,sqrt(bend).*sqrt(value));
+                cut = divisor>0;
+                lengths(cut) = min(lengths(cut),value(cut)./divisor(cut));
+                lengths(value==0) = 0;
+                endpoint = max(0,value-lengths.*(rate+bend.*lengths));
+                integral = lengths.*((value+endpoint)/2+bend.*lengths.^2/6);
+            end
+        end
+
+        function [area,peak] = planCost(plan)
+            % Keep the original certificate and advance the stored knot index.
+            if isfield(plan,'sharp')
+                remaining = plan.first:numel(plan.sharp.average);
+                area = sum(plan.sharp.average(remaining));
+                peak = max([0;reshape(plan.sharp.maximum(remaining),[],1)]);
+            else
+                area = sum(predictiveSafetyGeometry.shortfallMean(plan.density));
+                peak = max([0;plan.density(:)]);
+            end
+        end
+
+        function rows = radarRows(plan,tau)
+            % Offline only. Rebuild raw radar maps in the original plan frame.
+            % One cell per node, one scaled six-column row per radar block.
+            steps = plan.tube.steps;
+            m = numel(steps);
+            validateattributes(tau,{'double'},{'real','positive','finite','vector','numel',m});
+            weights = repelem(sqrt(tau(:).'),6);
+            response = [eye(6);zeros(4,6)];
+            rows = cell(4*m,1);
+            for i = 1:m
+                step = steps(i);
+                readout = response(1:6,:);
+                if i>1
+                    readout = [readout eye(6)]; %#ok<AGROW>
+                    response(:,end+1:end+6) = 0;
+                end
+                next = step.phi*response+step.gamma*plan.gains(:,:,i)*readout;
+                pair = -[step.normal.'*response(1:2,:);step.normal.'*next(1:2,:)];
+                nodes = plan.tube.blend*pair.*weights(1:6*i);
+                for j = 1:4
+                    rows{4*i-4+j} = reshape(nodes(j,:),6,[]).';
+                end
+                response = next;
+            end
+        end
+
         function gap = scalarHoldGap(g0,g1,c)
             % Sharp scalar certificate for a common normal, c = A^+ h^2/2.
             validateattributes(c,{'double'},{'scalar','real','nonnegative','finite'});
@@ -164,8 +237,8 @@ classdef predictiveSafetyGeometry
                 u = zeros(size(nominal));
                 u(:,1:size(plan.inputs,2)) = plan.inputs;
                 tracking = (u-nominal)./[cfg.outputFeedback.steeringMaximum;1];
-                area = sum(predictiveSafetyGeometry.shortfallMean(plan.density));
-                value = [max([0;plan.density(:)])>=margin,area,sum(tracking.^2,'all')];
+                [area,peak] = predictiveSafetyGeometry.planCost(plan);
+                value = [peak>=margin,area,sum(tracking.^2,'all')];
             end
         end
 

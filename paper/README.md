@@ -51,7 +51,10 @@ See the [controller entry point](../src/controller/collisionAvoidanceController.
 for the admission contract. The [continuous design](../src/estimator/nrmmContinuousDesign.m)
 solves the radar SDP for each candidate decay rate, rechecks all four
 physical vertex inequalities and checks the ego channel limits after gain recovery. The [runtime](../src/estimator/nrmmContinuousObserver.m)
-integrates reconstructed measurements numerically.
+integrates reconstructed measurements numerically. Appendix E derives the
+offline objective from the four clearance responses. The optional third
+argument of `nrmmContinuousDesign` carries the scaled response rows.
+The [repository guide](../README.md) shows how to extract them.
 
 For the continuous design the [planner](../src/controller/solvePredictiveControl.m)
 uses affine arithmetic on the static bicycle field over one trial region
@@ -61,15 +64,19 @@ The full signed distance dual supplies a reference direction for each
 hold. Fixing that direction is sufficient and can lose feasible plans.
 The MATLAB implementation uses CasADi with IPOPT for the three condensed
 programs. It checks the commands and reconstructs four signed deficits per
-hold before comparing plans. Their positive parts define three linear
-segments, stored with the original feedback plan. The 16 area inequalities
+hold before comparing plans. The LP uses linear chords of the positive parts.
+The stored barrier integrates the positive parts of three quadratics obtained
+from the signed deficits. This can certify separation when the LP envelope
+cannot. Only the linear objectives enter the LP optimality comparison.
+The 16 area inequalities
 include the empty subset. A solver status cannot establish
 the peak optimum or the area-cost bound for a numerical iterate.
 
 The default uses the product of error balls. The optional
 `prior.contract.tube.refineSupports` setting tests a multiplier for the most
 recent radar error constraint and directional upper bounds from the joint
-ego storage. Each calculation retains the original bound as a fallback.
+ego storage. The first link uses the already selected acceleration schedule.
+Later links use bounds valid across all admissible schedules. Each calculation retains the original bound as a fallback.
 The area used for the barrier integrates the pointwise envelope. Appendix C
 distinguishes the alternative bound for individual whole-hold executions.
 
@@ -80,7 +87,10 @@ and assumes the supplied continuation contract. For a straight target
 it accounts for projected speed and acceleration. An optional exponential
 transient requires the stronger ego support assumption described in the
 controller help. For turns with curvature separated from zero it bounds
-each corner's radius about the turning center. Observer integration,
+each corner's radius about the turning center. A separate opt-in spatial
+test covers intervals including zero curvature given an ego reach disk
+and positive target speed along the same curve. Its numerical illustration
+checks geometry alone. Observer integration,
 floating-point arithmetic and command delivery timing require external
 bounds. The tests check algebra and interfaces. They establish neither
 general nonlinear feasibility nor a hardware deadline.

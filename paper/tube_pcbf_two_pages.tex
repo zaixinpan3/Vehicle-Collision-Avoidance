@@ -31,8 +31,7 @@
 \begin{document}
 \topline{01 \enspace OF \enspace 02}{Propagate the joint error once}
 Use one nominal steering and braking maneuver over $M$ holds of length $h$.
-Keep the vehicle dynamics, continuous observers and terminal law. Fix the reference,
-gains, regions and dual directions for each trial.
+Fix the reference, gains, regions and dual directions for each trial.
 
 \parthead{1}{Start in the vehicle frame}
 Freeze the axes at the planning instant $t_k$. With $\theta=\int_{t_k}^t r(s)\,ds$ and
@@ -47,7 +46,9 @@ Let $C$ select the first six. At admission to a fresh plan,
 Each block satisfies $\|\zeta_b\|_2\le1$. The radar block uses the entire shape
 $P_k=\tau(t_k)P_\infty$, including velocity--acceleration correlation.
 For the product $\mathbb B$ of these balls, the support of any row is
-$\supt(a)=\sum_b\|a_b\|_2$. Each maximizing block aligns with its row.
+$\supt(a)=\sum_b\|a_b\|_2$. Offline, replace each radar factor by an identity and
+extract the resulting rows $a_{\mu b}$ of test $\mu$. For fixed scales, minimize the largest
+$\sum_b\sqrt{\bar\tau_b}\|a_{\mu b}(W^{-1/2}\otimes I_2)\|_2$ under the observer LMIs.
 
 \parthead{2}{Specify the feedback before solving}
 At knot $t_i^p=t_k+ih$ rotate the readout by the measured gyro integral since $t_k$.
@@ -122,16 +123,16 @@ Enclose the quadratic by its tangents at $0,1/2,1$.
  \begin{aligned}
  (s_j)&=(0,1/4,3/4,1), & (w_j)&=(1,3,3,1)/8,\\
  D_{ij}&=F(s_j)+c\min(s_j,1/4,1-s_j), &
- \xi_i(s_j h)&=[D_{ij}]_+ .
+ \xi_i^{\rm LP}(s_j h)&=[D_{ij}]_+ .
  \end{aligned}$}
-Between nodes the upper deficit and its positive part are convex. Their chords give
+For consecutive nodes $a,b$, let $\mathcal L_{ab}$ interpolate the signed values.
+On the three pieces use $m=0,1/2,1$, respectively. Convexity of $F$ and the exact tangent excess give
 \[
- g(sh)\ge d_*-\max_j D_{ij},\qquad
- [d_*-g(sh)]_+\le\xi_i(sh),\quad
- B_i=h\sum_j w_j[D_{ij}]_+,\quad Q_i=\max_j[D_{ij}]_+ .
+ d_*-g(sh)\le R_i(s)=\mathcal L_{ab}D_i(s)-c(s-m)^2,\qquad
+ [R_i(s)]_+\le\mathcal L_{ab}([D_i]_+)(s).
 \]
-This linear interpolation of the four shortfalls is pointwise no larger than the
-separate endpoint envelope with a uniform $c/4$ penalty. Both support and maximum are convex.
+Compute $Q_i=[\max_s R_i(s)]_+$ at the clipped vertices and $B_i=h\int_0^1[R_i(s)]_+\,ds$
+by integrating between clipped roots. For $c=0$ use lines. No additional supports are needed.
 
 \parthead{6}{Choose a clearance margin, then minimize area}
 Minimize $q\ge0$ under the hard rows and $D_{ij}\le q$.
@@ -156,11 +157,11 @@ Area LP and cruise QP, each & Commands and one shortfall per hold & $3M$ & 60\\
 \bottomrule
 \end{tabular*}
 \end{center}
-With peak minimizer area $B_p$ and strict area infimum $B_{\rm sep}$, convex mixing gives
-$0\le B_\beta-B_{\rm sep}\le\beta(B_p-B_{\rm sep})$ for exact optima of one fixed design.
+The LP optimizes the linear envelope. Even when $q^\star\ge d_*$, the quadratic check
+may still certify strict separation. Score all candidates by the same quadratic rule.
 
 \parthead{7}{Keep the original feedback law after a shift}
-Verify the hard rows and recompute all node values. With $B=\sum B_i$, $Q=\max Q_i$,
+Verify hard rows and store signed values and $c$. With $B=\sum B_i$, $Q=\max Q_i$,
 $T\ge Mh$ and $V_s=B+Td_*\,\mathbf1_{\{Q\ge d_*\}}$, accept only $V_s^+\le V_s^-$.
 Keep the frame, gyro integral, gains, responses and handoff. Deletion spends one hold's area
 and cannot raise the peak. Under the coverage and continuation assumptions,

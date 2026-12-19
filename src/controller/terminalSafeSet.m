@@ -114,6 +114,30 @@ classdef terminalSafeSet
             end
         end
 
+        function cost = arcHandoff(tube,shapes,contract,clearance)
+            % Optional contract from transfer onward: positive speed along
+            % the same curvature, and the whole ego footprint in a fixed disk.
+            % The target orbit stays outside the inflated disk even at k=0.
+            reach = contract.arcHandoff(1);
+            range = contract.arcHandoff(2);
+            cost = Inf;
+            if tube.speed(1,end)<=0 || reach<norm(shapes(1:2,1)+abs(shapes(3:4,1)))
+                return
+            end
+            n = contract.normal/norm(contract.normal);
+            lateral = tube.course(end)+pi/2;
+            angleError = abs(angle(exp(1i*(lateral-atan2(n(2),n(1))))));
+            angleError = min(angleError,pi-angleError)+tube.courseRadius(end);
+            chord = 2*sin(min(pi,angleError)/2);
+            arm = norm(shapes(1:2,2)+abs(shapes(3:4,2)));
+            inflated = reach+arm+clearance;
+            k = max(abs(tube.curvature));
+            % With |p|<=range and |p|>=inflated at entry, the adverse
+            % sign of curvature costs k*(range^2-inflated^2)/2.
+            if range<inflated || k*inflated>=1,return;end
+            cost = reach+arm+chord*range+k*(range^2-inflated^2)/2;
+        end
+
         function reserve = straightReserve(b,a,transient,decay)
             % Supremum of b*t-a*t^2/2 + transient*(1-exp(-decay*t)).
             if b+transient*decay<=0

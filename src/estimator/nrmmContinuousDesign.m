@@ -1,10 +1,17 @@
-function cfg = nrmmContinuousDesign(cfg, rates)
+function cfg = nrmmContinuousDesign(cfg, rates, samples)
 %NRMMCONTINUOUSDESIGN Prepare fixed continuous injection gains before admission.
+% Optional samples are vertically stacked cells from
+% predictiveSafetyGeometry.radarRows(plan,tau). Each cell holds a matrix
+% of scaled radar rows for one clearance test. Empty selects the reference.
 % Solve the common-vertex radar minimax SDP at each requested decay rate. The ego
 % filter uses a verified Riccati candidate while closing its IMU limits.
     arguments
         cfg (1,1) struct
         rates (1,:) double {mustBePositive,mustBeFinite,mustBeReal,mustBeNonempty} = [1 2 4 8]
+        samples (:,1) cell = cell(0,1)
+    end
+    for j = 1:numel(samples)
+        validateattributes(samples{j},{'double'},{'real','finite','ncols',6,'nonempty'});
     end
     assert(~any(isfield(cfg,{'flow','gnss','radar','designInputs'})), ...
         'nrmmFlow:design','Start from an unprepared nrmmEllipsoidConfig.');
@@ -35,7 +42,8 @@ function cfg = nrmmContinuousDesign(cfg, rates)
     l = cfg.lambda;
     rows = [1 0 0;1 l 0;1 l+h/(1-cfg.eta) (l*h+h^2/2)/(1-cfg.eta)];
     b = [er*cfg.rangeMax;ea+er*cfg.relativeSpeedMax;jerk+er*lc];
-    radar = bestMetric(b,ey,rates,rows,turn);
+    radar = bestMetric(b,ey,rates,rows,turn,samples);
+    radar.sampleCount = numel(samples);
     radar.omegaMax = turn;
     radar.reference = rows(3,:);
     radar.duration = h;
@@ -45,7 +53,7 @@ function cfg = nrmmContinuousDesign(cfg, rates)
     % every common gyro rotation. Recheck the limits after gain recovery.
     limits = [0;0];
     for attempt = 1:20
-        ego = bestMetric([er*limits(1);ea+er*limits(2)],ep,rates,[1 0;1 l],0);
+        ego = bestMetric([er*limits(1);ea+er*limits(2)],ep,rates,[1 0;1 l],0,cell(0,1));
         f = ego.f;
         op = kron(eye(2),f')+kron(f',eye(2));
         y = reshape(-op\reshape(eye(2),4,1),2,2);
@@ -65,10 +73,10 @@ function cfg = nrmmContinuousDesign(cfg, rates)
     cfg.flow = struct('ego',ego,'radar',radar,'imuLimits',limits,'lc',lc,'jerk',jerk);
 end
 
-function best = bestMetric(limits,epsilon,rates,rows,turn)
+function best = bestMetric(limits,epsilon,rates,rows,turn,samples)
     persistent radarKey radarMetric
     n = numel(limits);
-    key = {limits,epsilon,rates,rows,turn};
+    key = {limits,epsilon,rates,rows,turn,samples};
     if n==3 && isequal(key,radarKey)
         best = radarMetric;
         return
@@ -83,7 +91,7 @@ function best = bestMetric(limits,epsilon,rates,rows,turn)
     for alpha = rates
         beta = zeros(n,1);
         if n==3
-            [w,weights] = clearanceMetric(chain,g,epsilon,alpha,rows,vertices);
+            [w,weights] = clearanceMetric(chain,g,epsilon,alpha,rows,vertices,samples);
             if isempty(w),continue;end
             beta(active) = weights;
         else
@@ -112,6 +120,11 @@ function best = bestMetric(limits,epsilon,rates,rows,turn)
         p = w\eye(n);
         p = (p+p')/2;
         cost = max(diag(rows*p*rows'));
+        if ~isempty(samples)
+            shape = kron(p,eye(2));
+            supports = cellfun(@(r) sum(sqrt(max(0,sum((r*shape).*r,2)))),samples);
+            cost = max(supports)^2;
+        end
         if cost<bestCost
             bestCost = cost;
             gain = chi*p(:,1);
@@ -127,7 +140,7 @@ function best = bestMetric(limits,epsilon,rates,rows,turn)
     end
 end
 
-function [w,weights] = clearanceMetric(chain,g,epsilon,alpha,rows,vertices)
+function [w,weights] = clearanceMetric(chain,g,epsilon,alpha,rows,vertices,samples)
     root = fullfile(fileparts(fileparts(fileparts(mfilename('fullpath')))),'solver');
     if isempty(which('sdpvar')),addpath(genpath(fullfile(root,'YALMIP')));end
     if isempty(which('sedumi')),addpath(genpath(fullfile(root,'sedumi')));end
@@ -167,9 +180,31 @@ function [w,weights] = clearanceMetric(chain,g,epsilon,alpha,rows,vertices)
         constraints = [constraints,lmi<=-slack*eye(size(lmi,1))]; %#ok<AGROW>
     end
     if n>0,constraints = [constraints,gamma>=slack];end
-    for j = 1:3
-        row = rows(j,:);
-        constraints = [constraints,[t row;row' metric]>=0]; %#ok<AGROW>
+    if isempty(samples)
+        for j = 1:3
+            row = rows(j,:);
+            constraints = [constraints,[t row;row' metric]>=0]; %#ok<AGROW>
+        end
+    else
+        % Normalize each nonzero block before lifting. Undo its individual
+        % normalization in the sum. One common denominator scales t.
+        raw = vertcat(samples{:})*kron(scale,eye(2));
+        magnitude = vecnorm(raw,2,2);
+        active = magnitude>0;
+        assert(any(active),'nrmmFlow:design','All clearance responses vanish.');
+        index = repelem((1:numel(samples)).',cellfun(@(r) size(r,1),samples));
+        normed = raw(active,:)./magnitude(active);
+        count = nnz(active);
+        u = sdpvar(count,1);
+        r = sdpvar(count,1);
+        realMetric = kron(metric,eye(2));
+        for j = 1:count
+            row = u(j)*normed(j,:);
+            constraints = [constraints,[realMetric row';row 1]>=0, ...
+                [r(j) 1;1 u(j)]>=0]; %#ok<AGROW>
+        end
+        sums = sparse(index(active),1:count,magnitude(active)/max(magnitude),numel(samples),count);
+        constraints = [constraints,sums*r<=t];
     end
     result = optimize(constraints,t,sdpsettings('solver','sedumi','verbose',0));
     w = [];

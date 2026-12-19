@@ -17,7 +17,9 @@ def check_bounds(seed=20261219):
     grid = np.linspace(0, 1, 401)
     # Use exact linear interpolation of the four basis vectors as an oracle.
     chords = np.array([np.interp(grid, NODES, row) for row in np.eye(4)])
-    errors = np.zeros(4)
+    tangency = np.array([0., .5, 1.])
+    excess = ((grid - tangency[:, None])**2).min(axis=0)
+    errors = np.zeros(5)
     for _ in range(40):
         # One disk and one interval share their columns at both knots.
         r = rng.normal(size=(250, 2, 3))
@@ -41,11 +43,13 @@ def check_bounds(seed=20261219):
         old = (deficit(NODES[[0, -1]]) + c/4).clip(min=0)
         old_envelope = old[:, :1]*(1-grid) + old[:, 1:]*grid
         curve = deficit(grid) + c*grid*(1-grid)
+        sharp = nodes @ chords - c*excess
         areas = (nodes @ FACES.T).max(axis=1)
         errors = np.maximum(errors, [
-            (curve.clip(min=0) - envelope).max(),
+            (curve.clip(min=0) - sharp.clip(min=0)).max(),
+            (sharp.clip(min=0) - envelope).max(),
             (envelope - old_envelope).max(),
-            (curve - nodes @ chords).max(),
+            (curve - sharp).max(),
             np.abs(areas - shortfalls @ WEIGHTS).max(),
         ])
     return errors
@@ -66,7 +70,7 @@ class ClearanceCertificateTest(unittest.TestCase):
 
     def test_joint_envelope_and_epigraph(self):
         error = check_bounds()
-        print("Max violations (coverage, dominance, raw deficit, area)", error)
+        print("Max violations (coverage, LP, endpoint, raw deficit, area)", error)
         self.assertTrue(np.all(error <= 1e-12))
 
 

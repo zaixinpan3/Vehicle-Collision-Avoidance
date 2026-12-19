@@ -47,15 +47,36 @@ its mismatch allowance. The [reading guide](paper/README.md) describes
 the forecast and feedback certificates. A change to the sensor or model
 limits requires a new offline design before admission.
 
+For an offline redesign, use a representative verified tube plan with
+positive hold count. Supply one fixed squared error scale per radar block.
+For example, a uniform ceiling on the initial scale and one bounds all
+future scales under the continuous coverage assumptions.
+
+```matlab
+plan = state.storedPlan;
+tau = max(1,state.observer.tau)*ones(1,numel(plan.tube.steps));
+rows = predictiveSafetyGeometry.radarRows(plan,tau);
+candidate = nrmmContinuousDesign(bounds,[1 2 4 8],rows);
+```
+
+Use the original admission state for this example. Vertically concatenate
+cell arrays to include more trials. Each row uses the same radar block
+through all feedback paths. The metric minimizes the largest sum of radar
+radii on this fixed sample. A new gain may change the admission scale.
+Reinitialize and verify the new plan before use. Never swap filters inside
+a stored maneuver. Omitting the third argument selects the reference rows.
+
 ## Condensed output-feedback tube
 
 The continuous ellipsoid path prepares the joint error response once per
 design. Each trial fixes the separating dual directions and feedback gains.
 Within a hold, the two endpoint projections share the same error columns
-and physical corner labels. The certificate interpolates four shortfalls
+and physical corner labels. The LP interpolates four shortfalls
 at fractions 0, 1/4, 3/4 and 1 of the hold. Their exact area weights are
 `[1 3 3 1]/8`. Sixteen affine inequalities encode that area with one
-variable per hold.
+variable per hold. The verifier interpolates signed deficits, subtracts
+the tangent excess and integrates the positive part of each quadratic.
+The barrier uses those integrals and peaks. LP caps still use linear scores.
 At 20 holds the peak LP has 41 variables. The area LP and fixed-cruise QP
 each have 60. The quadratic preparation cost excludes solver time.
 See the [two-page formulation](paper/tube_pcbf_two_pages.tex).
@@ -75,6 +96,16 @@ bounded by `egoSupport + egoSlope*t - R*exp(-decay*t)` at every time
 from handoff, including entry. The default uses zero transient. Old feedback cell
 contracts are incompatible with the continuous tube interface. The sampled
 comparator and the exact-initial-state benchmark have separate paths.
+
+For intervals crossing zero curvature, the continuous path also accepts
+`prior.contract.arcHandoff=[R P]` in meters in place of the neutral projection
+contract. Set the terminal normal near either lateral course direction.
+The entry rows enforce a displacement one-norm at most P and the lateral
+threshold in Appendix B. Verify independently that all ego corners under
+neutral control remain within R of the handoff reference point forever.
+The target must retain curvature and positive speed after transfer.
+Finite deceleration before transfer is allowed. No indefinite continuation
+at constant negative acceleration is implied.
 
 ## Research drivers and tests
 

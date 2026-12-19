@@ -13,18 +13,24 @@ function [command,predictedInput,prediction,controllerState] = ...
 % prior.contract supplies the following fields for the full encounter.
 %   observer         nrmmContinuousDesign(nrmmEllipsoidConfig(h))
 % Prepare nrmmEllipsoidConfig(h) with covering motion and sensor bounds,
-% lambda and eta for the offline clearance coordinates. Pass it to nrmmContinuousDesign.
+% lambda and eta for the offline reference. Optionally pass clearance rows
+% from predictiveSafetyGeometry.radarRows to nrmmContinuousDesign.
 % An explicitly prepared nrmmInvariantDesign table selects the sampled
 % comparator. Never reuse a reach map across these two realizations.
 %   steps            integer number of holds (zero permits only direct transfer)
 %   parameterRadius  4x1 fractional tire stiffness and friction radii
 %   terminalDomain   4x2 lower/upper [yaw;vx;vy;r] at prefix handoff
 %   normal           2x1 terminal direction in the decision frame
-%   egoSupport       neutral projection intercept in meters
+%   arcHandoff       optional [R P] in meters replaces the projection contract.
+%                    Assume all future neutral ego corners remain within R
+%                    of the ego handoff point. Target speed stays positive
+%                    on the same curvature after transfer. The hard rows
+%                    require entry |px|+|py| <= P and lateral separation.
+%   egoSupport       neutral projection intercept in meters without arcHandoff
 %   egoSlope         optional nonnegative neutral projection slope (default 0)
 %   egoTransient     optional positive [R in m, decay rate in 1/s] for the
 %                    continuous tube. Requires a stronger neutral contract.
-% At neutral entry assume admissible dynamics and ego footprint projection
+% Without arcHandoff assume admissible dynamics and ego footprint projection
 % <= egoSupport + egoSlope*t from the handoff center for the entire domain
 % and tire family. With egoTransient subtract R*exp(-decay*t) from that
 % envelope, including at t=0. Positive slopes require straight outgoing targets.
@@ -47,8 +53,9 @@ function [command,predictedInput,prediction,controllerState] = ...
 % and any integration error. Terminal entry uses the existing neutral law.
 % PredictedInput contains only the known prefix. The stored plan retains
 % the nominal commands, response columns, gains, original frame and timing.
-% Each stored density row holds the shortfall in meters at fractions
-% [0 1/4 3/4 1]. Its exact mean uses weights [1 3 3 1]/8.
+% Density stores remaining LP node shortfalls. For the barrier, sharp
+% stores original signed rows, curvature and analytic scores indexed by
+% first. Reported area (m s) and peak (m) use the positive quadratic pieces.
 % The optional sampled comparator retains its own terminal policy contract.
 % Yaw in terminalDomain is relative to the decision frame.
 % Inputs are held exactly. Use one persistent target with configured
