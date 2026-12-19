@@ -53,83 +53,90 @@ vehicle state estimation, output feedback, set-membership estimation.
 
 \section{Introduction}
 
-\IEEEPARstart{A}{ctive} collision avoidance is a core safety capability of
-autonomous road vehicles, enabling onboard systems to detect imminent hazards
-and execute evasive maneuvers without driver intervention. Because surrounding
-traffic accounts for a large share of on-road collision risk, active avoidance
-of moving and merging vehicles has attracted sustained research interest
-\cite{LiEtAl2022Emergency,ChenChengLiZhaoWang2024}. Avoiding a close encounter
-often requires the ego vehicle to brake and steer simultaneously
-\cite{TanWuLiLiuZhang2025}. Such combined maneuvers couple the longitudinal and
-lateral vehicle dynamics: speed changes alter lateral tire forces and yaw
-damping, yaw motion cross-couples the body-frame velocities, and longitudinal
-braking or traction reduces lateral tire force capacity
-\cite{BealBoyd2019,ParkGerdes2017}. Controllers that neglect this coupling can
-incur large prediction errors and command maneuvers beyond the tire--road
-friction limits. At the same time, onboard range sensors such as LiDAR and
-radar measure only the relative positions of surrounding vehicles, whereas
-collision-risk prediction requires target velocity, acceleration, and heading.
-Reconstructing those states from relative position alone becomes particularly
-difficult during an evasive maneuver, because the ego vehicle's own
-translational acceleration and yaw rotation enter the relative-motion
-measurements directly \cite{AlaiSharmaAlexanderRajamani2024,SharmaAlaiRajamani2026}.
+\IEEEPARstart{A}{utonomous} driving has become a major area of research,
+and an active collision-avoidance system is an essential component of an
+autonomous vehicle. By detecting potential hazards and initiating an
+evasive response, a collision-avoidance system enables a vehicle to avoid
+obstacles without driver intervention. In road traffic, other vehicles are among the most common sources of
+collision risk. Consequently, the design of systems that
+can actively avoid collisions with surrounding vehicles has attracted
+considerable research interest \cite{LiEtAl2022Emergency,ChenChengLiZhaoWang2024}.
 
-Existing vehicle-control formulations trade model fidelity against
-tractability when addressing longitudinal--lateral coupling. Constant-speed
-lateral models decouple steering from longitudinal motion in path-planning and
-tracking controllers
-\cite{JiKhajepourMelekHuang2017,XiongLiuYangLeng2022,ChenAksunGuvenc2025},
-whereas kinematic planners permit speed changes by omitting tire-force
-dynamics altogether \cite{LiZhangGuoLenzoGuo2023}. Linear parameter-varying
-\cite{AtouiSenameMilanesMartinez2022} and gain-scheduled robust controllers
-\cite{LiLamLuLi2022}, together with steering planners evaluated along
-prescribed braking profiles \cite{TurriCarvalhoTsengJohanssonBorrelli2013},
-capture how changing speed alters cornering kinematics, yet speed scheduling
-alone does not represent the loss of lateral tire capacity under heavy
-braking. To limit combined tire demand, several designs impose acceleration
-bounds \cite{ChenPengGrizzle2018}, handling-stability envelopes
-\cite{ChenChengLiZhaoWang2024}, stability-governed speed regulation
-\cite{AttiaOrjuelaBasset2012,AttiaOrjuelaBasset2014}, or assume--guarantee
-contracts between separate longitudinal and lateral controllers
-\cite{XuGrizzleTabuadaAmes2018}. These guarantees hold only while the vehicle
-remains inside the prescribed operating envelope and do not model full
-nonlinear tire saturation. Nonlinear feedback laws address tire coupling more
-directly through backstepping \cite{GuoHuWang2016}, Lyapunov design
+Collision avoidance often requires the ego vehicle to perform complex
+maneuvers, such as decelerating while turning \cite{TanWuLiLiuZhang2025}.
+Such maneuvers pose two challenges. First, the vehicle's longitudinal and
+lateral dynamics become strongly coupled, as changes in speed alter lateral
+tire forces and yaw response while yaw motion couples the longitudinal and
+lateral velocities \cite{BealBoyd2019,ParkGerdes2017}. Neglecting this
+coupling can lead to large prediction errors and control commands that demand
+maneuvers beyond the vehicle's physical capabilities. Second, sensors
+such as LiDAR can provide relative-position measurements of surrounding
+vehicles, but a more comprehensive assessment of collision risk benefits
+from additional state information, such as velocity, acceleration, and heading. When only relative positions are
+available, estimating these states is complicated by the ego vehicle's
+evasive maneuvers, which also affect the measurements
+\cite{AlaiSharmaAlexanderRajamani2024,SharmaAlaiRajamani2026}.
+
+Regarding the ego vehicle's coupled dynamics, some approaches simplify
+lateral control by assuming a constant longitudinal speed, thereby
+decoupling it from the longitudinal dynamics. This assumption is used in
+steering control \cite{JiKhajepourMelekHuang2017}, integrated path tracking
+\cite{XiongLiuYangLeng2022}, and hierarchical planning
+\cite{ChenAksunGuvenc2025}, but it cannot capture braking-induced speed
+changes. Other approaches use kinematic models for trajectory planning
+\cite{LiZhangGuoLenzoGuo2023}, which allow speed to vary but omit tire-force
+dynamics. To capture the effect of speed variations on lateral dynamics,
+lateral models can be formulated using linear parameter-varying control
+\cite{AtouiSenameMilanesMartinez2022} or gain-scheduled robust control
+\cite{LiLamLuLi2022}, and steering decisions can be computed for prescribed
+braking and throttle profiles \cite{TurriCarvalhoTsengJohanssonBorrelli2013}.
+Although these methods capture the effect of speed on lateral motion, speed
+dependence alone does not account for the reduction in lateral tire capacity
+under braking. Combined demands can be constrained through acceleration
+limits \cite{ChenPengGrizzle2018}, stability envelopes
+\cite{ChenChengLiZhaoWang2024}, or stability-based speed adjustment
+\cite{AttiaOrjuelaBasset2012,AttiaOrjuelaBasset2014}, while
+assume--guarantee contracts bound the interaction between separate controllers
+\cite{XuGrizzleTabuadaAmes2018}. Their guarantees depend on the prescribed
+bounds holding during operation. Such constraints need not, however,
+represent the full nonlinear tire response. To describe the coupled dynamics
+more directly, nonlinear feedback methods coordinate longitudinal and
+lateral actions using backstepping \cite{GuoHuWang2016}, Lyapunov design
 \cite{CheblyTaljCharara2017}, or dynamic inversion
-\cite{SeoLeeBaekHorowitzChoi2022}, while nonlinear predictive controllers
-optimize maneuvers over wheel-slip inputs \cite{ZhouJiaJingLiuGuvenc2018},
-combined-slip tire models \cite{ZhangJiangLiuHuWangChen2023}, load-transfer
-dynamics \cite{ThompsonDallasGohBalachandran2024}, or controlled drift
-\cite{ZhaoChenGaoYaoGaoHua2024}. Although nonlinear tire models capture
-combined saturation faithfully, deploying them in safety-critical control
-requires maintaining feasibility under online state uncertainty at real-time
-update rates.
+\cite{SeoLeeBaekHorowitzChoi2022}. Predictive controllers optimize motion
+using wheel-slip inputs \cite{ZhouJiaJingLiuGuvenc2018}, combined-slip tire
+models \cite{ZhangJiangLiuHuWangChen2023}, load-transfer dynamics
+\cite{ThompsonDallasGohBalachandran2024}, or drift-aware planning
+\cite{ZhaoChenGaoYaoGaoHua2024}. Their accuracy depends on the adopted model,
+and nonlinear prediction also increases computational demand.
 
-Estimating surrounding-vehicle motion presents a parallel trade-off between
-coordinate representation and observer assumptions. Tracking a target in an
-inertial frame using estimated ego pose \cite{SharmaRajamani2024} propagates
-ego localization and heading errors directly into the target state.
-Formulating the observer in the ego sensor frame avoids global pose
-transformation, but early sensor-frame observers neglected ego yaw rotation
-\cite{JeonZemoucheRajamani2019,AlaiZemoucheRajamani2024}. To account for ego
-motion during evasive maneuvers, Alai \emph{et al.}
-\cite{AlaiSharmaAlexanderRajamani2024} introduced a nonlinear relative motion
-model (NRMM) driven by ego velocity and yaw rate, Kyong \emph{et al.}
-\cite{KyongAlaiTamehRajamani2026} established the importance of ego sideslip
-estimation during sharp turns, and Sharma \emph{et al.}
-\cite{SharmaAlaiRajamani2026} developed a multistage high-gain observer (HGO)
-around the NRMM for simultaneous ego-state estimation and target tracking.
+Regarding the estimation of surrounding-vehicle motion, one option is to
+express the motion model in an inertial frame using estimated ego position and
+orientation \cite{SharmaRajamani2024}, but ego localization and heading errors
+then feed directly into the target track. Working in the ego sensor frame
+avoids this global transformation, yet some relative-motion observers do not
+account for ego rotation
+\cite{JeonZemoucheRajamani2019,AlaiZemoucheRajamani2024}. To address the estimation errors that this omission can cause during
+evasive maneuvers, Alai \emph{et al.}
+\cite{AlaiSharmaAlexanderRajamani2024} formulated a nonlinear relative motion
+model (NRMM) that incorporates ego velocity and yaw rate explicitly,
+Kyong \emph{et al.} \cite{KyongAlaiTamehRajamani2026} further demonstrated
+the importance of ego sideslip-angle estimation for relative-motion target
+tracking during sharp turns and U-turns, and Sharma
+\emph{et al.} \cite{SharmaAlaiRajamani2026} designed a multistage high-gain
+observer (HGO) around the NRMM for simultaneous ego-state estimation and target
+trajectory tracking. While the NRMM captures how an evasive maneuver alters
+relative motion in the sensor frame, that multistage HGO transforms both the
+ego kinematics and the NRMM relative-position dynamics into third-order
+companion chains by assuming zero body jerk and zero yaw acceleration, an
+assumption that breaks down during rapid steering and braking. In addition, its
+nominal convergence and scalar yaw $H_\infty$ analyses do not provide an
+explicit, time-varying state-error bound under sensor noise, model mismatch,
+and initial transients, which a safety controller needs to tighten its
+collision constraints.
 Derivative-based linear matrix inequality (LMI) conditions with state scaling
 for vector-argument nonlinear observers were further developed by Sharma,
-Zemouche, and Rajamani \cite{SharmaZemoucheRajamani2026}. While the NRMM
-captures how an evasive maneuver shapes relative motion in rotating body axes,
-the multistage HGO in \cite{SharmaAlaiRajamani2026} embeds both ego kinematics
-and NRMM relative-position dynamics into third-order companion chains by
-assuming zero ego jerk and zero yaw acceleration. Rapid braking and steering
-violate both assumptions. Moreover, its nominal convergence and scalar yaw
-$H_\infty$ analyses do not provide explicit, time-varying state-error
-enclosures under sensor noise, model mismatch, and initial transients, which a
-safety-critical controller needs online to tighten collision constraints.
+Zemouche, and Rajamani \cite{SharmaZemoucheRajamani2026}.
 
 Attitude observers for accelerated vehicles fuse GPS
 velocity and inertial measurements \cite{Hua2010}.
@@ -138,10 +145,10 @@ and lateral acceleration \cite{ImslandEtAl2006}.
 Here GNSS supplies position. We align its filtered residual
 with the filtered inertial acceleration to estimate heading.
 
-Coupled tire limits and uncertain relative-motion estimates together pose a
-central control problem: certifying closed-loop collision avoidance for
-rectangular vehicles under actuator and friction bounds while preserving
-recursive feasibility as online state enclosures evolve. Field-based planners
+Together, these two challenges raise the central problem of how to
+construct a collision-avoidance controller with formal safety guarantees
+that respects coupled tire and actuator limits while remaining feasible
+under online estimation errors. Field-based planners
 using artificial potential fields \cite{WangGaoLiSunCheng2019} or virtual
 fluid flow \cite{ChengLiLiuLiGuo2021} blend lane keeping with obstacle
 repulsion, yet a collision-free reference path cannot certify closed-loop
