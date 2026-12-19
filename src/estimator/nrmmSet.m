@@ -22,13 +22,6 @@ classdef nrmmSet
             assert(size(g,1)==numel(c) && isequal(size(r),size(c)) && all(r(:)>=0));
             assert(isreal(c) && isreal(g) && isreal(r) && all(isfinite([c(:);g(:);r(:)])), ...
                 'nrmmSet:unboundedImage','The enclosure must remain finite and real.');
-            if any(r(:)>0)
-                indices=find(r(:)>0);columns=nrmmSet.symbolPool('allocate',numel(indices));
-                if ~isempty(columns)
-                    g(:,end+1:columns(end))=0;
-                    g(sub2ind(size(g),indices,columns(:)))=r(indices);r(:)=0;
-                end
-            end
             a.center=c;a.generator=g;a.remainder=r;
         end
         function r=radius(a)
@@ -36,98 +29,6 @@ classdef nrmmSet
         end
         function [lo,hi]=bounds(a)
             r=radius(a);lo=a.center-r;hi=a.center+r;
-        end
-        function a=promote(a)
-            % Exact reparameterization of the residual box. Its new signed
-            % columns can then be contracted by later linear feedback maps.
-            keep=find(a.remainder(:)>0);columns=nrmmSet.symbolPool('allocate',numel(keep));
-            if isempty(columns),columns=size(a.generator,2)+(1:numel(keep));end
-            if ~isempty(columns)
-                a.generator(:,end+1:columns(end))=0;
-                a.generator(sub2ind(size(a.generator),keep,columns(:)))=a.remainder(keep);
-            end
-            a.remainder(:)=0;
-        end
-        function a=compress(a,fraction,transform,protectedRows)
-            % Outer reduction of negligible residual directions. The total
-            % discarded support in EACH transformed coordinate is at most
-            % fraction of its current support; there is no forced order cap.
-            % Persistent physical-parameter columns remain explicit.
-            a=promote(a);g=a.generator;n=size(g,1);
-            if nargin<3,transform=eye(n);end
-            if nargin<4,protectedRows=[];end
-            assert(fraction>=0 && fraction<1);
-            mapped=transform*g;scale=max(sum(abs(mapped),2),realmin);
-            protected=any(g(protectedRows,:)~=0,1);
-            budget=fraction*scale;used=zeros(n,1);
-            indices=find(~protected & any(g,1));
-            if numel(indices)>n
-                % Near-parallel columns describe the same shared motion.
-                % Aggregate their signed common direction and retain the
-                % COMPLETE discrepancy as a box, instead of boxing their
-                % much larger absolute contributions independently.
-                normalized=mapped(:,indices)./scale;
-                [mass,pivot]=max(abs(normalized),[],1);
-                orientation=sign(normalized(sub2ind(size(normalized),pivot,1:numel(indices))));
-                key=round(normalized./(mass.*orientation)/.01).';
-                [~,~,group]=unique([pivot.',key],'rows');
-                count=accumarray(group,1);
-                membership=sparse(1:numel(group),group,1,numel(group),numel(count));
-                total=(mapped(:,indices).*orientation)*membership;
-                groupMass=accumarray(group,mass.');
-                discrepancy=abs(mapped(:,indices).*orientation ...
-                    -total(:,group).*(mass./groupMass(group).'))*membership;
-                score=sum(discrepancy./scale,1).'./max(1,count-1);
-                [~,order]=sort(score);order=order(count(order)>1);
-                selected=false(numel(count),1);
-                for j=order.'
-                    if all(used+discrepancy(:,j)<=budget/2)
-                        selected(j)=true;used=used+discrepancy(:,j);
-                    end
-                end
-                keep=true(1,size(g,2));keep(indices(selected(group)))=false;
-                g=[g(:,keep),transform\total(:,selected)];
-                mapped=transform*g;
-            end
-            % Spend only the remaining support budget on negligible terms.
-            protected=any(g(protectedRows,:)~=0,1);
-            weight=abs(mapped)./scale;
-            candidates=find(~protected);[~,order]=sort(sum(weight(:,candidates),1),'ascend');
-            indices=candidates(order);accumulated=cumsum(weight(:,indices),2);
-            count=find(all(accumulated<=(budget-used)./scale,1),1,'last');
-            if isempty(count) || count<=n,count=0;end
-            keep=true(1,size(g,2));keep(indices(1:count))=false;
-            box=used+sum(abs(mapped(:,~keep)),2);active=box>0;
-            remainder=diag(box);remainder=remainder(:,active);
-            a.generator=[g(:,keep),transform\remainder];
-        end
-        function a=reduceOrder(a,maximumColumns,transform)
-            % Bounded-order OUTER image. Merge nearly parallel shared
-            % directions before boxing their complete discrepancy. Parameter
-            % rows participate in the same joint image, never fresh noise.
-            a=promote(a);g=a.generator;n=size(g,1);
-            if nargin<3,transform=eye(n);end
-            validateattributes(maximumColumns,{'double'},{'scalar','integer','>=',2*n});
-            g=g(:,any(g,1));
-            if size(g,2)<=maximumColumns,a.generator=g;return;end
-            mapped=transform*g;scale=max(sum(abs(mapped),2),1e-15);
-            normalized=mapped./scale;
-            [mass,pivot]=max(abs(normalized),[],1);
-            orientation=sign(normalized(sub2ind(size(normalized),pivot,1:numel(pivot))));
-            key=round(normalized./(mass.*orientation)/.01).';
-            [~,~,group]=unique([pivot.',key],'rows');
-            membership=sparse(1:numel(group),group,1);
-            total=(mapped.*orientation)*membership;
-            groupMass=accumarray(group,mass.');
-            discrepancy=abs(mapped.*orientation-total(:,group).*(mass./groupMass(group).'));
-            padding=sum(discrepancy,2);
-            importance=sum(abs(total)./scale,1);
-            [~,order]=sort(importance,'descend');
-            keep=order(1:min(numel(order),maximumColumns-n));
-            discard=order(numel(keep)+1:end);
-            padding=padding+sum(abs(total(:,discard)),2);
-            box=diag(padding);box=box(:,padding>0);
-            a.generator=transform\[total(:,keep),box];
         end
         function varargout=size(a,varargin)
             [varargout{1:nargout}]=size(a.center,varargin{:});
@@ -372,9 +273,6 @@ classdef nrmmSet
         function c=horzcat(varargin),c=nrmmSet.concatenate(2,varargin{:});end
     end
     methods (Static)
-        function set = yaw(action,varargin)
-            set=nrmmYawSet(action,varargin{:});
-        end
         function [lo,hi]=productRange(first,second,firstRemainder,secondRemainder)
             % Exact real-arithmetic range of x*y on the planar zonotope.
             % Opposite edges have identical products, so one half boundary
@@ -392,24 +290,6 @@ classdef nrmmSet
             point=start(:,inside)+step(:,inside).*t(inside);
             values=[values,point(1,:).*point(2,:),0];
             lo=min(values);hi=max(values);
-        end
-        function result=symbolPool(action,value)
-            % A hold-local pool gives each nonlinear residual ONE identity.
-            % Reusing a computed force then reuses that same signed column.
-            % Explicit noise/decision columns are reserved before entry.
-            persistent state
-            if isempty(state),state=struct('enabled',false,'next',0);end
-            switch action
-                case 'begin'
-                    result=state;state=struct('enabled',true,'next',value);
-                case 'pause'
-                    result=state;state.enabled=false;
-                case 'restore'
-                    result=state;state=value;
-                case 'allocate'
-                    result=[];
-                    if state.enabled,result=state.next+(1:value);state.next=state.next+value;end
-            end
         end
         function a=convert(a)
             if ~isa(a,'nrmmSet'),a=nrmmSet(a);end

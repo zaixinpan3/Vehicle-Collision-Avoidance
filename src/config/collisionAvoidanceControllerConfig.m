@@ -27,53 +27,24 @@ end
 
 function cfg=localDefaults()
     cfg.referenceSpeed=15;
-    % Raw-sensor compact nonlinear control. Noise bounds are Euclidean radii for
-    % GNSS position, inertial body acceleration, gyro, and radar position.
-    % Finite hypotheses and future noise cases are a deployment approximation.
+    % Euclidean radii for GNSS, body acceleration, gyro and radar.
     % Nominal simulation road-wheel limit: 2021 Pacifica Hybrid OEM data
     % give 3.13 lock-to-lock turns / 16.2 ratio, about 34.8 deg each side.
     % This is an equivalent-angle estimate, not an actuator calibration.
-    % An identical control prefix can reuse its replay. Changed-hold clearance
-    % margin transfer is an optional comparison on the same information root.
-    % The online IPOPT iteration limit is nlpMaximumIterations.
-    cfg.outputFeedback=struct('method',"ipopt",'nlpMaximumIterations',50, ...
-        'nlpTolerance',1e-7,'nlpJit',true,'nlpCompilerOptimization',2,'nlpCompiler',"clang", ...
-        'sensorPeriod',.0125, ...
+    cfg.outputFeedback=struct('nlpMaximumIterations',50,'nlpTolerance',1e-7, ...
         'noiseBounds',[.04;.03;.0015;.04], ...
-        'previewDecelerationMetersPerSecondSquared',4, ...
-        'previewSettlingSeconds',.5,'horizonResolutionSeconds',1, ...
         'clearanceMeters',.1,'steeringMaximum',deg2rad(35),'steeringRateMaximum',Inf, ...
-        'maximumHypotheses',64,'transferClearanceMargins',false,'earlyHandoff',false, ...
         'maximumSolveSeconds',.1,'initializationSolveSeconds',.1, ...
-        'controlNodes',24,'nearControlNodes',4, ...
-        'validationSubsteps',4); % Base integration intervals per hold; collisions use control boundaries.
-    % Compact maximumSolveSeconds covers the whole warmed controller call.
-    % Only initialization has a separate budget. Both are soft search deadlines.
-    % The transverse penalty permits a passing detour while the fixed speed
-    % reference continues to penalize waiting; the cruise path stays fixed.
+        'validationSubsteps',4);
+    % Both search deadlines cover the whole controller call.
     % A finite steering-rate bound requires an explicitly supplied actuator contract.
-    % The encounter preview sets the horizon. Every collision stage has slack.
-    % Road edges are deferred. Lateral excursion is an experiment stop rule.
-    cfg.controller=struct('sampleTime',.05,'maximumHorizonSteps',1200, ...
-        'enforceRoadBoundaries',false,'jointAffinePrediction',true,'jointNonlinearPrediction',false, ...
-        'reducedJointInformation',true, ...
-        'jointPredictionSamplesPerHold',2,'jointPredictionInverseTolerance',.005, ...
-        'jointPredictionRefreshSteps',2,'compactObserverPrediction',true, ...
-        'jointGeneratorLimit',4096,'jointMomentPrediction',true);
+    cfg.controller=struct('sampleTime',.05,'maximumHorizonSteps',1200);
     cfg.nonlinear=struct('integrationStep',.05);
     % Integrate one field from the current relative pose and velocity at
     % each node. Transverse feedback varies continuously with the encounter.
     % Cruise feedback never overwrites longitudinal obstacle correction.
-    % The parallel-wall acceleration guide anticipates transverse momentum;
-    % it is not a hard terminal constraint or an execution certificate.
     cfg.planner=struct('velocityResponseSeconds',8/15,'wallRate',2, ...
-        'lateralAccelerationFraction',.9,'guideHalfWidthMeters',9);
-    % encounterRangeMeters is the perception radius: the estimator receives
-    % the target only inside it, and outside it there is no collision risk.
-    % The first certified exit ends this prediction's encounter. A fresh
-    % observation after an actual exit starts a new collision problem.
-    % Collision rows require nonoverlap after uncertainty tightening. There
-    % is no extra fixed clearance in the optimizer or geometric guide.
+        'lateralAccelerationFraction',.9);
     cfg.collision=struct('encounterRangeMeters',50);
     cfg.vehicle=struct('m',1650,'Iz',1700,'lf',1.4,'lr',1.65, ...
         'wheelbase',3.05,'length',4.8,'width',1.9,'rectangleOffset',[0;0],'gravity',9.81);
@@ -130,7 +101,7 @@ function cfg=localDefaults()
         'speedGain',.5,'brakingRatioLimit',.35);
     % Tolerance used for actuator-bound interior points in shared model routines.
     cfg.solver=struct('constraintTolerance',1e-5);
-    cfg.target=struct('defaultLength',4.8,'defaultWidth',1.9,'rearAxleDistance',1.6,'observerDomain',[],'momentMetric',"joint");
+    cfg.target=struct('defaultLength',4.8,'defaultWidth',1.9,'rearAxleDistance',1.6);
 end
 
 function base=localMerge(base,overrides)
@@ -149,63 +120,29 @@ end
 
 function localValidate(cfg)
     of=cfg.outputFeedback;
-    assert(isscalar(string(of.method)) && string(of.method)=="ipopt", ...
-        'outputFeedback.method must be ipopt.');
-    validateattributes(of.controlNodes,{'double'},{'scalar','integer','finite','>=',6});
-    validateattributes(of.nearControlNodes,{'double'},{'scalar','integer','finite','positive','<',of.controlNodes});
     validateattributes(of.nlpMaximumIterations,{'double'},{'scalar','integer','finite','positive'});
     validateattributes(of.nlpTolerance,{'double'},{'scalar','finite','positive'});
-    validateattributes(of.nlpJit,{'logical'},{'scalar'});
-    validateattributes(of.earlyHandoff,{'logical'},{'scalar'});
-    validateattributes(of.transferClearanceMargins,{'logical'},{'scalar'});
-    validateattributes(of.nlpCompilerOptimization,{'double'},{'scalar','integer','>=',0,'<=',3});
-    assert(isscalar(string(of.nlpCompiler)) && any(string(of.nlpCompiler)==["gcc","clang","cc"]), ...
-        'nlpCompiler must name gcc, clang or cc.');
-    for name=["previewDecelerationMetersPerSecondSquared","horizonResolutionSeconds"]
-        validateattributes(of.(name),{'double'},{'scalar','real','finite','positive'});
-    end
-    validateattributes(of.previewSettlingSeconds,{'double'},{'scalar','real','finite','nonnegative'});
-    for name=["sensorPeriod","steeringMaximum"]
-        validateattributes(of.(name),{'double'},{'scalar','real','finite','positive'});
-    end
+    validateattributes(of.steeringMaximum,{'double'},{'scalar','real','finite','positive'});
     validateattributes(of.steeringRateMaximum,{'double'},{'scalar','real','nonnan','positive'});
     validateattributes(of.maximumSolveSeconds,{'double'},{'scalar','real','positive'});
     validateattributes(of.initializationSolveSeconds,{'double'},{'scalar','real','finite','positive'});
     assert(of.steeringMaximum<pi/2,'steeringMaximum must be below pi/2.');
-    validateattributes(of.maximumHypotheses,{'double'},{'scalar','integer','finite','positive'});
     validateattributes(of.validationSubsteps,{'double'},{'scalar','integer','finite','>=',4});
     validateattributes(of.clearanceMeters,{'double'},{'scalar','real','finite','nonnegative'});
     if of.clearanceMeters==0
-        localInvalid('Compact PCBF planning requires a positive clearanceMeters.');
+        localInvalid('Tube PCBF planning requires a positive clearanceMeters.');
     end
     validateattributes(of.noiseBounds,{'double'},{'size',[4,1],'real','finite','nonnegative'});
     validateattributes(cfg.referenceSpeed,{'double'},{'scalar','real','finite','positive'});
     validateattributes(cfg.controller.sampleTime,{'double'},{'scalar','real','finite','positive'});
-    validateattributes(cfg.controller.enforceRoadBoundaries,{'logical'},{'scalar'});
     % A common finite handoff bound fixes the separation offset across previews.
     validateattributes(cfg.controller.maximumHorizonSteps,{'double'},{'scalar','integer','positive','finite'});
     validateattributes(cfg.controller.maximumHorizonSteps*cfg.controller.sampleTime*of.clearanceMeters, ...
         {'double'},{'finite','positive'});
     validateattributes(cfg.nonlinear.integrationStep,{'double'},{'scalar','real','finite','positive'});
-    validateattributes(cfg.controller.jointAffinePrediction,{'logical'},{'scalar'});
-    validateattributes(cfg.controller.reducedJointInformation,{'logical'},{'scalar'});
-    validateattributes(cfg.controller.jointPredictionSamplesPerHold,{'double'},{'scalar','integer','nonnegative','finite'});
-    assert(mod(cfg.controller.jointPredictionSamplesPerHold,2)==0, ...
-        'collisionAvoidanceControllerConfig:invalidPredictionSamples', ...
-        'Use zero for the sensor clock, or an even count resolving the hold midpoint.');
-    validateattributes(cfg.controller.jointPredictionInverseTolerance,{'double'},{'scalar','positive','finite'});
-    validateattributes(cfg.controller.jointPredictionRefreshSteps,{'double'},{'scalar','integer','positive','finite'});
-    validateattributes(cfg.controller.compactObserverPrediction,{'logical'},{'scalar'});
-    validateattributes(cfg.controller.jointMomentPrediction,{'logical'},{'scalar'});
-    assert(isscalar(string(cfg.target.momentMetric)) && ...
-        any(string(cfg.target.momentMetric)==["joint","euclidean"]), ...
-        'target.momentMetric must be joint or euclidean.');
-    validateattributes(cfg.controller.jointGeneratorLimit,{'double'},{'scalar','integer','>=',70,'finite'});
-    validateattributes(cfg.controller.jointNonlinearPrediction,{'logical'},{'scalar'});
     validateattributes(cfg.planner.velocityResponseSeconds,{'double'},{'scalar','real','finite','positive'});
     validateattributes(cfg.planner.wallRate,{'double'},{'scalar','real','finite','positive'});
     validateattributes(cfg.planner.lateralAccelerationFraction,{'double'},{'scalar','real','>',0,'<',1});
-    validateattributes(cfg.planner.guideHalfWidthMeters,{'double'},{'scalar','real','positive'});
     validateattributes(cfg.collision.encounterRangeMeters,{'double'},{'scalar','real','finite','positive'});
     for name=["m","Iz","lf","lr","wheelbase","length","width","gravity"]
         validateattributes(cfg.vehicle.(name),{'double'},{'scalar','real','finite','positive'});
@@ -255,20 +192,6 @@ function localValidate(cfg)
         if cfg.nominalClf.(name)>=1,localInvalid('nominalClf.%s must lie in (0,1).',name);end
     end
     validateattributes(cfg.solver.constraintTolerance,{'double'},{'scalar','real','finite','positive'});
-    domain=cfg.target.observerDomain;
-    if ~isempty(domain)
-        allowed=["speedMinimum","speedMaximum","scalarAccelerationMaximum","sideslipMaximum", ...
-            "yawRateMaximum","accelerationNormBound"];
-        if ~isstruct(domain) || ~isscalar(domain) || ~all(ismember(fieldnames(domain),allowed))
-            localInvalid('target.observerDomain accepts only NRMM physical operating bounds.');
-        end
-        if isfield(domain,'sideslipMaximum')
-            validateattributes(domain.sideslipMaximum,{'double'},{'scalar','positive','<=',pi/2});
-        end
-        for name=string(fieldnames(domain)).'
-            validateattributes(domain.(name),{'double'},{'scalar','real','finite','nonnegative'});
-        end
-    end
     for name=["defaultLength","defaultWidth","rearAxleDistance"]
         validateattributes(cfg.target.(name),{'double'},{'scalar','real','finite','positive'});
     end

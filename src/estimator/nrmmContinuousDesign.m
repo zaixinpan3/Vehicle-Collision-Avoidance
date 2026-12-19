@@ -2,7 +2,7 @@ function cfg = nrmmContinuousDesign(cfg, rates, samples)
 %NRMMCONTINUOUSDESIGN Prepare fixed continuous injection gains before admission.
 % Optional samples are vertically stacked cells from
 % predictiveSafetyGeometry.radarRows(plan,tau). Each cell holds a matrix
-% of scaled radar rows for one clearance test. Empty selects the reference.
+% of scaled radar rows for one clearance test. The initial sample uses two zero-drift holds.
 % Solve the common-vertex radar minimax SDP at each requested decay rate. The ego
 % filter uses a verified Riccati candidate while closing its IMU limits.
     arguments
@@ -13,19 +13,18 @@ function cfg = nrmmContinuousDesign(cfg, rates, samples)
     for j = 1:numel(samples)
         validateattributes(samples{j},{'double'},{'real','finite','ncols',6,'nonempty'});
     end
-    assert(~any(isfield(cfg,{'flow','gnss','radar','designInputs'})), ...
+    assert(isempty(setdiff(fieldnames(cfg),fieldnames(nrmmEllipsoidConfig()))), ...
         'nrmmFlow:design','Start from an unprepared nrmmEllipsoidConfig.');
     for key = ["sampleTime","positionError","radarError","rearDistance","lambda"]
         validateattributes(cfg.(key),{'double'},{'scalar','finite','real','positive'});
     end
     for key = ["rangeMax","relativeSpeedMax","imuAccelerationMax","accelerationError", ...
-            "yawRateError","targetSpeedMax","targetAccelerationMax","curvatureMax","eta"]
+            "yawRateError","targetSpeedMax","targetAccelerationMax","curvatureMax"]
         validateattributes(cfg.(key),{'double'},{'scalar','finite','real','nonnegative'});
     end
-    validateattributes(cfg.allowStop,{'logical'},{'scalar'});
     h = cfg.sampleTime;
-    assert(cfg.lambda>=h && cfg.eta<1 && cfg.curvatureMax*cfg.rearDistance<1, ...
-        'nrmmFlow:design','Invalid lookahead, contraction or target domain.');
+    assert(cfg.lambda>=h && cfg.curvatureMax*cfg.rearDistance<1, ...
+        'nrmmFlow:design','Invalid lookahead or target domain.');
     % Interpolate fixes on each completed IMU interval. The chord error
     % is at most acceleration*h^2/8. A measured rotation to each endpoint
     % adds at most er*range*2*t*(h-t)/h to the relative chord error.
@@ -40,12 +39,20 @@ function cfg = nrmmContinuousDesign(cfg, rates, samples)
     ep = cfg.positionError+accel*h^2/8;
     ey = cfg.radarError+(accel+lc)*h^2/8+er*cfg.rangeMax*h/2;
     l = cfg.lambda;
-    rows = [1 0 0;1 l 0;1 l+h/(1-cfg.eta) (l*h+h^2/2)/(1-cfg.eta)];
+    % Two zero-drift holds with unit scale and zero tracking gain give
+    % the first four-node design sample before a verified plan exists.
+    t = (0:2)'*h;
+    knots = [ones(3,1) t t.^2/2];
+    blend = [1 0;.75 .25;.25 .75;0 1];
+    rows = [blend*knots(1:2,:);blend*knots(2:3,:)];
+    if isempty(samples)
+        samples = num2cell(kron(rows,[1 0]),2);
+    end
     b = [er*cfg.rangeMax;ea+er*cfg.relativeSpeedMax;jerk+er*lc];
     radar = bestMetric(b,ey,rates,rows,turn,samples);
     radar.sampleCount = numel(samples);
     radar.omegaMax = turn;
-    radar.reference = rows(3,:);
+    radar.reference = knots(2,:);
     radar.duration = h;
     % The reference is common to every action. Compute its norm for
     % the actual generator of the completed window at the readout.
@@ -67,8 +74,6 @@ function cfg = nrmmContinuousDesign(cfg, rates, samples)
     % With kF = alpha*[1-dF^2]+, kF*dF^2 <= alpha/4.
     jMax = (ego.chi*limits(1)^2+ego.alpha)/(2*ego.alpha);
     ego.noiseConstant = 1+1/4+er^2*jMax/ego.alpha^2;
-    cfg.innovationFloor = 0;
-    cfg.nonlinear = false; % Disable the separate sampled predictor.
     cfg.designInputs = cfg;
     cfg.flow = struct('ego',ego,'radar',radar,'imuLimits',limits,'lc',lc,'jerk',jerk);
 end
@@ -91,7 +96,7 @@ function best = bestMetric(limits,epsilon,rates,rows,turn,samples)
     for alpha = rates
         beta = zeros(n,1);
         if n==3
-            [w,weights] = clearanceMetric(chain,g,epsilon,alpha,rows,vertices,samples);
+            [w,weights] = clearanceMetric(chain,g,epsilon,alpha,vertices,samples);
             if isempty(w),continue;end
             beta(active) = weights;
         else
@@ -140,18 +145,14 @@ function best = bestMetric(limits,epsilon,rates,rows,turn,samples)
     end
 end
 
-function [w,weights] = clearanceMetric(chain,g,epsilon,alpha,rows,vertices,samples)
+function [w,weights] = clearanceMetric(chain,g,epsilon,alpha,vertices,samples)
     root = fullfile(fileparts(fileparts(fileparts(mfilename('fullpath')))),'solver');
     if isempty(which('sdpvar')),addpath(genpath(fullfile(root,'YALMIP')));end
     if isempty(which('sedumi')),addpath(genpath(fullfile(root,'sedumi')));end
-    % Congruence preconditioning. The same scalar normalizes all three
-    % supports, so the objective still compares errors in meters.
     rate = max([alpha 1 (norm(g)/epsilon)^(1/3)]);
     scale = diag(epsilon*rate.^(0:2));
     a = scale\chain*scale;
     g = scale\g;
-    rows = rows*scale;
-    rows = rows/max(vecnorm(rows,2,2));
     metric = sdpvar(3,3,'symmetric');
     t = sdpvar(1);
     n = size(g,2);
@@ -180,32 +181,25 @@ function [w,weights] = clearanceMetric(chain,g,epsilon,alpha,rows,vertices,sampl
         constraints = [constraints,lmi<=-slack*eye(size(lmi,1))]; %#ok<AGROW>
     end
     if n>0,constraints = [constraints,gamma>=slack];end
-    if isempty(samples)
-        for j = 1:3
-            row = rows(j,:);
-            constraints = [constraints,[t row;row' metric]>=0]; %#ok<AGROW>
-        end
-    else
-        % Normalize each nonzero block before lifting. Undo its individual
-        % normalization in the sum. One common denominator scales t.
-        raw = vertcat(samples{:})*kron(scale,eye(2));
-        magnitude = vecnorm(raw,2,2);
-        active = magnitude>0;
-        assert(any(active),'nrmmFlow:design','All clearance responses vanish.');
-        index = repelem((1:numel(samples)).',cellfun(@(r) size(r,1),samples));
-        normed = raw(active,:)./magnitude(active);
-        count = nnz(active);
-        u = sdpvar(count,1);
-        r = sdpvar(count,1);
-        realMetric = kron(metric,eye(2));
-        for j = 1:count
-            row = u(j)*normed(j,:);
-            constraints = [constraints,[realMetric row';row 1]>=0, ...
-                [r(j) 1;1 u(j)]>=0]; %#ok<AGROW>
-        end
-        sums = sparse(index(active),1:count,magnitude(active)/max(magnitude),numel(samples),count);
-        constraints = [constraints,sums*r<=t];
+    % Normalize each nonzero block before lifting. Undo its individual
+    % normalization in the sum. One common denominator scales t.
+    raw = vertcat(samples{:})*kron(scale,eye(2));
+    magnitude = vecnorm(raw,2,2);
+    active = magnitude>0;
+    assert(any(active),'nrmmFlow:design','All clearance responses vanish.');
+    index = repelem((1:numel(samples)).',cellfun(@(r) size(r,1),samples));
+    normed = raw(active,:)./magnitude(active);
+    count = nnz(active);
+    u = sdpvar(count,1);
+    r = sdpvar(count,1);
+    realMetric = kron(metric,eye(2));
+    for j = 1:count
+        row = u(j)*normed(j,:);
+        constraints = [constraints,[realMetric row';row 1]>=0, ...
+            [r(j) 1;1 u(j)]>=0]; %#ok<AGROW>
     end
+    sums = sparse(index(active),1:count,magnitude(active)/max(magnitude),numel(samples),count);
+    constraints = [constraints,sums*r<=t];
     result = optimize(constraints,t,sdpsettings('solver','sedumi','verbose',0));
     w = [];
     if ~ismember(result.problem,[0 4]),return;end

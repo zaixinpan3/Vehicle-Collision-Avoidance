@@ -9,9 +9,8 @@ function [state,target,road,cfg,impactTime] = collisionThreatScenario(name,contr
     cfg = collisionAvoidanceControllerConfig(controllerConfiguration);
     % Scenario geometry is independent of online road-constraint enforcement.
     % Both complete footprints must fit inside this road during the encounter.
-    road = struct('centerline',[-100,0;1000,0],'lateralClearance',[9;9], ...
+    road = struct('centerline',[-100,0;1000,0],'lateralClearance',[], ...
         'scenarioHalfWidthMeters',9);
-    if ~cfg.controller.enforceRoadBoundaries,road.lateralClearance=[];end
     state = [0;0;0;cfg.referenceSpeed;0;0];
     lr = cfg.target.rearAxleDistance;
     impactTime = 1.6;curvature = 0;

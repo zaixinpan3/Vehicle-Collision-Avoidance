@@ -11,7 +11,7 @@ function entries = synthesizeClfMatrices(operatingPoints,options)
 % sampled nonlinear bicycle model itself, a quadratic CLF V = e'Pe of the
 % transverse error e = [lateral; heading; vx - vx*; vy - vy*; r - r*] and the
 % gain K of the cruise controller u = u* + K e
-% (terminalSafeSet.cruiseInput), such that on the sublevel set
+% (the stored local feedback gain), such that on the sublevel set
 % Omega = {V <= 1}
 %
 %   V(x+) <= rho V(x),   rho = exp(-2h/T), T = clf.convergenceTimeConstantSeconds,

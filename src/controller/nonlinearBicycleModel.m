@@ -2,64 +2,6 @@ classdef nonlinearBicycleModel
     %nonlinearBicycleModel Nominal held-input prediction, tangents and lane trims.
     % RK4 and its variational equations define the numerical prediction model.
     methods (Static)
-        function [selected,ends] = condenseSensitivities(endMaps,sampleMaps,controlMap,index,required,substeps)
-            % Chain local flow Jacobians over the actual, variable horizon.
-            % Generated native code calls this same numerical implementation.
-            % Sample maps precede the stop reset; end maps follow it.
-            count=size(index,2);slots=size(index,1);width=size(controlMap,2);
-            assert(slots>=1 && isequal(size(required),size(index)));
-            assert(isequal(size(endMaps),[6,8*count]) && isequal(size(sampleMaps),[6,8*slots*count]));
-            assert(size(controlMap,1)==2*count);
-            selected=zeros(6,slots*width*count);ends=zeros(6,width*(count+1));active=0;
-            value=zeros(6,width);columns=zeros(1,width);
-            for i=1:count
-                before=ends(:,width*(i-1)+(1:width));
-                endpoint=endMaps(:,8*(i-1)+(1:8));used=0;
-                for c=1:width
-                    if controlMap(2*i-1,c)~=0 || controlMap(2*i,c)~=0
-                        used=used+1;columns(used)=c;
-                    end
-                end
-                % Reuse one workspace. Scalar fixed-size products avoid
-                % allocating variable-size slices and BLAS work per sample.
-                for j=0:slots
-                    if j>0 && ~required(j,i),continue;end
-                    slot=slots*(i-1)+j;point=endpoint;alias=0;
-                    if j>0
-                        point=sampleMaps(:,8*(slot-1)+(1:8));
-                        for earlier=1:j-1
-                            if required(earlier,i) && index(earlier,i)==index(j,i),alias=earlier;break;end
-                        end
-                    end
-                    if j>0 && index(j,i)==0
-                        value(:,:)=before;
-                    elseif j>0 && index(j,i)==substeps && isequal(point,endpoint)
-                        value(:,:)=ends(:,width*i+(1:width));
-                    elseif alias>0
-                        value(:,:)=selected(:,width*(slots*(i-1)+alias-1)+(1:width));
-                    else
-                        value(:)=0;
-                        for c=1:active
-                            for r=1:6
-                                product=0;
-                                for k=1:6,product=product+point(r,k)*before(k,c);end
-                                value(r,c)=product;
-                            end
-                        end
-                        for k=1:used
-                            c=columns(k);
-                            for r=1:6
-                                value(r,c)=value(r,c)+(point(r,7)*controlMap(2*i-1,c)+point(r,8)*controlMap(2*i,c));
-                            end
-                        end
-                    end
-                    if j==0,ends(:,width*i+(1:width))=value;
-                    else,selected(:,width*(slot-1)+(1:width))=value;end
-                end
-                if used>0,active=max(active,columns(used));end
-            end
-        end
-
         function [lower,upper] = inputBounds(cfg,linearizationPoint)
             % Physical saturation includes +/-1. Only tangent seeds need an
             % interior point because the Fiala input slope is singular there.
@@ -91,76 +33,6 @@ classdef nonlinearBicycleModel
             end
         end
 
-        function dx = symbolicDerivative(x,u,scales,cfg)
-            % CasADi transcription of the same declared blended model.
-            % Numerical guards make rejected NLP trial points evaluable;
-            % accepted policies are replayed through derivative/sensorFlow.
-            import casadi.*
-            v=x(4);vy=x(5);r=x(6);delta=u(1);brake=u(2);
-            mass=cfg.vehicle.m;lf=cfg.vehicle.lf;lr=cfg.vehicle.lr;
-            capacity=cfg.tire.frictionCoefficient(:).*scales(3:4) ...
-                .* (mass*cfg.vehicle.gravity/(lf+lr)*[lr;lf]);
-            stiffness=cfg.tire.corneringStiffness(:).*scales(1:2);
-            load=nonlinearBicycleModel.symbolicRoadLoad(v,cfg);
-            vx=fmax(v,cfg.model.scheduleSpeedFloor);
-            % The Fiala law needs the tangent of slip. Resolve velocity in
-            % wheel axes to obtain it directly, including the trial-point
-            % extension at and beyond a perpendicular front-wheel velocity.
-            c=cos(delta);s=sin(delta);frontLateral=vy+lf*r;
-            along=vx*c+frontLateral*s;
-            across=frontLateral*c-vx*s;
-            tangentLimit=tan(pi/2-1e-6);
-            frontTangent=if_else(along>0 & abs(delta)<pi, ...
-                across./if_else(along>0,along,1),-sign(delta)*tangentLimit);
-            tangent=fmin(tangentLimit,fmax(-tangentLimit,[frontTangent;(vy-lr*r)/vx]));
-            eta=if_else(abs(brake)<1,sqrt(fmax(1e-16,1-brake^2)),0);
-            scale=capacity*eta;
-            q=stiffness.*abs(tangent)./(3*fmax(scale,1e-12));
-            force=if_else(abs(tangent)<3*scale./stiffness, ...
-                -stiffness.*tangent.*(1-q+q.^2/3),-scale.*sign(tangent));
-            fx=brake*capacity;
-            frontX=fx(1)*c-force(1)*s;
-            frontY=fx(1)*s+force(1)*c;
-            dynamic=[(frontX+fx(2)-load)/mass+vy*r; ...
-                (frontY+force(2))/mass-v*r; ...
-                (lf*frontY-lr*force(2))/cfg.vehicle.Iz];
-            rate=v*tan(delta)/(lf+lr);lag=cfg.model.kinematicLagSeconds;
-            % Same force values, with the acceleration-side derivative at zero.
-            drive=if_else(brake>=0,brake,brake*tanh(v/cfg.model.brakeHoldSpeed)) ...
-                *(capacity(1)*c+capacity(2));
-            kinematic=[(drive-load)/mass+vy*r;(lr*rate-vy)/lag;(rate-r)/lag];
-            range=cfg.model.kinematicSpeedRange;
-            blend=fmin(1,fmax(0,(v-range(1))/(range(2)-range(1))));
-            weight=blend^2*(3-2*blend);
-            dx=[v*cos(x(3))-vy*sin(x(3));v*sin(x(3))+vy*cos(x(3));r; ...
-                weight*dynamic+(1-weight)*kinematic];
-        end
-
-        function load = symbolicRoadLoad(v,cfg)
-            road=cfg.roadLoad;speed=abs(v);
-            load=.5*road.airDensity*road.dragCoefficient*road.frontalArea*v*speed ...
-                +cfg.vehicle.m*cfg.vehicle.gravity*(road.rollingCoefficient ...
-                +road.rollingSpeedCoefficient*speed+road.rollingQuarticCoefficient*speed^4) ...
-                *tanh(v/road.rollingTransitionSpeed);
-        end
-
-        function next = symbolicSensorFlow(x,u,scales,cfg,duration,endOfHold)
-            import casadi.*
-            count=max(1,round(nonlinearBicycleModel.meshCount(cfg)*duration/cfg.controller.sampleTime));
-            dt=duration/count;next=x;
-            for j=1:count
-                k1=nonlinearBicycleModel.symbolicDerivative(next,u,scales,cfg);
-                k2=nonlinearBicycleModel.symbolicDerivative(next+dt*k1/2,u,scales,cfg);
-                k3=nonlinearBicycleModel.symbolicDerivative(next+dt*k2/2,u,scales,cfg);
-                k4=nonlinearBicycleModel.symbolicDerivative(next+dt*k3,u,scales,cfg);
-                next=next+dt*(k1+2*k2+2*k3+k4)/6;
-            end
-            if endOfHold
-                stopped=(u(2)<=0)&(next(4)<.2*cfg.model.brakeHoldSpeed);
-                next=[next(1:3);if_else(stopped,zeros(3,1),next(4:6))];
-            end
-        end
-
         function count = meshCount(cfg)
             % RK4 steps per hold: one when integrationStep covers the hold,
             % otherwise an even number so that the midpoint is a mesh node.
@@ -172,24 +44,9 @@ classdef nonlinearBicycleModel
             if nargin<4,curvature=[];end
             if nargin<5,duration=cfg.controller.sampleTime;end
             variational=nargout>1;
-            if coder.target('MATLAB') && isempty(curvature)
-                % The compiled copy of this method; see scripts/buildControllerKernels.m.
-                kernel=localKernel(cfg);
-                if ~isempty(kernel)
-                    [next,a,b]=kernel(x,u,localKernelParameters(cfg),duration,variational);
-                    return;
-                end
-            end
             y=localIntegrate(x,u,cfg,curvature,duration,variational);
             next=y(1:6);
             if variational,a=reshape(y(7:42),6,6);b=reshape(y(43:54),6,2);end
-        end
-
-        function next = sensorFlow(x,u,cfg,duration,endOfHold)
-            % Sensor-only boundaries do not trigger the sampled rest reset.
-            % This uses the same RK4 body model; no validated error bound is
-            % claimed. The physical reset occurs only at the control boundary.
-            next=localIntegrate(x,u,cfg,[],duration,false,endOfHold);
         end
 
         function [next,stopped] = sampleEndState(x,u,cfg)
@@ -218,29 +75,6 @@ classdef nonlinearBicycleModel
                 middle=nonlinearBicycleModel.sample(x,u,cfg,[],half);
                 next=nonlinearBicycleModel.sample(middle,u,cfg,[],half);
             end
-        end
-
-        function [next,a,b] = jointSample(z,u,targetParameters,cfg)
-            % Joint state [ego(6); target position(2); target yaw; target V].
-            % Constant target parameters: [A; beta; lr; half extents; offset].
-            % Eliminating the autonomous target prediction is exact.
-            if isempty(targetParameters)
-                if nargout>1,[next,a,b]=nonlinearBicycleModel.sample(z,u,cfg);
-                else,next=nonlinearBicycleModel.sample(z,u,cfg);end
-                return;
-            end
-            validateattributes(z,{'double'},{'size',[10,1],'real','finite'});
-            validateattributes(targetParameters,{'double'},{'size',[7,1],'real','finite'});
-            if nargout>1,[ego,ae,be]=nonlinearBicycleModel.sample(z(1:6),u,cfg);
-            else,ego=nonlinearBicycleModel.sample(z(1:6),u,cfg);end
-            target=[z(7:10);targetParameters];
-            future=predictiveSafetyGeometry.predictTarget(target,cfg.controller.sampleTime);
-            displacement=future(1:2)-target(1:2);
-            at=eye(4);at(1:2,3)=[-displacement(2);displacement(1)];
-            at(1:2,4)=cfg.controller.sampleTime*[cos(future(3)+target(6));sin(future(3)+target(6))];
-            at(3,4)=cfg.controller.sampleTime*sin(target(6))/target(7);
-            next=[ego;future(1:4)];
-            if nargout>1,a=blkdiag(ae,at);b=[be;zeros(4,2)];end
         end
 
         function [error,jacobian] = errorLinearization(x,lane,reference)
@@ -450,13 +284,7 @@ classdef nonlinearBicycleModel
             u=[atan2(x(5)+cfg.vehicle.lf*x(6),x(4))-slip+terminal.steeringOffset;b];
         end
 
-        function u = accelerationGuidance(x,acceleration,previous,cfg,longitudinalWeight,coupled,physicalBoundsOnly)
-            % Map a virtual world acceleration to initialization inputs using
-            % the existing yaw-rate loop and inverse Fiala branch. This is
-            % not an affine-input barrier projection or an execution filter.
-            if nargin<5,longitudinalWeight=1;end
-            if nargin<6,coupled=false;end
-            if nargin<7,physicalBoundsOnly=false;end
+        function u = accelerationGuidance(x,acceleration,previous,cfg)
             speed=hypot(x(4),x(5));course=x(3)+atan2(x(5),x(4));
             forward=[cos(course);sin(course)];lateral=[-forward(2);forward(1)];
             tire=nonlinearBicycleModel.tireParameters(cfg);p=cfg.nominalClf;
@@ -464,28 +292,21 @@ classdef nonlinearBicycleModel
             limit=cfg.planner.lateralAccelerationFraction*min(tire.frictionCoefficient)*cfg.vehicle.gravity/max(speed,1);
             % Slow turns must remain reachable in the same sideslip domain as
             % the bicycle model; a friction-only yaw demand grows as speed falls.
-            kinematicLimit=.8*tan(cfg.model.sideslipMaximum)*max(x(4),0)/cfg.vehicle.lr;
-            if physicalBoundsOnly
-                betaLimit=atan(cfg.vehicle.lr/(cfg.vehicle.lf+cfg.vehicle.lr)*tan(cfg.outputFeedback.steeringMaximum));
-                kinematicLimit=sin(betaLimit)*speed/cfg.vehicle.lr;
-            end
+            betaLimit=atan(cfg.vehicle.lr/(cfg.vehicle.lf+cfg.vehicle.lr)*tan(cfg.outputFeedback.steeringMaximum));
+            kinematicLimit=sin(betaLimit)*speed/cfg.vehicle.lr;
             limit=min(limit,kinematicLimit);
             desiredYaw=min(limit,max(-limit,desiredYaw));
-            longitudinal=longitudinalWeight*(forward.'*acceleration);
-            if ~physicalBoundsOnly,longitudinal=min(longitudinal,(cfg.model.speedMaximum-x(4))/cfg.controller.sampleTime);end
+            longitudinal=(forward.'*acceleration);
             b=(longitudinal+nonlinearBicycleModel.roadLoad(x(4),cfg)/cfg.vehicle.m)/tire.brakingRatioAccelerationGain;
             % Allocate braking and lateral force together. The cruise seed's
             % brakingRatioLimit is not an avoidance actuator bound. Reserve
             % the lateral fraction requested by the yaw loop at BOTH axles,
             % then use the remaining Fiala capacity for longitudinal demand.
             rearSlip=atan2(x(5)-cfg.vehicle.lr*x(6),max(x(4),cfg.model.scheduleSpeedFloor));
-            brakingCapacity=p.brakingRatioLimit;
-            if coupled
-                rearFree=nonlinearBicycleModel.tireForces([0;rearSlip],0,cfg);
-                frontFree=(cfg.vehicle.Iz*p.yawRateGain*(desiredYaw-x(6))+cfg.vehicle.lr*rearFree(2))/cfg.vehicle.lf;
-                utilization=min(p.frontForceFraction,max(abs([frontFree;rearFree(2)])./tire.longitudinalForceScale));
-                brakingCapacity=sqrt(1-utilization^2);
-            end
+            rearFree=nonlinearBicycleModel.tireForces([0;rearSlip],0,cfg);
+            frontFree=(cfg.vehicle.Iz*p.yawRateGain*(desiredYaw-x(6))+cfg.vehicle.lr*rearFree(2))/cfg.vehicle.lf;
+            utilization=min(p.frontForceFraction,max(abs([frontFree;rearFree(2)])./tire.longitudinalForceScale));
+            brakingCapacity=sqrt(1-utilization^2);
             b=min(brakingCapacity,max(-brakingCapacity,b));
             rate=cfg.model.brakingRatioRateMaximum*cfg.controller.sampleTime;
             b=min(previous(2)+rate,max(previous(2)-rate,b));
@@ -499,26 +320,24 @@ classdef nonlinearBicycleModel
             slipTangent=-sign(front)*3*capacity*(1-remaining)/stiffness;
             frontCourse=atan2(x(5)+cfg.vehicle.lf*x(6),max(x(4),cfg.model.scheduleSpeedFloor));
             steering=frontCourse-atan(slipTangent);
-            if coupled
-                % The inverse Fiala solution gives both the front force and
-                % its steering derivative at this initial steering angle.
-                force=sign(front)*fraction*capacity;
-                steerSlope=stiffness*remaining^2*(1+slipTangent^2);
-                fx=b*tire.longitudinalForceScale(1);
-                limit=atan(3*capacity*(1-(1-p.frontForceFraction)^(1/3))/stiffness);
-                for correction=1:2
-                    c=cos(steering);s=sin(steering);
-                    slope=(fx+steerSlope)*c-force*s;
-                    if slope<=eps,break;end
-                    update=(front-fx*s-force*c)/slope;
-                    corrected=min(frontCourse+limit,max(frontCourse-limit,steering+update));
-                    change=corrected-steering;
-                    steering=corrected;
-                    % Resolve larger seed corrections once more (radians).
-                    if abs(change)<=1e-3 || correction==2,break;end
-                    [fy,slipSlope]=nonlinearBicycleModel.tireForces([frontCourse-steering;rearSlip],b,cfg);
-                    force=fy(1);steerSlope=-slipSlope(1);
-                end
+            % The inverse Fiala solution gives both the front force and
+            % its steering derivative at this initial steering angle.
+            force=sign(front)*fraction*capacity;
+            steerSlope=stiffness*remaining^2*(1+slipTangent^2);
+            fx=b*tire.longitudinalForceScale(1);
+            limit=atan(3*capacity*(1-(1-p.frontForceFraction)^(1/3))/stiffness);
+            for correction=1:2
+                c=cos(steering);s=sin(steering);
+                slope=(fx+steerSlope)*c-force*s;
+                if slope<=eps,break;end
+                update=(front-fx*s-force*c)/slope;
+                corrected=min(frontCourse+limit,max(frontCourse-limit,steering+update));
+                change=corrected-steering;
+                steering=corrected;
+                % Resolve larger seed corrections once more (radians).
+                if abs(change)<=1e-3 || correction==2,break;end
+                [fy,slipSlope]=nonlinearBicycleModel.tireForces([frontCourse-steering;rearSlip],b,cfg);
+                force=fy(1);steerSlope=-slipSlope(1);
             end
             % The declared plant blends to a kinematic bicycle at low speed;
             % invert that branch too instead of applying a tire-force inverse
@@ -527,36 +346,6 @@ classdef nonlinearBicycleModel
             kinematicSteering=atan((cfg.vehicle.lf+cfg.vehicle.lr)/cfg.vehicle.lr*tan(beta));
             weight=localBlend(x(4),cfg);
             u=[weight*steering+(1-weight)*kinematicSteering;b];
-            if coupled && ~physicalBoundsOnly && b<0 && abs(x(5))>0
-                % The field selects the maneuver. Its input mapping must
-                % also respect the already declared observer domain: rapid
-                % braking can shrink vx faster than lateral motion decays.
-                % Search only along the same steering command toward less
-                % braking, retaining an actually checked nonlinear endpoint.
-                % This is seed construction, not an execution safety filter.
-                threshold=.8*tan(cfg.model.sideslipMaximum);
-                next=nonlinearBicycleModel.sample(x,u,cfg);
-                if abs(next(5))>threshold*next(4)
-                    trial=u;trial(2)=min(0,previous(2)+rate);
-                    next=nonlinearBicycleModel.sample(x,trial,cfg);
-                    if next(4)>0 && abs(next(5))<=tan(cfg.model.sideslipMaximum)*next(4)
-                        % Prefer the existing guidance reserve when it is
-                        % reachable, but never reject a valid endpoint merely
-                        % because this optional reserve cannot be reached.
-                        threshold=max(threshold,abs(next(5))/next(4));
-                    end
-                    if abs(next(5))<=threshold*next(4)
-                        low=b;high=trial(2);
-                        for iteration=1:12
-                            trial(2)=(low+high)/2;
-                            next=nonlinearBicycleModel.sample(x,trial,cfg);
-                            if abs(next(5))<=threshold*next(4),high=trial(2);
-                            else,low=trial(2);end
-                        end
-                        u(2)=high;
-                    end
-                end
-            end
         end
 
         function parameters = nominalGuidanceParameters(cfg,curvature)
@@ -852,52 +641,6 @@ function y=localIntegrate(x,u,cfg,curvature,duration,variational,resetAtEnd)
             y(7:42)=a(:);y(43:54)=b(:);
         end
     end
-end
-
-function p=localKernelParameters(cfg)
-    p=[cfg.model.scheduleSpeedFloor;cfg.vehicle.m;cfg.vehicle.Iz;cfg.vehicle.lf;cfg.vehicle.lr; ...
-        cfg.vehicle.gravity;cfg.tire.corneringStiffness(:);cfg.tire.frictionCoefficient(:); ...
-        cfg.roadLoad.airDensity;cfg.roadLoad.dragCoefficient;cfg.roadLoad.frontalArea; ...
-        cfg.roadLoad.rollingCoefficient;cfg.roadLoad.rollingSpeedCoefficient; ...
-        cfg.roadLoad.rollingQuarticCoefficient;cfg.roadLoad.rollingTransitionSpeed; ...
-        cfg.controller.sampleTime;cfg.nonlinear.integrationStep; ...
-        cfg.model.kinematicSpeedRange(:);cfg.model.kinematicLagSeconds;cfg.model.brakeHoldSpeed];
-end
-
-function kernel=localKernel(cfg)
-    % Handle of the optional compiled copy of sample, or empty. It is used
-    % only if it reproduces this source bitwise at a probe point, so that a
-    % kernel built from older dynamics is never used. The handle stays valid
-    % without leaving the kernel folder on the path.
-    persistent handle checked
-    if isempty(checked)
-        checked=true;handle=[];
-        native=fullfile(fileparts(fileparts(fileparts(mfilename('fullpath')))),'solver','controller');
-        if isfile(fullfile(native,['bicycleSampleKernelMex.',mexext]))
-            previous=addpath(native);candidate=@bicycleSampleKernelMex;
-            % Probes in the Fiala, blended and kinematic regimes; a kernel
-            % with another parameter layout fails the call.
-            range=cfg.model.kinematicSpeedRange;
-            probes=[.3;-.2;.1;max(8,2*range(2));.4;-.2]+[zeros(3,3);[0,mean(range)-max(8,2*range(2)),range(1)/2-max(8,2*range(2))];zeros(2,3)];
-            u=[.05;-.3];duration=cfg.controller.sampleTime/2;same=true;
-            for j=1:size(probes,2)
-                y=localIntegrate(probes(:,j),u,cfg,[],duration,true);
-                try
-                    [next,a,b]=candidate(probes(:,j),u,localKernelParameters(cfg),duration,true);
-                    same=same && isequal(y,[next;a(:);b(:)]);
-                catch
-                    same=false;
-                end
-            end
-            path(previous);
-            if same,handle=candidate;
-            else
-                warning('collisionAvoidanceController:staleModelKernel', ...
-                    'The compiled bicycle kernel differs from the model source and is not used. Rebuild it with buildControllerKernels.');
-            end
-        end
-    end
-    kernel=handle;
 end
 
 function dy=localDerivative(y,u,cfg,curvature,variational)

@@ -1,7 +1,4 @@
 classdef roadBoundaryGuidanceTest < matlab.unittest.TestCase
-    properties (TestParameter)
-        egoSpeed={8,15};
-    end
     methods (TestClassSetup)
         function preparePaths(testCase)
             root=fileparts(fileparts(mfilename('fullpath')));
@@ -55,24 +52,24 @@ classdef roadBoundaryGuidanceTest < matlab.unittest.TestCase
             b=perceiveRoadBoundaries(junction,[0;0],20);
             testCase.verifyEqual(a.boundaryObservation,b.boundaryObservation,AbsTol=1e-10);
             model=localModel(a);x=[80;7.8;0;8;2;0];
-            aa=predictiveSafetyGeometry.wallGuidance(x,[1;20],model);
-            model.road=b;bb=predictiveSafetyGeometry.wallGuidance(x,[1;20],model);
+            aa=predictiveSafetyGeometry.roadBoundaryGuidance(x,[1;20],model);
+            model.road=b;bb=predictiveSafetyGeometry.roadBoundaryGuidance(x,[1;20],model);
             testCase.verifyEqual(aa,bb,AbsTol=1e-12);
         end
         function tangentExtensionHasNoPerceptionCircleCap(testCase)
             model=localModel(perceiveRoadBoundaries(localRoad(),[0;0],20));
             x=[80;0;0;8;0;0];
-            [a,active]=predictiveSafetyGeometry.wallGuidance(x,[20;0],model);
+            [a,active]=predictiveSafetyGeometry.roadBoundaryGuidance(x,[20;0],model);
             testCase.verifyFalse(active);testCase.verifyEqual(a,[20;0],AbsTol=0);
             x(2)=7.8;x(5)=2;
-            [a,active]=predictiveSafetyGeometry.wallGuidance(x,[1;20],model);
+            [a,active]=predictiveSafetyGeometry.roadBoundaryGuidance(x,[1;20],model);
             testCase.verifyTrue(active);testCase.verifyLessThan(a(2),0);
             testCase.verifyEqual(a(1),1,AbsTol=1e-12);
         end
         function anObservedIntersectionOpeningIsNotClosedByOffsetWalls(testCase)
             scan=perceiveRoadBoundaries(localRoad(0),[0;0],30);
             model=localModel(scan);x=[0;10;pi/2;4;0;0];
-            [a,active]=predictiveSafetyGeometry.wallGuidance(x,[0;1],model);
+            [a,active]=predictiveSafetyGeometry.roadBoundaryGuidance(x,[0;1],model);
             testCase.verifyFalse(active);testCase.verifyEqual(a,[0;1],AbsTol=0);
             testCase.verifyTrue(all(arrayfun(@(c)size(c.points,1)>=3,scan.boundaryObservation.chains)));
         end
@@ -88,13 +85,13 @@ classdef roadBoundaryGuidanceTest < matlab.unittest.TestCase
             road=localRoad();road.drivablePolygons={[-100,-100;100,-100;100,100;-100,100]};
             model=localModel(perceiveRoadBoundaries(road,[0;0],20));
             testCase.verifyEmpty(model.road.boundaryObservation.chains);
-            [a,active]=predictiveSafetyGeometry.wallGuidance([0;15;0;8;2;0],[0;100],model);
+            [a,active]=predictiveSafetyGeometry.roadBoundaryGuidance([0;15;0;8;2;0],[0;100],model);
             testCase.verifyFalse(active);testCase.verifyEqual(a,[0;100],AbsTol=0);
         end
         function perceivedRoadsNeverCreateHardControllerRoadRows(testCase)
             scan=perceiveRoadBoundaries(localRoad(0),[0;0],30);
             scan.lateralClearance=[9;9];
-            cfg=collisionAvoidanceControllerConfig(struct('controller',struct('enforceRoadBoundaries',true)));
+            cfg=collisionAvoidanceControllerConfig();
             ego=struct('position',[0;0],'yaw',0,'speed',8,'lateralVelocity',0,'yawRate',0);
             [~,~,road]=readControllerInputs(ego,[],scan,cfg);
             testCase.verifyEmpty(road.lateralClearance);
@@ -113,14 +110,6 @@ classdef roadBoundaryGuidanceTest < matlab.unittest.TestCase
             testCase.verifyGreaterThan(scenarioRoadFootprintMargin([0;20;pi/2],shape,road,9),0);
             testCase.verifyLessThan(scenarioRoadFootprintMargin([8.8;8.8;pi/4],shape,road,9),0);
         end
-        function aJunctionTargetRemainsInItsCrossingRoad(testCase,egoSpeed)
-            [x,q,road,cfg]=collisionThreatScenario("intersectionCrossing",struct('referenceSpeed',egoSpeed));
-            future=predictiveSafetyGeometry.predictTarget(q,0:.1:8);
-            margins=arrayfun(@(k)scenarioRoadFootprintMargin(future(1:3,k),future(8:11,k),road,9),1:size(future,2));
-            testCase.verifyGreaterThan(min(margins),0);
-            witness=bypassFeasibilityBaseline(x,q,road,cfg);
-            testCase.verifyTrue(witness.qualified,witness.reason);
-        end
         function aBoundaryAdjustedSeedRetainsNonlinearDynamicConsistency(testCase)
             model=localModel(perceiveRoadBoundaries(localRoad(),[0;0],30));
             x=[0;8.9;0;8;0;0];
@@ -138,7 +127,7 @@ classdef roadBoundaryGuidanceTest < matlab.unittest.TestCase
             testCase.verifyFalse(chains.extendStart || chains.extendEnd);
             testCase.verifyEqual(chains.points(1,:),chains.points(end,:),AbsTol=0);
             model=localModel(scan);x=[4;0;0;0;0;0];
-            [a,active]=predictiveSafetyGeometry.wallGuidance(x,[-100;0],model);
+            [a,active]=predictiveSafetyGeometry.roadBoundaryGuidance(x,[-100;0],model);
             testCase.verifyTrue(active);testCase.verifyGreaterThan(a(1),-100);
             shape=[.5;.5;0;0];
             testCase.verifyLessThan(scenarioRoadFootprintMargin([0;0;0],shape,road,9),0);

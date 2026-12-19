@@ -23,7 +23,10 @@ classdef continuousObserverTest < matlab.unittest.TestCase
         function designReportsWorstClearanceSupport(testCase)
             cfg = nrmmContinuousDesign(nrmmEllipsoidConfig());
             r = cfg.flow.radar;
-            rows = [1 0 0;1 1 0;1 1.1 .1025];
+            knots = [1 0 0;1 .05 .00125;1 .1 .005];
+            blend = predictiveSafetyGeometry.tubeNodes();
+            rows = [blend*knots(1:2,:);blend*knots(2:3,:)];
+            testCase.verifyEqual(r.sampleCount,8);
             testCase.verifyEqual(r.rows,rows,'AbsTol',1e-14);
             testCase.verifyEqual(r.rowRadius,sqrt(max(diag(rows*r.p*rows'))),'AbsTol',1e-12);
             testCase.verifyEqual(r.gain,r.chi*r.p(:,1),'AbsTol',1e-12);
@@ -71,36 +74,6 @@ classdef continuousObserverTest < matlab.unittest.TestCase
             testCase.verifyGreaterThan(floor,1.5);
             unknown = nrmmTargetParameters.signedAcceleration(box,o,schedule,.5,1i,2,18.25);
             testCase.verifyLessThanOrEqual(unknown,-5);
-        end
-
-        function branchCoverageIncludesTheSignedFloor(testCase)
-            cellBox = zeros(13,2);
-            cellBox(13,:) = [2 4];
-            image.box = cellBox;
-            testCase.verifyTrue(terminalSafeSet.layerCovered(image,[0;0],cellBox,[-1 1],true,0));
-            image.box(13,1) = 1;
-            image.rows = repmat([100 0 0 0],3,1);
-            testCase.verifyFalse(terminalSafeSet.layerCovered(image,[0;0],cellBox,[-1 1],true,0));
-        end
-
-        function signedCellChecksEntryAndMomentAtSameThreshold(testCase)
-            cfg = collisionAvoidanceControllerConfig();
-            sensors = nrmmContinuousDesign(nrmmEllipsoidConfig());
-            observer = initial(sensors,1,.01);
-            f = struct('lambda',1,'eta',.5,'accelerationBound',25, ...
-                'actions',[0;0],'enclose',@(~,~) []);
-            f.cells = [20 30;20 40;1 25;10 10;0 0;0 .0002;0 0;1 1;0 0;0 .02;0 0;0 0;3 4];
-            contract = struct('normal',[1;0],'feedback',f);
-            law = terminalSafeSet.directionalLaw(observer,contract,repmat([2;1;0;0],1,2),cfg);
-            law.cells(2,1) = law.distance+.01;
-            law.cells(3,1) = -.1;
-            [valid,loss] = terminalSafeSet.feedbackHold(law,1,sensors,zeros(4,1),cfg);
-            testCase.verifyTrue(valid);
-            testCase.verifyEqual(loss,0);
-            law.cells(13,1) = -law.targetBound;
-            [valid,loss] = terminalSafeSet.feedbackHold(law,1,sensors,zeros(4,1),cfg);
-            testCase.verifyFalse(valid);
-            testCase.verifyGreaterThan(loss,0);
         end
 
         function coefficientExtremaIncludeInteriorStationaryPoints(testCase)
@@ -157,7 +130,7 @@ classdef continuousObserverTest < matlab.unittest.TestCase
             testCase.verifyLessThan(shifted.parameterBox(2,2),0);
         end
 
-        function scheduledInjectionAndGuardShareTheArc(testCase)
+        function scheduledInjectionUsesTheArc(testCase)
             cfg = nrmmContinuousDesign(nrmmEllipsoidConfig());
             state = onlineNrmmTrackingRuntime("ellipsoidInitialize",0,[25;0;1+2i], ...
                 [1e-5;1e-5;1e-5],[0;10;1],[1e-5;1e-5;1e-5],cfg);
@@ -171,24 +144,6 @@ classdef continuousObserverTest < matlab.unittest.TestCase
             testCase.verifyNotEqual(g,0);
             testCase.verifyEqual(o.freeCenter(3),exp(.05*g)*(1+2i),'AbsTol',1e-10);
             testCase.verifyFalse(isfield(next,'parameterBox'));
-            law = struct('normal',1i,'resetBodyAxis',true,'h',.05,'lambda',1, ...
-                'eta',.5,'moment',.05125,'threshold',0,'targetBound',cfg.flow.lc, ...
-                'rows',[1 0 0;1 1 0;.5 .55 .05125]);
-            summary = terminalSafeSet.directionalSummary(next,0,[0;0],law);
-            [coef,err] = nrmmTargetParameters.moment(o.parameterBox,.05,1);
-            row = [.5 .55 coef];
-            offset = err*min(cfg.flow.lc,abs(o.x(3))+o.rx(3));
-            expected = imag(row*o.x)-sqrt(real(row*o.p*row'))-offset;
-            upcoming = nrmmTargetParameters.hold(o.parameterBox,o,cfg);
-            [coef,loss] = nrmmTargetParameters.heldMoment(upcoming,.05,1);
-            alt = [.5 .55 coef];
-            held = imag(alt*o.x)-sqrt(real(alt*o.p*alt'))-loss;
-            testCase.verifyGreaterThanOrEqual(summary(3)+1e-11,max(expected,held));
-            bounds = terminalSafeSet.continuousInnovationRows(o.freeCenter,cfg.flow.radar, ...
-                .05,1i,row,offset,o.windowBudget,g);
-            x = imag(o.normalizedInnovation);
-            envelope = bounds(1)+bounds(2)*x-bounds(4)*sqrt(1-x^2);
-            testCase.verifyGreaterThanOrEqual(summary(3)+1e-10,envelope);
         end
 
         function unresolvedRatioUsesPhysicalIntegralWithoutDivision(testCase)
@@ -201,29 +156,6 @@ classdef continuousObserverTest < matlab.unittest.TestCase
             tube = predictiveSafetyGeometry.ellipsoidForecast(state,[0 .05]);
             testCase.verifyTrue(all(isfinite(tube.radius)));
             testCase.verifyGreaterThan(tube.radius(2),tube.observerRadius(2));
-        end
-
-        function rankedDispatchCarriesObservedProjection(testCase)
-            cfg = nrmmContinuousDesign(nrmmEllipsoidConfig());
-            frame = reading();
-            frame.relativePosition(2) = .04;
-            [next,o] = onlineNrmmTrackingRuntime("ellipsoidStep",initial(cfg,1,.01),frame);
-            law = struct('normal',1i,'resetBodyAxis',true,'h',.05,'lambda',1, ...
-                'eta',.5,'moment',.05125,'threshold',0,'targetBound',cfg.flow.lc, ...
-                'jerkLoss',cfg.flow.jerk*(.05^2/2+.05^3/6),'continuous',true, ...
-                'actions',[0;-.2],'rows',diag([1 1 .5])*cfg.flow.radar.rows);
-            point = terminalSafeSet.directionalSummary(next,0,[0;0],law);
-            law.cells = [point point];
-            proof = struct('law',law,'valid',true,'rank',1,'lastCell',0,'windows',[0 1]);
-            proof.images = {struct('box',law.cells)};
-            proof.leaves = {[]};
-            [command,chosen] = terminalSafeSet.feedbackCommand(proof,next,0,[0;0]);
-            testCase.verifyEqual(command,law.actions);
-            testCase.verifyEqual(chosen.witness.x,imag(o.normalizedInnovation));
-            testCase.verifyEqual(chosen.witness.lower,point(1:3));
-            proof.windows = [-1 0];
-            testCase.verifyError(@() terminalSafeSet.feedbackCommand(proof,next,0,[0;0]), ...
-                'ellipsoidPcbf:outsidePolicy');
         end
 
         function measuredImuDefinesUninjectedCenterAcrossFixes(testCase)
@@ -240,7 +172,7 @@ classdef continuousObserverTest < matlab.unittest.TestCase
 
         function localSupplyAndInnovationTightenOversizedPrior(testCase)
             config = nrmmEllipsoidConfig();
-            config.allowStop = false;
+            config.targetAccelerationMax = 0;
             cfg = nrmmContinuousDesign(config);
             state = onlineNrmmTrackingRuntime("ellipsoidInitialize",0,[25;0;0], ...
                 [.5;.1;.1],[0;10;1],[.04;.1;.01],cfg);
@@ -274,23 +206,19 @@ classdef continuousObserverTest < matlab.unittest.TestCase
             testCase.verifyEqual(o.tau,decay*state.tau+(1-decay)*power/r.alpha+extra,'AbsTol',1e-7);
         end
 
-        function futureGuardCoversAxisAndTwoSupportDeductions(testCase)
-            l = [1 1 1i;1 0 0];
-            shape = diag([.01 .04 .04]);
-            ranges = [4 6;2 3];
-            bounds = terminalSafeSet.futureGuardBounds(l,shape,ranges,[7;4],.1);
-            testCase.verifyEqual(bounds,[1.94 6;.98 3],'AbsTol',1e-12);
-            shape(1,2) = .01;
-            testCase.verifyError(@() terminalSafeSet.futureGuardBounds(l,shape,ranges,[7;4],.1), ...
-                'ellipsoidPcbf:guard');
-        end
-
         function bothOfflineMetricsPassThePhysicalLmi(testCase)
             cfg = nrmmContinuousDesign(nrmmEllipsoidConfig());
             testCase.verifyLessThan(max(eig(flowLmi(cfg.flow.radar))),0);
             testCase.verifyLessThan(max(eig(flowLmi(cfg.flow.ego))),0);
             testCase.verifyGreaterThan(cfg.flow.radar.epsilon,cfg.radarError);
             testCase.verifyGreaterThan(cfg.flow.ego.epsilon,cfg.positionError);
+        end
+
+        function retiredDesignFieldsAreRejectedEvenWhenSavedTogether(testCase)
+            cfg = nrmmContinuousDesign(nrmmEllipsoidConfig());
+            cfg.eta = .5;
+            cfg.designInputs.eta = .5;
+            testCase.verifyError(@() initial(cfg,1,.1),'nrmmFlow:design');
         end
 
         function staleSensorBoundsInvalidateDesign(testCase)
@@ -401,7 +329,7 @@ classdef continuousObserverTest < matlab.unittest.TestCase
             frame = reading();
             frame.relativePosition(1) = 25.03;
             [next,o] = onlineNrmmTrackingRuntime("ellipsoidStep",state,frame);
-            rows = [1 0 0;1 1 0;.5 .55 .05125];
+            rows = [1 0 0;1 1 0;cfg.flow.radar.reference];
             [bounds,lower] = terminalSafeSet.continuousInnovationRows(o.freeCenter, ...
                 cfg.flow.radar,.05,1,rows,zeros(3,1),o.windowBudget,o.schedule.center);
             x = real(o.normalizedInnovation);
@@ -458,11 +386,12 @@ classdef continuousObserverTest < matlab.unittest.TestCase
             bounds.curvatureMax = 0;
             bounds.targetAccelerationMax = 0;
             contract = struct('observer',nrmmContinuousDesign(bounds), ...
-                'steps',1,'parameterRadius',zeros(4,1),'normal',[1;0], ...
-                'terminalDomain',[-.2 .2;8 12;-1 1;-1 1],'egoSupport',4,'egoSlope',11);
+                'steps',1,'parameterRadius',zeros(4,1),'normal',[0;1], ...
+                'terminalDomain',[-.2 .2;8 12;-1 1;-1 1],'directionalHandoff',[8 4 40 0 .21]);
             prior = struct('contract',contract,'s',5,'a',0,'b',10,'q',1, ...
                 'rs',.001,'ra',.001,'rb',.001,'rq',.001);
             frame = reading();
+            frame.relativePosition = [0;25];
             frame.radarAvailable = true;
             block = struct('kind',"jointSensorBlock-v1",'time',frame.time, ...
                 'heldInput',zeros(2,1),'samples',frame,'ellipsoidPrior',prior);
@@ -473,37 +402,16 @@ classdef continuousObserverTest < matlab.unittest.TestCase
             testCase.verifyEqual(next.observer.cPsi,0);
         end
 
-        function controllerConsumesEveryFixBeforeShiftingStoredPlan(testCase)
-            cfg = collisionAvoidanceControllerConfig();
-            cfg.outputFeedback.maximumSolveSeconds = eps;
-            old = initial(nrmmContinuousDesign(nrmmEllipsoidConfig()),0,1);
-            plan = struct('terminal',struct('input',[0;0],'valid',true), ...
-                'originalInputs',zeros(2,2),'inputs',zeros(2,2), ...
-                'density',[.03 .03;.01 .01],'first',1);
-            previous = struct('kind',"ellipsoidPcbf-v1",'configuration',cfg, ...
-                'contract',struct('parameterRadius',zeros(4,1)), ...
-                'observer',old,'storedPlan',plan,'appliedInput',zeros(2,1),'reference',[]);
-            last = reading();
-            last.radarAvailable = true;
-            first = last;
-            first.time = .025;
-            first.position = [.25;0];
-            first.relativePosition(1) = 25.02;
-            block = struct('kind',"jointSensorBlock-v1",'time',.05, ...
-                'heldInput',zeros(2,1),'samples',[first last]);
-            [u,~,info,next] = collisionAvoidanceController(block,[],[],cfg,previous);
-            testCase.verifyEqual(u,[0;0]);
-            testCase.verifyEqual(info.source,"suffix");
-            testCase.verifyEqual(info.pcbfValue,.0005,'AbsTol',1e-12);
-            testCase.verifyLessThan(next.observer.headingRadius,.2);
-            testCase.verifyGreaterThan(abs(next.observer.normalizedInnovation),1e-6);
-            testCase.verifyEqual(next.storedPlan.first,2);
-            block.samples(1).radarAvailable = false;
-            testCase.verifyError(@() collisionAvoidanceController(block,[],[],cfg,previous), ...
-                'ellipsoidPcbf:frame');
+        function legacyDesignFieldsCannotActivateAnObserver(testCase)
+            for key = ["nonlinear","allowStop","innovationFloor","transitionSteps","eta"]
+                cfg = nrmmEllipsoidConfig();
+                cfg.(key) = 1;
+                testCase.verifyError(@() nrmmContinuousDesign(cfg),'nrmmFlow:design');
+            end
+            testCase.verifyError(@() onlineNrmmTrackingRuntime("ellipsoidBudget"),'nrmmEllipsoid:action');
         end
 
-        function missingAdmissionPriorCannotSelectCompactControl(testCase)
+        function missingAdmissionPriorIsRejected(testCase)
             frame = reading();
             frame.radarAvailable = true;
             block = struct('kind',"jointSensorBlock-v1",'samples',frame, ...

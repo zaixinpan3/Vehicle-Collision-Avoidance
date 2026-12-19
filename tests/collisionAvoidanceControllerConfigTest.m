@@ -69,16 +69,15 @@ classdef collisionAvoidanceControllerConfigTest < matlab.unittest.TestCase
     end
 
     methods (Test)
-        function compactPlanningRequiresAPositiveSafetyMargin(testCase)
+        function tubePlanningRequiresAPositiveSafetyMargin(testCase)
             override=struct('outputFeedback',struct('clearanceMeters',0));
             testCase.verifyError(@()collisionAvoidanceControllerConfig(override), ...
                 'collisionAvoidanceController:invalidConfiguration');
         end
-        function compactTimingUsesTheWholeCallBudget(testCase)
+        function tubeTimingUsesTheWholeCallBudget(testCase)
             cfg=collisionAvoidanceControllerConfig();
             testCase.verifyEqual(cfg.outputFeedback.maximumSolveSeconds,.1);
             testCase.verifyEqual(cfg.outputFeedback.initializationSolveSeconds,.1);
-            testCase.verifyEqual(cfg.outputFeedback.method,"ipopt");
             testCase.verifyError(@()collisionAvoidanceControllerConfig(struct( ...
                 'outputFeedback',struct('method',"dynamicMemoryIpopt"))), ...
                 'collisionAvoidanceController:invalidConfiguration');
@@ -97,15 +96,6 @@ classdef collisionAvoidanceControllerConfigTest < matlab.unittest.TestCase
         function invalidSteeringRatesAreRejected(testCase,invalidSteeringRate)
             testCase.verifyError(@()collisionAvoidanceControllerConfig(struct('outputFeedback', ...
                 struct('steeringRateMaximum',invalidSteeringRate))), ...
-                'collisionAvoidanceController:invalidConfiguration');
-        end
-        function generatedCodeOptimizationCanBeSelectedForExperiments(testCase)
-            cfg=collisionAvoidanceControllerConfig(struct('outputFeedback',struct('nlpCompilerOptimization',1)));
-            testCase.verifyEqual(cfg.outputFeedback.nlpCompilerOptimization,1);
-        end
-        function invalidCompilerOptimizationLevelsAreRejected(testCase)
-            testCase.verifyError(@()collisionAvoidanceControllerConfig( ...
-                struct('outputFeedback',struct('nlpCompilerOptimization',4))), ...
                 'collisionAvoidanceController:invalidConfiguration');
         end
         function oldNumericalSettingsDoNotOverrideTheIpoptIterationLimit(testCase)
@@ -140,12 +130,9 @@ classdef collisionAvoidanceControllerConfigTest < matlab.unittest.TestCase
             testCase.verifyError(@()collisionAvoidanceControllerConfig(struct('controller',struct('horizonSteps',4))), ...
                 'collisionAvoidanceController:invalidConfiguration');
         end
-        function jointModelSchedulingCanBeDisabledAndRequiresAFiniteStepCount(testCase)
-            cfg=collisionAvoidanceControllerConfig(struct('controller',struct('jointPredictionRefreshSteps',1)));
-            testCase.verifyEqual(cfg.controller.jointPredictionRefreshSteps,1);
-            for invalid=[0,-1,1.5,Inf,NaN]
-                testCase.verifyError(@()collisionAvoidanceControllerConfig( ...
-                    struct('controller',struct('jointPredictionRefreshSteps',invalid))), ...
+        function rejectsRetiredPredictionSettings(testCase)
+            for key = ["jointAffinePrediction","jointNonlinearPrediction","compactObserverPrediction","enforceRoadBoundaries"]
+                testCase.verifyError(@()collisionAvoidanceControllerConfig(struct('controller',struct(key,true))), ...
                     'collisionAvoidanceController:invalidConfiguration');
             end
         end

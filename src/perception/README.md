@@ -113,7 +113,7 @@ archived study `ESTIMATOR_SURFACE_FIT_IMPROVEMENT_20261003.tex`): after 2 s the 
 position RMSE is 0.125 m at a 15 m initial gap and 0.043 m at 20 m, and the
 NRMM estimate has 0.152 m and 0.052 m. A longitudinal bias of about 0.12 m
 remains at the nearer gap (archived study `ESTIMATOR_NEAR_VISIBILITY_20261003.tex`).
-Raw errors exceed the 0.12 m measurement bound of `src/config/nrmmTrackingConfig.m`
+Raw errors exceed the 0.12 m measurement bound used in that study
 on most frames of the nearer recording. Confidence-only selection switched to
 parked cars in a scene that contains them; the first frame has a right-angle
 heading ambiguity; the crossing scenario has not been rerun with the current

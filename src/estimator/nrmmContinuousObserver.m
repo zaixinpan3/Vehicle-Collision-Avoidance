@@ -4,7 +4,7 @@ classdef nrmmContinuousObserver
     methods (Static)
         function value = radarSupply(design,physical,estimated)
             % The gyro work cancels only in the full metric. Ratios above
-            % one are allowed in the alternative quadratic inequality.
+            % one are allowed in the estimated-state supply.
             active = design.limits>0;
             value = physical;
             if all(estimated(~active)==0)
@@ -14,7 +14,9 @@ classdef nrmmContinuousObserver
         end
 
         function state = initialize(time,x,rx,z,rz,cfg)
-            assert(isequaln(rmfield(cfg,{'flow','designInputs'}),cfg.designInputs), ...
+            assert(isfield(cfg,'flow') && isfield(cfg,'designInputs') && ...
+                isequal(sort(fieldnames(cfg.designInputs)),sort(fieldnames(nrmmEllipsoidConfig()))) && ...
+                isequaln(rmfield(cfg,{'flow','designInputs'}),cfg.designInputs), ...
                 'nrmmFlow:design','Regenerate the design after changing the sensor or model bounds.');
             r = cfg.flow.radar;
             e = cfg.flow.ego;
@@ -132,7 +134,7 @@ classdef nrmmContinuousObserver
             % The executable stop extension includes a possible impulse in
             % the stacked error and innovation norm. Preserve the same
             % energy difference between the prior and posterior budgets.
-            if cfg.allowStop && ~schedule.forward && old.speedLower<=h*cfg.targetAccelerationMax
+            if ~schedule.forward && old.speedLower<=h*cfg.targetAccelerationMax
                 jump = cfg.targetAccelerationMax*sqrt(r.w(3,3));
                 extra = 2*sqrt(budget)*jump+jump^2;
                 budget = budget+extra;

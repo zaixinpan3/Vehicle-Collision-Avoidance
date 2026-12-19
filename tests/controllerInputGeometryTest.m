@@ -47,18 +47,6 @@ classdef controllerInputGeometryTest < matlab.unittest.TestCase
             testCase.verifyEqual(q(5),1.2,AbsTol=1e-14);
             testCase.verifyEqual(q(6),.08,AbsTol=1e-14);
         end
-        function estimatorPublishesItsRearAxleDistance(testCase)
-            settings=nrmmTrackingConfig();domain=settings.target.domain;domain.rearAxleDistance=1.8;
-            domain.speedMinimum=1;domain.sideslipMaximum=.1;
-            domain.yawRateMaximum=domain.speedMaximum*sin(domain.sideslipMaximum)/domain.rearAxleDistance;
-            domain.accelerationNormBound=hypot(domain.scalarAccelerationMaximum,domain.speedMaximum*domain.yawRateMaximum);
-            v=6*[cos(.38);sin(.38)];acceleration=1.2*v/6+6*sin(.08)/1.8*[-v(2);v(1)];
-            [~,estimate]=nrmmObserverVectorField("targetDerivative", [20;1;v;acceleration], ...
-                struct('bodyVelocity',[8;0],'yawRate',0),domain);
-            testCase.verifyEqual(estimate.targetRearAxleDistance,1.8);
-            testCase.verifyEqual(estimate.targetScalarAcceleration,1.2,AbsTol=1e-14);
-            testCase.verifyEqual(estimate.targetSideslip,.08,AbsTol=1e-14);
-        end
         function explicitAccelerationAndGeometryOverrideTheDefaults(testCase)
             [ego,road,cfg,target]=localFixture();target.targetScalarAcceleration=-1.2;
             target.targetRearAxleDistance=1.8;

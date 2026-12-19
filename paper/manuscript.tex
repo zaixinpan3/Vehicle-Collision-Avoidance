@@ -278,11 +278,9 @@ $l_C$, set $\kappa_C=\sin\beta_C/l_C$ and $\gamma_C=\psi_C+\beta_C$.
  \dot\psi_C=\kappa_C V_C \qquad (V_C>0).
 \end{equation}
 For deceleration on $[0,H]$ require $V_C(0)+A_C H>0$.
-Extending the same model indefinitely with positive
-speed requires $A_C\ge0$. Alternatively, the spatial
-continuation in Appendix~\ref{app:terminal} keeps curvature
-fixed and allows a different positive speed profile after
-handoff. The assumed target family must be fixed before
+After transfer the target retains its curvature and
+follows a positive speed profile as specified in
+Appendix~\ref{app:terminal}. The assumed target family must be fixed before
 certification and remain valid on every retained suffix.
 
 \subsection{Relative Motion and Sensor Outputs}
@@ -749,11 +747,10 @@ of the trial define $\sigma_{\mathcal U}(r)=\sup_{\zeta\in\mathcal U}r\zeta$ and
           &+H_E(s)+H_C(s).
  \end{aligned}
 \end{equation}
-Use $\mathcal U=\mathbb B$ by default. The minus sign
-in $r_m$ matters for asymmetric refinements.
-Appendices~\ref{app:cruise} and~\ref{app:forecast} give
-optional restrictions from the joint ego storage and
-successive radar errors.
+The minus sign in $r_m$ matters for asymmetric bounds.
+We tighten the product support using the joint ego storage
+and the shared plant and radar residuals in
+Appendices~\ref{app:cruise} and~\ref{app:forecast}.
 
 \subsection{Joint Position and Yaw Projection}
 The position error and ego corner rotation may have
@@ -779,7 +776,7 @@ ego corner contribution. Zero slopes give exactly the
 corresponding terms of \eqref{eq:jointDeficit}.
 
 For fixed commands $J_s$ is convex in the two slopes.
-The optional verifier tries zero, active corner derivatives at
+The verifier tries zero, active corner derivatives at
 the interval centers and slopes minimizing
 $\|r_m+\lambda_m T_m^\theta\|_2$ at each end. It keeps the
 least complete upper bound at each node. This finite
@@ -805,7 +802,7 @@ the signed values $D_{ij}$, including negatives. On successive
 node intervals $[a,b]$ take $m=0,1/2,1$, respectively.
 Let $\mathcal L_{ab}$ interpolate the endpoint data. Write
 $\widetilde D_{ij}\le D_{ij}$ for the verified node bounds
-after optional joint projections, with equality by default. Use
+after joint projection. Use
 \begin{equation}\label{eq:parabola}
  \boxed{\begin{aligned}
  R_i(s)&=\mathcal L_{ab}\widetilde D_i(s)-c_i(s-m)^2,\\
@@ -870,10 +867,10 @@ pass the terminal entry and transition tests. For $M=0$
 use the current cover and last input. Enforce the conditions of Theorem~\ref{thm:coverage}
 and all physical limits. Only clearance before handoff
 admits a shortfall. Appendix~\ref{app:terminal}
-gives alternative tests for a neutral continuation.
-In particular, \eqref{eq:arcHandoff} and \eqref{eq:triangle} treat both turn
-signs and straight travel in one test, at the cost of
-a bound on total ego travel.
+derives six directional rows \eqref{eq:triangle} for
+neutral continuation. The same test covers straight travel
+and both signs of curvature. It requires lateral separation
+and a bound on total forward travel.
 
 \subsection{Separation and Clearance Shortfall}
 For a feasible plan define
@@ -1308,7 +1305,6 @@ give continuation.
 \end{proof}
 
 \subsection{Affine Tests on the Last Tube}
-Fix a terminal unit normal $n_f$ in the frozen frame.
 Choose bounds $0<\underline v\le\overline v$, $v_y^+,r^+$
 and a lifted yaw interval $I_f$. Require
 \begin{equation}\label{eq:terminalBox}
@@ -1320,186 +1316,21 @@ Before solving, compute
  \begin{aligned}
  Y_f&=\sqrt{(v_y^+)^2+(d_c r^+)^2},\\
  S_f&=\overline v+Y_f^2/(4d_c\lambda_f),\\
- I_f^+&=I_f+[-1,1]Y_f/(d_c\lambda_f),\\
- \sigma_f&=S_f\left[\max_{\phi\in I_f^+}\ip{n_f}{e^{\ii\phi}}\right]_+,\\
- R_f&=\sqrt{1+(a_E^B/d_c)^2}\,Y_f/\lambda_f .
+ I_f^+&=I_f+[-1,1]Y_f/(d_c\lambda_f).
  \end{aligned}
 \]
-Use $Y_f\le k\underline v$ and $S_f\le V_+$. For maximum
-corner radii $a_E^B,a_C^B$, write $\underline g_f$ for
-\eqref{eq:diskGap} at knot $M$ using $n_f$, $I_f$ and the
-terminal target yaw range, including at $M=0$.
+Require $Y_f\le k\underline v$ and $S_f\le V_+$.
+By Lemma~\ref{lem:rolling}, $|r|\le y/d_c$ and the
+integral of $y$ is at most $Y_f/\lambda_f$, giving
+the lifted heading interval $I_f^+$. Require the neutral
+input to remain admissible for every compatible state.
+With $F_d(v)/m\ge\ell_- v$ and $\ell_->0$, the same
+lemma gives $\dot S\le-\ell_-v_x$, so total forward
+travel is at most $S_f/\ell_-$.
 
-\begin{proposition}[Neutral terminal test]\label{prop:neutral}
-Suppose the rolling conditions, transition to zero and
-all other limits under zero input hold uniformly. The rows
-\eqref{eq:terminalBox} and
-\begin{equation}\label{eq:terminalGap}
- \underline g_f\ge d_*+R_f+D_f
-\end{equation}
-suffice for Assumption~\ref{ass:terminal} in either of
-the following cases. The target model must hold indefinitely
-from transfer with $V>0$, $A\ge0$.
-\begin{enumerate}
- \item For straight motion, take $D_f=0$ if the course
- lies within $\vartheta<\pi/2$ of $n_f$ and the lower
- speed bound at handoff satisfies $V_-\cos\vartheta\ge\sigma_f$.
- \item For constant curvature $|\kappa|\ge k_0>0$,
- take $D_f=2/k_0+2a_C^B$ if $\sigma_f=0$.
-\end{enumerate}
-\end{proposition}
-\begin{proof}
-Lemma~\ref{lem:rolling} gives $v_x\le S_f$ and
-$y(t)\le Y_f e^{-\lambda_f t}$ from transfer. Since
-$|r|\le y/d_c$, the ego heading stays in $I_f^+$.
-Each ego corner velocity projects to at most
-\[
- \sigma_f+|v_y|+a_E^B|r|
- \le \sigma_f+\sqrt{1+(a_E^B/d_c)^2}\,y .
-\]
-Integration bounds its advance by $\sigma_f t+R_f$.
-Each straight target corner advances by at least
-$\sigma_f t$. For a turning target the reference point
-moves by a chord of length at most $2/k_0$ and each
-body offset changes by at most $2a_C^B$. Every target
-corner thus advances by at least $\sigma_f t-D_f$ in
-its respective case. Subtracting the bounds in
-\eqref{eq:terminalGap} proves continuous clearance.
-\end{proof}
-The position row is tightened only once. Arbitrarily small
-nonzero curvatures cannot be treated as straight. A finite
-decelerating arc alone supplies no indefinite continuation.
-Other verified entry tests and laws remain available under
-\eqref{eq:terminalset}.
-
-\subsection{Using the Time of Closest Approach}\label{sec:timeTerminal}
-Keep the hypotheses of Proposition~\ref{prop:neutral}
-on rolling, admissibility and indefinitely valid target
-motion. Integrating the decaying velocity term only up to
-elapsed time $t$ bounds each projected ego corner advance by
-\[
- \sigma_f t+R_f(1-e^{-\lambda_f t}).
-\]
-More generally one may supply this envelope directly as
-a terminal assumption. A constant bound on total transient
-advance alone does not certify the decay profile.
-
-\emph{Straight motion.} Let $c_f=\cos\vartheta>0$,
-$b=\sigma_f-c_fV_-$ and $a=c_f A_-$ with $A\ge A_-\ge0$.
-Each target corner advances by at least
-$c_f V_- t+a t^2/2$. Thus \eqref{eq:terminalGap} may use
-the following reserve in place of $R_f+D_f$,
-\begin{equation}\label{eq:straightReserve}
- \sup_{t\ge0}\{bt-at^2/2+R_f(1-e^{-\lambda_f t})\}.
-\end{equation}
-The expression is concave. Its supremum is zero when
-$b+\lambda_f R_f\le0$ and at most $R_f$ when $b\le0$.
-For $a=0$, reject $b>0$ and use $R_f$ at $b=0$.
-Otherwise, if the initial derivative is positive, solve
-$b-at+\lambda_f R_f e^{-\lambda_f t}=0$. This root is
-unique and the maximum is finite even for $b>0$ if $a>0$.
-For a numerical root $t_0$ with $a>0$, set
-$k=\lambda_f R_f e^{-\lambda_f t_0}$. Replacing the
-transient by its tangent gives the certified upper bound
-\[
- R_f(1-e^{-\lambda_f t_0})-k t_0+[b+k]_+^2/(2a).
-\]
-An approximate maximizer alone gives a lower estimate.
-
-\emph{Turning motion.} Keep $\sigma_f=0$ and require
-$|\kappa|\ge k_0>0$. Let $d,q_C$ be the unit course and
-body direction at entry in the frozen axes. With
-$o=\ii d/\kappa$ and $\phi(t)=\kappa(Vt+At^2/2)$, each target
-corner relative to the initial target reference point is
-\[
- o+e^{\ii\phi(t)}(q_C b_{Ck}-o).
-\]
-The phase traverses the whole circle. The exact projected
-floor for these parameters is therefore
-$m_C=\ip{n_f}{o}-\max_k|q_C b_{Ck}-o|$. For the projected
-reference separation $\underline p_f$ including its position
-margin, it suffices to impose
-\begin{equation}\label{eq:circlePlane}
- \underline p_f-\bar h_{E,f}(n_f)+\inf m_C\ge d_*+R_f .
-\end{equation}
-The infimum covers every compatible entry. The target
-footprint is already included in $m_C$. Since
-$m_C\ge-2/k_0-a_C^B$ and $\bar h_{C,f}(-n_f)\ge-a_C^B$,
-the exact test weakly improves \eqref{eq:terminalGap}.
-
-For a box of one turn sign let $e=\ii\,\mathrm{sgn}(\kappa)d$,
-$R=1/|\kappa|$. Lower-bound $\ip{n_f}{e}$ by $u$ and
-$\ip{e}{q_C b_{Ck}}$ by $v_k$ over the course and heading
-intervals. Then
-\[
- m_C\ge Ru-\max_k\sqrt{R^2+|b_{Ck}|^2-2Rv_k}.
-\]
-Take $v_k$ as the exact minimum over the two intervals,
-so $|v_k|\le |b_{Ck}|$. Each radical is the norm of
-$(R-v_k,\sqrt{|b_{Ck}|^2-v_k^2})$. The lower bound is
-concave in $R$, so test both radius endpoints. Retain
-the better valid plane, including \eqref{eq:terminalGap}.
-
-\subsection{A Spatial Handoff Across Zero Curvature}\label{sec:arcHandoff}
-For this alternative, certify all input transitions and
-neutral operating limits as before. Assume that every
-ego footprint remains in a disk of radius $R_E$ about
-its handoff reference point. For example, in the rolling
-cone a drag lower bound $F_d(v)/m\ge\ell_- v$ with
-$\ell_->0$ implies
-\[
- R_E=a_E^B+S_f/\ell_-+Y_f/\lambda_f .
-\]
-Indeed $\dot S\le-\ell_-v_x$ in Lemma~\ref{lem:rolling},
-so $\int v_x\,dt\le S_f/\ell_-$. Integrate the lateral
-decay and add the corner radius. Without a verified reach
-bound this test is unavailable.
-
-Assume that after transfer the target follows the same
-constant curvature with positive speed. Its timing may
-vary. Thus a finite deceleration before transfer needs
-no indefinite extrapolation. Let $d$ be the unit target
-course at entry, $p$ the entry displacement, $K$ a bound
-on $|\kappa|$ and $D=R_E+a_C^B+d_*$. Choose a fixed
-normal $n$ and $\epsilon_d$ such that for every course
-one of $\pm\ii d$ lies within chord $\epsilon_d$ of $n$.
-With $KD<1$ and $P\ge D$, require
-\begin{equation}\label{eq:arcHandoff}
- \begin{aligned}
- |p|&\le P,\\
- \ip{n}{p}&\ge D+\epsilon_d P+\tfrac K2(P^2-D^2).
- \end{aligned}
-\end{equation}
-Tighten these on the last tube, using the four faces
-$\pm p_x\pm p_y\le P$ for the first row. A course
-interval gives $\epsilon_d$ from the nearer signed lateral
-direction at its center and the interval half-width.
-This disk test applies only to the continuation.
-
-\begin{proof}[Sufficiency of \eqref{eq:arcHandoff}]
-Write $y=|\ip{\ii d}{p}|$. Then $|p|\ge D$ and
-$2y\ge2D+K(|p|^2-D^2)$. For a straight path $y$
-bounds distance to its entire line from below. Otherwise
-put $r=1/|\kappa|$. The circle center is $p+\ii d/\kappa$.
-Its squared norm is $r^2+|p|^2\pm2ry$. For the plus
-sign it is at least $(r+D)^2$. For the minus sign it is
-at most $(r-D)^2$ since $rK\ge1$. As $r>D$, every
-point on either circle has distance at least $D$ from
-the origin. Subtracting the two footprint radii proves
-\eqref{eq:terminalClosure}.
-\end{proof}
-For $D=12$~m, $P=30$~m, $K=0.001$~m$^{-1}$ and
-$\epsilon_d=0.01$, the threshold is $12.678$~m.
-With $n=(0,1)$ and $p=(0,15)$~m all spatial rows are
-strict. This exhibits interior in the geometric test
-conditional on the reach and speed assumptions. It does
-not establish the size of the full admission domain.
-The preceding measured feedback holds can serve as a
-finite approach to this domain.
-
-\subsection{Retaining the Direction of Ego Travel}
-Keep the continuation, neutral limits and range rows of
-\eqref{eq:arcHandoff}. Suppose $I_f^+=[\phi-\delta,\phi+\delta]$
+\subsection{Directional Handoff Across Zero Curvature}
+Let $a_E^B,a_C^B$ be the maximum corner radii.
+Suppose $I_f^+=[\phi-\delta,\phi+\delta]$
 with $0\le\delta<\pi/2$. Let
 \[
 \begin{aligned}
@@ -1515,7 +1346,15 @@ that coordinate. Hence it belongs to the triangle
 $\operatorname{conv}\mathcal Q$. Integrating lateral decay
 puts every ego corner within $R_0$ of this triangle.
 
-Assume $KD_0<1$. Choose a common sign so that the
+A supplied contract must verify these travel, footprint
+and yaw bounds uniformly. Conservative enlargements
+of $L_f,R_0,I_f^+$ are allowed within the angular limit.
+Let $p$ be the relative position at entry and $d$ the
+unit course of the target. Require continued motion at
+positive speed along the same curvature $|\kappa|\le K$.
+For $P\ge D_0$ tighten all four rows
+$\pm\Real p\pm\Imag p\le P$ to ensure $|p|\le P$.
+Require $KD_0<1$. Choose a common sign so that the
 corresponding lateral directions $\pm\ii d$ lie on an arc
 of width less than $\pi$ with endpoints $m_-,m_+$.
 For each $q'\in\mathcal Q$ and $m\in\{m_-,m_+\}$ impose
@@ -1523,8 +1362,9 @@ For each $q'\in\mathcal Q$ and $m\in\{m_-,m_+\}$ impose
  \ip{m+Kq'}{p}\ge\ip{m}{q'}+D_0+
              \tfrac K2(P^2+|q'|^2-D_0^2).
 \end{equation}
-These six affine rows replace the single lateral row.
-Tighten each with its own unnormalized coefficient.
+Tighten each of the six rows with its own unnormalized
+coefficient as in \eqref{eq:terminalset}. If any premise
+or row fails, the trial has no certified handoff.
 
 \begin{proof}[Directional handoff]
 Expanding and using $|p|\le P$ yields, for $x=p-q'$,
@@ -1536,18 +1376,28 @@ the bound extends to the triangle. Normalizing a convex
 combination of the endpoint normals preserves this positive
 lower bound and covers the arc. For $|x|<D_0$ the right
 side exceeds $|x|$ since $KD_0<1$. Thus $|x|\ge D_0$.
-Apply the line and circle argument for \eqref{eq:arcHandoff}
-to $x,D_0$ at each triangle point. The target reference
+Write $y_m=\ip{m}{x}\ge D_0$. For straight travel this
+bounds the distance to the line. For nonzero curvature
+the radius is $r_c=1/|\kappa|>D_0$. Since $r_c K\ge1$,
+$2r_c(y_m-D_0)\ge |x|^2-D_0^2$. The squared distance
+from $q'$ to the circle center is therefore either
+\[
+ \begin{aligned}
+ r_c^2+|x|^2+2r_c y_m &\ge (r_c+D_0)^2,\quad\text{or}\\
+ r_c^2+|x|^2-2r_c y_m &\le (r_c-D_0)^2 .
+ \end{aligned}
+\]
+In both cases the target reference point
 stays at least $D_0$ from the triangle. Subtracting the two
 radii $R_0,a_C^B$ proves \eqref{eq:terminalClosure}.
 \end{proof}
-For the preceding geometry take $L_f=8$~m, $D_0=4$~m,
-$\phi=0$, $\delta=0.02$~rad and an arc centered on the
-positive lateral axis with endpoint chord $0.01$ from
-that axis. At $p=(0,y)$ the six rows require $y\ge4.714$~m
-rounded up. This comparison fixes the geometric inputs.
-The disk remains available for other designs. Neither
-test establishes the supplied neutral motion bounds.
+For example, set $L_f=8$~m, $D_0=4$~m, $P=30$~m,
+$K=0.001$~m$^{-1}$, $\phi=0$, $\delta=0.02$~rad.
+Center the lateral arc on the positive lateral axis
+with endpoint chord $0.01$ from that axis. At $p=(0,y)$
+the six rows require $y\ge4.714$~m rounded up.
+This checks the spatial inequalities only. Verification
+of the supplied neutral motion bounds remains necessary.
 
 \section{Supporting Clearance Calculations}\label{app:geometry}
 \subsection{Distance Dual and Segment Certificate}
@@ -1674,29 +1524,6 @@ Combining coefficients gives the four lower bounds
 $(3,5,5,3)$~cm. At $d_*=2$~cm the peak decreases from
 $3$~cm to zero and the area from $0.006$~m\,s to zero.
 This example isolates the clearance calculation.
-
-\subsection{An Alternative for Complete Holds}
-For a fixed execution one can keep its error even across
-the four node costs. Put $r_j^s=[r]_{s_j}$ and let $b_j$
-be $D_{ij}$ before adding the support. With
-$\mathcal J=\{0,1,2,3\}$, a whole-hold bound is
-\[
- \begin{aligned}
- B_i^{\rm path}=h\max_{J\subseteq\mathcal J}\bigg\{&
- \sum_{j\in J}w_j b_j+
- \sigma_{\mathcal U}\Big(\sum_{j\in J}w_j r_j^s\Big)\bigg\}
- \le B_i^{\rm LP} .
- \end{aligned}
-\]
-Indeed, for a given $\zeta$, interpolate $[b_j+r_j^s\zeta]_+$
-and integrate. The finite subset maximum commutes with
-the supremum over $\zeta$. Subadditivity gives the inequality.
-With exact supports this bounds the worst integral on each
-hold. Deletion of entire holds would suffice for realized
-shortfall decrease. The integral of the pointwise worst
-shortfall in \eqref{eq:barrier} may be larger. We therefore
-use \eqref{eq:parabola} for the stored barrier. There is no general ordering of the path bound and the
-quadratic area.
 
 \subsection{Exact Distance for Congruent Rectangles}
 Only this shortcut assumes identical half-length $l$ and
@@ -1947,26 +1774,9 @@ allows correlated errors.
 
 \subsection{Clearance-Oriented Invariant Observer Synthesis}
 The tube response determines which combinations of
-estimation errors reduce clearance. We first give a
-reference objective for use before a tube is available,
-then fit the metric to the actual four-node tests.
-Fix the controller hold $h>0$, lookahead $\lambda\ge h$
-and contraction $0\le\eta<1$. Let $L=(1,\lambda,0)$ and
-$c_h=\lambda h+h^2/2$. Define
-\begin{equation}\label{eq:clearanceT}
-\begin{aligned}
- T_o&=\begin{bmatrix}H_o\\L\\(Le^{Nh}-\eta L)/(1-\eta)\end{bmatrix}\\
- &=\begin{bmatrix}
- 1&0&0\\1&\lambda&0\\
- 1&\lambda+h/(1-\eta)&c_h/(1-\eta)
- \end{bmatrix}.
-\end{aligned}
-\end{equation}
-At zero drift the rows measure errors in current separation,
-lookahead and the normalized one-hold change in lookahead.
-Every component of $T_o e$ has units of meters. We use this
-fixed reference even when the drift changes. A common
-real symmetric $W\succ0$ defines $V_o=e^*We$.
+estimation errors reduce clearance. Fix the hold $h>0$
+and feedback lookahead $\lambda\ge h$. Use a common real
+symmetric $W\succ0$ with $V_o=e^*We$.
 
 Fix a decay rate $\alpha>0$ in inverse seconds. For
 $|v_o|\le\epsilon$ with $\epsilon>0$, choose positive rates
@@ -1986,17 +1796,9 @@ For radar use $\epsilon=\epsilon_\rho$. Set
 \begin{equation}\label{eq:flowGain}
  P_\infty=W^{-1},\qquad K=\chi P_\infty H_o^* .
 \end{equation}
-Minimize $t$ over $W,\beta,\gamma,t$ subject to these
-vertex conditions and
-\[
- \begin{bmatrix}t&l\\l^*&W\end{bmatrix}\succeq0
- \quad\text{for every row }l\text{ of }T_o.
-\]
-By the Schur complement $\sqrt t$ bounds the largest
-reference support. This is a semidefinite program at fixed
-$\alpha$. An outer search may tune $\alpha$. Other
-scheduled rows require their own support calculations.
-A finite objective sample bounds only the rows it contains.
+For each fixed decay rate solve the semidefinite program
+below. Compare feasible results by the largest sampled
+support. The objective applies only to the sampled rows.
 
 \paragraph{Design from clearance responses}
 Freeze a finite set of trials, including normals, plant
@@ -2040,10 +1842,17 @@ and use \eqref{eq:scaleBound} for the samples. Otherwise
 the ceilings are design weights and admission must
 recompute the initial scale. The implementation accepts
 rows scaled by $\sqrt{\bar\tau_b}$ and checks the physical
-vertex inequalities after gain recovery. It uses the
-reference design when no samples are supplied.
-The contraction parameter in \eqref{eq:clearanceT} does
-not enter \eqref{eq:fitRows}. The sample optimum excludes
+vertex inequalities after gain recovery.
+Before a representative plan is available, the same
+program uses two unit-scale holds with zero tracking gain
+and zero prediction drift. Set $r(t)=(1,t,t^2/2)$. For
+$i=0,1$ use the four rows
+\begin{equation}\label{eq:clearanceT}
+ a_{ij}=\big[(1-s_j)r(ih)+s_j r((i+1)h)\big]\otimes(1,0).
+\end{equation}
+Only the initial radar block contributes to these rows.
+The common drift vertices still constrain $W$.
+The sample optimum excludes
 changes of geometry, readout links and model bounds induced
 by a new filter. Rebuild the trial and verify all operational
 bounds with that filter.
@@ -2585,7 +2394,7 @@ independence.
 \subsection{A Causal Constraint on Successive Radar Errors}\label{sec:links}
 The product in \eqref{eq:outputBudget} by itself permits
 opposite estimation errors at arbitrarily close readings.
-The following optional constraint retains the observer
+The following constraint retains the observer
 flow. Write $X_F=Cx$, $\theta_m=\int_{t_k}^t r_m$,
 $y^p=e^{\ii\theta_m}\hat X$, $e_y=y^p-X_F$ and
 $\eta_r=\theta_m-\theta$. Let $\mathbf e_j$ be coordinate
@@ -2602,90 +2411,17 @@ in their respective frozen frames gives
 \end{equation}
 Superscript $F$ denotes the true frozen frame. At elapsed
 time $u$ put $d(u)=\min(2,u\epsilon_r)$ and use
-$\bar\tau(u)=1+e^{-\alpha u}(\tau(t_k)-1)$. Valid radii are
+$\bar\tau(u)=1+e^{-\alpha u}(\tau(t_k)-1)$. Use
 \[
- \begin{aligned}
- B_\rho&=\epsilon_\rho+d(u)D,\qquad
- B_a=\epsilon_a+d(u)A_E^+,\\
- B_3&=\sqrt{10}\,\Omega
-    \big(L_C+\sqrt{\bar\tau(u)(P_\infty)_{33}}\big)+J_m .
- \end{aligned}
+ B_\rho=\epsilon_\rho+d(u)D,\qquad
+ B_a=\epsilon_a+d(u)A_E^+ .
 \]
 Here $A_E^+$ bounds true acceleration and $\epsilon_\rho$
-covers the reconstructed radar signal. The last bound uses
-the entire drift rectangle, including changes of schedule.
-Since $b_3=\hat G(e_y)_3+(\hat G-G_c)a^F$, use also
-\[
- \begin{aligned}
- B_3^\sharp&=\bar B_G+\bar G\left(
- \sqrt{\bar\tau(u)(P_\infty)_{33}}+d(u)L_C\right),\\
- B_3^{\rm used}&=\min\{B_3,B_3^\sharp\}.
- \end{aligned}
-\]
-Indeed, rotation of the estimation error preserves its
-norm and the true acceleration rotates by a chord of at
-most $d(u)$. Here $\bar G,\bar B_G$ bound the magnitude
-of the observer schedule and its mismatch over the
-entire preceding hold. Use the known first schedule.
-For later holds the implemented selection against the
-global fallback gives $\bar B_G=J_m$ and
-$\bar G=\sqrt{10}\Omega$. A prediction center alone
-does not justify a future observer bound.
-
-Use $T_i\zeta=e_y(t_i^p)$ with $T_i=E_i$ for $i>0$ and
-$T_0=-CS_0$ since the initial reading is known. In real
-coordinates put $\mathcal D_i=T_{i+1}-e^{F_oh}T_i$, with
-planar identities implicit. Variation of constants bounds
-$\lambda_i\mathcal D_i\zeta$ above by
-\[
- M_i(\lambda_i)=\int_0^h\sum_j B_j(ih+t)
-       \|\lambda_i e^{F_o(h-t)}L_j\|_2\,dt,
-\]
-where $(L_\rho,L_a,L_3)=(K,-\mathbf e_2,\mathbf e_3)$. Add and subtract
-the same rows to obtain, for arbitrary multipliers,
-\begin{equation}\label{eq:linkDual}
- a\zeta\le
- \sigma_{\mathbb B}\Big(a-\sum_i\lambda_i\mathcal D_i\Big)
-       +\sum_i M_i(\lambda_i).
-\end{equation}
-Only use links whose sensing and model bounds have
-already been justified through the corresponding knot.
-Account for integration and readout error separately.
-
-For a cheap upper bound take componentwise suprema
-$\bar B_j$ over the preceding hold. Let $F_o^\#$ keep
-the diagonal and replace each off-diagonal by its absolute
-value. Planar norms of the forced response are bounded by
-\[
- r=\int_0^h e^{F_o^\# t}\,dt\,
-           (|K|\bar B_\rho+\mathbf e_2\bar B_a+\mathbf e_3\bar B_3).
-\]
-Indeed the three norm derivatives satisfy this comparison
-system componentwise. Thus use $\sum_j r_j\|\lambda_{i,j}\|_2$
-for the three planar blocks of a multiplier. A block
-exponential evaluates the integral as in \eqref{eq:zoh}.
-For a row containing $\sum_{j=1}^N l_jT_j$, successively
-eliminate the last $k$ eligible readouts. Use
-$\lambda_{N-1}=l_N$ and sweep backwards with
-$\lambda_{i-1}=l_i+\lambda_i e^{F_oh}$. Set unused
-multipliers to zero. Compare complete bounds at each
-depth, including zero. The default depth when enabled
-is two.
-If $R$ is the invertible fresh radar factor and $a_R$
-its columns, $\lambda_i=a_R R^{-1}$ cancels that block.
-Each elimination costs linear work in the row length and leaves the
-initial velocity block unchanged.
-
-For example, with fixed bounded data and first future
-gain row $l=bK_1^u\ne0$, take $a=l(CS_1+T_1)$.
-As $h\downarrow0$, the product support approaches
-$2\sigma_{\mathbb B}(lCS_0)$. The choice $\lambda_0=l$
-instead gives
-\[
- \sigma_{\mathbb B}\big(l(CS_1-e^{F_oh}CS_0)\big)+M_0(l)=O(h).
-\]
-Here $CS_1=CS_0+O(h)$, the integrated forcing is $O(h)$
-and numerical allowances must scale accordingly.
+covers the reconstructed radar signal. Represent
+$e_y(t_i^p)=T_i\zeta$ with $T_i=E_i$ for $i>0$ and
+$T_0=-CS_0$ since the initial reading is known.
+Use only links with sensing and model premises verified
+through the corresponding knot.
 
 \subsection{A Shared Target Residual}\label{sec:shared}
 On a completed prediction hold let $A=\mathcal A(G_i^p)$,
@@ -2715,10 +2451,16 @@ coordinates take arbitrary rows $g_i,\lambda_i$ and set
  k_i&=p_iJ_3-q_i\mathbf e_3 .
 \end{aligned}
 \]
-The same execution realizes both residuals. Subtract
-$g_iW_i+\lambda_i\mathcal D_i'$ in \eqref{eq:linkDual}
-in place of $\lambda_i\mathcal D_i$ and replace each
-$M_i$ there by
+The same execution realizes both residuals. Adding and
+subtracting the integrated rows gives
+\begin{equation}\label{eq:linkDual}
+\begin{aligned}
+ a\zeta&\le\sigma_{\mathbb B}\Big(a-\sum_i
+ (g_i W_i+\lambda_i\mathcal D_i')\Big)\\
+ &\qquad+\sum_i M_i(g_i,\lambda_i),
+\end{aligned}
+\end{equation}
+where $M_i(g_i,\lambda_i)$ is
 \begin{equation}\label{eq:sharedKernel}
 \begin{aligned}
  \int_0^h\big(&|p_i|\mathbf w_i^0+B_\rho\|q_iK\|_2
@@ -2744,8 +2486,22 @@ Apply the planar norm comparison to this system with
 output row $(g_i^{X}-\lambda_i,\lambda_i)$, where $g_i^X$
 acts on the relative chain. Take real parts on the diagonal
 and moduli elsewhere. This retains cancellation of matching
-rows even with the comparison bound. The original links
-and product bound remain separate alternatives.
+rows even with the comparison bound.
+For the other readout channels apply the same comparison
+to $F$ with forcing $|K|B_\rho+\mathbf e_2 B_a+
+\mathbf e_3 B_\Delta$ using uniform hold bounds.
+
+Sweep backward over the last three eligible readouts,
+or fewer if necessary. At each step let $R$ be the
+invertible fresh radar factor and $a_R$ the corresponding
+columns of the remaining row. Set $\lambda_i=a_R R^{-1}$
+to eliminate that block. Take the least complete upper
+bound over all prefixes of this sweep, including the
+product support at depth zero. For the first future gain
+row $l=bK_1^u$ the choice $\lambda_0=l$ cancels the fresh
+error in $l(CS_1+T_1)$. The initial term becomes
+$l(CS_1-e^{Fh}CS_0)=O(h)$ and integrated forcing is
+$O(h)$ for bounded data and matching numerical accuracy.
 
 For a matched drift the direct readout kernel is
 \[
@@ -2776,8 +2532,8 @@ where brackets represent planar multiplication. Replace
 the last terms of \eqref{eq:sharedKernel} jointly by
 $\mathcal M(z)w_0$ inside the initial support.
 
-For clearance the implementation evaluates a separate
-alternative with $\lambda_i=0$ in this calculation. It
+For clearance the verifier also evaluates the bound with
+$\lambda_i=0$ using the same initial arc across holds. It
 uses exact endpoint differences. In complex notation set
 \[
  R(t,z)=(D_t,u_t e^{\ii\phi_t},
@@ -2830,8 +2586,9 @@ The code tests zero and cancellation of the last radar
 factor pair. Maximize once over subboxes and add all
 remaining supports. Target corner bounds stay uniform
 over the family. Compare this complete bound with the
-linked bounds. An unresolved initial ratio or an unverified
-moving arc disables this option. No subbox becomes an
+linked bounds. The implementation bisects each ratio axis
+once. An unresolved initial ratio or a missing positive speed
+bound across the maneuver rejects a fresh trial. No subbox becomes an
 observer prior.
 
 \subsection{Actuator Transitions and Continuous Constraints}
@@ -3147,7 +2904,7 @@ in $V_u$. For $\mathcal J=\{0,1,2,3\}$ we have
  =\max_{J\subseteq\mathcal J}\sum_{j\in J}w_jD_{ij}.
 \end{equation}
 The maximizing subset can take exactly the positive terms.
-For $M>0$ and optional cap $q_{\max}\ge0$ solve
+For $M>0$ and the cap $q_{\max}\ge0$ when applicable solve
 \begin{equation}\label{eq:tubeProgram}
  \boxed{\begin{aligned}
  &\underset{V_u,t}{\operatorname{lex\,min}}\quad

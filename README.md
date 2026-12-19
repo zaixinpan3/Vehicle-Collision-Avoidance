@@ -2,20 +2,20 @@
 
 This project combines relative-motion estimation from raw vehicle sensors with
 predictive collision avoidance. The controller uses CasADi and IPOPT to plan
-steering and longitudinal force. Simulation checks cover sampled trajectories.
+steering and longitudinal force.
 See the [continuous-time theory](paper/manuscript.tex) for the safety assumptions.
 
 - [src](src/) contains the controller, estimator, perception, configuration and numerical routines.
-- [scripts](scripts/README.md) contains experiments, benchmarks and build tools.
+- [scripts](scripts/README.md) contains setup and calibration tools.
 - [tests](tests/) contains MATLAB and Python regression tests.
 - [paper](paper/README.md) contains the manuscript, figures, theory and [references](paper/reference/).
-- Local solver dependencies and compiled kernels live in `solver/`.
+- Local solver dependencies live in `solver/`.
 
 ## Continuous observer and PCBF admission
 
 Use MATLAB R2026a and CasADi 3.8.2 with IPOPT. Set `CASADI_PATH` to the folder
 containing `+casadi` if CasADi is outside the default installation.
-Offline radar synthesis and the structured observer comparison require
+Offline radar synthesis requires
 YALMIP and SeDuMi. Put them on the MATLAB path or under
 `solver/YALMIP` and `solver/sedumi`.
 
@@ -25,7 +25,7 @@ synchronized in-range block and a reference. See the [controller help](src/contr
 for their fields. The configuration defaults are illustrative.
 
 ```matlab
-addpath('scripts','src/config','src/controller','src/estimator','src/optimization')
+addpath('scripts','src/config','src/controller','src/estimator')
 setupJointNlpSolver
 cfg = collisionAvoidanceControllerConfig();
 bounds = nrmmEllipsoidConfig(cfg.controller.sampleTime);
@@ -37,8 +37,7 @@ block.ellipsoidPrior = prior;
 On subsequent calls pass the returned state and all synchronized fixes for
 the completed hold. Omit the admission prior. Unknown initial heading is
 represented by `q=0` and `rq=1`. The terminal contract and the covering
-initial radii must come from the application. A sampled gain table
-explicitly selects the separate sampled comparator.
+initial radii must come from the application.
 
 The continuous design uses a common gain across the target acceleration
 drift range. The observer integrates radar and joint ego error budgets.
@@ -67,7 +66,7 @@ cell arrays to include more trials. Each row uses the same radar block
 through all feedback paths. The metric minimizes the largest sum of radar
 radii on this fixed sample. A new gain may change the admission scale.
 Reinitialize and verify the new plan before use. Never swap filters inside
-a stored maneuver. Omitting the third argument selects the reference rows.
+a stored maneuver. Without plan data the same SDP uses the four node responses on each of two zero-drift reference holds.
 
 ## Condensed output-feedback tube
 
@@ -87,65 +86,39 @@ See the [two-page formulation](paper/tube_pcbf_two_pages.tex).
 Set `prior.contract.steps` to the number of planned holds, or zero to
 test immediate transfer. Optional `prior.contract.tube` fields specify the
 gain sequence, trial widths and retained gap fraction (default 0.75).
-Set `prior.contract.tube.refineSupports=true` for directional ego velocity,
-backward elimination of radar errors and a joint plant and readout response
-to the same target residual. The default is false. `tube.linkDepth` limits
-the completed holds used per row (default 2). Leave these off without
-valid continuous readout bounds. For a separate signed clearance bound,
-`tube.arcPartitions=N` divides each initial ratio interval into N parts.
-The default 0 disables this calculation. A resolved positive-speed arc is
-required. For N > 0 the verifier compares N squared subboxes, retaining
-one ratio across the horizon. Either refinement also tests joint position
-and yaw slopes during replay. The original zero-slope row stays available.
-The variable counts are unchanged. Preparation remains quadratic in the
-hold count for fixed depth and partition count.
-The applied command includes the measured correction. The returned command
-prefix ends before the first unknown reading. Pass the returned controller
-state unchanged to preserve the suffix, its original frame and handoff.
-The neutral support bound is an application assumption. Supply
-`prior.contract.egoTransient=[R decay]` only if the neutral projection is
-bounded by `egoSupport + egoSlope*t - R*exp(-decay*t)` at every time
-from handoff, including entry. The default uses zero transient. Old feedback cell
-contracts are incompatible with the continuous tube interface. The sampled
-comparator and the exact-initial-state benchmark have separate paths.
+The controller always computes joint position and yaw bounds, directional
+velocity supports, and the shared plant and radar response over the last
+three available readout links. A two-by-two subdivision of the initial
+ratio box keeps one target arc across the horizon. These calculations
+add no control variables. A fresh trial requires a resolved target
+velocity, finite ratio bounds and positive speed throughout the maneuver.
 
-For intervals crossing zero curvature, the continuous path also accepts
-`prior.contract.arcHandoff=[R P]` in meters in place of the neutral projection
-contract. Set the terminal normal near either lateral course direction.
-The entry rows enforce a displacement one-norm at most P and the lateral
-threshold in Appendix B. Verify independently that all ego corners under
-neutral control remain within R of the handoff reference point forever.
-The target must retain curvature and positive speed after transfer.
-Finite deceleration before transfer is allowed. No indefinite continuation
-at constant negative acceleration is implied.
+## Directional handoff
 
-An alternative `prior.contract.directionalHandoff=[L R0 P phi delta]`
-uses six projections and the same entry range check. Supply L as a bound
-on total forward travel, R0 as a bound on lateral travel plus ego corner
-radius, and P as the range limit, all in meters. The lifted neutral yaw
-interval `phi + [-delta,delta]` in radians must cover the whole terminal
-yaw box and all subsequent motion, with `0 <= delta < pi/2`.
-Verify these quantities and all neutral physical limits independently.
-The same target continuation is required. Select one handoff before solving.
+Supply `prior.contract.directionalHandoff = [L R0 P phi delta]`.
+The first three entries are in meters. Certify a total forward travel
+bound L and a lateral travel plus ego corner radius bound R0 under zero
+input. The post-transfer yaw interval is phi plus or minus delta in
+radians, with delta below pi/2. It must contain the entry yaw interval.
+The target retains its curvature and positive speed after transfer.
+These are application guarantees and cannot be inferred from one fix.
 
-## Research drivers and tests
+The terminal normal chooses the sign of the target lateral direction.
+All six directional rows, the range diamond of radius P, terminal box
+and transition to zero must pass. Pure longitudinal separation can fail
+this test. Admission then fails. During replanning a rejected trial leaves
+the previously verified suffix in its original frame. Use a fresh admission
+when migrating to this version. Old contracts and stored states are rejected.
 
-The scenario driver accepts the same prior via `EllipsoidPrior=prior`.
-Without that option it supplies an exact initial ego state for the compact
-benchmark. Run from the repository root.
+## Checks
 
-```matlab
-addpath('scripts')
-setupJointNlpSolver
-campaign = runJointOutputFeedbackScenario(Scenarios="stoppedLead", ...
-    Speeds=15, Frames=160, OutputDirectory=string(tempname));
-```
-
-For an observer-only run and the test suites, use the following shell commands.
-The Python checks require NumPy and SymPy.
+Run from the repository root with the dependencies above.
 
 ```bash
-matlab -batch "addpath('scripts'); runOnlineNrmmComplexManeuverScenario('Plot',false)"
 matlab -batch "results = runtests('tests'); assertSuccess(results)"
 python3 -m unittest discover -s tests -p '*Test.py'
 ```
+
+The checks cover algebra, interfaces, synthetic holds and plan replay.
+They do not validate on-vehicle deadlines, roundoff bounds or the extent
+of the closed-loop feasible domain.
