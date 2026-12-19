@@ -47,6 +47,24 @@ its mismatch allowance. The [reading guide](paper/README.md) describes
 the forecast and feedback certificates. A change to the sensor or model
 limits requires a new offline design before admission.
 
+## Condensed output-feedback tube
+
+The continuous ellipsoid path prepares the joint error response once per
+design. Each trial fixes the separating dual directions and feedback gains.
+At 20 holds the peak LP has 41 variables. The area LP and fixed-cruise QP
+each have 60. The quadratic preparation cost excludes solver time.
+See the [two-page formulation](paper/tube_pcbf_two_pages.tex).
+
+Set `prior.contract.steps` to the number of planned holds, or zero to
+test immediate transfer. Optional `prior.contract.tube` fields specify the
+gain sequence, trial widths and retained gap fraction (default 0.75).
+The applied command includes the measured correction. The returned command
+prefix ends before the first unknown reading. Pass the returned controller
+state unchanged to preserve the suffix, its original frame and handoff.
+The neutral support bound is an application assumption. Old feedback cell
+contracts are incompatible with the continuous tube interface. The sampled
+comparator and the exact-initial-state benchmark have separate paths.
+
 ## Research drivers and tests
 
 The scenario driver accepts the same prior via `EllipsoidPrior=prior`.

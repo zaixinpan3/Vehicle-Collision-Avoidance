@@ -1,6 +1,35 @@
 classdef predictiveSafetyGeometry
     %predictiveSafetyGeometry Target prediction, uncertainty tubes and polygon geometry.
     methods (Static)
+        function margin = tubeSupport(rows,widths)
+            % Support of each row on a product of unit Euclidean balls.
+            assert(all(widths>=1 & widths==fix(widths)) && sum(widths)==size(rows,2), ...
+                'tubePcbf:blocks','Every error column must belong to one block.');
+            group = repelem(1:numel(widths),widths);
+            incidence = sparse(1:numel(group),group,1,numel(group),numel(widths));
+            margin = sum(sqrt((rows.^2)*incidence),2);
+        end
+
+        function plan = tubeReadout(plan,x)
+            % Evaluate only the prefix known now. Keep the original knot,
+            % frame, nominal centers, gains and all error columns.
+            j = plan.first;
+            m = size(plan.originalInputs,2);
+            if j>m
+                plan.inputs = zeros(2,0);
+                return
+            end
+            measurement = exp(1i*plan.gyroAngle)*x;
+            realPairs = reshape([real(measurement).';imag(measurement).'],[],1);
+            update = plan.gains(:,:,j)*(realPairs-plan.nominal(1:6,j));
+            last = j;
+            while last<m && ~any(plan.gains(:,:,last+1),'all')
+                last = last+1;
+            end
+            plan.inputs = plan.originalInputs(:,j:last);
+            plan.inputs(:,1) = plan.inputs(:,1)+update;
+        end
+
         function stored = ellipsoidSuffix(stored,observer,yawRate,previous)
             % Keep the original frame, root, entry sets, normals and handoff.
             if isfield(stored,'terminal') && isfield(stored.terminal,'envelope')

@@ -1,0 +1,174 @@
+\documentclass[10pt,letterpaper]{article}
+\usepackage[T1]{fontenc}
+\usepackage[margin=.85in,top=.69in,bottom=.68in]{geometry}
+\usepackage{amsmath,amssymb,mathpazo}
+\usepackage[scale=.94]{tgheros}
+\usepackage{xcolor,booktabs,microtype}
+\usepackage[hidelinks]{hyperref}
+\hypersetup{pdftitle={Output-feedback tube PCBF | Prediction and recourse}}
+\pagestyle{empty}
+\definecolor{navy}{HTML}{172F44}
+\definecolor{accent}{HTML}{006B66}
+\definecolor{mist}{HTML}{EAF4F2}
+\definecolor{note}{HTML}{3D5769}
+\setlength\parindent{0pt}
+\setlength\parskip{3pt}
+\setlength\abovedisplayskip{5pt}
+\setlength\belowdisplayskip{5pt}
+\setlength\abovedisplayshortskip{3pt}
+\setlength\belowdisplayshortskip{3pt}
+\newcommand{\topline}[2]{{\sffamily\bfseries\small\color{accent}VEHICLE COLLISION AVOIDANCE\hfill TUBE PCBF \quad / \quad #1}\par
+\vspace{4pt}{\color{accent}\hrule height .85pt}\vspace{8pt}
+{\sffamily\bfseries\color{navy}\fontsize{23}{25}\selectfont #2\par}\vspace{3pt}}
+\newcommand{\parthead}[2]{\vspace{6pt}\par
+{\sffamily\bfseries\large\color{accent}#1\quad\color{navy}#2\par}\nobreak}
+\newcommand{\strip}[1]{\par\vspace{2pt}\begingroup\setlength\fboxsep{7pt}%
+\colorbox{mist}{\parbox{\dimexpr\linewidth-2\fboxsep\relax}{\color{navy}#1}}\endgroup\par}
+\newcommand{\bottom}[1]{\vfill{\color{accent}\hrule height .55pt}\vspace{3pt}
+{\small\color{note}#1\par}}
+\newcommand{\supt}{\sigma_{\mathbb B}}
+\newcommand{\ii}{\mathrm i}
+\begin{document}
+\topline{01 \enspace OF \enspace 02}{Propagate the joint error once}
+Use one nominal steering and braking maneuver over $M$ holds of length $h$.
+Keep the vehicle dynamics, continuous observers and terminal law. Fix the reference,
+gains, regions and dual directions for each trial.
+
+\parthead{1}{Start in the vehicle frame}
+Freeze the axes at the planning instant $t_k$. With $\theta=\int_{t_k}^t r(s)\,ds$ and
+$X=(\rho,s,a_C)$, stack planar quantities as real pairs. The state
+$x=(e^{\ii\theta}X,\theta,v,r)$ has ten real coordinates.
+Let $C$ select the first six. At admission to a fresh plan,
+\[
+ z_0=(\hat X_k,0,\hat v_k,r_{m,k}),\qquad
+ x_0=z_0+S_0\zeta,\quad
+ S_0\zeta=\big((P_k^{1/2}\otimes I_2)\zeta_1,0,R_v\zeta_2,\epsilon_{r,k}\zeta_3\big).
+\]
+Each block satisfies $\|\zeta_b\|_2\le1$. The radar block uses the entire shape
+$P_k=\tau(t_k)P_\infty$, including velocity--acceleration correlation.
+For the product $\mathbb B$ of these balls, the support of any row is
+$\supt(a)=\sum_b\|a_b\|_2$. Each maximizing block aligns with its row.
+
+\parthead{2}{Specify the feedback before solving}
+At knot $t_i^p=t_k+ih$ rotate the readout by the measured gyro integral since $t_k$.
+Hold the resulting command for one period,
+\[
+ y_i^p=e^{\ii\int_{t_k}^{t_i^p} r_m(s)\,ds}\hat X(t_i^p)=Cx_i+E_i\zeta,
+ \qquad u_i=\upsilon_i+K_i^u(y_i^p-Cz_i).
+\]
+Set $K_0^u=0$ only at a fresh start. For $i>0$ give $E_i$ a new joint radar block
+$\sqrt{1+e^{-\alpha ih}(\tau(t_k)-1)}(P_\infty^{1/2}\otimes I_2)$
+and three rotation disks of radii $\min(2,ih\epsilon_r)(D,U,L_C)$, using the
+range, speed and acceleration limits. Include gyro integration error. Each new block
+keeps the same columns wherever it acts later.
+
+\parthead{3}{Build the nominal maps and response columns}
+On a fixed region bound the held field by $\dot x=Ax+Bu+c+w$, $|w|\le\bar w$.
+Include nonlinear, tire and target mismatch terms. Put
+$\mathcal J(A,t)=\int_0^t e^{As}\,ds$ and let $A^\#$ replace only off-diagonal
+entries by absolute values. Use $\Phi=e^{At}$, $[\Gamma,\gamma]=\mathcal J(A,t)[B,c]$
+and fresh scalar blocks with radii $\mathcal J(A^\#,t)\bar w$ in $W_i(t)$.
+\strip{\centering$\displaystyle
+ \begin{aligned}
+ U_i&=K_i^u(CS_i+E_i), & u_i&=\upsilon_i+U_i\zeta,\\
+ z_i(t)&=\Phi z_i+\Gamma\upsilon_i+\gamma, &
+ S_i(t)&=\Phi S_i+\Gamma U_i+W_i(t).
+ \end{aligned}$}
+Pass $z_i(h),S_i(h)$ to the next hold. Induction gives
+$x_i(t)=z_i(t)+S_i(t)\zeta$ on the monitoring grid. Reserve
+$\Delta t\,|a|\sup|\dot x|$ on each continuous state row, componentwise,
+with strict room on model-region faces to exclude a first exit.
+
+\parthead{4}{Project after combining the rows}
+For a state and command limit, then a signed actuator slew limit, impose
+\[
+ \begin{aligned}
+ a z_i(t)+b\upsilon_i+\supt\big(a S_i(t)+b U_i\big)&\le c_{\rm hard},\\
+ b(\upsilon_i-\upsilon_{i-1})+\supt\big(b(U_i-U_{i-1})\big)&\le d_b .
+ \end{aligned}
+\]
+The previous applied input has zero uncertainty at a fresh start. Equal contributions
+to consecutive commands cancel. The triangle inequality bounds this margin by the sum
+of the separate margins.
+
+Apply the same rule at transfer. For every verified terminal row
+$l_fx+b_fu_{\rm prev}\le c_f$, require
+\[
+ l_fz_M+b_f\upsilon_{M-1}+\supt(l_f S_M+b_f U_{M-1})\le c_f .
+\]
+Include the transition to the first terminal command. A failed entry test rejects the
+plan regardless of the clearance penalty. At $M=0$ use the current cover and actual last input.
+\bottom{For fixed dimensions and monitoring density, each hold adds a fixed number of blocks.
+Preparing all response and constraint rows costs $O(M^2)$ arithmetic. Solver time is additional.}
+
+\newpage
+\topline{02 \enspace OF \enspace 02}{Optimize the nominal maneuver}
+Condense the nominal maps into the command vector $V_u=(\upsilon_0,\ldots,\upsilon_{M-1})$.
+Let $H_uV_u\le b_u$ include every hard row, especially the transition and the robust
+entry test for an executable continuation that preserves $g\ge d_*$ indefinitely.
+
+\parthead{5}{Bound clearance throughout each hold}
+Choose a unit dual normal $n_i$ from the reference rectangles.
+Use it at both ends of hold $i$. At endpoint $m=0,1$, put $l=i+m$ and take
+the largest rectangle supports $\bar h_{E,l},\bar h_{C,l}$ over the covered yaw ranges.
+Both rows below are affine in the commands,
+\[
+ \begin{aligned}
+ g_{im}&=n_i^\top z_l^p-\supt(n_i^\top S_l^p)-\bar h_{E,l}(n_i)-\bar h_{C,l}(-n_i),\\
+ a_{im}&=d_*+A_i h^2/8-g_{im},\qquad \xi_{im}=[a_{im}]_+ .
+ \end{aligned}
+\]
+Here $p$ selects position. If $A_i$ bounds all relative corner accelerations, each projected
+corner difference stays above its endpoint chord minus $A_i h^2/8$. Hence
+$[d_*-g(sh)]_+\le (1-s)\xi_{i0}+s\xi_{i1}$ for $0\le s\le1$ within that hold.
+The certified area and peak are $B=\tfrac h2\sum_{i,m}\xi_{im}$ and $Q=\max_{i,m}\xi_{im}$.
+
+\parthead{6}{Choose a clearance margin, then minimize area}
+\strip{\centering $\displaystyle
+ q^\star=\min_{V_u,q}\{q:H_uV_u\le b_u,\ q\ge0,\ a_{im}\le q\},\qquad
+ q_{\max}=d_*-\beta(d_*-q^\star).$}
+When $q^\star<d_*$, take $0<\beta\le1$ to retain that fraction of the best certified
+gap up to $d_*$. Otherwise omit the cap for recovery. An infeasible hard system
+rejects the design. A verified strict iterate can supply a conservative cap.
+\[
+ \begin{aligned}
+ \underset{V_u,t}{\operatorname{lex\,min}}\quad&
+     \left(\tfrac h2\sum_i t_i,\ J_{\rm cruise}\right)\\
+ \text{subject to}\quad & H_uV_u\le b_u,\qquad a_{im}\le q_{\max}\quad\text{if active},\\
+ & t_i\ge0,\quad t_i\ge a_{i0},\quad t_i\ge a_{i1},\quad t_i\ge a_{i0}+a_{i1}.
+ \end{aligned}
+\]
+These four faces give $[a]_++[b]_+=\max\{0,a,b,a+b\}$. Fix the attained area for
+the cruise QP, scoring the known command prefix against the fixed reference.
+
+\begin{center}
+\small\sffamily
+\begin{tabular*}{.97\linewidth}{@{\extracolsep{\fill}}llrr@{}}
+\toprule
+\textbf{Program}&\textbf{Variables}&\textbf{Count}&\textbf{20 holds}\\
+\midrule
+Peak LP & Commands and one shared peak & $2M+1$ & 41\\
+Area LP and cruise QP, each & Commands and one shortfall per hold & $3M$ & 60\\
+\bottomrule
+\end{tabular*}
+\end{center}
+For a fixed design let $B_p$ be a peak minimizer's area and $B_{\rm sep}$ the infimum
+over $Q<d_*$. Mixing any strict plan with weight $\beta$ on the peak minimizer meets
+the cap by convexity. For exact optima this gives
+\[
+ 0\le B_\beta-B_{\rm sep}\le\beta(B_p-B_{\rm sep}).
+\]
+
+\parthead{7}{Keep the original feedback law after a shift}
+Verify hard rows and reconstruct both endpoint shortfalls before scoring.
+Keep the suffix in its original frame, including the gyro integral, gains, responses
+and handoff. For fixed $T\ge Mh$, use $V_s=B+Td_*\,\mathbf1_{\{Q\ge d_*\}}$.
+Removing a hold spends its area and cannot raise the peak. Accept a replacement
+only if $V_s^+\le V_s^-$, with cruise cost breaking ties. Under the coverage and continuation
+assumptions this preserves both $V_s=0$ and $V_s<Td_*$ and gives
+\[
+ V_s^++\int_0^h[d_*-g(t)]_+\,dt\;\le\; V_s .
+\]
+\bottom{Test immediate transfer separately. A new cap cannot disqualify the backup.
+Numerical error, delay, sensing coverage, terminal validity and execution time require their own checks.}
+\end{document}

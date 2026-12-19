@@ -5,14 +5,17 @@ The controller and observer share one continuous-time derivation in
 `nonlinearBicycleModel` and lane charts to `predictiveSafetyGeometry`.
 The `ellipsoidPrior` interface accepts a continuous LMI design prepared
 by `nrmmContinuousDesign`. It integrates parallel ego and relative
-observers and retains the corrected heading arc across holds.
+observers with continuous radar and joint ego error budgets.
 
 ## Raw-sensor predictive controller
 
 Pass `EllipsoidPrior=prior` to `runJointOutputFeedbackScenario` for an
 in-range admission. The prior must cover the selected case and include a
-terminal contract. Supply the appropriate successor enclosure for each
-feedback policy. The default compact benchmark uses a known initial ego
+neutral terminal contract. The continuous path uses fixed feedback gains
+and one forward propagation of the joint state and command errors per
+design. Set trial widths and gains in `prior.contract.tube` as described
+in the [controller help](../src/controller/collisionAvoidanceController.m).
+The default compact benchmark uses a known initial ego
 state and its own radar acquisition path. Both use CasADi and IPOPT.
 
 Load external CasADi with `setupJointNlpSolver` before execution. See the

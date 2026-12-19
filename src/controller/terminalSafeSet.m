@@ -6,12 +6,7 @@ classdef terminalSafeSet
             % [relative ego yaw;vx;vy;r], the caller assumes admissibility
             % forever and a footprint projection <= egoSupport + egoSlope*t
             % relative to the handoff ego center along the supplied normal.
-            n = contract.normal/norm(contract.normal);
-            slope = 0;
-            if isfield(contract,'egoSlope')
-                slope = contract.egoSlope;
-                validateattributes(slope,{'double'},{'scalar','real','finite','nonnegative'});
-            end
+            [n,slope,cost] = terminalSafeSet.neutralPlane(tube,shapes,contract);
             [lo,hi] = bounds(ego(3:6));
             domain = all(lo>=contract.terminalDomain(:,1) & hi<=contract.terminalDomain(:,2));
             % Check the necessary instantaneous part of the assumed envelope.
@@ -19,6 +14,23 @@ classdef terminalSafeSet
                 (lo(1)+hi(1))/2,(hi(1)-lo(1))/2,n.');
             domain = domain && current<=contract.egoSupport;
             projection = n.'*[real(center);imag(center)]-radius;
+            gap = projection-cost;
+            [lb,ub] = nonlinearBicycleModel.inputBounds(cfg);
+            domain = domain && all(lb<=0 & ub>=0);
+            proof = struct('valid',domain && isfinite(gap) && gap>=cfg.outputFeedback.clearanceMeters, ...
+                'input',terminalSafeSet.continuationControl(cfg,true),'normal',n, ...
+                'gap',gap,'domain',contract.terminalDomain,'egoSupport',contract.egoSupport, ...
+                'egoSlope',slope);
+        end
+
+        function [n,slope,cost] = neutralPlane(tube,shapes,contract)
+            % Constant part of the terminal dual row, in the original frame.
+            n = contract.normal/norm(contract.normal);
+            slope = 0;
+            if isfield(contract,'egoSlope')
+                slope = contract.egoSlope;
+                validateattributes(slope,{'double'},{'scalar','real','finite','nonnegative'});
+            end
             support = predictiveSafetyGeometry.rotationSupport(shapes(:,2), ...
                 tube.yaw(end),tube.yawRadius(end),-n.');
             speed = tube.speed(2,end);
@@ -57,13 +69,7 @@ classdef terminalSafeSet
             else
                 loss = Inf;
             end
-            gap = projection-support-loss-contract.egoSupport;
-            [lb,ub] = nonlinearBicycleModel.inputBounds(cfg);
-            domain = domain && all(lb<=0 & ub>=0);
-            proof = struct('valid',domain && isfinite(gap) && gap>=cfg.outputFeedback.clearanceMeters, ...
-                'input',terminalSafeSet.continuationControl(cfg,true),'normal',n, ...
-                'gap',gap,'domain',contract.terminalDomain,'egoSupport',contract.egoSupport, ...
-                'egoSlope',slope);
+            cost = support+loss+contract.egoSupport;
         end
 
         function law = directionalLaw(observer,contract,shapes,cfg)
