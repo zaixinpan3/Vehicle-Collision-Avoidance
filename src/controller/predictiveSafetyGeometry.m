@@ -1,61 +1,20 @@
 classdef predictiveSafetyGeometry
     %predictiveSafetyGeometry Target prediction, uncertainty tubes and polygon geometry.
     methods (Static)
-        function margin = tubeSupport(rows,widths,link)
+        function margin = tubeSupport(rows,widths)
             % Support of each row on a product of unit Euclidean balls.
             assert(all(widths>=1 & widths==fix(widths)) && sum(widths)==size(rows,2), ...
                 'tubePcbf:blocks','Every error column must belong to one block.');
             group = repelem(1:numel(widths),widths);
             incidence = sparse(1:numel(group),group,1,numel(group),numel(widths));
             margin = sum(sqrt((rows.^2)*incidence),2);
-            if nargin<3 || isempty(link),return;end
-            % Eliminate completed readouts using their shared plant residual.
-            paired = rows;
-            jointCost = 0;
-            pairNorm = @(a) hypot(a(:,1:2:end),a(:,2:2:end));
-            while ~isempty(link)
-                cols = 1:size(link.joint.difference,2);
-                % In coordinates [target response, measured response] the
-                % common residual enters only the first chain. The difference
-                % g-lambda is taken BEFORE forming any disk support.
-                data = link.joint;
-                lambda = paired(:,link.columns)/link.factor;
-                paired(:,cols) = paired(:,cols)-lambda*data.difference;
-                [paired,g,other] = predictiveSafetyGeometry.extractPlant(paired,data);
-                jointCost = jointCost+other+pairNorm(lambda)*data.radius ...
-                    +pairNorm([g-lambda lambda])*data.shared;
-                margin = min(margin,sum(sqrt((paired.^2)*incidence),2)+jointCost);
-                link = link.previous;
-            end
         end
 
-        function radius = sharedResponse(gain,drift,h,mismatch)
-            % Planar norm comparison for [X_F, y] due to d_C alone.
-            % Imaginary diagonal terms rotate each pair without work.
-            a = [0 1 0;0 0 1;0 0 real(drift)];
-            injection = gain*[1 0 0];
-            f = a-injection;
-            comparison = [a zeros(3);abs(injection) abs(f)-diag(abs(diag(f)))+diag(diag(f))];
-            flow = expm(h*[comparison [0;0;mismatch;0;0;0];zeros(1,7)]);
-            radius = max(0,flow(1:6,end));
-        end
-
-        function [rows,g,other] = extractPlant(rows,data)
-            % Recover the signed coefficient of the integrated residual.
-            % A zero-width coordinate has identically zero contribution.
-            g = zeros(size(rows,1),6);
-            active = data.error>0;
-            g(:,active) = rows(:,data.columns(active))./data.error(active).';
-            rows(:,data.columns) = 0;
-            other = abs(g)*data.other;
-        end
-
-        function margin = adverseSupport(rows,widths,link,state)
+        function margin = adverseSupport(rows,widths,state)
             % Signed clearance rows may use an asymmetric velocity bound.
-            % The radar link has no coefficient in velocity columns 7:8.
-            if nargin<3,link = [];end
-            margin = predictiveSafetyGeometry.tubeSupport(rows,widths,link);
-            if nargin<4 || isempty(state) || state.velocityRadius==0,return;end
+            % The first block is the initial body velocity disk.
+            margin = predictiveSafetyGeometry.tubeSupport(rows,widths);
+            if isempty(state) || state.velocityRadius==0,return;end
             lever = state.zE(2);
             c = state.cPsi;
             s = abs(c);
@@ -65,7 +24,7 @@ classdef predictiveSafetyGeometry
             theta = 2*asin(state.headingRadius/2);
             % Support of Re(y*a) for y=conj(qTrue) on the paired heading arc.
             arc = @(a) abs(a).*cos(max(0,abs(angle(conj(q)*a))-theta));
-            coeff = complex(rows(:,7),-rows(:,8));
+            coeff = complex(rows(:,1),-rows(:,2));
             disk = abs(coeff);
             a = exp(1i*angle(coeff))*lever;
             center = real(conj(q)*a);
@@ -80,33 +39,29 @@ classdef predictiveSafetyGeometry
             margin = max(0,margin-disk.*max(0,1-bound/state.velocityRadius));
         end
 
-        function [total,peak] = planCost(plan)
+        function [total,peak,remaining] = planCost(plan)
             % M pre-handoff node shortfalls in meters, indexed in the original frame.
             active = plan.shortfall(plan.first:end);
+            remaining = numel(active);
             total = sum(active);
             peak = max([0;active(:)]);
         end
 
+        function score = planScore(plan,cfg)
+            [~,peak,remaining] = predictiveSafetyGeometry.planCost(plan);
+            d = cfg.outputFeedback.clearanceMeters;
+            score = remaining*peak+cfg.controller.maximumHorizonSteps*d*(peak>=d);
+        end
+
         function rows = radarRows(plan,tau)
-            % Offline only. Rebuild raw radar maps in the original plan frame.
-            % One cell per node, one scaled six-column row per radar block.
+            % Offline design samples. All nodes project the same initial error.
             steps = plan.tube.steps;
-            m = numel(steps);
-            validateattributes(tau,{'double'},{'real','positive','finite','vector','numel',m});
-            weights = repelem(sqrt(tau(:).'),6);
-            response = [eye(6);zeros(4,6)];
-            rows = cell(m,1);
-            for i = 1:m
-                step = steps(i);
-                row = step.yawSlope*response(7,:)-step.normal.'*response(1:2,:);
-                rows{i} = reshape(row.*weights(1:numel(row)),6,[]).';
-                if i==m,break;end
-                readout = response(1:6,:);
-                if i>1
-                    readout = [readout eye(6)]; %#ok<AGROW>
-                    response(:,end+1:end+6) = 0;
-                end
-                response = step.phi*response+step.gamma*plan.gains(:,:,i)*readout;
+            validateattributes(tau,{'double'},{'real','positive','finite','scalar'});
+            rows = cell(numel(steps),1);
+            for i = 1:numel(steps)
+                l = steps(i).kernel;
+                n = steps(i).normal.';
+                rows{i} = -sqrt(tau)*(kron(real(l),n)+kron(imag(l),[n(2) -n(1)]));
             end
         end
 
@@ -132,13 +87,13 @@ classdef predictiveSafetyGeometry
             values(valid) = max(values(valid),candidate(valid));
         end
 
-        function [padding,slope] = nodePadding(row,turn,yaw,shape,n,target,referenceYaw,widths,link,state,arc)
+        function [padding,slope] = nodePadding(row,turn,yaw,shape,n,referenceYaw,widths,state)
             % Choose one affine ego support at the reference. The solver
             % and replay use this same slope and the same adverse row.
             if yaw(1)==yaw(2)
                 slope = 0;
                 ego = predictiveSafetyGeometry.rotationSupport(shape,yaw(1),0,n);
-                padding = target+ego+predictiveSafetyGeometry.adverseSupport(row,widths,link,state);
+                padding = ego+predictiveSafetyGeometry.adverseSupport(row,widths,state);
                 return
             end
             center = mean(yaw);
@@ -148,115 +103,38 @@ classdef predictiveSafetyGeometry
             cancel = -dot(row,turn)/max(realmin,dot(turn,turn));
             slopes = [0;cancel;derivative(active)];
             rows = row+slopes.*turn;
-            bounds = predictiveSafetyGeometry.adverseSupport(rows,widths,link,state);
-            if isfield(arc,'plants')
-                bounds = min(bounds,predictiveSafetyGeometry.arcSupport(rows,widths,arc));
-            end
+            bounds = predictiveSafetyGeometry.adverseSupport(rows,widths,state);
             for j = 1:numel(slopes)
                 intercept = predictiveSafetyGeometry.cornerIntercept(shape,n,yaw,slopes(j));
                 bounds(j) = bounds(j)+max(intercept);
             end
             [~,index] = min(bounds+slopes*referenceYaw);
             slope = slopes(index);
-            padding = target+bounds(index);
-        end
-
-        function [map,error] = arcMap(t,z,half)
-            % Complex coefficients of target displacement, velocity and
-            % acceleration per unit initial velocity. One ratio box per column.
-            u = 1+t*real(z);
-            distance = t*(1+t*real(z)/2);
-            phase = imag(z).*distance;
-            spin = exp(1i*phase);
-            factor = ones(size(z));
-            active = phase~=0;
-            factor(active) = expm1(1i*phase(active))./(1i*phase(active));
-            acc = real(z)+1i*imag(z).*u.^2;
-            map = [distance.*factor;u.*spin;acc.*spin];
-            du = t*half(1);
-            ds = t*du/2;
-            angleWidth = half(2)*(abs(distance)+ds)+abs(imag(z))*ds;
-            upper = abs(u)+du;
-            error = [ds+abs(distance).*min(2,angleWidth/2); ...
-                du+abs(u).*min(2,angleWidth); ...
-                half(1)+half(2)*upper.^2+abs(imag(z))*du.*(upper+abs(u)) + ...
-                abs(acc).*min(2,angleWidth)];
-        end
-
-        function margin = arcSupport(rows,widths,arc)
-            % The exact defect on hold i is (R_{i+1}-Phi_i R_i)w_0.
-            % Accumulate signed coefficients at common knots first.
-            count = numel(arc.plants);
-            coeff = zeros(size(rows,1),6*(count+1));
-            cost = 0;
-            for i = 1:count
-                plant = arc.plants{i};
-                [rows,g,other] = predictiveSafetyGeometry.extractPlant(rows,plant);
-                cost = cost+other;
-                j = 6*(i-1)+(1:6);
-                coeff(:,j) = coeff(:,j)-g*plant.phi;
-                coeff(:,j+6) = coeff(:,j+6)+g;
-            end
-            coeff = complex(coeff(:,1:2:end),-coeff(:,2:2:end));
-            target = coeff*arc.map;
-            remainder = abs(coeff)*arc.error;
-            velocity = arc.initial(3:4,:)+arc.initial(8:9,:);
-            acceleration = arc.initial(5:6,:);
-            margin = -Inf(size(rows,1),1);
-            for k = 1:numel(arc.z)
-                z = arc.z(k);
-                map = [real(target(:,k)) -imag(target(:,k))];
-                lifted = rows;
-                lifted(:,1:9) = lifted(:,1:9)+map*velocity;
-                value = predictiveSafetyGeometry.tubeSupport(lifted,widths);
-                % Second multiplier cancels the two fresh acceleration columns.
-                mu = lifted(:,5:6)/acceleration(:,5:6);
-                residual = acceleration-[real(z) -imag(z);imag(z) real(z)]*velocity;
-                lifted(:,1:9) = lifted(:,1:9)-mu*residual;
-                offset = z*arc.w-arc.a;
-                alternate = predictiveSafetyGeometry.tubeSupport(lifted,widths) ...
-                    +mu*[real(offset);imag(offset)]+arc.vmax*norm(arc.half)*vecnorm(mu,2,2);
-                value = min(value,alternate)+real(target(:,k)*arc.w)+arc.vmax*remainder(:,k);
-                margin = max(margin,value);
-            end
-            margin = margin+cost;
-        end
-
-        function plan = tubeReadout(plan,x)
-            % Evaluate only the prefix known now. Keep the original knot,
-            % frame, nominal centers, gains and all error columns.
-            j = plan.first;
-            m = size(plan.originalInputs,2);
-            if j>m
-                plan.inputs = zeros(2,0);
-                return
-            end
-            measurement = exp(1i*plan.gyroAngle)*x;
-            realPairs = reshape([real(measurement).';imag(measurement).'],[],1);
-            update = plan.gains(:,:,j)*(realPairs-plan.nominal(1:6,j));
-            last = j;
-            while last<m && ~any(plan.gains(:,:,last+1),'all')
-                last = last+1;
-            end
-            plan.inputs = plan.originalInputs(:,j:last);
-            plan.inputs(:,1) = plan.inputs(:,1)+update;
+            padding = bounds(index);
         end
 
         function better = ellipsoidBetter(left,right,nominal,cfg)
-            margin = cfg.outputFeedback.clearanceMeters;
             a = key(left);
             b = key(right);
             index = find(a~=b,1);
             better = ~isempty(index) && a(index)<b(index);
             function value = key(plan)
                 % Zero padding is only for comparing prefixes on a common
-                % cruise grid. A terminal policy uses future measurements.
+                % cruise grid. Neutral commands follow the last hold.
                 u = zeros(size(nominal));
                 u(:,1:size(plan.inputs,2)) = plan.inputs;
                 tracking = (u-nominal)./[cfg.outputFeedback.steeringMaximum;1];
-                [total,peak] = predictiveSafetyGeometry.planCost(plan);
-                value = [peak>=margin,total,sum(tracking.^2,'all')];
+                value = [predictiveSafetyGeometry.planScore(plan,cfg),sum(tracking.^2,'all')];
             end
+        end
+
+        function [center,radius,kernel,initial] = arcDisk(o,time)
+            % Project one initial radar ellipsoid over the full ratio box.
+            [coef,error] = nrmmTargetParameters.moment(o.parameterBox,time,0);
+            kernel = [ones(size(time));time;coef];
+            center = o.x.'*kernel;
+            initial = vecnorm(chol(o.p)*kernel);
+            radius = initial+error*(abs(o.x(3))+o.rx(3));
         end
 
         function tube = ellipsoidForecast(state,time)
@@ -269,19 +147,18 @@ classdef predictiveSafetyGeometry
             k = cfg.curvatureMax;
             v = min(cfg.targetSpeedMax,o.speed+o.rw);
             vmax = v+a*time;
-            [coef,loss] = nrmmTargetParameters.prediction(o,cfg,time,0);
-            root = chol(state.p);
-            tube.observerRadius = zeros(size(time));
-            tube.center = zeros(size(time));
-            tube.radius = inf(size(time));
-            for j = 1:size(coef,1)
-                l = [ones(size(time));time;coef(j,:)];
-                support = vecnorm(root*l);
-                radius = support+loss(j,:);
-                use = radius<tube.radius;
-                tube.observerRadius(use) = support(use);
-                tube.center(use) = state.x.'*l(:,use);
-                tube.radius(use) = radius(use);
+            % The midpoint kernel is accompanied by an operator radius
+            % over the complete initial ratio box, including z = 0.
+            box = o.parameterBox;
+            if o.resolved && all(isfinite(box),'all') && all(1+box(1,1)*time>0)
+                [tube.center,tube.radius,tube.kernel,tube.observerRadius] = ...
+                    predictiveSafetyGeometry.arcDisk(o,time);
+            else
+                % Diagnostic cover only. The planner checks forward motion.
+                tube.kernel = [ones(size(time));time;zeros(size(time))];
+                tube.center = o.x.'*tube.kernel;
+                tube.observerRadius = vecnorm(chol(o.p)*tube.kernel);
+                tube.radius = tube.observerRadius+hypot(a,k*vmax.^2).*time.^2/2;
             end
             tube.yaw = zeros(size(time));
             tube.yawRadius = pi*ones(size(time));
@@ -290,9 +167,7 @@ classdef predictiveSafetyGeometry
             tube.curvature = [-k k];
             tube.course = zeros(size(time));
             tube.courseRadius = pi*ones(size(time));
-            if ~o.resolved
-                return
-            end
+            if ~o.resolved,return;end
             acceleration = [max(-a,o.tangential-o.tangentialRadius), ...
                 min(a,o.tangential+o.tangentialRadius)];
             curvature = [max(-k,o.curvature-o.curvatureRadius), ...
@@ -313,24 +188,6 @@ classdef predictiveSafetyGeometry
             tube.courseRadius = min(pi,o.courseError+(max(turns)-min(turns))/2);
             tube.yaw = tube.course-mean(o.sideslip);
             tube.yawRadius = min(pi,tube.courseRadius+diff(o.sideslip)/2);
-
-            % Bound the common arc by the course chord, then add unmatched travel.
-            nominal = localForwardTravel(o.speed,o.tangential,time);
-            halfTurn = o.curvature*nominal/2;
-            factor = ones(size(time));
-            nz = halfTurn~=0;
-            factor(nz) = sin(halfTurn(nz))./halfTurn(nz);
-            arcCenter = state.x(1)-time*o.v+nominal.*factor.*exp(1i*(o.course+halfTurn));
-            shared = min(nominal,arc(2,:));
-            linear = shared;
-            if o.curvatureRadius > 0
-                linear = min(shared,(2-o.courseError)/o.curvatureRadius);
-            end
-            mismatch = linear.*(o.courseError+o.curvatureRadius*linear/2)+2*(shared-linear);
-            arcRadius = o.rx(1)+time*o.rv+max(abs(arc-nominal),[],1)+mismatch;
-            useArc = arcRadius < tube.radius;
-            tube.center(useArc) = arcCenter(useArc);
-            tube.radius(useArc) = arcRadius(useArc);
         end
 
         function acceleration=routeAcceleration(x,projection,model)

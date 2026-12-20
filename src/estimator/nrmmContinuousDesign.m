@@ -1,8 +1,8 @@
 function cfg = nrmmContinuousDesign(cfg, rates, samples)
 %NRMMCONTINUOUSDESIGN Prepare fixed continuous injection gains before admission.
 % Optional samples are vertically stacked cells from
-% predictiveSafetyGeometry.radarRows(plan,tau). Each cell holds a matrix
-% of scaled radar rows for one control node. The initial design uses 0, h and 2h.
+% predictiveSafetyGeometry.radarRows(plan,tau). Each cell holds the scaled
+% initial radar projection for one control node. The initial design uses 0, h and 2h.
 % Solve the common-vertex radar minimax SDP at each requested decay rate. The ego
 % filter uses a verified Riccati candidate while closing its IMU limits.
     arguments
@@ -53,7 +53,7 @@ function cfg = nrmmContinuousDesign(cfg, rates, samples)
     radar.duration = h;
     % The reference is common to every action. Compute its norm for
     % the actual generator of the completed window at the readout.
-    % U starts at zero. A quadratic Lyapunov estimate for F holds under
+    % A quadratic Lyapunov estimate for the IMU filter F holds under
     % every common gyro rotation. Recheck the limits after gain recovery.
     limits = [0;0];
     for attempt = 1:20
@@ -68,6 +68,9 @@ function cfg = nrmmContinuousDesign(cfg, rates, samples)
         limits = max(limits,1.1*required);
     end
     assert(all(required<=limits),'nrmmFlow:design','Unable to verify IMU channel bounds.');
+    % For U(0) = [0;moment], the same invariant Y-ellipsoid fits the
+    % component limits if |moment| is below this threshold in m/s.
+    ego.initialMomentLimit = min(limits./sqrt(y(2,2)*diag(y\eye(2))));
     % With kF = alpha*[1-dF^2]+, kF*dF^2 <= alpha/4.
     jMax = (ego.chi*limits(1)^2+ego.alpha)/(2*ego.alpha);
     ego.noiseConstant = 1+1/4+er^2*jMax/ego.alpha^2;

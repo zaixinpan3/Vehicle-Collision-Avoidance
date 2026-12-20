@@ -13,7 +13,7 @@ classdef nrmmContinuousObserver
             end
         end
 
-        function state = initialize(time,x,rx,z,rz,cfg)
+        function state = initialize(time,x,rx,z,rz,cfg,moment)
             assert(isfield(cfg,'flow') && isfield(cfg,'designInputs') && ...
                 isequal(sort(fieldnames(cfg.designInputs)),sort(fieldnames(nrmmEllipsoidConfig()))) && ...
                 isequaln(rmfield(cfg,{'flow','designInputs'}),cfg.designInputs), ...
@@ -35,7 +35,10 @@ classdef nrmmContinuousObserver
             state.egoBound = max(e.noiseConstant,state.translationScale);
             state.egoTau = state.translationScale;
             state.zE = z(1:2);
-            state.u = zeros(2,1);
+            if nargin<7,moment = 0;end
+            assert(moment==0 || abs(moment)<=e.initialMomentLimit, ...
+                'nrmmFlow:channel','Preparation moment exceeds the verified IMU filter domain.');
+            state.u = [0;moment];
             state.cPsi = 0;
             state.sPsi = state.egoTau;
             state.lastFix = [z(1);x(1)];

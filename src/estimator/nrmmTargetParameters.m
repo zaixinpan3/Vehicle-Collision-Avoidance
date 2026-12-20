@@ -178,6 +178,10 @@ classdef nrmmTargetParameters
             shapeError = (2*time+max(abs(box(1,:)))*time.^2)*max(width) ...
                 +time.^2*width(1)*ratio;
             error = base.*(shapeError+min(2,angleError).*(1+(2*time+abs(s)*time.^2)*ratio));
+            if s~=0 || w~=0
+                % Integrated exponential Taylor remainder for the small-angle branch.
+                error(small) = error(small)+abs(dist(small)).*abs(y).^6/(5040*hypot(s,w));
+            end
         end
     end
 end

@@ -292,6 +292,30 @@ classdef continuousObserverTest < matlab.unittest.TestCase
             testCase.verifyFalse(o.resolved);
         end
 
+        function gnssPreparationCoversUnknownHeadingAndSpeed(testCase)
+            cfg = nrmmContinuousDesign(nrmmEllipsoidConfig());
+            frame = reading();
+            frame.startTime = -.95;
+            frame.startPosition = [-7;1];
+            frame.durations = [.4 .6];
+            frame.acceleration = [1 1;2 2];
+            frame.yawRate = [.3 .3];
+            state = onlineNrmmTrackingRuntime("ellipsoidPrepare",frame,[0;0],[.1;.1],cfg);
+            expected = integral(@(t) t.*exp(-.3i*(1-t))*(1+2i),0,1);
+            testCase.verifyEqual(state.u,[0;expected],'AbsTol',1e-12);
+            testCase.verifyEqual(state.headingRadius,2);
+            testCase.verifyEqual(state.zE(2),7.5-1i);
+            o = onlineNrmmTrackingRuntime("ellipsoidOutput",state);
+            velocities = exp(-1i*linspace(0,2*pi,301))*state.zE(2)+expected;
+            testCase.verifyLessThanOrEqual(max(abs(velocities-o.v)),o.rv);
+            frame.startTime = frame.time-10*cfg.flow.ego.initialMomentLimit;
+            frame.durations = frame.time-frame.startTime;
+            frame.acceleration = [1;0];
+            frame.yawRate = 0;
+            testCase.verifyError(@() onlineNrmmTrackingRuntime("ellipsoidPrepare", ...
+                frame,[0;0],[.1;.1],cfg),'nrmmFlow:channel');
+        end
+
         function motionUpdatesJointStateFromZeroHeadingInformation(testCase)
             state = initial(nrmmContinuousDesign(nrmmEllipsoidConfig()),0,1);
             frame = reading();

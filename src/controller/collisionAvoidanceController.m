@@ -7,6 +7,12 @@ function [command,predictedInput,prediction,controllerState] = ...
 % Its fields s,a,b,q are complex relative velocity, target acceleration,
 % world ego velocity and heading phasor. rs,ra,rb,rq are positive covering
 % radii in SI units. Positions initialize from the compensated raw fixes.
+% Alternatively, replace b,q,rb,rq with prior.preparation. Supply
+% startTime, time (s), startPosition, position, relativePosition (2x1 m),
+% durations (1xN s), acceleration (2xN m/s^2) and yawRate (1xN rad/s).
+% s,a,rs,ra apply at the preparation endpoint. Optional prior.history
+% contains subsequent complete ellipsoidStep frames through admission.
+% The final fix must match the admission sample. Wide sets can prevent admission.
 % prior.contract supplies the following fields for the full encounter.
 %   observer         nrmmContinuousDesign(nrmmEllipsoidConfig(h))
 % Prepare nrmmEllipsoidConfig(h) with covering motion and sensor bounds,
@@ -15,33 +21,30 @@ function [command,predictedInput,prediction,controllerState] = ...
 %   steps            integer number of holds (zero permits only direct transfer)
 %   parameterRadius  4x1 fractional tire stiffness and friction radii
 %   terminalDomain   4x2 lower/upper [yaw;vx;vy;r] at prefix handoff
-%   normal           2x1 terminal direction in the decision frame
+%   normal           2x1 fallback separation normal in the decision frame
 %   directionalHandoff  [L R0 P phi delta]. Certify total forward
 %                    travel <= L and lateral travel plus corner radius
 %                    <= R0 in meters. P bounds separation at transfer in
 %                    meters. Yaw stays in phi +/- delta radians forever.
 %                    The target follows its fixed curvature at positive speed.
-%                    The normal selects the signed lateral direction.
+%                    Straight motion uses rays, other families use circles.
 %                    Every contract must allow neutral input after transfer.
 %
-% For the continuous observer the controller prepares one joint tube,
-% then solves the peak LP, shortfall LP and cruise QP via CasADi/IPOPT.
+% One fresh trial builds an ego tube and solves one peak LP via CasADi/IPOPT.
 % Optional prior.contract.tube fields (SI units)
-%   gains             2x6xsteps, acting on measured minus nominal
-%                     [px py sx sy ax ay] in the original plan frame.
-%                     The first gain must vanish. The default uses lookahead.
-%   fraction          retained fraction of strict gap in (0,1], default .75
 %   stateWidth        four positive half widths [yaw;vx;vy;r] about
 %                     the one planner reference, default [.04;.45;.12;.08]
 %   inputWidth        half widths [steering;ratio], default [.01;.05]
 % The widths describe a trial region. All commands and the entire physical
 % tube must fit inside it. Supply bounds covering the reconstructed readings
 % and any integration error. Terminal entry uses the existing neutral law.
-% PredictedInput contains only the known prefix. The stored plan retains
-% the nominal commands, response columns, gains, original frame and timing.
+% predictedInput returns all remaining holds or one neutral input. Retain
+% the original commands, response columns, frozen frame and timing.
 % shortfall stores one value in meters per pre-handoff control node.
 % first selects the active suffix. shortfallSum, peak and pcbfValue are
-% in meters. nodeSeparationCertified requires peak < clearanceMeters.
+% in meters. The sum is diagnostic. The score is remaining holds times
+% peak plus maximumHorizonSteps * clearanceMeters if peak >= clearanceMeters.
+% nodeSeparationCertified requires peak < clearanceMeters.
 % nodeClearanceCertified requires zero peak. Contact between nodes is
 % possible even when both tests pass. Handoff has no clearance slack.
 % Yaw in terminalDomain is relative to the decision frame.

@@ -8,7 +8,10 @@ function varargout = onlineNrmmTrackingRuntime(action, varargin)
 % in current ego axes. Z = [ego position; inertial velocity; heading phasor]
 % in world axes. Initial radii cover the three component errors separately.
     switch string(action)
+        case "ellipsoidPrepare"
+            varargout{1} = localPrepare(varargin{:});
         case "ellipsoidInitialize"
+            assert(numel(varargin)==6,'nrmmEllipsoid:prior','Expected six initialization arguments.');
             varargout{1} = localEllipsoidInitialize(varargin{:});
         case "ellipsoidStep"
             [varargout{1:nargout}] = localEllipsoidStep(varargin{:});
@@ -19,7 +22,31 @@ function varargout = onlineNrmmTrackingRuntime(action, varargin)
     end
 end
 
-function state = localEllipsoidInitialize(time,x,rx,z,rz,cfg)
+function state = localPrepare(frame,relative,radii,cfg)
+    % Two GNSS endpoints and reconstructed IMU holds. No initial speed or
+    % heading is supplied. The radar prior refers to the right endpoint.
+    validateattributes(frame.startTime,{'double'},{'scalar','real','finite'});
+    validateattributes(frame.time,{'double'},{'scalar','real','finite','>',frame.startTime});
+    for key = ["startPosition","position","relativePosition"]
+        validateattributes(frame.(key),{'double'},{'size',[2 1],'real','finite'});
+    end
+    validateattributes(relative,{'double'},{'size',[2 1],'finite'});
+    validateattributes(radii,{'double'},{'size',[2 1],'real','finite','positive'});
+    duration = frame.time-frame.startTime;
+    [theta,i0,i1] = localPreintegrate(frame,duration,frame.startTime);
+    assert(all(vecnorm(frame.acceleration)<=cfg.imuAccelerationMax), ...
+        'nrmmFlow:imu','Preparation IMU exceeds the declared domain.');
+    moment = exp(-1i*theta)*(i0-i1/duration);
+    point = @(v) complex(v(1),v(2));
+    average = point(frame.position-frame.startPosition)/duration;
+    radius = 2*cfg.positionError/duration+duration*cfg.accelerationError/2 ...
+        +duration^2*cfg.imuAccelerationMax*cfg.yawRateError/6;
+    state = localEllipsoidInitialize(frame.time,[point(frame.relativePosition);relative], ...
+        [cfg.radarError;radii],[point(frame.position);average;0], ...
+        [cfg.positionError;radius;1],cfg,moment);
+end
+
+function state = localEllipsoidInitialize(time,x,rx,z,rz,cfg,moment)
     arguments
         time (1,1) double {mustBeReal,mustBeFinite}
         x (3,1) double {mustBeFinite}
@@ -27,6 +54,7 @@ function state = localEllipsoidInitialize(time,x,rx,z,rz,cfg)
         z (3,1) double {mustBeFinite}
         rz (3,1) double {mustBeReal,mustBeFinite,mustBePositive}
         cfg (1,1) struct
+        moment (1,1) double {mustBeFinite} = 0
     end
     for name = ["positionError","radarError","rearDistance"]
         validateattributes(cfg.(name),{'double'},{'real','scalar','finite','positive'});
@@ -36,7 +64,7 @@ function state = localEllipsoidInitialize(time,x,rx,z,rz,cfg)
         validateattributes(cfg.(name),{'double'},{'real','scalar','finite','nonnegative'});
     end
     assert(isfield(cfg,'flow'),'nrmmEllipsoid:design','Prepare the continuous observer before admission.');
-    state = nrmmContinuousObserver.initialize(time,x,rx,z,rz,cfg);
+    state = nrmmContinuousObserver.initialize(time,x,rx,z,rz,cfg,moment);
 end
 
 function [state,out] = localEllipsoidStep(state,frame)

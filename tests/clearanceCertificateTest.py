@@ -22,10 +22,10 @@ class ClearanceCertificateTest(unittest.TestCase):
         radius = np.hypot(turn[:, 0], turn[:, 1]) + abs(turn[:, 2])
         upper = (rotated.real + abs(-rotated.imag-slope[:, None])*radius[:, None]
                  + .5*abs(corners)*radius[:, None]**2)
-        adverse = -position + slope[:, None]*turn
+        adverse = position + slope[:, None]*turn
         support = np.hypot(adverse[:, 0], adverse[:, 1]) + abs(adverse[:, 2])
         projected = (np.exp(1j*yaw[:, None])*corners).real.max(axis=1)
-        actual = projected - (position*errors).sum(axis=1)
+        actual = projected + (position*errors).sum(axis=1)
         self.assertTrue(np.all(actual <= upper.max(axis=1) + support + 1e-12))
 
     def test_deletion_and_both_invariant_levels(self):
@@ -41,10 +41,12 @@ class ClearanceCertificateTest(unittest.TestCase):
         scores = np.zeros((len(gaps), maximum+1))
         for i in range(maximum):
             active = shortfalls[:, i:]
-            scores[:, i] = active.sum(axis=1) + offset*(active.max(axis=1) >= required)
+            scores[:, i] = (maximum-i)*active.max(axis=1) + offset*(active.max(axis=1) >= required)
             np.testing.assert_array_equal(scores[:, i] == 0, gaps[:, i:].min(axis=1) >= required)
             np.testing.assert_array_equal(scores[:, i] < offset, gaps[:, i:].min(axis=1) > 0)
-        self.assertTrue(np.all(np.diff(scores, axis=1) + shortfalls <= 1e-12))
+        peaks = np.maximum.accumulate(shortfalls[:, ::-1], axis=1)[:, ::-1]
+        self.assertTrue(np.all(np.diff(scores, axis=1) + peaks <= 1e-12))
+        self.assertTrue(np.all(scores[:, 1:] <= (1-1/(2*maximum))*scores[:, :-1]+1e-12))
 
     def test_nodes_do_not_certify_intersample_separation(self):
         # An exact scalar projection can cross zero twice in one hold.
