@@ -76,39 +76,56 @@ minimizes the largest sampled radar radius. Reinitialize and verify the
 plan before using a new design. Without samples the design uses straight
 position rows at 0, h and 2h.
 
-## Control-node PCBF
+## Two-stage control-node PCBF
 
 Set `prior.contract.steps` to the fresh horizon N in holds. Zero requests
-direct transfer. Optional `prior.contract.tube` fields are `stateWidth`
-and `inputWidth`. Start a new admission with `previousState=[]` after
-upgrading. The `tubePcbf-v4` state rejects earlier plans and the retired
-`gains` and `fraction` options.
+direct transfer. Start a new admission with `previousState=[]` after
+upgrading. The `tubePcbf-v5` state stores a feedback policy and rejects
+earlier plans. The preparation path still accepts unknown ego speed and
+heading.
 
-The predictor encloses the analytic target arc over the current motion
-parameter box, using one joint radar ellipsoid. It subtracts the ego
-acceleration integral. Only the eight real ego coordinates propagate in
-the affine tube. Position and yaw share error columns. A fresh trial
-requires a resolved target velocity, finite ratio bounds and positive
-speed throughout the maneuver.
+The target forecast covers a box of initial speed-change and turn rates.
+A fresh trial requires a resolved target velocity, finite ratios and
+positive speed on the horizon. The ego tube uses displacement in the
+saved axes (m), relative yaw (rad), two body velocities (m/s) and yaw
+rate (rad/s). Optional `prior.contract.tube.stateWidth` and `inputWidth`
+give the operating half-widths. The inverse squared scales also weight
+the backward Riccati recursion. The separate displacement scale
+`cfg.outputFeedback.trackingPositionMeters` defaults to 1 m.
 
-One LP minimizes peak shortfall Q at N preterminal nodes subject to hard
-model, sensing, input and terminal rows. There are 2N + 1 variables, or
-41 for N = 20. Independent replay recomputes the gaps. A verified guide
-or cruise sequence can also be used. Tracking breaks exact score ties.
+The prediction bounds the true radar error and the estimated ego state's
+deviation from the nominal path separately. The latter bound includes
+readout errors, affine-model residuals and the contraction of each held
+pair. The target and ego share the initial velocity columns. Input, slew,
+operating and terminal rows include the measured feedback corrections.
 
-The active suffix starts at `first`. Its M remaining commands and their
-original bounds stay fixed on fallback. New measurements update the
-observer and may produce a fresh verified plan. It can replace the
-suffix only at an equal or lower score. The score is M times Q plus
-`maximumHorizonSteps * clearanceMeters` when Q reaches or exceeds
-`clearanceMeters`. The terminal score is zero. See the
-[two-page formulation](paper/tube_pcbf_two_pages.tex) for the proof.
+The LP minimizes the sum of nonnegative slacks on clearance tightened by
+`i * clearanceMeters / N` for i from 0 to N. Only the extra reserve at
+handoff can be relaxed. The QP then filters a proposed first command
+while respecting each attained slack. Supply optional `block.proposedInput`
+as a 2 by 1 column of steering angle (rad) and longitudinal force ratio.
+The default is the first cruise command. At 20 holds the LP has 61
+variables and the QP has 40. Replay checks feasible candidates, including
+the guide and cruise sequence, independently of solver status.
 
-The prediction reports `remainingSteps`, `peak`, `pcbfValue` and diagnostic
-`shortfallSum`. The last three are in meters. `nodeClearanceCertified`
-requires zero peak. `nodeSeparationCertified` requires peak strictly below
-the design clearance. A recovery plan can permit contact. The returned
-input array contains the entire executable suffix or one neutral command.
+On timeout the controller uses the stored policy with the latest readout
+in its original frame. This requires the synchronized sensor stream.
+`predictedInput` returns only the current 2 by 1 command. Future nominal
+commands in `state.storedPlan.originalInputs` require feedback at execution.
+Keep the full returned state for the next call.
+
+The active suffix begins at `first`. Reindex its tightenings after each
+hold. A new plan must match or improve the retained slack cost and
+preserve any certified positive clearance floor. The
+[two-page formulation](paper/tube_pcbf_two_pages.tex) gives the shift proof.
+
+`prediction.slack` and `pcbfValue` report the tightened slacks and
+their verified sum in meters. The latter is an upper bound on the ideal
+barrier under incomplete optimization. `remainingSteps` counts holds.
+`peak` and `shortfallSum` describe untightened preterminal shortfalls
+in meters. `nodeClearanceCertified` requires a zero peak and
+`nodeSeparationCertified` requires a peak strictly below the design
+clearance. Recovery may allow contact.
 
 ## Swept terminal clearance
 

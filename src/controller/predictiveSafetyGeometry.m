@@ -47,10 +47,30 @@ classdef predictiveSafetyGeometry
             peak = max([0;active(:)]);
         end
 
-        function score = planScore(plan,cfg)
-            [~,peak,remaining] = predictiveSafetyGeometry.planCost(plan);
-            d = cfg.outputFeedback.clearanceMeters;
-            score = remaining*peak+cfg.controller.maximumHorizonSteps*d*(peak>=d);
+        function [score,slack] = planScore(plan)
+            % Re-index the tightening after each shift, including the
+            % additional clearance reserve at the hard neutral handoff.
+            gaps = [plan.gaps(plan.first:end);plan.terminal.gap];
+            m = numel(gaps)-1;
+            slack = max(0,plan.tube.design+(0:m)'*plan.tube.increment-gaps);
+            score = sum(slack);
+        end
+
+        function [gain,metric,rho] = incrementalFeedback(phi,gamma,next,q,r)
+            % Finite-horizon quadratic incremental CLF for the held affine pair.
+            gain = -(r+gamma'*next*gamma)\(gamma'*next*phi);
+            closed = phi+gamma*gain;
+            metric = q+gain'*r*gain+closed'*next*closed;
+            metric = (metric+metric')/2;
+            rho = norm(chol(next)*closed/chol(metric),2);
+            assert(isfinite(rho) && rho<1,'tubePcbf:contraction', ...
+                'No verified contraction for this held model.');
+        end
+
+        function bound = trackingSupport(a,b,step)
+            % x-z = (xHat-z) - (xHat-x), u-uNominal = K*(xHat-z).
+            bound = vecnorm((a+b*step.gain)/chol(step.metric),2,2)*step.tracking ...
+                +abs(a)*step.readout;
         end
 
         function rows = radarRows(plan,tau)
@@ -113,28 +133,20 @@ classdef predictiveSafetyGeometry
             padding = bounds(index);
         end
 
-        function better = ellipsoidBetter(left,right,nominal,cfg)
-            a = key(left);
-            b = key(right);
-            index = find(a~=b,1);
-            better = ~isempty(index) && a(index)<b(index);
-            function value = key(plan)
-                % Zero padding is only for comparing prefixes on a common
-                % cruise grid. Neutral commands follow the last hold.
-                u = zeros(size(nominal));
-                u(:,1:size(plan.inputs,2)) = plan.inputs;
-                tracking = (u-nominal)./[cfg.outputFeedback.steeringMaximum;1];
-                value = [predictiveSafetyGeometry.planScore(plan,cfg),sum(tracking.^2,'all')];
-            end
-        end
-
-        function [center,radius,kernel,initial] = arcDisk(o,time)
-            % Project one initial radar ellipsoid over the full ratio box.
-            [coef,error] = nrmmTargetParameters.moment(o.parameterBox,time,0);
+        function [center,radius,kernel,initial,speed,speedRadius,loss] = arcDisk(o,time)
+            % Position beyond the ego tangent and absolute target velocity.
+            [coef,error,velocity,velocityError] = nrmmTargetParameters.moment(o.parameterBox,time,0);
             kernel = [ones(size(time));time;coef];
             center = o.x.'*kernel;
-            initial = vecnorm(chol(o.p)*kernel);
-            radius = initial+error*(abs(o.x(3))+o.rx(3));
+            root = chol(o.p);
+            initial = vecnorm(root*kernel);
+            loss = error*(abs(o.x(3))+o.rx(3));
+            radius = initial+loss;
+            if nargout>4
+                derivative = [zeros(size(time));ones(size(time));velocity];
+                speed = o.v+o.x.'*derivative;
+                speedRadius = o.rv+vecnorm(root*derivative)+velocityError*(abs(o.x(3))+o.rx(3));
+            end
         end
 
         function tube = ellipsoidForecast(state,time)
@@ -151,7 +163,8 @@ classdef predictiveSafetyGeometry
             % over the complete initial ratio box, including z = 0.
             box = o.parameterBox;
             if o.resolved && all(isfinite(box),'all') && all(1+box(1,1)*time>0)
-                [tube.center,tube.radius,tube.kernel,tube.observerRadius] = ...
+                [tube.center,tube.radius,tube.kernel,tube.observerRadius, ...
+                    tube.velocity,tube.velocityRadius,tube.kernelLoss] = ...
                     predictiveSafetyGeometry.arcDisk(o,time);
             else
                 % Diagnostic cover only. The planner checks forward motion.

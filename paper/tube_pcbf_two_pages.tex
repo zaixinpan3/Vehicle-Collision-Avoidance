@@ -29,106 +29,117 @@
 \newcommand{\supt}{\sigma_{\mathbb B}}
 \newcommand{\ii}{\mathrm i}
 \begin{document}
-\topline{01 \enspace OF \enspace 02}{From current measurements to clearance}
-At each decision, freeze the axes at the current ego heading. Plan $M$ held steering and force
-commands at times $t_i=ih$. Test clearance at $i=0,\ldots,M-1$ and require a safe continuation
-at $i=M$. The observer supplies current uncertainty. Future commands remain executable even
-when the next optimization fails.
+\topline{01 \enspace OF \enspace 02}{Two error bounds for one feedback policy}
+At each decision freeze the axes at the current ego heading. The controller plans $N$ held steering
+and force commands, stores the feedback law and keeps a verified continuation for use after the
+last hold. It needs a bound on every correction that later measurements could produce.
 
-\parthead{1}{Bound the current state}
-With $\nabla_r=d/dt+\ii r$, radar position $\rho$, velocity difference $s=w-v$ and target
-acceleration $a_C$ obey
+\parthead{1}{From the continuous observer to future estimation errors}
+The relative state $X=(\rho,s,a_C)^\top$ contains position, velocity difference and target acceleration.
+In rotating axes $\nabla_r=d/dt+\ii r$ gives $\nabla_r X=(s,a_C-a_E,j_C)^\top$.
+For the same measured rotation and drift schedule, the radar metric $W$ satisfies
 \[
- \nabla_r\rho=s,\qquad\nabla_r s=a_C-a_E,\qquad \nabla_r a_C=j_C .
+ \dot V_D+\alpha V_D\le\sum_j\beta_j|\Delta d_j|^2+\chi|\Delta\rho|^2,\qquad
+ V_D=\Delta X^*W\Delta X .
 \]
-The relative observer updates a common shape $P_k=\tau_k W^{-1}$ using measured innovations.
-A joint GNSS and IMU observer supplies a body-velocity disk. A preparation interval can cover
-unknown initial velocity and heading. Write $X=(\rho,s,a_C)^\top$.
-\strip{\centering
-$ (X_0-\hat X_k)^*P_k^{-1}(X_0-\hat X_k)\le1
-\qquad |v_0-\hat v_k|\le R_v . $}
+The normalized disturbances $d_j$ include gyro and drift mismatch. Observer injection
+turns the output term into an innovation credit. For $e=X-\hat X$ the current certificate is
+$e^*We\le\tau_k$. Bounding the future supply by $\alpha$ over a hold of duration $h$ gives
+\strip{\textbf{First recursion}\quad
+$\bar e_0=\tau_k,\qquad\bar e_{i+1}=a\bar e_i+1-a,\qquad a=e^{-\alpha h}$.\\
+The radar error ellipsoid at node $i$ has a covering shape $\bar e_i W^{-1}$.}
 
-\parthead{2}{Use one target arc for the whole plan}
-For constant tangential acceleration $A$, curvature $\kappa$ and positive speed, set
-$z=A/V_0+\ii\kappa V_0$, $d_t=t(1+t\operatorname{Re}z/2)$ and $\phi_t=d_t\operatorname{Im}z$.
-The displacement factor is $D_t=d_t\operatorname{sinc}(\phi_t/2)e^{\ii\phi_t/2}$, where
-$\operatorname{sinc}x=\sin(x)/x$ with value one at zero. Define $H_z=(D_t-t)/z$ for $z\ne0$
-and $H_0=t^2/2$. Subtract the two tangent displacements using $s_0=w_0-v_0$.
-\strip{\centering
-$\displaystyle p(t)=L_t(z)X_0-b_E(t),\quad L_t(z)=(1,t,H_z),\quad
-b_E(t)=\int_0^t(t-u)e^{\ii\theta(u)}a_E(u)\,du .$}
-Here $\theta$ is ego yaw relative to the frozen axes. For a fixed unit normal $n_i$ and
-$L=L_{t_i}(z)$, compute a lower bound over the complete initial ratio box.
+The separate GNSS and IMU observer supplies a body-velocity disk. Preparation allows
+unknown ego speed and heading. With the analytic target arc and ego displacement $y_E$,
 \[
- b_i\le\inf_z\{\langle n_i,L\hat X_k\rangle-\sqrt{LP_kL^*}-\bar h_{C,i}(-n_i,z)\}.
+ T(t)=tv_0+L_t(z_c)X_0,\quad y_E(t)=tv_0+b_E(t),\quad
+ p(t)=L_t(z_c)X_0-b_E(t),\qquad L_t=(1,t,H_{z_c}^0(t)).
 \]
-The last term bounds target rectangle support. Appendix A encloses the kernel over the
-whole box using a midpoint and a uniform error radius. No separate $tR_v$ is needed.
+The common tangent cancels. Keep the same initial velocity error in both positions.
 
-\parthead{3}{Keep ego displacement and yaw together}
-The eight real coordinates are $(b_E,\dot b_E,\theta,v,r)$ with planar pairs for displacement,
-velocity change and body velocity. For an affine enclosure and held commands propagate
+\parthead{2}{From sensor readouts to tracking error}
+Use six real coordinates $x=(y_E,\theta,v,r)$ for displacement, yaw, body velocity and yaw rate.
+At creation $\check x_0=z_0$, the initial nominal state. Later, combine the forecast target
+center $\bar T_i$ with live radar and integrated gyro angle $\theta_i^m$ to read displacement as
+$\bar T_i-e^{\ii\theta_i^m}\hat\rho_i$. The arc, radar, velocity and gyro bounds give
+$|n_i^o|=|\check x_i-x_i|\le l_i$. For the terminal analysis set $n_N^o=0$.
 \[
- z_{i+1}=\Phi_i z_i+\Gamma_i u_i+\gamma_i,\qquad
- S_{i+1}=[\,\Phi_i S_i\quad W_i\,] .
+ x^+=\Phi_i x+\Gamma_i u+\gamma_i+w_i,\quad |w_i|\le\mathbf W_i,\qquad
+ u_i=\bar u_i+K_i(\check x_i-z_i).
 \]
-Let $h_E(n_i,\theta)\le C_i+\ell_i\theta$ over the certified yaw interval. With $\sigma$ the
-support of the product of error balls, the adverse row combines the same error in both terms.
+The nominal $z_i$ follows the affine model with $\bar u_i$ and zero residual. A backward Riccati
+recursion gives $K_i$ and $D_i=C_i^\top C_i$ with $D_i-F_i^\top D_{i+1}F_i\succ0$ for
+$F_i=\Phi_i+\Gamma_iK_i$. Thus $\rho_i^\delta=\|C_{i+1}F_i C_i^{-1}\|_2<1$.
+For $d_i=\check x_i-z_i$ the exact difference is $d_{i+1}=F_i d_i+w_i+n_{i+1}^o-\Phi_i n_i^o$.
+\strip{\textbf{Second recursion}\quad $\|C_i d_i\|_2\le\bar s_i$ with $\bar s_0=0$ and
 \[
- \underline g_i=b_i-\langle n_i,z_i^b\rangle-C_i-\ell_i z_i^\theta
-      -\sigma(n_i^\top S_i^b+\ell_i S_i^\theta)=b_i-a_i^\top U-c_i^E .
+ \bar s_{i+1}=\rho_i^\delta\bar s_i+
+ \big\||C_{i+1}|(\mathbf W_i+l_{i+1}+|\Phi_i|l_i)\big\|_2 .
 \]
-\bottom{The guide fixes normals and operating regions. The verifier checks the hard model and sensor bounds
-throughout each hold. Clearance at the control nodes alone permits contact between them.}
+Contraction holds for the verified affine pairs. The supply includes the nonlinear residual.}
+
+\parthead{3}{Reserve actuator authority for the correction}
+For any state and input rows $a,b$, the tracking and readout bounds give
+\[
+ a(x_i-z_i)+b(u_i-\bar u_i)
+ \le \|(a+bK_i)C_i^{-1}\|_2\bar s_i+|a|l_i .
+\]
+Set $a=0$ and select each actuator with $b$ to bound the steering and force corrections.
+Reserve both adjacent corrections for a rate limit. The first correction is zero. The final
+transition includes the last possible correction before switching to neutral.
+\bottom{Manuscript, Sections III--IV and Appendices A, C--E. The separation of estimation and tracking errors follows
+\href{https://arxiv.org/abs/2105.03427}{K\"ohler, M\"uller and Allg\"ower}. The metric and readout above are specific to the vehicle prediction.}
 
 \newpage
-\topline{02 \enspace OF \enspace 02}{Why the remaining horizon matters}
-A peak shortfall can stay unchanged when the first command is executed. The number of
-remaining commands falls by one. Their product decreases whenever the peak is positive.
+\topline{02 \enspace OF \enspace 02}{A two-stage safety filter at control nodes}
+Each plan carries its own nominal motion, feedback gains, sensor bounds and terminal witness.
+A fresh optimization can use the latest estimates while a retained policy remains executable
+in the frame in which it was verified.
 
-\parthead{4}{Check terminal entry before solving}
-At a reference relative position $p_f^r$, bound the future swept distance below by $d_f$.
-Enclose neutral ego travel by an inflated triangle, and target travel by forward rays for a straight
-family or circles and their line limit for a turning family. Translating the entry by $\Delta p_f$
-reduces the distance by at most $\|\Delta p_f\|_2$.
+\parthead{4}{Build affine clearance and hard operating rows}
+Write $x_i-z_i=S_i\zeta$, $T_i-\bar T_i=A_i\zeta$ and $d_i=Y_i\zeta$ for common uncertainty
+blocks $\zeta\in\mathbb B$. Propagate $S_{i+1}=[\,\Phi_i S_i+\Gamma_iK_iY_i\quad
+\operatorname{diag}(\mathbf W_i)\,]$. For a separating normal $n_i$, let $\bar h_{C,i}$ bound
+target support and $\ell_i\theta+c_i^B$ bound ego support. The adverse row gives
 \[
- s^\top(p_f-p_f^r)\le d_f-d_*,\qquad s\in\{-1,1\}^2 .
+ \underline g_i=n_i^\top(\bar T_i-z_i^y)-\bar h_{C,i}-\ell_i z_i^\theta-c_i^B
+ -\supt\!\left(n_i^\top(S_i^y-A_i)+\ell_i S_i^\theta\right).
 \]
-Apply the four rows to every possible entry. Include the state box, range limit and transition
-to zero. The application must justify the travel, yaw and lateral bounds for the entire
-continuation. The terminal test has no clearance slack.
+The support $\supt$ sums the Euclidean norms of the combined blocks. Enforce actuator, slew,
+model and sensing limits robustly. Four signed projections of the relative entry error yield
+a lower bound $\underline g_N$ on swept clearance under neutral rolling. Require
+$\underline g_N\ge d_*$ and all physical transfer conditions in $H_uU\le b_u$.
 
-\parthead{5}{Solve one linear program and replay the commands}
-For a fresh plan take $M=N\le N_{\max}$. Stack the operating, actuator and terminal rows in
-$H_uU\le b_u$. For $M>0$ the program has $2M+1$ variables, or 41 at $M=20$.
-\strip{\centering
-$\displaystyle \min_{U,q}\ q\qquad H_uU\le b_u,\quad q\ge0,\quad
- b_i-a_i^\top U-c_i^E\ge d_*-q\quad(0\le i<M).$}
-Replay the controls independently of the solver slack. Define $Q=\max_i[d_*-\underline g_i]_+$
-on the remaining nodes. An empty sequence must pass direct transfer and has $Q=0$.
-Compute the following score only after verification, with $\Lambda=N_{\max}d_*$.
-\[
- \boxed{V(\pi)=M(\pi)Q(\pi)+\Lambda\mathbf1_{\{Q(\pi)\ge d_*\}}}
-\]
-The indicator needs no integer variable. Among equal scores, tracking can break ties.
-The sum of shortfalls is diagnostic.
+\parthead{5}{Choose the slack vector, then filter the proposed input}
+Set $\delta=d_*/N$ for a positive fresh horizon. Let $U$ stack the two nominal input components
+per hold. The same four terminal projections share one reserve slack $\xi_N$.
+\strip{\textbf{Stage one}\enspace Minimize $\sum_{i=0}^N\xi_i$ over $U$ and nonnegative slacks $\xi$.
+Require $H_uU\le b_u$ and $\underline g_i(U)\ge d_*+i\delta-\xi_i$ at every node.\\[3pt]
+\textbf{Stage two}\enspace Minimize $\|D_u(\bar u_0-u^p)\|^2$ over $U$ under the same inequalities
+with each slack fixed at its attained cap. Here $u^p$ is the proposed steering and force command.}
 
-\parthead{6}{Retain the suffix and compare scores}
-After executing one hold, preserve the original frame, bounds, commands and terminal witness.
-A fresh verified plan may replace the suffix $\pi^-$ only if its score is no greater. Otherwise
-execute the suffix. The observer continues to use new readings for replanning.
+At 20 holds these are a 61-variable LP and a 40-variable QP. The scaling $D_u$ divides the steering
+deviation by the steering limit and leaves the force ratio unchanged. A lower-cost retained policy wins
+over a fresh solution. Break ties by input deviation. Replay the hard rows and recompute all
+slacks before accepting a plan. The verified cost bounds the ideal minimum from above.
+
+\parthead{6}{Shift the feedback policy and reindex its tightening}
+With $M$ remaining holds and the original increment $\delta$, let
+$\xi_i=[d_*+i\delta-\underline g_i]_+$ and $J=\sum_{i=0}^M\xi_i$. A shift preserves the original
+physical gap bounds and gives $\xi_i^-=[\xi_{i+1}-\delta]_+$. Accept only a verified replacement
+with cost at most $J^-$. Otherwise apply the stored feedback using the latest readout.
 \[
- \begin{aligned}
- M(\pi^-)&=M-1,\quad Q(\pi^-)\le Q_k,\\
- V_{k+1}&\le V(\pi^-)\le (M-1)Q_k+\Lambda\mathbf1_{\{Q_k\ge d_*\}}=V_k-Q_k,\\
- [d_*-g_k]_+&\le Q_k,\qquad V_k\le 2N_{\max}Q_k .
- \end{aligned}
+ \boxed{J_{k+1}\le J_k-\xi_0-\sum_{i=1}^M\min\{\delta,\xi_i\}
+          \le [J_k-\delta]_+.}
 \]
-\strip{\centering
-$\displaystyle V_{k+1}\le\left(1-\frac{1}{2N_{\max}}\right)V_k,
-\qquad \sum_{k\ge0}[d_*-g_k]_+\le V_0 .$}
-Zero score preserves $g_k\ge d_*$. A score below $\Lambda$ preserves $g_k>0$. A higher score
-allows contact. Geometric decay concerns the score and gives no finite time to exact clearance.
-\bottom{These conclusions require initial admission, valid model and sensor covers, timely execution and
-a valid terminal continuation. They do not establish vehicle-level feasibility or real-time performance.}
+Thus $\sum_k[d_*-g_k]_+\le J_0$ and the cost reaches zero within $\lceil J_0/\delta\rceil$
+updates on a valid execution. Protect any positive untightened minimum gap of the suffix,
+capped at $d_*$, as an additional hard floor. This preserves strict separation and full design
+clearance separately. Recovery from an uncertified gap may allow contact.
+
+\strip{\textbf{Example}\enspace With $N=2$ and $d_*=1$ m, gaps $(1,1.2,1.8)$ m, including handoff,
+already satisfy the physical floor. The tightened slacks are $(0,0.3,0.2)$ m. One shift
+reduces their sum from $0.5$ m to zero without changing either remaining gap.}
+\bottom{Manuscript, Sections V--VI and Appendices B and F. The two stages follow
+\href{https://arxiv.org/abs/2105.10241}{Wabersich and Zeilinger}. The guarantee requires initial feasibility, continued sensing, model coverage, timely execution and a safe terminal continuation. It covers control nodes only.}
 \end{document}

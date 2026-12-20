@@ -33,7 +33,7 @@ function cfg=localDefaults()
     % This is an equivalent-angle estimate, not an actuator calibration.
     cfg.outputFeedback=struct('nlpMaximumIterations',50,'nlpTolerance',1e-7, ...
         'noiseBounds',[.04;.03;.0015;.04], ...
-        'clearanceMeters',.1,'steeringMaximum',deg2rad(35),'steeringRateMaximum',Inf, ...
+        'clearanceMeters',.1,'trackingPositionMeters',1,'steeringMaximum',deg2rad(35),'steeringRateMaximum',Inf, ...
         'maximumSolveSeconds',.1,'initializationSolveSeconds',.1, ...
         'validationSubsteps',4);
     % Both search deadlines cover the whole controller call.
@@ -128,6 +128,7 @@ function localValidate(cfg)
     validateattributes(of.initializationSolveSeconds,{'double'},{'scalar','real','finite','positive'});
     assert(of.steeringMaximum<pi/2,'steeringMaximum must be below pi/2.');
     validateattributes(of.validationSubsteps,{'double'},{'scalar','integer','finite','>=',4});
+    validateattributes(of.trackingPositionMeters,{'double'},{'scalar','real','finite','positive'});
     validateattributes(of.clearanceMeters,{'double'},{'scalar','real','finite','nonnegative'});
     if of.clearanceMeters==0
         localInvalid('Tube PCBF planning requires a positive clearanceMeters.');
@@ -135,7 +136,7 @@ function localValidate(cfg)
     validateattributes(of.noiseBounds,{'double'},{'size',[4,1],'real','finite','nonnegative'});
     validateattributes(cfg.referenceSpeed,{'double'},{'scalar','real','finite','positive'});
     validateattributes(cfg.controller.sampleTime,{'double'},{'scalar','real','finite','positive'});
-    % A common finite handoff bound fixes the separation offset across previews.
+    % Bound the admitted horizon and clearance scale.
     validateattributes(cfg.controller.maximumHorizonSteps,{'double'},{'scalar','integer','positive','finite'});
     validateattributes(cfg.controller.maximumHorizonSteps*of.clearanceMeters, ...
         {'double'},{'finite','positive'});

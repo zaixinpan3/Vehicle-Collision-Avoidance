@@ -28,25 +28,26 @@ class ClearanceCertificateTest(unittest.TestCase):
         actual = projected + (position*errors).sum(axis=1)
         self.assertTrue(np.all(actual <= upper.max(axis=1) + support + 1e-12))
 
-    def test_deletion_and_both_invariant_levels(self):
+    def test_tightened_slacks_shift_with_hard_terminal_clearance(self):
         rng = np.random.default_rng(20261219)
-        maximum, required = 20, .1
-        offset = maximum*required
-        gaps = rng.uniform(-.1, .3, (10000, maximum))
+        n, required = 20, .1
+        delta = required/n
+        gaps = rng.uniform(-.1, .3, (10000, n+1))
+        gaps[:, -1] = rng.uniform(required, 2*required, len(gaps))
         gaps[:3000] = abs(gaps[:3000])
-        gaps[:1000] += required
+        gaps[:1000] += 2*required
         gaps[3000, 0] = 0.
-        gaps[3000, 1:] = required
-        shortfalls = np.maximum(0., required-gaps)
-        scores = np.zeros((len(gaps), maximum+1))
-        for i in range(maximum):
-            active = shortfalls[:, i:]
-            scores[:, i] = (maximum-i)*active.max(axis=1) + offset*(active.max(axis=1) >= required)
-            np.testing.assert_array_equal(scores[:, i] == 0, gaps[:, i:].min(axis=1) >= required)
-            np.testing.assert_array_equal(scores[:, i] < offset, gaps[:, i:].min(axis=1) > 0)
-        peaks = np.maximum.accumulate(shortfalls[:, ::-1], axis=1)[:, ::-1]
-        self.assertTrue(np.all(np.diff(scores, axis=1) + peaks <= 1e-12))
-        self.assertTrue(np.all(scores[:, 1:] <= (1-1/(2*maximum))*scores[:, :-1]+1e-12))
+        for i in range(n):
+            active = gaps[:, i:]
+            slacks = np.maximum(0., required+np.arange(n-i+1)*delta-active)
+            value = slacks.sum(axis=1)
+            suffix = np.maximum(0., required+np.arange(n-i)*delta-active[:, 1:])
+            drop = slacks[:, 0]+np.minimum(slacks[:, 1:], delta).sum(axis=1)
+            np.testing.assert_allclose(value-suffix.sum(axis=1), drop, atol=1e-12)
+            self.assertTrue(np.all(drop+1e-12 >= np.minimum(value, delta)))
+            self.assertTrue(np.all(active[value == 0] >= required))
+            self.assertTrue(np.all(active[value < required] > 0))
+        self.assertTrue(np.all(suffix == 0))
 
     def test_nodes_do_not_certify_intersample_separation(self):
         # An exact scalar projection can cross zero twice in one hold.

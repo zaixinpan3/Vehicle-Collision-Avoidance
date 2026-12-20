@@ -30,7 +30,10 @@ function [command,predictedInput,prediction,controllerState] = ...
 %                    Straight motion uses rays, other families use circles.
 %                    Every contract must allow neutral input after transfer.
 %
-% One fresh trial builds an ego tube and solves one peak LP via CasADi/IPOPT.
+% A fresh trial minimizes tightened slacks (LP), then filters the first
+% requested input (QP) under the individual slack caps using CasADi/IPOPT.
+% Optional block.proposedInput is [steering angle (rad);force ratio].
+% By default the proposal is the first cruise command.
 % Optional prior.contract.tube fields (SI units)
 %   stateWidth        four positive half widths [yaw;vx;vy;r] about
 %                     the one planner reference, default [.04;.45;.12;.08]
@@ -38,15 +41,15 @@ function [command,predictedInput,prediction,controllerState] = ...
 % The widths describe a trial region. All commands and the entire physical
 % tube must fit inside it. Supply bounds covering the reconstructed readings
 % and any integration error. Terminal entry uses the existing neutral law.
-% predictedInput returns all remaining holds or one neutral input. Retain
-% the original commands, response columns, frozen frame and timing.
-% shortfall stores one value in meters per pre-handoff control node.
-% first selects the active suffix. shortfallSum, peak and pcbfValue are
-% in meters. The sum is diagnostic. The score is remaining holds times
-% peak plus maximumHorizonSteps * clearanceMeters if peak >= clearanceMeters.
+% predictedInput returns one 2-by-1 command. The remaining nominal inputs
+% need future measured feedback. Keep controllerState for every update.
+% first selects the active suffix. prediction.slack and pcbfValue (m)
+% give its reindexed tightened slacks and verified sum, including the
+% extra terminal reserve. The physical handoff remains mandatory.
+% shortfallSum and peak (m) use the untightened pre-handoff gaps only.
 % nodeSeparationCertified requires peak < clearanceMeters.
 % nodeClearanceCertified requires zero peak. Contact between nodes is
-% possible even when both tests pass. Handoff has no clearance slack.
+% possible even when both tests pass.
 % Yaw in terminalDomain is relative to the decision frame.
 % Inputs are held exactly. Use one persistent target with configured
 % dimensions. Later blocks omit the prior, span one command hold and use

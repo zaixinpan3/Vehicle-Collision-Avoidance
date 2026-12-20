@@ -142,7 +142,7 @@ classdef nrmmTargetParameters
             lower = max([lower drift min(first,last)]);
         end
 
-        function [coef,error] = moment(box,time,lambda)
+        function [coef,error,velocity,velocityError] = moment(box,time,lambda)
             % Row coefficient and a uniform operator radius over the box.
             assert(all(isfinite(box),'all') && all(1+box(1,1)*time>0), ...
                 'nrmmFlow:motion','A positive-speed parameter box is required.');
@@ -154,6 +154,8 @@ classdef nrmmTargetParameters
             if all(box(2,:)==0)
                 coef = base;
                 error = zeros(size(time));
+                velocity = time;
+                velocityError = error;
                 return
             end
             dist = time.*(1+s*time/2);
@@ -167,7 +169,9 @@ classdef nrmmTargetParameters
             tail(small) = y.*(1/2+y.*(1/6+y.*(1/24+y.*(1/120+y/720))));
             if s==0 && w==0
                 coef = base;
+                velocity = time;
             else
+                velocity = (s*time+(1+s*time).*expm1(x))/(s+1i*w);
                 coef = (s*base+dist.*tail+lambda*(1+s*time).*expm1(x))/(s+1i*w);
             end
             % a(t)/a(0) = exp(i*phi)*(1+i*(2t+s*t^2)*s*w/(s+i*w)).
@@ -177,7 +181,9 @@ classdef nrmmTargetParameters
                 (abs(w)*width(1)+(abs(s)+width(1))*width(2));
             shapeError = (2*time+max(abs(box(1,:)))*time.^2)*max(width) ...
                 +time.^2*width(1)*ratio;
-            error = base.*(shapeError+min(2,angleError).*(1+(2*time+abs(s)*time.^2)*ratio));
+            accelerationError = shapeError+min(2,angleError).*(1+(2*time+abs(s)*time.^2)*ratio);
+            velocityError = time.*accelerationError;
+            error = base.*accelerationError;
             if s~=0 || w~=0
                 % Integrated exponential Taylor remainder for the small-angle branch.
                 error(small) = error(small)+abs(dist(small)).*abs(y).^6/(5040*hypot(s,w));

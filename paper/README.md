@@ -9,13 +9,16 @@ summarizes the tube, the node constraint and the one-step proof.
 - Sections II and III derive the vehicle model and the continuous observer
   bounds. The prior may cover all headings. Appendix C gives preparation
   from two GNSS endpoints and reconstructed IMU signals.
-- Section IV separates the target arc from the ego acceleration integral.
-  One initial ellipsoid and one ego tube yield an affine gap per node.
-- Section V uses one peak LP and verifies commands independently. Tracking
-  can break ties among verified plans.
-- Section VI proves recursive feasibility, strict decrease of positive
-  scores and geometric decay. The score uses the remaining number of holds
-  times the peak plus a penalty when separation is uncertified.
+- Section IV combines the target arc with a six-state ego tube. The
+  observer storage and the estimated-to-nominal tracking norm follow
+  separate recursions. A finite-horizon incremental Lyapunov function
+  supplies the feedback gain and contraction bound for each affine pair.
+- Section V adapts the Wabersich and Zeilinger two-stage safety filter.
+  An LP minimizes tightened slacks and a QP filters the proposed input
+  under each attained cap. The physical neutral transition stays hard.
+- Section VI proves recursive feasibility and finite-step decay of the
+  verified slack cost. The proof covers a retained policy even without
+  an optimal solve. A separate floor preserves strict separation.
 - Appendix A bounds the arc over the full parameter box. Appendix B
   covers neutral rolling and swept distances. Appendices C and D give
   observer synthesis and heading and velocity bounds. Appendix E derives
@@ -25,14 +28,14 @@ summarizes the tube, the node constraint and the one-step proof.
 ## Implementation
 
 The [controller](../src/controller/collisionAvoidanceController.m)
-replans from the current observer output. The stored command suffix
-keeps the original frame, uncertainties and terminal continuation. The
-[motion kernel](../src/estimator/nrmmTargetParameters.m) supplies a
-midpoint and a uniform error radius. Terminal entry checks four robust
-translation rows along with range, state and input constraints.
+replans from the current observer output. The stored policy applies feedback
+in its original frame and keeps the terminal continuation. The
+[motion kernel](../src/estimator/nrmmTargetParameters.m) supplies
+midpoints and radii for displacement and velocity. Terminal entry checks
+four robust translation rows along with range, state and input constraints.
 
-The [MATLAB tests](../tests/tubePcbfTest.m) cover the LP, suffix replay,
-geometry, recovery and rejection of obsolete contracts. The
+The [MATLAB tests](../tests/tubePcbfTest.m) cover both stages,
+contraction, readout bounds, feedback replay, geometry and recovery. The
 [Python checks](../tests/clearanceCertificateTest.py) exercise the
 projection and score inequalities. Illustrative terminal bounds in tests
 do not validate neutral coasting for a particular vehicle. Contact between

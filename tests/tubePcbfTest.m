@@ -116,10 +116,13 @@ classdef tubePcbfTest < matlab.unittest.TestCase
             b = (.7-.4i)*t.^2;
             for z0 = [0 .12 -.1i .05+.2i]
                 box = [real(z0);imag(z0)]+[.015;.03]*[-1 1];
-                [h,r] = nrmmTargetParameters.moment(box,t,0);
+                [h,r,hv,rv] = nrmmTargetParameters.moment(box,t,0);
                 for z = z0+[0 .015+.03i .015-.03i -.015+.03i -.015-.03i]
                     dist = t.*(1+real(z)*t/2);
                     if imag(z)~=0,dist = expm1(1i*imag(z)*dist)/(1i*imag(z));end
+                    phase = imag(z)*t.*(1+real(z)*t/2);
+                    vel = (1+real(z)*t).*exp(1i*phase)*w;
+                    testCase.verifyLessThanOrEqual(abs(vel-w-hv*z*w),rv*abs(z*w)+1e-12);
                     exact = rho+w*dist-(t*v+b);
                     predicted = rho+t*(w-v)+h*(z*w)-b;
                     testCase.verifyLessThanOrEqual(abs(exact-predicted),r*abs(z*w)+1e-12);
@@ -127,52 +130,133 @@ classdef tubePcbfTest < matlab.unittest.TestCase
             end
         end
 
-        function positivePeakDecreasesEvenWhenCurrentShortfallIsZero(testCase)
-            cfg = collisionAvoidanceControllerConfig();
-            d = cfg.outputFeedback.clearanceMeters;
-            n = cfg.controller.maximumHorizonSteps;
-            score = @predictiveSafetyGeometry.planScore;
-            for peak = d*[0 .5 1 2]
-                plan = struct('first',1,'shortfall',[0;peak;peak]);
-                before = score(plan,cfg);
-                plan.first = 2;
-                after = score(plan,cfg);
-                testCase.verifyEqual(before-after,peak,'AbsTol',1e-12);
-                testCase.verifyLessThanOrEqual(after,(1-1/(2*n))*before+1e-12);
-                testCase.verifyEqual(before<n*d,peak<d);
+        function tighteningDecreasesTheValueDespiteZeroCurrentSlack(testCase)
+            plan = struct('first',1,'gaps',[2;.95;1.15]);
+            plan.tube = struct('design',1,'increment',.1);
+            plan.terminal.gap = 1.2;
+            [before,slacks] = predictiveSafetyGeometry.planScore(plan);
+            testCase.verifyEqual(slacks,[0;.15;.05;.1],'AbsTol',1e-12);
+            plan.first = 2;
+            [after,next] = predictiveSafetyGeometry.planScore(plan);
+            testCase.verifyEqual(next,[.05;0;0],'AbsTol',1e-12);
+            testCase.verifyEqual(before-after,sum(min(slacks(2:end),.1)),'AbsTol',1e-12);
+            plan.first = 4;
+            testCase.verifyEqual(predictiveSafetyGeometry.planScore(plan),0);
+        end
+
+        function radarMetricBoundsDifferencesUnderCommonRotation(testCase)
+            config = testCase.design.designInputs;
+            config.targetAccelerationMax = .15;
+            config.curvatureMax = .001;
+            design = nrmmContinuousDesign(config);
+            radar = design.flow.radar;
+            stream = RandStream('mt19937ar','Seed',1743);
+            samples = 600;
+            draw = @() complex(randn(stream,3,samples),randn(stream,3,samples));
+            dx = chol(radar.w)\(draw()-draw());
+            dd = draw()-draw();
+            gyro = linspace(-3,3,samples);
+            schedule = radar.omegaMax*(2*rand(stream,1,samples)-1 ...
+                +3i*(2*rand(stream,1,samples)-1));
+            change = [dx(2:3,:);schedule.*dx(3,:)]+radar.limits.*dd-1i*gyro.*dx;
+            metric = radar.w*dx;
+            derivative = 2*real(sum(conj(metric).*change,1));
+            storage = real(sum(conj(dx).*metric,1));
+            supply = radar.beta.'*abs(dd).^2+radar.chi*abs(dx(1,:)).^2;
+            testCase.verifyLessThanOrEqual(derivative+radar.alpha*storage,supply+1e-10);
+        end
+
+        function freshFilterCompetesWithTheMeasuredSuffix(testCase)
+            [block,cfg] = fixture(testCase.design,4);
+            [u,~,~,state] = collisionAvoidanceController(block,[],[],cfg,[]);
+            block = following(block,u);
+            block.proposedInput = [.002;0];
+            [fallback,~,old] = collisionAvoidanceController(block,[],[],cfg,state);
+            testCase.verifyEqual(old.source,"suffix");
+            testCase.verifyTrue(old.nodeClearanceCertified);
+            cfg.outputFeedback.maximumSolveSeconds = 60;
+            [filtered,commands,fresh,newState] = collisionAvoidanceController(block,[],[],cfg,state);
+            testCase.verifyEqual(fresh.source,"fresh");
+            testCase.verifyEqual(commands,filtered);
+            testCase.verifyEqual(newState.storedPlan.first,1);
+            testCase.verifyEqual(newState.storedPlan.angle,0);
+            testCase.verifyLessThanOrEqual(fresh.pcbfValue,old.pcbfValue);
+            testCase.verifyLessThanOrEqual(fresh.peak,old.peak);
+            testCase.verifyLessThanOrEqual(fresh.slack,newState.storedPlan.stageOneSlack);
+            scale = [cfg.outputFeedback.steeringMaximum;1];
+            testCase.verifyLessThan(norm((filtered-block.proposedInput)./scale), ...
+                norm((fallback-block.proposedInput)./scale));
+        end
+
+        function lostFeedbackCannotBeSilentlyReplacedByNominalInputs(testCase)
+            [block,cfg] = fixture(testCase.design,4);
+            [u,~,~,state] = collisionAvoidanceController(block,[],[],cfg,[]);
+            block = following(block,u);
+            block.samples.radarAvailable = false;
+            testCase.verifyError(@() collisionAvoidanceController(block,[],[],cfg,state), ...
+                'ellipsoidPcbf:frame');
+        end
+
+        function incrementalFeedbackContractsAndBothBoundsPropagate(testCase)
+            [block,cfg] = fixture(testCase.design,8);
+            [~,~,info,state] = collisionAvoidanceController(block,[],[],cfg,[]);
+            p = info.certificate.tube;
+            steps = p.steps;
+            decay = exp(-testCase.design.flow.radar.alpha*cfg.controller.sampleTime);
+            testCase.verifyEqual(steps(1).tracking,0);
+            testCase.verifyEqual(steps(1).estimation,state.observer.tau);
+            testCase.verifyEqual(steps(1).margin,[0;0]);
+            for j = 1:numel(steps)
+                step = steps(j);
+                testCase.verifyGreaterThan(norm(step.gain),0);
+                closed = step.phi+step.gamma*step.gain;
+                testCase.verifyLessThan(step.rho,1);
+                testCase.verifyGreaterThan(min(eig(step.metric-closed'*step.nextMetric*closed)),0);
+                if j<numel(steps)
+                    next = steps(j+1);
+                    readout = next.readout;
+                    testCase.verifyEqual(next.estimation,decay*step.estimation+1-decay,'AbsTol',1e-13);
+                    testCase.verifyGreaterThan(min(next.margin),0);
+                else
+                    next = p.terminal;
+                    readout = zeros(6,1);
+                end
+                testCase.verifyEqual(next.metric,step.nextMetric);
+                supply = norm(abs(chol(next.metric))*(step.error+readout+abs(step.phi)*step.readout));
+                testCase.verifyEqual(next.tracking,step.rho*step.tracking+supply,'AbsTol',1e-12);
             end
         end
 
-        function smallerPeakCanLoseToAShorterSuffix(testCase)
-            cfg = collisionAvoidanceControllerConfig();
-            d = cfg.outputFeedback.clearanceMeters;
-            suffix = struct('first',3,'shortfall',d*[0;0;.8],'inputs',zeros(2,1));
-            fresh = struct('first',1,'shortfall',d*[.3;0;0],'inputs',zeros(2,3));
-            testCase.verifyFalse(predictiveSafetyGeometry.ellipsoidBetter(fresh,suffix,zeros(2,3),cfg));
-            fresh.shortfall(1) = d*.2;
-            testCase.verifyTrue(predictiveSafetyGeometry.ellipsoidBetter(fresh,suffix,zeros(2,3),cfg));
+        function secondStageTracksAProposalWithinEachSlack(testCase)
+            [block,cfg] = fixture(testCase.design,4);
+            cfg.outputFeedback.initializationSolveSeconds = 60;
+            block.proposedInput = [.003;0];
+            [u,~,info] = collisionAvoidanceController(block,[],[],cfg,[]);
+            plan = info.certificate;
+            testCase.verifyTrue(all(contains(split(info.status," / "),"Solve_Succeeded")));
+            testCase.verifyLessThanOrEqual(info.slack,plan.stageOneSlack);
+            testCase.verifyEqual(info.pcbfValue,sum(info.slack));
+            testCase.verifyEqual(u,block.proposedInput,'AbsTol',2e-5);
+            testCase.verifyGreaterThan(norm(plan.stageOneInput-u),1e-4);
+            block.proposedInput = [.9;2];
+            [u,~,info] = collisionAvoidanceController(block,[],[],cfg,[]);
+            testCase.verifyLessThanOrEqual(info.slack,info.certificate.stageOneSlack);
+            testCase.verifyLessThan(abs(u(1)),cfg.outputFeedback.steeringMaximum);
+            testCase.verifyLessThan(abs(u(2)),1);
         end
 
-        function strictNodeSeparationTakesPriorityAtEquality(testCase)
-            cfg = collisionAvoidanceControllerConfig();
+        function terminalReserveCannotRelaxTheRequiredClearance(testCase)
+            [block,cfg] = fixture(testCase.design,2);
+            [~,~,info] = collisionAvoidanceController(block,[],[],cfg,[]);
+            gap = info.certificate.terminal.gap;
             d = cfg.outputFeedback.clearanceMeters;
-            strict = struct('first',1,'shortfall',d*[.75;.75],'inputs',zeros(2,2));
-            touching = struct('first',1,'shortfall',[d;0],'inputs',zeros(2,2));
-            better = @predictiveSafetyGeometry.ellipsoidBetter;
-            testCase.verifyTrue(better(strict,touching,zeros(2,2),cfg));
-            testCase.verifyFalse(better(touching,strict,zeros(2,2),cfg));
-        end
-
-        function peakOutranksSmallerSum(testCase)
-            cfg = collisionAvoidanceControllerConfig();
-            d = cfg.outputFeedback.clearanceMeters;
-            first = struct('first',1,'shortfall',d*[.6;0;0],'inputs',zeros(2,3));
-            last = struct('first',1,'shortfall',d*[0;0;.6],'inputs',zeros(2,3));
-            better = @predictiveSafetyGeometry.ellipsoidBetter;
-            testCase.verifyFalse(better(first,last,zeros(2,3),cfg));
-            testCase.verifyFalse(better(last,first,zeros(2,3),cfg));
-            last.shortfall = d*[.4;.4;0];
-            testCase.verifyTrue(better(last,first,zeros(2,3),cfg));
+            block.ellipsoidPrior.contract.directionalHandoff(2) = 4+gap-1.3*d;
+            [~,~,info] = collisionAvoidanceController(block,[],[],cfg,[]);
+            testCase.verifyGreaterThan(info.slack(end),0);
+            testCase.verifyGreaterThanOrEqual(info.certificate.terminal.gap,d);
+            block.ellipsoidPrior.contract.directionalHandoff(2) = 4+gap-.9*d;
+            testCase.verifyError(@() collisionAvoidanceController(block,[],[],cfg,[]), ...
+                'ellipsoidPcbf:noCertificate');
         end
 
         function retiredContractsAreRejected(testCase)
@@ -199,6 +283,9 @@ classdef tubePcbfTest < matlab.unittest.TestCase
             block.samples.relativePosition = [-25;0];
             testCase.verifyError(@() collisionAvoidanceController(block,[],[],cfg,[]), ...
                 'ellipsoidPcbf:noCertificate');
+            old = struct('kind',"tubePcbf-v4");
+            testCase.verifyError(@() collisionAvoidanceController(block,[],[],cfg,old), ...
+                'ellipsoidPcbf:continuation');
             old = struct('kind',"tubePcbf-v3");
             testCase.verifyError(@() collisionAvoidanceController(block,[],[],cfg,old), ...
                 'ellipsoidPcbf:continuation');
@@ -225,7 +312,7 @@ classdef tubePcbfTest < matlab.unittest.TestCase
             raw = plan.tube.deficit*[1;plan.originalInputs(:)];
             testCase.verifyEqual(plan.shortfall,max(0,raw),'AbsTol',1e-12);
             testCase.verifyTrue(all(isfinite([steps.targetBound])));
-            testCase.verifySize(plan.nominal,[8 4]);
+            testCase.verifySize(plan.nominal,[6 4]);
         end
 
         function offlineRowsReproduceTubeRadarContributions(testCase)
@@ -318,9 +405,9 @@ classdef tubePcbfTest < matlab.unittest.TestCase
             p = state.storedPlan;
             xi = max(0,p.tube.deficit*[1;p.originalInputs(:)]);
             testCase.verifyEqual(info.solver,"casadiIpoptTubePcbf");
-            testCase.verifyEqual(numel(split(info.status," / ")),1);
+            testCase.verifyEqual(numel(split(info.status," / ")),2);
             testCase.verifyFalse(contains(info.status,"solver error"));
-            testCase.verifySize(prefix,[2 4]);
+            testCase.verifySize(prefix,[2 1]);
             testCase.verifySize(p.tube.deficit,[4 9]);
             testCase.verifyEqual(p.tube.deficit(:,8:9),zeros(4,2));
             testCase.verifyEqual(p.shortfall,xi,'AbsTol',1e-12);
@@ -329,45 +416,97 @@ classdef tubePcbfTest < matlab.unittest.TestCase
             testCase.verifyTrue(info.nodeSeparationCertified);
             testCase.verifyTrue(info.nodeClearanceCertified);
             testCase.verifyFalse(isfield(p,'peakCap'));
-            testCase.verifyEqual(p.programSizes,9);
+            testCase.verifyEqual(p.programSizes,[13 8]);
             testCase.verifyLessThanOrEqual(p.tube.hard*p.originalInputs(:),p.tube.limit);
             testCase.verifyTrue(p.terminal.valid);
             step = p.tube.steps;
             testCase.verifyEqual(step(1).yaw,[0 0],'AbsTol',1e-14);
             testCase.verifyLessThan(diff(step(2).yaw),.01);
-            testCase.verifyEqual(p.tube.widths,[2 1 ones(1,32)]);
+            testCase.verifyEqual(p.tube.widths(1:3),[2 6 1]);
+            testCase.verifyEqual(info.slack,max(0,p.tube.design+p.tube.increment*(0:4)' ...
+                -[p.gaps;p.terminal.gap]),'AbsTol',1e-12);
         end
 
-        function projectedGapsCoverAnIndependentBicycleRollout(testCase)
-            [block,cfg] = fixture(testCase.design,8);
+        function projectedGapsCoverMeasuredBicycleFallback(testCase)
+            % Independent RK4 plant with synchronized GNSS, gyro, IMU and radar.
+            bounds = testCase.design.designInputs;
+            bounds.accelerationError = .015; % m/s^2
+            bounds.yawRateError = .0005; % rad/s
+            design = nrmmContinuousDesign(bounds);
+            [block,cfg] = fixture(design,8);
+            cfg.outputFeedback.initializationSolveSeconds = 60;
+            block.proposedInput = [.003;-.025]; % steering (rad), braking ratio
             block.samples.relativePosition = [10;20];
-            [~,u,info] = collisionAvoidanceController(block,[],[],cfg,[]);
-            plan = info.certificate;
-            gap = cfg.outputFeedback.clearanceMeters-plan.tube.deficit*[1;u(:)];
+            [u,~,info,state] = collisionAvoidanceController(block,[],[],cfg,[]);
+            testCase.verifyEqual(u,block.proposedInput,'AbsTol',2e-5);
+            p = info.certificate;
+            gap = cfg.outputFeedback.clearanceMeters-p.tube.deficit*[1;p.originalInputs(:)];
             shape = [cfg.vehicle.length/2;cfg.vehicle.width/2;cfg.vehicle.rectangleOffset(:)];
             obstacle = [cfg.target.defaultLength/2;cfg.target.defaultWidth/2;0;0];
             x = [0;0;0;10;0;0];
+            block = rmfield(block,'ellipsoidPrior');
+            h = cfg.controller.sampleTime;
+            count = 32;
+            peakCorrection = zeros(2,1);
             for j = 1:8
-                target = [10+15*cfg.controller.sampleTime*(j-1);20;0];
+                target = [10+15*h*(j-1);20;0];
                 actual = predictiveSafetyGeometry.rectangleNumeric(x(1:3),shape,target,obstacle);
                 testCase.verifyLessThanOrEqual(gap(j),actual+1e-10);
-                x = nonlinearBicycleModel.sample(x,u(:,j),cfg);
+                step = p.tube.steps(j);
+                correction = abs(u-p.originalInputs(:,j));
+                peakCorrection = max(peakCorrection,correction);
+                testCase.verifyLessThanOrEqual(correction,step.margin+1e-13);
+                testCase.verifyEqual(info.remainingSteps,9-j);
+                testCase.verifyLessThanOrEqual(abs(state.storedPlan.readout-x),step.readout+1e-9);
+                % True radar storage in the live rotating body axes.
+                body = exp(-1i*x(3));
+                rho = body*complex(target(1)-x(1),target(2)-x(2));
+                truth = [rho;15*body-complex(x(4),x(5));0];
+                error = truth-state.observer.x;
+                storage = real(error'*design.flow.radar.w*error);
+                testCase.verifyLessThanOrEqual(storage,step.estimation+1e-9);
+                testCase.verifyLessThanOrEqual(norm(chol(step.metric)*(state.storedPlan.readout ...
+                    -p.nominal(:,j))),step.tracking+1e-9);
+                block.heldInput = u;
+                block.time = p.times(j+1);
+                dx = nonlinearBicycleModel.derivative(x,u,cfg);
+                acc = dx(4:5)+x(6)*[-x(5);x(4)];
+                maxChange = zeros(2,1);
+                for k = 1:count
+                    old = [x(6);acc];
+                    x = nonlinearBicycleModel.sample(x,u,cfg,[],h/count);
+                    dx = nonlinearBicycleModel.derivative(x,u,cfg);
+                    acc = dx(4:5)+x(6)*[-x(5);x(4)];
+                    maxChange = max(maxChange,[abs(x(6)-old(1));norm(acc-old(2:3))]);
+                    y = block.samples(1);
+                    y.time = block.time-(count-k)*(h/count);
+                    delta = [10+15*(y.time-p.times(1));20]-x(1:2);
+                    y.position = [.5;0]+x(1:2);
+                    y.relativePosition = [cos(x(3)) sin(x(3));-sin(x(3)) cos(x(3))]*delta;
+                    y.yawRate = x(6);
+                    y.acceleration = acc;
+                    block.samples(k) = y;
+                end
+                testCase.verifyLessThanOrEqual(maxChange,[bounds.yawRateError;bounds.accelerationError]);
+                [u,~,info,state] = collisionAvoidanceController(block,[],[],cfg,state);
             end
-            testCase.verifyEqual(info.remainingSteps,8);
+            testCase.verifyGreaterThan(peakCorrection,[1e-6;1e-6]);
+            testCase.verifyEqual(info.source,"terminalNeutral");
+            testCase.verifyEqual(u,[0;0]);
         end
 
-        function twentyHoldsUseOneFortyOneVariableLp(testCase)
+        function twentyHoldsUseSlackLpThenProjectionQp(testCase)
             [block,cfg] = fixture(testCase.design,20);
             cfg.outputFeedback.initializationSolveSeconds = 60;
             [~,~,info,state] = collisionAvoidanceController(block,[],[],cfg,[]);
-            testCase.verifyEqual(state.storedPlan.programSizes,41);
+            testCase.verifyEqual(state.storedPlan.programSizes,[61 40]);
             testCase.verifySize(state.storedPlan.tube.deficit,[20 41]);
-            testCase.verifyEqual(numel(split(info.status," / ")),1);
+            testCase.verifyEqual(numel(split(info.status," / ")),2);
             testCase.verifyFalse(contains(info.status,"solver error"));
             testCase.verifyTrue(state.storedPlan.terminal.valid);
         end
 
-        function deadlineExecutesTheOriginalSuffixDespiteNewReadings(testCase)
+        function deadlineUsesFeedbackInTheOriginalFrame(testCase)
             [block,cfg] = fixture(testCase.design,3);
             [u,~,~,first] = collisionAvoidanceController(block,[],[],cfg,[]);
             plan = first.storedPlan;
@@ -375,13 +514,17 @@ classdef tubePcbfTest < matlab.unittest.TestCase
             [u,~,info,second] = collisionAvoidanceController(block,[],[],cfg,first);
             testCase.verifyEqual(info.source,"suffix");
             testCase.verifyNotEqual(second.observer.x,first.observer.x);
-            testCase.verifyEqual(u,plan.originalInputs(:,2));
-            testCase.verifyEqual(second.storedPlan.inputs,plan.originalInputs(:,2:end));
+            step = plan.tube.steps(2);
+            correction = step.gain*(second.storedPlan.readout-plan.nominal(:,2));
+            testCase.verifyEqual(u,plan.originalInputs(:,2)+correction);
+            testCase.verifyGreaterThan(norm(correction),1e-10);
+            testCase.verifyEqual(second.storedPlan.inputs,u);
+            testCase.verifyEqual(second.storedPlan.angle,.05*block.samples.yawRate,'AbsTol',1e-14);
             testCase.verifyEqual(second.storedPlan.shortfall,plan.shortfall);
             testCase.verifyEqual(second.storedPlan.tube,plan.tube);
             testCase.verifyEqual(second.storedPlan.first,2);
             testCase.verifyEqual(info.remainingSteps,2);
-            testCase.verifyLessThanOrEqual(second.pcbfValue+max(plan.shortfall),first.pcbfValue+1e-12);
+            testCase.verifyLessThanOrEqual(second.pcbfValue+min(first.pcbfValue,plan.tube.increment),first.pcbfValue+1e-12);
         end
 
         function positiveInitialShortfallIsSpentAtTheNextNode(testCase)
@@ -391,7 +534,7 @@ classdef tubePcbfTest < matlab.unittest.TestCase
             testCase.verifyTrue(info.nodeSeparationCertified);
             testCase.verifyFalse(info.nodeClearanceCertified);
             testCase.verifyEqual(info.shortfallSum,state.storedPlan.shortfall(1));
-            testCase.verifyEqual(info.pcbfValue,12*info.peak);
+            testCase.verifyEqual(info.pcbfValue,info.peak);
             block = following(block,u);
             block.samples.relativePosition = [-3.91;.75];
             [~,~,next] = collisionAvoidanceController(block,[],[],cfg,state);
@@ -407,7 +550,7 @@ classdef tubePcbfTest < matlab.unittest.TestCase
             testCase.verifyGreaterThanOrEqual(info.peak,d);
             testCase.verifyFalse(info.nodeSeparationCertified);
             testCase.verifyFalse(info.nodeClearanceCertified);
-            testCase.verifyEqual(info.pcbfValue,12*info.peak+cfg.controller.maximumHorizonSteps*d);
+            testCase.verifyEqual(info.pcbfValue,sum(info.slack));
         end
 
         function shiftDeletesExactlyOneNonzeroShortfall(testCase)
