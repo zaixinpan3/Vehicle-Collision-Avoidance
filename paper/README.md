@@ -9,10 +9,11 @@ summarizes the tube, the node constraint and the one-step proof.
 - Sections II and III derive the vehicle model and the continuous observer
   bounds. The prior may cover all headings. Appendix C gives preparation
   from two GNSS endpoints and reconstructed IMU signals.
-- Section IV combines the target arc with a six-state ego tube. The
-  observer storage and the estimated-to-nominal tracking norm follow
-  separate recursions. A finite-horizon incremental Lyapunov function
-  supplies the feedback gain and contraction bound for each affine pair.
+- Section IV connects a radar storage forecast to a directional bound
+  on physical tracking error. A finite-horizon incremental Lyapunov
+  function supplies the feedback gain and contraction for each affine
+  pair. The node constraint projects initial errors jointly and adds
+  the arc remainder and the directional tracking contribution.
 - Section V adapts the Wabersich and Zeilinger two-stage safety filter.
   An LP minimizes tightened slacks and a QP filters the proposed input
   under each attained cap. The physical neutral transition stays hard.
@@ -23,7 +24,7 @@ summarizes the tube, the node constraint and the one-step proof.
   covers neutral rolling and swept distances. Appendices C and D give
   observer synthesis and heading and velocity bounds. Appendix E derives
   the held ego enclosure. Appendix F separates numerical implementation,
-  regression tests and proposed experiments.
+  paired comparisons, regression tests and proposed experiments.
 
 ## Implementation
 
@@ -34,8 +35,16 @@ in its original frame and keeps the terminal continuation. The
 midpoints and radii for displacement and velocity. Terminal entry checks
 four robust translation rows along with range, state and input constraints.
 
+Run `addpath('scripts'); result = compareDirectionalTubeMargins();` in
+MATLAB from the repository root to reproduce the node data in Appendix F.
+The [script](../scripts/compareDirectionalTubeMargins.m) holds each
+nominal motion, normal and slope fixed across the five deductions. It
+compares the forward propagation with an independent calculation that
+pulls the clearance row back through the dynamics.
+
 The [MATLAB tests](../tests/tubePcbfTest.m) cover both stages,
-contraction, readout bounds, feedback replay, geometry and recovery. The
+contraction, readout bounds, feedback replay, joint slew margins,
+geometry and recovery. The
 [Python checks](../tests/clearanceCertificateTest.py) exercise the
 projection and score inequalities. Illustrative terminal bounds in tests
 do not validate neutral coasting for a particular vehicle. Contact between

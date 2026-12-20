@@ -42,73 +42,72 @@ For the same measured rotation and drift schedule, the radar metric $W$ satisfie
  \dot V_D+\alpha V_D\le\sum_j\beta_j|\Delta d_j|^2+\chi|\Delta\rho|^2,\qquad
  V_D=\Delta X^*W\Delta X .
 \]
-The normalized disturbances $d_j$ include gyro and drift mismatch. Observer injection
-turns the output term into an innovation credit. For $e=X-\hat X$ the current certificate is
-$e^*We\le\tau_k$. Bounding the future supply by $\alpha$ over a hold of duration $h$ gives
+Observer injection turns the output term into an innovation credit. At plan creation the true
+radar storage satisfies $(X-\hat X)^*W(X-\hat X)\le\tau_k$. For hold $i$, bound the supply
+by $\Omega_i^o\le\alpha$ using verified range, relative speed, acceleration and radar interpolation
+errors. Integrate over $h$ seconds without assuming any credit from future innovations.
 \strip{\textbf{First recursion}\quad
-$\bar e_0=\tau_k,\qquad\bar e_{i+1}=a\bar e_i+1-a,\qquad a=e^{-\alpha h}$.\\
-The radar error ellipsoid at node $i$ has a covering shape $\bar e_i W^{-1}$.}
+$\bar e_0=\tau_k,\qquad\bar e_{i+1}=a_o\bar e_i+(1-a_o)\Omega_i^o/\alpha,\qquad a_o=e^{-\alpha h}$.\\
+The true radar error at node $i$ lies in an ellipsoid of shape $\bar e_i W^{-1}$.}
 
-The separate GNSS and IMU observer supplies a body-velocity disk. Preparation allows
-unknown ego speed and heading. With the analytic target arc and ego displacement $y_E$,
-\[
- T(t)=tv_0+L_t(z_c)X_0,\quad y_E(t)=tv_0+b_E(t),\quad
- p(t)=L_t(z_c)X_0-b_E(t),\qquad L_t=(1,t,H_{z_c}^0(t)).
-\]
-The common tangent cancels. Keep the same initial velocity error in both positions.
-
-\parthead{2}{From sensor readouts to tracking error}
-Use six real coordinates $x=(y_E,\theta,v,r)$ for displacement, yaw, body velocity and yaw rate.
-At creation $\check x_0=z_0$, the initial nominal state. Later, combine the forecast target
-center $\bar T_i$ with live radar and integrated gyro angle $\theta_i^m$ to read displacement as
-$\bar T_i-e^{\ii\theta_i^m}\hat\rho_i$. The arc, radar, velocity and gyro bounds give
-$|n_i^o|=|\check x_i-x_i|\le l_i$. For the terminal analysis set $n_N^o=0$.
+\parthead{2}{How a readout error reaches the vehicle}
+The GNSS and IMU observer supplies a body-velocity disk even when preparation starts with
+unknown speed and heading. Use the ego state $x=(y_E,\theta,v,r)$ in six real coordinates.
+Let $z$ be the nominal state and $\check x$ the sensor readout in the original axes.
 \[
  x^+=\Phi_i x+\Gamma_i u+\gamma_i+w_i,\quad |w_i|\le\mathbf W_i,\qquad
  u_i=\bar u_i+K_i(\check x_i-z_i).
 \]
-The nominal $z_i$ follows the affine model with $\bar u_i$ and zero residual. A backward Riccati
-recursion gives $K_i$ and $D_i=C_i^\top C_i$ with $D_i-F_i^\top D_{i+1}F_i\succ0$ for
-$F_i=\Phi_i+\Gamma_iK_i$. Thus $\rho_i^\delta=\|C_{i+1}F_i C_i^{-1}\|_2<1$.
-For $d_i=\check x_i-z_i$ the exact difference is $d_{i+1}=F_i d_i+w_i+n_{i+1}^o-\Phi_i n_i^o$.
-\strip{\textbf{Second recursion}\quad $\|C_i d_i\|_2\le\bar s_i$ with $\bar s_0=0$ and
+Set $G_i=\Gamma_iK_i$ and $F_i=\Phi_i+G_i$. The readout error acts through $G_i$ in
+$x^+-z^+=F_i(x-z)+G_i(\check x-x)+w_i$. Keep the initial velocity, radar and yaw-rate
+errors in shared blocks $\zeta_0$ so the same initial tangent cancels from the two positions.
 \[
- \bar s_{i+1}=\rho_i^\delta\bar s_i+
- \big\||C_{i+1}|(\mathbf W_i+l_{i+1}+|\Phi_i|l_i)\big\|_2 .
+ T_i-\bar T_i=A_i\zeta_0+\varepsilon_i^T,\quad |\varepsilon_i^T|\le k_i^T,\qquad
+ x_i-z_i=B_i\zeta_0+\eta_i,\quad\eta_0=0 .
 \]
-Contraction holds for the verified affine pairs. The supply includes the nonlinear residual.}
+Here $T_i$ is the target position. For $i>0$ read ego displacement from the target forecast
+minus rotated radar position. Thus $\check x_i-z_i=(B_i-EA_i)\zeta_0+\eta_i+\nu_i^x$,
+where $E$ injects position. The set $\mathcal N_i$ for $\nu_i^x$ includes the arc remainder,
+radar radii from $\bar e_i$, velocity and gyro errors. At creation $\check x_0=z_0$ and $\nu_0^x=0$.
 
-\parthead{3}{Reserve actuator authority for the correction}
-For any state and input rows $a,b$, the tracking and readout bounds give
+\parthead{3}{Compute the tracking bound in the direction of each constraint}
+A backward Riccati recursion gives $K_i$ and $D_i=C_i^\top C_i$ with
+$D_i-F_i^\top D_{i+1}F_i\succ0$. Write $\sigma_{\mathcal U}(a)=\sup_{u\in\mathcal U}au$
+and $\lambda_i(a)=\|a C_i^{-1}\|_2$. Propagate the residual
+$\eta_{i+1}=F_i\eta_i+G_i\nu_i^x+w_i$ by taking support along a row $a$.
+\strip{\textbf{Second recursion}\quad $a\eta_i\le\lambda_i(a)\bar s_i(a)$, with $\bar s_0(a)=\bar s_i(0)=0$.
+For $a\ne0$,
 \[
- a(x_i-z_i)+b(u_i-\bar u_i)
- \le \|(a+bK_i)C_i^{-1}\|_2\bar s_i+|a|l_i .
+ \bar s_{i+1}(a)=
+ \frac{\lambda_i(aF_i)}{\lambda_{i+1}(a)}\bar s_i(aF_i)
+ +\frac{|a|\mathbf W_i+\sigma_{\mathcal N_i}(aG_i)}{\lambda_{i+1}(a)} .
 \]
-Set $a=0$ and select each actuator with $b$ to bound the steering and force corrections.
-Reserve both adjacent corrections for a rate limit. The first correction is zero. The final
-transition includes the last possible correction before switching to neutral.
-\bottom{Manuscript, Sections III--IV and Appendices A, C--E. The separation of estimation and tracking errors follows
-\href{https://arxiv.org/abs/2105.03427}{K\"ohler, M\"uller and Allg\"ower}. The metric and readout above are specific to the vehicle prediction.}
+The first coefficient is at most $\|C_{i+1}F_iC_i^{-1}\|_2<1$ on each verified affine pair.}
+
+The predecessor row is $aF_i$. Different directions generally need different radii. One forward
+pass evaluates them together by keeping the responses to each past error block.
+\bottom{Sections III--IV and Appendices A, C--E. The two error bounds build on
+\href{https://arxiv.org/abs/2105.03427}{K\"ohler, M\"uller and Allg\"ower}. The support calculation uses
+\href{https://doi.org/10.3182/20080706-5-KR-1001.01514}{Girard and Le Guernic}.}
 
 \newpage
 \topline{02 \enspace OF \enspace 02}{A two-stage safety filter at control nodes}
 Each plan carries its own nominal motion, feedback gains, sensor bounds and terminal witness.
-A fresh optimization can use the latest estimates while a retained policy remains executable
-in the frame in which it was verified.
+A fresh optimization uses the latest estimates. A retained policy runs in its original frame.
 
 \parthead{4}{Build affine clearance and hard operating rows}
-Write $x_i-z_i=S_i\zeta$, $T_i-\bar T_i=A_i\zeta$ and $d_i=Y_i\zeta$ for common uncertainty
-blocks $\zeta\in\mathbb B$. Propagate $S_{i+1}=[\,\Phi_i S_i+\Gamma_iK_iY_i\quad
-\operatorname{diag}(\mathbf W_i)\,]$. For a separating normal $n_i$, let $\bar h_{C,i}$ bound
-target support and $\ell_i\theta+c_i^B$ bound ego support. The adverse row gives
+Fix a separating normal $n_i$. Bound target support by $\bar h_{C,i}$ and ego support by
+$\ell_i\theta+c_i^B$. For $a_i=(n_i^\top,\ell_i,0,0,0)$ let $\sigma_0$ act on the shared initial blocks.
 \[
- \underline g_i=n_i^\top(\bar T_i-z_i^y)-\bar h_{C,i}-\ell_i z_i^\theta-c_i^B
- -\supt\!\left(n_i^\top(S_i^y-A_i)+\ell_i S_i^\theta\right).
+ \begin{aligned}
+ \Delta_i&=\sigma_0(a_i B_i-n_i^\top A_i)+k_i^T+\lambda_i(a_i)\bar s_i(a_i),\\
+ \underline g_i&=n_i^\top(\bar T_i-z_i^y)-\bar h_{C,i}-\ell_i z_i^\theta-c_i^B-\Delta_i .
+ \end{aligned}
 \]
-The support $\supt$ sums the Euclidean norms of the combined blocks. Enforce actuator, slew,
-model and sensing limits robustly. Four signed projections of the relative entry error yield
-a lower bound $\underline g_N$ on swept clearance under neutral rolling. Require
-$\underline g_N\ge d_*$ and all physical transfer conditions in $H_uU\le b_u$.
+Compute $\Delta_i$ before solving. For slew limits, take the support of the difference of
+adjacent corrections on their common error blocks. Four signed projections of the relative
+entry error give a swept clearance bound $\underline g_N$ under neutral rolling. Enforce
+$\underline g_N\ge d_*$ with the physical, sensing and actuator constraints in $H_uU\le b_u$.
 
 \parthead{5}{Choose the slack vector, then filter the proposed input}
 Set $\delta=d_*/N$ for a positive fresh horizon. Let $U$ stack the two nominal input components

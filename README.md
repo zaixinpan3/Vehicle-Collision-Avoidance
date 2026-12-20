@@ -54,7 +54,8 @@ The continuous design uses a common gain across the target acceleration
 drift range. The observer integrates radar and joint ego error budgets.
 The radar scale uses the smaller complete supply from physical bounds
 and estimated magnitudes. A missing required channel disables the latter.
-The forecast and normalized innovation retain the physical upper bound.
+The normalized innovation uses the physical upper bound. A fresh trial
+can tighten the future supply on each verified hold.
 Each decision uses current motion bounds to select the next drift and
 its mismatch allowance. The [reading guide](paper/README.md) describes
 the current-state and clearance bounds. A change to the sensor or model
@@ -80,7 +81,7 @@ position rows at 0, h and 2h.
 
 Set `prior.contract.steps` to the fresh horizon N in holds. Zero requests
 direct transfer. Start a new admission with `previousState=[]` after
-upgrading. The `tubePcbf-v5` state stores a feedback policy and rejects
+upgrading. The `tubePcbf-v6` state stores a feedback policy and rejects
 earlier plans. The preparation path still accepts unknown ego speed and
 heading.
 
@@ -93,11 +94,23 @@ give the operating half-widths. The inverse squared scales also weight
 the backward Riccati recursion. The separate displacement scale
 `cfg.outputFeedback.trackingPositionMeters` defaults to 1 m.
 
-The prediction bounds the true radar error and the estimated ego state's
-deviation from the nominal path separately. The latter bound includes
-readout errors, affine-model residuals and the contraction of each held
-pair. The target and ego share the initial velocity columns. Input, slew,
-operating and terminal rows include the measured feedback corrections.
+Each verified hold bounds range, relative speed and acceleration. These
+limits constrain both the radar disturbance channels and the error of
+interpolating rotated radar fixes. The first recursion forecasts a bound
+on true radar error storage without assuming future innovation credit.
+The second propagates the physical tracking error along each constraint
+direction in the incremental Lyapunov metric. A measurement error affects
+the next physical state through the feedback input. Shared initial errors
+are projected jointly. The slew constraint projects the difference of
+adjacent corrections before taking its worst case.
+
+For each step in `state.storedPlan.tube.steps`, `estimation` bounds radar
+storage. The clearance deduction in meters is
+`clearanceMargin = sharedMargin + arcMargin + directionScale * directionalRadius`.
+The direction includes the yaw slope. The scalar `tracking` checks the
+readout against the nominal state during replay. The controller evaluates
+the directional recursions together using response matrices whose column
+count grows with the horizon. This adds no optimization variables.
 
 The LP minimizes the sum of nonnegative slacks on clearance tightened by
 `i * clearanceMeters / N` for i from 0 to N. Only the extra reserve at
@@ -150,9 +163,13 @@ Run from the repository root with the dependencies above.
 
 ```bash
 matlab -batch "results = runtests('tests'); assertSuccess(results)"
+matlab -batch "addpath('scripts'); compareDirectionalTubeMargins();"
 python3 -m unittest discover -s tests -p '*Test.py'
 ```
 
 The checks cover algebra, interfaces, node bounds, suffix replay and hard handoff.
+The [paired comparison](scripts/compareDirectionalTubeMargins.m) prints
+the last preterminal node of each synthetic replay. Assign its result to
+a variable for the full table. Appendix F describes the five deductions.
 They do not validate on-vehicle deadlines, roundoff bounds or the extent
 of the closed-loop feasible domain.

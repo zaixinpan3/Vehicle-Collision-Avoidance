@@ -5,6 +5,10 @@ classdef predictiveSafetyGeometry
             % Support of each row on a product of unit Euclidean balls.
             assert(all(widths>=1 & widths==fix(widths)) && sum(widths)==size(rows,2), ...
                 'tubePcbf:blocks','Every error column must belong to one block.');
+            if isempty(widths)
+                margin = zeros(size(rows,1),1);
+                return
+            end
             group = repelem(1:numel(widths),widths);
             incidence = sparse(1:numel(group),group,1,numel(group),numel(widths));
             margin = sum(sqrt((rows.^2)*incidence),2);
@@ -67,12 +71,6 @@ classdef predictiveSafetyGeometry
                 'No verified contraction for this held model.');
         end
 
-        function bound = trackingSupport(a,b,step)
-            % x-z = (xHat-z) - (xHat-x), u-uNominal = K*(xHat-z).
-            bound = vecnorm((a+b*step.gain)/chol(step.metric),2,2)*step.tracking ...
-                +abs(a)*step.readout;
-        end
-
         function rows = radarRows(plan,tau)
             % Offline design samples. All nodes project the same initial error.
             steps = plan.tube.steps;
@@ -107,12 +105,13 @@ classdef predictiveSafetyGeometry
             values(valid) = max(values(valid),candidate(valid));
         end
 
-        function [padding,slope] = nodePadding(row,turn,yaw,shape,n,referenceYaw,widths,state)
+        function [padding,slope,intercept] = nodePadding(row,turn,yaw,shape,n,referenceYaw,widths,state)
             % Choose one affine ego support at the reference. The solver
             % and replay use this same slope and the same adverse row.
             if yaw(1)==yaw(2)
                 slope = 0;
                 ego = predictiveSafetyGeometry.rotationSupport(shape,yaw(1),0,n);
+                intercept = ego;
                 padding = ego+predictiveSafetyGeometry.adverseSupport(row,widths,state);
                 return
             end
@@ -124,13 +123,14 @@ classdef predictiveSafetyGeometry
             slopes = [0;cancel;derivative(active)];
             rows = row+slopes.*turn;
             bounds = predictiveSafetyGeometry.adverseSupport(rows,widths,state);
+            offsets = zeros(size(slopes));
             for j = 1:numel(slopes)
-                intercept = predictiveSafetyGeometry.cornerIntercept(shape,n,yaw,slopes(j));
-                bounds(j) = bounds(j)+max(intercept);
+                offsets(j) = max(predictiveSafetyGeometry.cornerIntercept(shape,n,yaw,slopes(j)));
             end
-            [~,index] = min(bounds+slopes*referenceYaw);
+            [~,index] = min(bounds+offsets+slopes*referenceYaw);
             slope = slopes(index);
-            padding = bounds(index);
+            intercept = offsets(index);
+            padding = bounds(index)+intercept;
         end
 
         function [center,radius,kernel,initial,speed,speedRadius,loss] = arcDisk(o,time)

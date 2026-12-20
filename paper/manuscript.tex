@@ -30,20 +30,24 @@ We study a predictive safety filter for two rectangular
 vehicles during combined steering and braking. Continuous
 observers use GNSS, inertial and relative position measurements
 to bound ego velocity and relative motion. A common quadratic
-storage for the rotating relative dynamics gives an online
-estimate of the error and a bound on its future evolution.
-A second incremental Lyapunov function bounds how far the
-estimated ego state can depart from a nominal trajectory
-under sampled feedback. We combine the two bounds with
-an analytic target trajectory and a nonlinear tire model to
-obtain affine inequalities for clearance. A linear program
+storage bounds the radar error. Verified limits on range,
+relative speed and acceleration refine its prediction
+over each hold. We propagate tracking error along the
+directions needed to separate the vehicles. In the dual
+incremental Lyapunov norm each direction has a scalar
+recursion driven by the observer bound. Shared initial
+errors in target and ego motion enter the clearance
+projection together. A linear program
 minimizes the sum of tightened clearance slacks. A quadratic
 program then filters a proposed input subject to each
 attained slack. The controller retains a feedback policy
 and a verified transition to neutral rolling. Shifting that
 policy proves recursive feasibility and finite-step decay
 of its slack cost under the stated coverage and execution
-conditions. The clearance guarantee applies at control nodes.
+conditions. At the last control node of a synthetic
+20-hold straight-target replay, the local error bounds
+reduce the additional clearance deduction from 0.168
+to 0.138~m. The guarantee applies at control nodes.
 \end{abstract}
 
 \begin{IEEEkeywords}
@@ -195,7 +199,12 @@ in output-feedback MPC. The two bounds serve different
 purposes here. The first controls the error in a readout
 constructed from the rotating radar observer. The second
 limits the corrections a stored steering and braking
-policy may demand after a missed replan.
+policy may demand after a missed replan. Using a single
+tracking radius for all directions can transfer uncertainty
+in speed to a lateral clearance constraint. We use the
+support identities of Girard and Le Guernic
+\cite{GirardLeGuernic2008} to follow the direction of
+each constraint in the incremental metric.
 
 We adopt the two-stage safety filter of Wabersich and
 Zeilinger \cite{WabersichZeilinger2023}. The first problem
@@ -214,9 +223,10 @@ relative-motion chain and an innovation-dependent error
 ellipsoid. A separate observer bounds ego velocity without
 a known initial heading or speed.
 \item We construct an incremental feedback law on each
-sequence of verified held models. The two error bounds
-and a joint projection of target displacement, ego motion
-and yaw give affine clearance tests for oriented rectangles.
+sequence of verified held models. A local prediction
+of radar storage drives a directional recursion for
+tracking error. We show when this reduces the clearance
+margin for two oriented rectangles.
 \item We keep physical entry to a safe continuation hard
 and soften its extra clearance reserve. Reindexing the
 slacks of a retained policy proves strict decrease even
@@ -725,21 +735,68 @@ $\check x_0=z_0$ and, componentwise,
 The angular coordinate is lifted from zero. No absolute
 heading is needed to fix the initial axes.
 
-\paragraph{Prediction of the observer error}
-Let $\bar e_i$ bound the radar storage $V_o$ at node $i$.
-From \eqref{eq:observerDissipation}, the worst admissible
-supply is $\alpha$. Dropping the future innovation credit
-and integrating over one hold gives the first recursion
+\paragraph{First recursion. Radar storage}
+Let $\bar e_i$ bound $V_o$ at node $i$. A prediction
+can use the innovation measured up to $t_k$. For each
+hold followed by another feedback update let $\Omega_i^o$
+bound the right side of \eqref{eq:observerDissipation}.
+Drop the future innovation credit and integrate with
+$a_o=e^{-\alpha h}$ to obtain
 \begin{equation}\label{eq:estimateTube}
- \boxed{\bar e_0=\tau_k,\quad
- \bar e_{i+1}=a\bar e_i+1-a,\quad a=e^{-\alpha h}.}
+ \boxed{\begin{aligned}
+ \bar e_0&=\tau_k,\\
+ \bar e_{i+1}&=a_o\bar e_i+(1-a_o)\Omega_i^o/\alpha .
+ \end{aligned}}
 \end{equation}
-The controller uses the innovation up to $t_k$. The bound
-concerns the true storage along the admitted moving arcs.
-It need not cover numerical inflation of a later reported
-radius for a possible stop. In particular
-the radii for $\rho$ and $s$ are $r_{j,i}=
-\sqrt{\bar e_i(P_\infty)_{jj}}$ for $j=1,2$.
+The choice $\Omega_i^o=\alpha$ uses global limits. We
+can often use a smaller supply. A trial that requires a
+target to remain within 50~m, for instance, need not use
+a 250~m radar range for the gyro error in that hold.
+
+Let $D_i^p,D_i^s$ bound range and relative speed. Denote
+the design range by $D$ and the range enforced on this
+trial by $D_{\rm op}\le D$. Use $U_s$ for the relative
+speed limit. At creation use
+$|\hat\rho_0|+R_\rho$ and $|\hat s_0|+R_s$, capped at
+$D_{\rm op}$ and $U_s$. Let $L_i^a$ bound the relative inertial
+acceleration norm over hold $i$. Then
+\begin{equation}\label{eq:holdCaps}
+ \begin{aligned}
+ D_{i+1}^p&=\min\{D_{\rm op},D_i^p+hD_i^s+h^2L_i^a/2\},\\
+ D_{i+1}^s&=\min\{U_s,D_i^s+hL_i^a\}.
+ \end{aligned}
+\end{equation}
+The right sides bound the entire hold by integration.
+Here $L_i^a$ is the target acceleration ceiling $L_C$
+plus the smaller of the ego model and IMU-based acceleration
+ceilings. The caps require the operational checks in
+Appendix~\ref{app:forecast}. Use them only on a verified
+trial.
+
+With endpoint radar error $\epsilon_{\rm fix}$, the
+reconstruction used in Appendix~\ref{app:evaluation}
+admits the whole-hold error
+\[
+ \epsilon_i=\min\{\epsilon_\rho,\epsilon_{\rm fix}
+       +L_i^a h^2/8+\epsilon_r D_{i+1}^p h/2\}.
+\]
+In the notation of \eqref{eq:process}, use
+\begin{equation}\label{eq:localSupply}
+ \begin{aligned}
+ b_i^o&=(\epsilon_r D_{i+1}^p,\,
+         \epsilon_a+\epsilon_r D_{i+1}^s,\,\bar b_3)^\top,\\
+ \Omega_i^o&=\chi\epsilon_i^2+
+   \sum_{j:\bar b_j>0}\beta_j(b_{i,j}^o/\bar b_j)^2
+    \le\alpha .
+ \end{aligned}
+\end{equation}
+The third channel retains its full drift allowance.
+As in \eqref{eq:process}, each omitted channel must
+vanish. These inequalities concern the true error on
+the admitted moving arc. A later filter may report a
+larger radius if it also covers a possible stop.
+The radar radii for $\rho$ and $s$ are
+$r_{j,i}=\sqrt{\bar e_i(P_\infty)_{jj}}$ for $j=1,2$.
 
 \paragraph{Readout in the stored frame}
 Appendix~\ref{app:motion} gives centers and radii
@@ -755,13 +812,14 @@ $\theta_i^m$. For $0<i<M$ use
  \end{aligned}
 \end{equation}
 Put $\lambda_i=t_i\epsilon_r$, $b_i^r=\min(2,\lambda_i)$,
-and let $D,\bar V$ bound range and target speed. Then
+and let $\bar V_i\le\bar V$ bound target speed at the node.
+Then
 $|\check x_i-x_i|\le l_i$ with
 \begin{equation}\label{eq:readoutLimits}
  \begin{aligned}
  l_i&=(p_i^o,p_i^o,\lambda_i,v_i^o,v_i^o,\epsilon_r)^\top,\\
- p_i^o&=R^T_i+r_{1,i}+b_i^rD,\\
- v_i^o&=R^w_i+r_{2,i}+b_i^r\bar V .
+ p_i^o&=R^T_i+r_{1,i}+b_i^r D_i^p,\\
+ v_i^o&=R^w_i+r_{2,i}+b_i^r\bar V_i .
  \end{aligned}
 \end{equation}
 Indeed the rotation error has chord at most $b_i^r$.
@@ -769,8 +827,7 @@ Apply it to the true relative position and true target
 velocity, respectively. The live ego velocity estimate
 can replace $\check v_i$ if its certified radius is at
 most $v_i^o$. This choice leaves the bound unchanged.
-At transfer use $\check x_M=x_M$, $l_M=0$ solely for
-analysis. No terminal measurement is used for control.
+No terminal measurement is used for control.
 
 \subsection{Incremental Feedback and Tracking Error}
 Appendix~\ref{app:forecast} encloses each nonlinear hold
@@ -808,82 +865,147 @@ trial the minimum and maximum singular values across
 the $C_i$ give positive lower and upper comparison
 constants with the Euclidean norm.
 
-\begin{lemma}[Two error bounds]\label{lem:tubes}
-On the verified regions, set
-$\rho_i^\delta=\|C_{i+1}F_iC_i^{-1}\|_2$. Then
-$\rho_i^\delta<1$ and $V_{\delta,i}(\check x_i,z_i)
-\le\bar s_i$ with the second recursion
+\subsection{Which Error Should Be Propagated?}
+Let $n_i^o=\check x_i-x_i$. Directly propagating the
+estimated tracking error gives
+\[
+ d_{i+1}=F_i d_i+w_i+n_{i+1}^o-\Phi_i n_i^o .
+\]
+Bounding the last two terms separately loses their
+cancellation. Subtracting the nominal model
+from the physical hold with the same feedback law gives
+\begin{equation}\label{eq:physicalDifference}
+ x_{i+1}-z_{i+1}=F_i(x_i-z_i)+w_i+\Gamma_iK_i n_i^o .
+\end{equation}
+Thus a readout error can affect the next physical state
+only through the input. The controller still measures
+$\check x_i$. It never requires $x_i$.
+
+\paragraph{Shared initial errors}
+Let $\zeta_0$ stack a velocity disk, the radar unit ball
+and a yaw-rate interval, in real dimensions $2,6,1$.
+The corresponding errors are $R_v\zeta_v$,
+$P_k^{1/2}\zeta_X$ and $\epsilon_r\zeta_r$.
+Use the decomposition
+\begin{equation}\label{eq:common}
+ \begin{aligned}
+ T_i-\bar T_i&=A_i\zeta_0+\varepsilon_i^T,\qquad
+       |\varepsilon_i^T|\le k_i^T,\\
+ x_i-z_i&=B_i\zeta_0+\eta_i,\qquad \eta_0=0.
+ \end{aligned}
+\end{equation}
+Here $A_i\zeta_0=t_iR_v\zeta_v+
+L_{t_i}(z_m)P_k^{1/2}\zeta_X$ and $k_i^T$ is the
+second term of $R_{t_i}$ in \eqref{eq:targetDisk}.
+Only the velocity and rate rows of $B_0$ are nonzero.
+The shared velocity block preserves the cancellation of
+the initial tangent in \eqref{eq:identity}.
+
+Let $E$ inject a planar vector in the two displacement
+rows. At a feedback update $0<i<M$,
+\eqref{eq:policyReadout} gives
+\[
+ d_i=(B_i-EA_i)\zeta_0+\eta_i+\nu_i^x .
+\]
+The residual $\nu_i^x$ lies in a product $\mathcal N_i$
+of a position disk, a yaw interval, a velocity disk and
+a rate interval with radii
+\begin{equation}\label{eq:noiseRadii}
+ (k_i^T+r_{1,i}+b_i^r D_i^p,\ \lambda_i,\ v_i^o,\ \epsilon_r).
+\end{equation}
+The position radius excludes the initial terms already
+in $A_i$. The velocity disk covers either permitted
+velocity readout. At creation set $\mathcal N_0=\{0\}$
+and $d_0=0$. Let $G_i=\Gamma_iK_i$. Then
+\begin{equation}\label{eq:splitTube}
+ \begin{aligned}
+ B_1&=\Phi_0 B_0,\\
+ B_{i+1}&=\Phi_i B_i+G_i(B_i-EA_i),\qquad i>0,\\
+ \eta_{i+1}&=F_i\eta_i+G_i\nu_i^x+w_i,\qquad i\ge0 .
+ \end{aligned}
+\end{equation}
+The first transition still carries the initial physical
+uncertainty. Zero initial correction does not remove it.
+
+\paragraph{Second recursion. Directional tracking error}
+For a row $a$, write $\sigma_{\mathcal U}(a)=
+\sup_{u\in\mathcal U}au$ and $\lambda_i^d(a)=
+\|a C_i^{-1}\|_2$. Define $\mathcal R_0=\{0\}$ and
+\[
+ \mathcal R_{i+1}=F_i\mathcal R_i\oplus G_i\mathcal N_i
+     \oplus[-\mathbf W_i,\mathbf W_i].
+\]
+This product construction allows independent residuals
+at different holds. Define
+$\bar s_i(a)=\sigma_{\mathcal R_i}(a)/\lambda_i^d(a)$
+for $a\ne0$ and $\bar s_i(0)=0$. These are directional
+bounds in the dual of the incremental Lyapunov norm.
+
+\begin{lemma}[Coupled error predictions]\label{lem:tubes}
+For $a\ne0$ the scalar directional radius starts at
+zero and satisfies
 \begin{equation}\label{eq:trackingTube}
  \boxed{\begin{aligned}
- \bar s_0&=0,\qquad \bar s_{i+1}=\rho_i^\delta\bar s_i+q_i,\\
- q_i&=\big\||C_{i+1}|
-  (\mathbf W_i+l_{i+1}+|\Phi_i|l_i)\big\|_2 .
+ \bar s_{i+1}(a)&=\rho_i(a)\bar s_i(a F_i)
+                    +q_i(a,\bar e_i),\\
+ \rho_i(a)&=\frac{\lambda_i^d(aF_i)}{\lambda_{i+1}^d(a)},\\
+ q_i(a,\bar e_i)&=\frac{|a|\mathbf W_i+
+        \sigma_{\mathcal N_i}(aG_i)}{\lambda_{i+1}^d(a)} .
  \end{aligned}}
 \end{equation}
-Here matrix absolute values are entrywise. The readout
-bounds $l_i$ depend on \eqref{eq:estimateTube}.
+Here $\rho_i(a)\le\rho_i^\delta=
+\|C_{i+1}F_iC_i^{-1}\|_2<1$. In particular,
+$a\eta_i\le\lambda_i^d(a)\bar s_i(a)$ for every
+covered history. The supply depends on the first
+recursion through \eqref{eq:noiseRadii}.
 \end{lemma}
 \begin{proof}
-By \eqref{eq:riccati}, $D_i-F_i^\top D_{i+1}F_i\succeq
-Q_x\succ0$. Congruence by $C_i^{-1}$ proves strict
-contraction of the homogeneous affine difference. For
-$n_i^o=\check x_i-x_i$, subtract \eqref{eq:policy} from
-\eqref{eq:holdModel} and add the next readout error,
+Equation~\eqref{eq:riccati} gives
+$D_i-F_i^\top D_{i+1}F_i\succeq Q_x\succ0$.
+Congruence by $C_i^{-1}$ gives the strict contraction.
+Factoring $aF_iC_i^{-1}$ through $a C_{i+1}^{-1}$
+bounds the ratio. By \eqref{eq:splitTube} and induction
+$\eta_i\in\mathcal R_i$. Support of a linear image
+pulls the row back through its matrix, and support adds
+over Minkowski sums \cite{GirardLeGuernic2008}. Hence
 \[
- d_{i+1}=F_i d_i+w_i+n_{i+1}^o-\Phi_i n_i^o.
+ \sigma_{\mathcal R_{i+1}}(a)=
+ \sigma_{\mathcal R_i}(aF_i)+\sigma_{\mathcal N_i}(aG_i)
+ +|a|\mathbf W_i .
 \]
-Taking the next metric norm gives the result by induction.
+Division by $\lambda_{i+1}^d(a)$ proves the recursion,
+including a zero predecessor row.
 \end{proof}
-This finite-horizon construction implements the two
-distinct error bounds of \cite{KohlerMullerAllgower2021}.
-Contraction concerns the held affine pair in the indicated
-time-varying metrics. The nonlinear remainder enters the
-supply $q_i$. Neither global incremental stability of the
-bicycle model nor a decreasing tube radius follows.
 
-\subsection{Joint Error Projections}
-For a row on state and input, Lemma~\ref{lem:tubes} gives
-\begin{equation}\label{eq:trackingRow}
-\begin{aligned}
- a(x_i-z_i)+b(u_i-\bar u_i)&\le m_i(a,b),\\
- m_i(a,b)&=\|(a+bK_i)C_i^{-1}\|_2\bar s_i+|a|l_i .
-\end{aligned}
-\end{equation}
-This follows from $x_i-z_i=d_i-n_i^o$. To preserve
-cancellation between the two vehicles we also propagate
-their responses to common errors. Use zero padding and
-one product $\mathbb B$ of Euclidean unit balls, including
-scalar intervals. Write
-\[
- x_i-z_i=S_i\zeta,\quad T_i-\bar T_i=A_i\zeta,\quad
- d_i=Y_i\zeta,\qquad\zeta\in\mathbb B .
-\]
-Start with a velocity disk $R_v\zeta_v$, radar error
-$P_k^{1/2}\zeta_X$ and yaw-rate interval
-$\epsilon_r\zeta_r$. Only the velocity and rate enter
-$S_0$. The target map $A_i$ uses the same $t_iR_v\zeta_v$,
-the projection $L_{t_i}(z_m)P_k^{1/2}\zeta_X$ and a disk
-for the arc remainder in \eqref{eq:targetDisk}. This
-retains the common tangent in \eqref{eq:identity}.
+The homogeneous contraction is local to the verified
+affine pairs and their time-varying metrics. The supply
+can increase the radius. In \eqref{eq:trackingTube}
+each requested row uses its own predecessor $aF_i$.
+Two consecutive separating normals need not satisfy
+this relation. Reusing the preceding node's radius
+without changing direction would generally be invalid.
 
-Let $E$ inject a planar vector in the displacement rows.
-Set $Y_0=0$. For $0<i<M$ take $Y_i=S_i-EA_i+N_i$.
-The term $-EA_i$ follows from \eqref{eq:policyReadout}.
-Use fresh disks of radii $p_i^o-R_i^T$ and $v_i^o$ and
-intervals of radii $\lambda_i,\epsilon_r$ in $N_i$.
-These blocks cover the remaining readout errors in
-\eqref{eq:readoutLimits}. With $U_i^e=K_iY_i$ propagate
+\paragraph{Batched evaluation}
+For implementation, stack $\zeta_0$ and the normalized
+local errors in a product of unit balls $\mathbb B$.
+Use zero padding for absent columns. Write $x_i-z_i=
+S_i\zeta$, $d_i=Y_i\zeta$ and $U_i^e=K_iY_i$. The
+first nine columns of $S_i$ are $B_i$. Set $Y_0=0$.
+For $i>0$ subtract $EA_i$ from the first nine columns
+of $S_i$ and append a diagonal map with the block radii
+in \eqref{eq:noiseRadii} to obtain $Y_i$. Propagate
 \begin{equation}\label{eq:tubeStep}
  S_{i+1}=[\,\Phi_i S_i+\Gamma_i U_i^e\quad
                   \operatorname{diag}(\mathbf W_i)\,] .
 \end{equation}
-Induction in \eqref{eq:holdModel} gives a representation
-of every realized history. Enlarging the set to independent
-fresh blocks preserves coverage. For a partitioned row
-$\sigma_{\mathbb B}(a)=\sum_j\|a_j\|_2$. Hence an
-alternative to $m_i(a,b)$ is
-$\sigma_{\mathbb B}(aS_i+bU_i^e)$. Both bounds hold
-simultaneously, so the smaller is valid.
+For a partitioned row $\sigma_{\mathbb B}(a)=
+\sum_j\|a_j\|_2$. If $S_i=[B_i\ R_i]$, applying this
+sum to $aR_i$ gives exactly
+$\lambda_i^d(a)\bar s_i(a)$ by \eqref{eq:splitTube}.
+Thus one forward pass evaluates the scalar support
+recursions for many rows. The number of response columns
+grows linearly with elapsed holds. The method retains
+directional information beyond a single tracking radius.
 
 \subsection{One Affine Clearance Bound per Node}
 On a lifted interval $\Psi_i$ covering the ego yaw,
@@ -901,52 +1023,80 @@ at the reference yaw. Let $\bar h_{C,i}$ cover the
 target support in direction $-n_i$.
 
 \begin{lemma}[Node clearance]\label{thm:coverage}
-Use superscripts $y,\theta$ for displacement and yaw
-rows. In real coordinates, define
+Use superscripts $y,\theta$ for the displacement and yaw
+rows. Put $a_i^g=(n_i^\top,\ell_i,0,0,0)$ and let
+$\sigma_0$ denote support on the initial product. Define
 \begin{equation}\label{eq:jointDeficit}
 \begin{aligned}
- a_i^g&=n_i^\top(S_i^y-A_i)+\ell_i S_i^\theta,\\
+ \Delta_i&=\sigma_0(a_i^g B_i-n_i^\top A_i)+k_i^T\\
+ &\quad+\lambda_i^d(a_i^g)\bar s_i(a_i^g),\\
  \underline g_i(U)&=n_i^\top(\bar T_i-z_i^y)-\bar h_{C,i}\\
- &\quad-\ell_i z_i^\theta-c_i^B-\sigma_{\mathbb B}(a_i^g).
+ &\quad-\ell_i z_i^\theta-c_i^B-\Delta_i .
 \end{aligned}
 \end{equation}
 Then $g_{k+i}\ge\underline g_i(U)$ for every covered
 motion, and $\underline g_i$ is affine in $U$.
 \end{lemma}
 \begin{proof}
-Use $n_i$ in \eqref{eq:distance} with $p_i=T_i-y_{E,i}$
-and apply the affine support majorant. The adverse error
-is $a_i^g\zeta$. Maximization over the common blocks
-gives \eqref{eq:jointDeficit}. Only $z_i$ depends on $U$.
+Use $n_i$ in \eqref{eq:distance}, substitute
+\eqref{eq:common} and majorize the ego support. The
+adverse error is
+\[
+ (a_i^gB_i-n_i^\top A_i)\zeta_0
+       -n_i^\top\varepsilon_i^T+a_i^g\eta_i .
+\]
+Bound the first term on the common initial blocks,
+the second on the arc disk and the last by
+Lemma~\ref{lem:tubes}. Only $z_i$ depends on $U$.
 \end{proof}
-This joint computation replaces the separate target
-deduction in \eqref{eq:targetBound}. Deducting $R_{t_i}$
-again would count the same error twice. Appendix~\ref{app:cruise}
-can tighten the adverse initial velocity projection.
+The initial radar projection in \eqref{eq:targetBound}
+is already included in $\Delta_i$. Appendix~\ref{app:cruise}
+can tighten the initial velocity contribution to $\sigma_0$.
+
+\begin{corollary}[Effect of local bounds]\label{cor:local}
+Fix the trial, observer design, gains, normals and slopes.
+Replacing the global supply $\alpha$, range $D$ and target
+speed $\bar V$ by the verified local bounds cannot increase
+$\Delta_i$.
+\end{corollary}
+\begin{proof}
+The first recursion is monotone in its initial value
+and supply. Each disk or interval in $\mathcal N_i$
+can only shrink. Equation~\eqref{eq:trackingTube}
+therefore gives the claim by induction for every row.
+The initial and arc terms are unchanged.
+\end{proof}
+The directional recurrence and the full response sum
+give equal deductions on identical error sets. The gain
+over that sum with global limits comes from the tighter
+local bounds. Changing the guide or reselecting slopes
+can change the comparison.
 
 \section{Two-Stage Predictive Safety Filter}\label{sec:control}
 \subsection{Hard Constraints}
-Define the componentwise command margin $m_i^u$ by
-taking the smaller of the two bounds following
-\eqref{eq:trackingRow} for each input coordinate with
-$a=0$. For both signs the margins agree. Impose
+Apply $\sigma_{\mathbb B}$ to matrices row by row.
+For the input correction and its change use
+\begin{equation}\label{eq:trackingRow}
+ m_i^u=\sigma_{\mathbb B}(U_i^e),\quad
+ m_i^\Delta=\sigma_{\mathbb B}(U_i^e-U_{i-1}^e).
+\end{equation}
+Both signs have equal support. Subadditivity gives
+$m_i^\Delta\le m_i^u+m_{i-1}^u$ because the adjacent
+corrections share earlier error blocks. Require
 \begin{equation}\label{eq:inputRows}
  \begin{aligned}
  u_-+m_i^u&\le\bar u_i\le u_+-m_i^u,\\
- |\bar u_i-\bar u_{i-1}|&\le h\dot u_+-m_i^u-m_{i-1}^u .
+ |\bar u_i-\bar u_{i-1}|&\le h\dot u_+-m_i^\Delta .
  \end{aligned}
 \end{equation}
-Use the last applied command for $\bar u_{-1}$ and zero
-for $\bar u_M$ with both margins zero. Include the
-transition at $i=M$. For each affine operational row,
-pull its coefficients back to the start of the hold
+Set $U_{-1}^e=U_M^e=0$. Use the last applied command
+for $\bar u_{-1}$ and include the transition to
+$\bar u_M=0$. For each affine operational row,
+pull the coefficients back to the start of the hold
 using \eqref{eq:zoh}. After deducting the within-hold
 residual and grid reserves from the right side, require
 \begin{equation}\label{eq:stateRows}
-\begin{aligned}
- a z_i+b\bar u_i+\min\{&m_i(a,b),\\
- &\sigma_{\mathbb B}(aS_i+bU_i^e)\}\le c .
-\end{aligned}
+ a z_i+b\bar u_i+\sigma_{\mathbb B}(aS_i+bU_i^e)\le c .
 \end{equation}
 Appendix~\ref{app:forecast} gives the first-exit argument.
 
@@ -1323,10 +1473,7 @@ For an entry row $l_f x+b_fu_{\rm prev}\le c_f$ require
  &+|b_f|m_{M-1}^u\le c_f .
  \end{aligned}
 \end{equation}
-For $M>0$ the state support may be reduced to the lesser
-of its displayed value and $\|l_f C_M^{-1}\|_2\bar s_M$
-by Lemma~\ref{lem:tubes}. Include the transition to zero
-using \eqref{eq:inputRows}.
+Include the transition to zero using \eqref{eq:inputRows}.
 At $M=0$ test the current cover and actual last input.
 Clearance slacks cannot relax membership.
 
@@ -1499,11 +1646,13 @@ The neutral envelopes must be uniform over the entire
 entry box. With $\bar p_M=\bar T_M-z_M^y$, set
 \begin{equation}\label{eq:entryFaces}
 \begin{aligned}
- r_s&=s^\top(\bar p_M-p_f^r)+
-    \sigma_{\mathbb B}\big(s^\top(A_M-S_M^y)\big),\\
+ r_s&=s^\top(\bar p_M-p_f^r)+\sqrt{2}\,k_M^T\\
+    &\quad+\sigma_{\mathbb B}\big(s^\top(A_M-S_M^y)\big),\\
  \underline g_M&=d_f-\max_{s\in\{-1,1\}^2}r_s .
 \end{aligned}
 \end{equation}
+Zero-pad $A_M$ on all later blocks. The factor $\sqrt 2$
+is the length of each sign vector on the arc disk.
 Each $r_s$ bounds one signed projection of the change
 in entry position. Thus $\underline g_M\ge d_*$ implies
 \eqref{eq:diamond} and guarantees the required clearance.
@@ -2173,83 +2322,147 @@ These checks concern model validity and sensing only.
 
 \section{Implementation and Evaluation Plan}\label{app:evaluation}
 \subsection{Numerical Implementation}
-The MATLAB implementation reconstructs the measured
-signals on completed holds. The initialization of
-Appendix~\ref{app:ego} uses two GNSS endpoints and IMU
-moments. An existing covering prior may also be used.
-A wide initial set may require further measurements
-before admission. The program keeps the original
-observer design during the maneuver.
+MATLAB initializes from a covering prior or the GNSS
+and IMU preparation in Appendix~\ref{app:ego}. It retains
+the observer design throughout the maneuver. A guide
+fixes normals, regions and the terminal reference. The
+diagonal weights $Q_x,R_u$ use reciprocal squared trial
+half-widths, with a separate displacement scale of one
+meter. Check contraction and compute all supplies and
+supports before solving.
 
-A guide fixes the normals, regions and terminal reference.
-Matrix exponentials implement \eqref{eq:zoh}. The diagonal
-weights $Q_x,R_u$ use reciprocal squared scales. The
-displacement scale is one meter by default. The other
-scales are the trial half-widths in yaw, body velocities,
-yaw rate, steering and force ratio. Reject a trial if the
-metric or contraction test fails. Recompute the two
-radii and all robust rows before solving.
+CasADi and IPOPT solve \eqref{eq:lp} and \eqref{eq:filter}
+with $3N+1$ and $2N$ variables, respectively (61 and
+40 for $N=20$). The first cruise command is the default
+proposal. Normalize steering by its limit and use unit
+force-ratio scale. Replay the hard rows and recompute
+slacks before accepting a candidate.
 
-CasADi and IPOPT solve \eqref{eq:lp} and \eqref{eq:filter}.
-The LP has $3N+1$ variables and the QP has $2N$.
-For $N=20$ these counts are 61 and 40. The proposal is
-the requested steering angle and force ratio, defaulting
-to the first cruise command. The steering deviation is
-divided by the maximum steering angle and the force
-ratio uses unit scale. Replay checks the hard rows and
-reconstructs the slacks from the nominal rollout. Solver
-status alone cannot authorize a command.
+On fallback, integrate the gyro in the saved frame
+and evaluate \eqref{eq:policyReadout}. Check the correction,
+transition and $\|C_i d_i\|_2\le
+\|\sigma_{\mathbb B}(C_iY_i)\|_2$ before issuing the
+command. The latter bound follows componentwise.
+Fallback still requires valid sensor reconstruction.
 
-On fallback, integrate the gyro through each completed
-hold and evaluate \eqref{eq:policyReadout} in the saved
-frame. Check the measured tracking norm, correction and
-transition before issuing the command. Exceeding these
-bounds signals a failed contract. The guarantee requires
-valid reconstruction even during solver outages. Neutral
-travel, lateral and yaw envelopes require independent
-physical justification.
+\paragraph{Radar reconstruction}
+On an IMU interval of length $d\le h$, rotate both
+fixes to the current axes with the measured yaw rate
+and interpolate linearly. At elapsed time $s$, scalar
+interpolation along any unit projection bounds the
+inertial chord error by $L_i^a s(d-s)/2$. The weighted
+fix errors cost at most $\epsilon_{\rm fix}$ and the
+rotations cost at most $2D_{i+1}^p\epsilon_r s(d-s)/d$.
+Maximizing over $s$ gives \eqref{eq:localSupply}.
+Use $\epsilon_\rho$ if only the global bound is justified.
+Each hold uses feedback bounds from preceding holds.
+Its monitor justifies the bounds for the next update.
 
-\subsection{Numerical Checks}
-Regression tests exercise the arc coefficients, metric
-contraction, both recursions and componentwise slack
-caps. One synthetic replay starts at $10$ m/s with a
-straight target moving at $15$ m/s at relative position
-$(10,20)$ m. The proposed command is $0.003$ rad of
-steering and a force ratio of $-0.025$. After the first
-solve, the test forces replanning timeouts for the rest
-of eight $50$ ms holds. Each hold supplies 32 synchronized
-samples from a numerical bicycle rollout. The test checks
-the true radar storage, readout errors, tracking norm,
-input corrections and rectangle gaps against their
-bounds, followed by the switch to neutral. Both command
-components receive nonzero corrections in this replay.
+\subsection{Paired Numerical Checks}
+Table~\ref{tab:directional} fixes the trajectory,
+inputs, gains, normals and slopes across five deductions.
+The three directional columns use global bounds, then
+local range and target speed, then also the local supply
+\eqref{eq:localSupply}. The first two columns bound
+$\|C_i d_i\|_2$ and $\|C_i(x_i-z_i)\|_2$ by single
+radii $s_i^d,s_i^x$. With $s_0^d=0$ and global readout
+bounds $l_i$ from \eqref{eq:initialTube} and
+\eqref{eq:readoutLimits}, use
+\[
+ \begin{aligned}
+ s_{i+1}^d&=\rho_i^\delta s_i^d+\big\||C_{i+1}|
+       (\mathbf W_i+l_{i+1}+|\Phi_i|l_i)\big\|_2,\\
+ s_{i+1}^x&=\rho_i^\delta s_i^x+\big\||C_{i+1}|\mathbf W_i
+      +|C_{i+1}G_i|l_i\big\|_2,\quad i>0 .
+ \end{aligned}
+\]
+The second starts with $s_1^x=\||C_1\Phi_0|l_0+
+|C_1|\mathbf W_0\|_2$ since the first correction
+vanishes. For $i>0$, multiply each radius by
+$\lambda_i^d(a_i^g)$. To the first result add
+$r_{1,i}+b_i^r D+|\ell_i|\lambda_i$ using the radar
+position in \eqref{eq:policyReadout}. To the second
+add $R_i^T$. At creation both use the initial radar
+position radius.
 
-The replay uses illustrative sensor and terminal bounds.
-It tests implementation consistency. Physical validation,
-roundoff, integration error and end-to-end deadlines
-require separate evidence.
+The ego starts at $10$~m/s. The target starts at
+$(10,20)$~m and $(15,0)$~m/s, with constant speed and
+curvature $0$ or $\pm 0.0005$~m$^{-1}$. Turning trials
+allow $|\kappa|\le0.001$~m$^{-1}$ and $|A|\le0.1$~m/s$^2$
+in prediction. Straight trials set both limits to zero.
+We use $D=250$~m, $D_{\rm op}=50$~m and error bounds
+$10^{-4}$~m for endpoint fixes, $0.015$~m/s$^2$ and
+$0.0005$~rad/s for IMU signals.
+
+The proposed input is $(0.003~\mathrm{rad},-0.025)$.
+After the first two-stage solve we force replanning
+timeouts. Each $50$~ms bicycle simulation hold supplies
+32 exact endpoint fixes and sampled IMU readings.
+All 12 replays reached neutral entry. At 132 preterminal
+nodes the radar storage, tracking norm, corrections and
+gaps satisfied their bounds. Local deductions improved
+on global directional supports at 108 nodes. They agreed
+within $10^{-10}$~m at the first two nodes of every
+trial, before feedback could affect the physical gap.
+
+\begin{table}[!t]
+\centering
+\caption{Extra clearance deduction at the last preterminal
+node of each straight-target replay. All entries are in meters.}
+\label{tab:directional}
+\small
+\setlength{\tabcolsep}{4pt}
+\begin{tabular}{r r r r r r}
+\hline
+&\multicolumn{2}{c}{Single norm}&\multicolumn{3}{c}{Directional support}\\
+$N$&Readout&Physical&Global&Geometry&Local\\
+\hline
+4  & 5.337 & 0.441 & 0.01143 & 0.01143 & 0.01090\\
+8  &14.585 & 0.888 & 0.03845 & 0.03843 & 0.03464\\
+12 &23.757 & 1.272 & 0.07392 & 0.07387 & 0.06437\\
+20 &41.122 & 1.945 & 0.16830 & 0.16788 & 0.13784\\
+\hline
+\end{tabular}
+\end{table}
+
+At $(N-1)h$ for $N=8$, forecast storage fell from
+$0.7534$ to $0.0215$ and the directional deduction
+fell by $9.89\%$. For $N=20$ the deduction fell by
+$18.10\%$. The single-norm columns are diagnostic.
+
+A separate eight-hold trial used a steering rate
+limit of $0.03$~rad/s, or $1.50$~mrad per hold.
+Adjacent margins summed to as much as $1.78$~mrad
+before adding the nominal increment. The support of
+their correction difference peaked at $1.42$~mrad.
+Both stages completed. All increments with their
+joint margins met the limit, including transfer.
+
+An analytic check used ego turns at $\pm0.3$~rad/s
+and $10$~m/s, a straight target and one fix per hold.
+Constant GNSS, radar, accelerometer and gyro biases
+had magnitude $10^{-4}$ in the respective SI units.
+Radar storage satisfied the online and predicted
+bounds at all 40 updates.
+
+These trials use large gaps and illustrative terminal
+contracts. Admission rates, physical validity, numerical
+error and deadlines require separate evidence.
 
 \subsection{Evaluation Plan}
-First test terminal entry with exact states and physically
-validated coasting envelopes. Sweep longitudinal gap,
-lateral offset, curvature and heading uncertainty. Record
-which of the swept distance, entry range, state box and
-input transition checks rejects each trial. Repeat with
-estimated states and report lost admissions.
+Test physically validated coasting envelopes first
+with exact states, then estimated states. Vary gap,
+offset, curvature and heading uncertainty. Attribute
+each rejection to swept distance, entry range, state
+limits or actuator transition.
 
-Next compare matched steering and braking maneuvers
-at several horizons. Record observer containment,
-minimum true and certified node gaps, peak and summed
-shortfall, tightened cost and fallback duration. Compare
-measured feedback with zero gains on the same verified
-trials. Record the predicted and realized tracking norms,
-command corrections, slew margins and admission rates.
-Vary the tightening increment and measure intervention
-relative to the proposed input. Time estimation, tube
-construction, both solves, replay and fallback separately.
-Report intersample contacts and departures from the
-target family separately. No vehicle-level performance
-or deadline claim follows from the regression tests.
+Compare measured feedback and zero gains on matched
+steering and braking trials across horizons. Record
+containment, certified and realized gaps, shortfalls,
+slack cost, interventions, slew margins, admissions
+and fallback duration. Time estimation, prediction,
+both solves, replay and fallback separately. Report
+intersample contacts and target-model violations.
 
 \bibliographystyle{IEEEtran}
 \bibliography{references}

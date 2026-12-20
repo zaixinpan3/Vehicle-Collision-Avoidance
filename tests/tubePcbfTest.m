@@ -202,29 +202,144 @@ classdef tubePcbfTest < matlab.unittest.TestCase
             [~,~,info,state] = collisionAvoidanceController(block,[],[],cfg,[]);
             p = info.certificate.tube;
             steps = p.steps;
-            decay = exp(-testCase.design.flow.radar.alpha*cfg.controller.sampleTime);
+            radar = testCase.design.flow.radar;
+            decay = exp(-radar.alpha*cfg.controller.sampleTime);
             testCase.verifyEqual(steps(1).tracking,0);
             testCase.verifyEqual(steps(1).estimation,state.observer.tau);
             testCase.verifyEqual(steps(1).margin,[0;0]);
+            testCase.verifyEqual(steps(1).directionalRadius,0);
+            previous = zeros(2,1);
             for j = 1:numel(steps)
                 step = steps(j);
                 testCase.verifyGreaterThan(norm(step.gain),0);
                 closed = step.phi+step.gamma*step.gain;
                 testCase.verifyLessThan(step.rho,1);
                 testCase.verifyGreaterThan(min(eig(step.metric-closed'*step.nextMetric*closed)),0);
+                testCase.verifyLessThanOrEqual(step.slewMargin,previous+step.margin+1e-12);
+                previous = step.margin;
                 if j<numel(steps)
                     next = steps(j+1);
-                    readout = next.readout;
-                    testCase.verifyEqual(next.estimation,decay*step.estimation+1-decay,'AbsTol',1e-13);
+                    testCase.verifyLessThan(step.observerSupply,radar.alpha);
+                    forecast = decay*step.estimation+(1-decay)*step.observerSupply/radar.alpha;
+                    testCase.verifyEqual(next.estimation,forecast,'AbsTol',1e-13);
                     testCase.verifyGreaterThan(min(next.margin),0);
                 else
                     next = p.terminal;
-                    readout = zeros(6,1);
                 end
                 testCase.verifyEqual(next.metric,step.nextMetric);
-                supply = norm(abs(chol(next.metric))*(step.error+readout+abs(step.phi)*step.readout));
-                testCase.verifyEqual(next.tracking,step.rho*step.tracking+supply,'AbsTol',1e-12);
+                % Independently pull back this gap row. Its direction changes
+                % at each node, so consecutive stored radii cannot be added.
+                a = [step.normal.' step.yawSlope zeros(1,3)];
+                radius = 0;
+                for k = j-1:-1:1
+                    prior = steps(k);
+                    g = a*prior.gamma*prior.gain;
+                    noise = g.*prior.noise.';
+                    radius = radius+abs(a)*prior.error+norm(noise(1:2))+abs(noise(3)) ...
+                        +norm(noise(4:5))+abs(noise(6));
+                    previousRow = a*prior.phi+g;
+                    testCase.verifyLessThanOrEqual(norm(previousRow/chol(prior.metric)), ...
+                        prior.rho*norm(a/chol(prior.nextMetric))+1e-12);
+                    a = previousRow;
+                end
+                testCase.verifyEqual(step.directionalRadius*step.directionScale,radius,'AbsTol',1e-12);
+                testCase.verifyEqual(step.clearanceMargin,radius+step.sharedMargin+step.arcMargin, ...
+                    'AbsTol',1e-12);
             end
+            testCase.verifyLessThan(steps(end).slewMargin,steps(end-1).margin+steps(end).margin);
+        end
+
+        function storageForecastUsesCompleteLocalChannels(testCase)
+            cfg = testCase.design;
+            h = cfg.sampleTime;
+            r = cfg.flow.radar;
+            [next,rate] = nrmmContinuousObserver.forecastStorage(cfg,.3,25,6,2);
+            channels = [cfg.yawRateError*25;cfg.accelerationError+cfg.yawRateError*6];
+            epsilon = cfg.radarError+2*h^2/8+cfg.yawRateError*25*h/2;
+            expected = r.chi*epsilon^2+r.beta(1:2).'*(channels./r.limits(1:2)).^2;
+            testCase.verifyEqual(rate,expected,'AbsTol',1e-12);
+            testCase.verifyEqual(next,.3*exp(-r.alpha*h)+(1-exp(-r.alpha*h))*rate/r.alpha, ...
+                'AbsTol',1e-13);
+            [~,full] = nrmmContinuousObserver.forecastStorage(cfg,.3,cfg.rangeMax, ...
+                cfg.relativeSpeedMax,cfg.imuAccelerationMax+cfg.accelerationError);
+            testCase.verifyEqual(full,r.alpha,'AbsTol',1e-12);
+            testCase.verifyError(@() nrmmContinuousObserver.forecastStorage(cfg,1, ...
+                cfg.rangeMax+1,6,2),'nrmmFlow:channel');
+            testCase.verifyError(@() nrmmContinuousObserver.forecastStorage(cfg,.3, ...
+                25,6,-1),'nrmmFlow:channel');
+            testCase.verifyError(@() nrmmContinuousObserver.forecastStorage(cfg,NaN, ...
+                25,6,2),'nrmmFlow:channel');
+        end
+
+        function forecastCoversBiasedFixesDuringEgoTurns(testCase)
+            % Analytic relative motion, with one fix per full control hold.
+            % The ego turns at 10 m/s. The target travels straight at 15 m/s.
+            cfg = testCase.design;
+            h = cfg.sampleTime;
+            initial = 10+20i; % m
+            for direction = [-1 1]
+                rate = .3*direction; % rad/s
+                bias = 1i*direction*cfg.radarError;
+                state = onlineNrmmTrackingRuntime("ellipsoidInitialize",0, ...
+                    [initial+bias;5;0],[cfg.radarError;.001;.001], ...
+                    [-cfg.positionError;10;1],[cfg.positionError;.001;.001],cfg);
+                storage = state.tau;
+                frame.durations = h;
+                frame.yawRate = rate+direction*cfg.yawRateError;
+                frame.acceleration = [cfg.accelerationError;10*rate];
+                for j = 1:20
+                    t = j*h;
+                    body = exp(-1i*rate*t);
+                    ego = 10*expm1(1i*rate*t)/(1i*rate);
+                    rho = body*(initial+15*t-ego);
+                    frame.time = t;
+                    frame.position = [real(ego)-cfg.positionError;imag(ego)];
+                    frame.relativePosition = [real(rho);imag(rho+bias)];
+                    % Integrate the 3 m/s^2 acceleration bound from t=0.
+                    storage = nrmmContinuousObserver.forecastStorage(cfg,storage, ...
+                        abs(initial)+5*t+1.5*t^2,5+3*t,3);
+                    state = onlineNrmmTrackingRuntime("ellipsoidStep",state,frame);
+                    delta = [rho;15*body-10;0]-state.x;
+                    actual = real(delta'*cfg.flow.radar.w*delta);
+                    testCase.verifyLessThanOrEqual(actual,storage+1e-10);
+                    testCase.verifyLessThanOrEqual(actual,state.tau+1e-10);
+                end
+            end
+        end
+
+        function directionalForecastReplaysBothTurnSigns(testCase)
+            data = compareDirectionalTubeMargins(4,[0 .0005 -.0005]);
+            testCase.verifyEqual(height(data),12);
+            testCase.verifyLessThanOrEqual(data.observedStorage,data.localStorage+1e-9);
+            testCase.verifyLessThanOrEqual(data.certifiedGapMeters,data.plantGapMeters+1e-9);
+            testCase.verifyEqual(data.directionalMeters(data.node<2), ...
+                data.globalJointMeters(data.node<2),'AbsTol',1e-12);
+            tail = data.node>=2;
+            testCase.verifyLessThan(data.directionalMeters(tail),data.localGeometryMeters(tail));
+            testCase.verifyLessThanOrEqual(data.localGeometryMeters,data.globalJointMeters+1e-12);
+        end
+
+        function sharedCorrectionsAdmitARateLimitedTrial(testCase)
+            bounds = testCase.design.designInputs;
+            bounds.accelerationError = .015;
+            bounds.yawRateError = .0005;
+            [block,cfg] = fixture(nrmmContinuousDesign(bounds),8);
+            cfg.outputFeedback.steeringRateMaximum = .03; % rad/s
+            cfg.outputFeedback.initializationSolveSeconds = 60;
+            block.samples.relativePosition = [10;20];
+            block.proposedInput = [.003;-.025];
+            [~,~,info] = collisionAvoidanceController(block,[],[],cfg,[]);
+            testCase.verifyTrue(all(contains(split(info.status," / "),"Solve_Succeeded")));
+            testCase.verifyTrue(info.nodeClearanceCertified);
+            plan = info.certificate;
+            testCase.verifyTrue(plan.terminal.valid);
+            correction = [plan.tube.steps.margin];
+            slew = [plan.tube.steps.slewMargin];
+            allowance = cfg.controller.sampleTime*cfg.outputFeedback.steeringRateMaximum;
+            independent = correction(1,2:end)+correction(1,1:end-1);
+            testCase.verifyGreaterThan(max(independent),allowance);
+            increments = abs(diff([block.heldInput(1) plan.originalInputs(1,:) 0]));
+            testCase.verifyLessThanOrEqual(max(increments+[slew(1,:) correction(1,end)]),allowance);
         end
 
         function secondStageTracksAProposalWithinEachSlack(testCase)
@@ -283,7 +398,7 @@ classdef tubePcbfTest < matlab.unittest.TestCase
             block.samples.relativePosition = [-25;0];
             testCase.verifyError(@() collisionAvoidanceController(block,[],[],cfg,[]), ...
                 'ellipsoidPcbf:noCertificate');
-            old = struct('kind',"tubePcbf-v4");
+            old = struct('kind',"tubePcbf-v5");
             testCase.verifyError(@() collisionAvoidanceController(block,[],[],cfg,old), ...
                 'ellipsoidPcbf:continuation');
             old = struct('kind',"tubePcbf-v3");
@@ -456,6 +571,10 @@ classdef tubePcbfTest < matlab.unittest.TestCase
                 correction = abs(u-p.originalInputs(:,j));
                 peakCorrection = max(peakCorrection,correction);
                 testCase.verifyLessThanOrEqual(correction,step.margin+1e-13);
+                if j>1
+                    change = (u-block.heldInput)-(p.originalInputs(:,j)-p.originalInputs(:,j-1));
+                    testCase.verifyLessThanOrEqual(abs(change),step.slewMargin+1e-12);
+                end
                 testCase.verifyEqual(info.remainingSteps,9-j);
                 testCase.verifyLessThanOrEqual(abs(state.storedPlan.readout-x),step.readout+1e-9);
                 % True radar storage in the live rotating body axes.

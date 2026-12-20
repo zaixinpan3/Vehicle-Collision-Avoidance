@@ -2,6 +2,27 @@ classdef nrmmContinuousObserver
 % Numerical realization of continuous injection on reconstructed sensor signals.
 % The ODE tolerances do not certify floating-point or integration error.
     methods (Static)
+        function [next,rate] = forecastStorage(cfg,current,distance,speed,acceleration)
+            % Whole-hold bounds in m, m/s and m/s^2, certified by the trial.
+            % Forecast true radar storage. No future innovation is assumed.
+            r = cfg.flow.radar;
+            h = cfg.sampleTime;
+            gyro = cfg.yawRateError;
+            bounds = [current distance speed acceleration];
+            assert(all(isfinite(bounds) & bounds>=0) && distance<=cfg.rangeMax && ...
+                speed<=cfg.relativeSpeedMax,'nrmmFlow:channel','Invalid whole-hold forecast bounds.');
+            channels = [gyro*distance;cfg.accelerationError+gyro*speed;r.limits(3)];
+            assert(all(channels<=r.limits), ...
+                'nrmmFlow:channel','Invalid prediction bounds for the radar channels.');
+            active = r.limits>0;
+            fractions = channels(active)./r.limits(active);
+            % The two rotated endpoint errors have total interpolation
+            % weight at most h/2. The inertial chord costs at most A*h^2/8.
+            epsilon = min(r.epsilon,cfg.radarError+acceleration*h^2/8+gyro*distance*h/2);
+            rate = min(r.alpha,r.chi*epsilon^2+sum(r.beta(active).*fractions.^2));
+            next = exp(-r.alpha*h)*current-expm1(-r.alpha*h)*rate/r.alpha;
+        end
+
         function value = radarSupply(design,physical,estimated)
             % The gyro work cancels only in the full metric. Ratios above
             % one are allowed in the estimated-state supply.

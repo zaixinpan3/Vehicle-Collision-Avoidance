@@ -43,6 +43,10 @@ function [command,predictedInput,prediction,controllerState] = ...
 % and any integration error. Terminal entry uses the existing neutral law.
 % predictedInput returns one 2-by-1 command. The remaining nominal inputs
 % need future measured feedback. Keep controllerState for every update.
+% Start a new admission after upgrading to tubePcbf-v6. In storedPlan.tube.steps,
+% estimation bounds true radar storage. clearanceMargin (m) combines the
+% shared initial error, target arc remainder and directional tracking bound.
+% slewMargin bounds changes of the feedback correction in rad and force ratio.
 % first selects the active suffix. prediction.slack and pcbfValue (m)
 % give its reindexed tightened slacks and verified sum, including the
 % extra terminal reserve. The physical handoff remains mandatory.
