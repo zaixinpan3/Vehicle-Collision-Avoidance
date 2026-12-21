@@ -1,9 +1,10 @@
 # State Estimation and Predictive Control Barrier Functions for Vehicle Collision Avoidance
 
 The [manuscript](manuscript.tex) derives a continuous clearance guarantee
-for two rectangular vehicles under output feedback. Theorem 2 states
-when each distance from the minimum \(g_{\min}>0\) to the desired
-clearance \(d_*\) is guaranteed permanently, even after replanning.
+for two rectangular vehicles under output feedback. Admission uses one
+minimum clearance \(g_{\min}>0\). For a policy selected at \(t_k\), Theorem 2
+guarantees \(g(t)\ge G_i(\pi_k)\) for every \(t\ge t_k+ih\), even
+if the filter replans at every decision.
 
 ## Reading guide
 
@@ -17,13 +18,16 @@ clearance \(d_*\) is guaranteed permanently, even after replanning.
   arc. Lemma 2 propagates each constraint backward through feedback
   to the shared inertial errors. Lemmas 3 and 4 combine target and ego
   projections and extend the clearance certificate over each hold.
-- Section V uses one quadratic program for new policies at admission
-  and replacement. Each replacement preserves the shifted minimum and
-  the deadline for every clearance level up to \(d_*\). Proposition 3
-  expresses the least storage for the specified decrease as the
-  integral of these deadlines.
-- Section VI uses the retained policy to prove recursive feasibility,
-  continuous separation, finite recovery and a cumulative shortfall bound.
+- Section V uses the minimum of the remaining clearance bounds
+  \(G_i(\pi)=\inf_{j\ge i}g_j^\pi\). At admission the same floor applies
+  to every hold and the continuation. At replacement the same quadratic
+  program uses the shifted \(G_i\) for every clearance row, including the
+  terminal row.
+- Section VI proves recursive feasibility and preservation of all future
+  clearance guarantees. For any fixed level \(d\) between \(g_{\min}\) and
+  the policy's terminal bound, Proposition 3 relates the integral of the
+  deadlines to the least storage for the specified decrease and bounds
+  cumulative shortfall. The choice of \(d\) affects only this analysis.
 - Appendix A compares joint and separate error bounds. Appendix B
   bounds ego course rotation and the target footprint for a neutral
   continuation. Appendix C derives the bounded jerk extension and
@@ -38,8 +42,11 @@ strictly above the initial error energy and covers zero estimated
 target speed. The convergence condition uses a nonzero estimated
 target velocity and a positive decay rate. Theorem 2 requires
 an initially verified policy, timely execution, coverage of every
-retained suffix and a continuation certified at
-\(d_*\). Recursive feasibility applies to the policy set including
+retained suffix and a certified continuation. The policy's terminal
+bound is guaranteed permanently by the end of its remaining horizon.
+A flat sequence of bounds need not improve. Preserving a
+large terminal bound may rule out a new policy that improves near-term
+clearance. Recursive feasibility applies to the policy set including
 the inherited policy. A new quadratic program can be infeasible.
 The theory assumes certified bounds on the joint projections. It makes
 no claim about the numerical solver, admission rates or vehicle trials.

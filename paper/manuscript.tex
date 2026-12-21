@@ -40,14 +40,14 @@ and ego velocity. We project the target arc and footprint
 together and propagate each constraint back to shared
 inertial errors. A common direction and a corner
 acceleration bound certify clearance throughout each
-control interval. Shifting the feedback policy advances
-the deadline for each clearance level. One quadratic
-program tests new policies at admission and replacement.
-Under the stated sensing, motion and execution assumptions,
-a verified initial policy with positive clearance and
-a continuation at the desired distance guarantees
-recursive feasibility, continuous separation and recovery
-to that distance within the initial horizon.
+control interval. One quadratic program tests new
+policies against a single minimum clearance at admission
+and all remaining clearance guarantees at replacement.
+Under the stated assumptions, retaining the shifted
+policy ensures recursive feasibility and continuous
+separation. Each policy's terminal clearance bound
+holds permanently by the end of its remaining horizon,
+even with replanning at every step.
 \end{abstract}
 
 \begin{IEEEkeywords}
@@ -219,10 +219,9 @@ augmented state includes the remaining feedback policy,
 its original uncertainty bounds and the inertial integrals
 accumulated during execution. Shifting this policy
 gives a feasible element of the next decision set.
-Preserving the lowest certified clearance can
-allow a plan to postpone a larger desired clearance
-at every update. We therefore ask how soon each
-distance can be guaranteed for all subsequent times.
+Preserving only the minimum clearance can postpone a
+larger certified clearance indefinitely. Which bounds
+must a replacement inherit to preserve its timing?
 
 We make three contributions.
 \begin{enumerate}
@@ -237,12 +236,13 @@ response in one directional bound. A backward recursion
 collects all effects of each inertial error before taking
 support. A common direction at both endpoints then
 certifies clearance over a complete hold.
-\item We express the predictive barrier and recovery
-deadlines through the same remaining clearance bounds.
-Retaining the shifted policy proves recursive feasibility.
-The integral of the deadlines is the least nonnegative
-storage for a specified decrease along the shift and
-bounds cumulative clearance shortfall.
+\item We use the minimum clearance over the remaining
+policy as a predictive barrier. Retaining the shifted
+policy ensures recursive feasibility. Preserving every
+suffix minimum protects all certified clearance
+deadlines. Their integral over clearance levels gives
+the least storage for a specified decrease and bounds
+cumulative shortfall.
 \end{enumerate}
 Sections~\ref{sec:systemDesign}--\ref{sec:errors} derive the model and
 bounds. Sections~\ref{sec:control} and~\ref{sec:proofs} give
@@ -385,12 +385,11 @@ including the continuation beyond the horizon. Construct
 a filter such that each selected command leaves a feasible
 policy at the next decision for every admissible evolution
 of the vehicles and measurements. Given a minimum
-clearance $g_{\min}>0$ and a desired clearance
-$d_*\ge g_{\min}$, both in metres, guarantee
-$g(t)\ge g_{\min}$ throughout and $g(t)\ge d_*$
-permanently within $Nh$ seconds of admission.
-Determine which earlier recovery deadlines a new
-policy must inherit. Write $[x]_+=\max\{0,x\}$.
+clearance $g_{\min}>0$ in metres, guarantee
+$g(t)\ge g_{\min}$ for all $t\ge0$. If a policy certifies
+a larger clearance from some future time onward,
+preserve that guarantee through all subsequent updates.
+Write $[x]_+=\max\{0,x\}$.
 
 \section{Continuous-Time State Estimation and Error Bounds}\label{sec:estimator}
 The measured ego acceleration enters \eqref{eq:chain}
@@ -1016,84 +1015,51 @@ then gives
 For direct transfer ($M=0$) use the current state
 bounds and the last applied command.
 
-\subsection{Remaining Clearance and Recovery Deadlines}
+\subsection{Remaining Clearance as a Predictive Barrier}
 A policy $\pi$ retains its frame, inertial integrals,
 feedback law, uncertainty bounds and continuation.
-For $M\le N$ remaining holds let $g_i^\pi$ denote the
-stored lower bound $\underline g_i^{\rm hold}$ for
-$i<M$ and the same $\underline g^{\rm term}$ for every
-$i\ge M$. We require $\underline g^{\rm term}\ge d_*$.
-The predictive barrier at the current decision is
-$G_0(\pi)$, where
+With $M\le N$ holds remaining, let $g_i^\pi$ be the
+stored lower bound $\underline g_i^{\rm hold}$ for $i<M$
+and $\underline g^{\rm term}$ for every $i\ge M$.
+The predictive barrier is $G_0(\pi)$, where
 \begin{equation}\label{eq:pcbf}
- G_i(\pi)=\inf_{j\ge i}g_j^\pi,\qquad
- D_d(\pi)=\min\{i\ge0:G_i(\pi)\ge d\}
+ G_i(\pi)=\inf_{j\ge i}g_j^\pi,\qquad i\ge0 .
 \end{equation}
-for $g_{\min}\le d\le d_*$. Thus $D_d\le M$ counts
-the holds until clearance $d$ is guaranteed permanently.
-The physical gap may reach $d$ earlier.
+This sequence gives the clearance guaranteed from each
+hold onward. It equals the terminal bound for $i\ge M$
+and is the greatest nondecreasing sequence below $g_i^\pi$.
+Indeed, any such sequence $(a_i)$ satisfies $a_i\le a_j\le g_j^\pi$
+for all $j\ge i$, hence $a_i\le G_i(\pi)$.
 
-Let $\mathcal T\pi$ denote the policy remaining after
-one realized hold, retaining the original certificates.
-On the continuation keep the same terminal bound.
-Since $g_i^{\mathcal T\pi}=g_{i+1}^\pi$ on every branch,
+After one realized hold, $\mathcal T\pi$ retains the
+remaining policy and its original certificates.
+Keep the terminal bound throughout the continuation.
+On every branch, for $i\ge0$,
 \begin{equation}\label{eq:shiftIdentity}
- G_i(\mathcal T\pi)=G_{i+1}(\pi),\quad
- D_d(\mathcal T\pi)=[D_d(\pi)-1]_+ .
+ g_i^{\mathcal T\pi}=g_{i+1}^\pi,\qquad
+ G_i(\mathcal T\pi)=G_{i+1}(\pi).
 \end{equation}
-Only the internal feedback state depends on the realized
-measurements in these identities.
-
-\begin{proposition}[Least storage for the remaining shortfall]\label{prop:area}
-On policies with $G_0\ge g_{\min}$ put
-\begin{equation}\label{eq:area}
- Q(\pi)=[d_*-G_0(\pi)]_+,\quad
- B(\pi)=\sum_{i=0}^{N-1}Q(\mathcal T^i\pi).
-\end{equation}
-Then
-\begin{equation}\label{eq:storage}
- B(\pi)=\int_{g_{\min}}^{d_*} D_d(\pi)\,{\rm d}d,\quad
- B(\pi)-B(\mathcal T\pi)=Q(\pi).
-\end{equation}
-Moreover $B$ is the pointwise least nonnegative $F$
-with $F(\pi)-F(\mathcal T\pi)\ge Q(\pi)$.
-\end{proposition}
-\begin{proof}
-As $G_i$ is nondecreasing, $D_d$ counts the indices
-$i<N$ with $G_i<d$. Integrating each indicator gives
-$[d_*-G_i]_+=Q(\mathcal T^i\pi)$. Shifting the sum
-removes its first term and adds $Q(\mathcal T^N\pi)=0$.
-Iteration of the inequality for $F$ gives
-$F(\pi)\ge B(\pi)+F(\mathcal T^N\pi)\ge B(\pi)$.
-\end{proof}
-Likewise $Q$ is the least upper bound on the first
-shortfall $[d_*-g_0^\pi]_+$ among functions that cannot
-increase under a shift. Any such function must dominate
-the first shortfall of every suffix. These minimality statements concern the
-given certificates and decrease requirements.
 
 \subsection{Admission and Replacement by the Same Filter}
-At admission use $d_i^{\rm req}=g_{\min}$ for $i<N$
-and $d_N^{\rm req}=d_*$. At any later decision before
-handoff, let $\pi_k^s=\mathcal T\pi_{k-1}$ be the
-inherited policy and set, for $0\le i\le N$,
+Before handoff, write $\pi_k^s=\mathcal T\pi_{k-1}$
+for the inherited policy at $k>0$. For $0\le i\le N$ set
 \begin{equation}\label{eq:threshold}
- d_i^{\rm req}=\max\{G_0(\pi_k^s),\min\{d_*,G_i(\pi_k^s)\}\}.
+ g_{k,i}^{\rm req}=
+ \begin{cases}
+  g_{\min}, & k=0,\\
+  G_i(\pi_k^s), & k>0 .
+ \end{cases}
 \end{equation}
-For a new policy $\pi$, the requirements
-$g_i^\pi\ge d_i^{\rm req}$ are equivalent to
+Extend these nondecreasing thresholds constantly beyond $N$.
+By maximality of $G_i$, $g_i^\pi\ge g_{k,i}^{\rm req}$
+for all $i$ is equivalent to $G_i(\pi)\ge g_{k,i}^{\rm req}$
+for all $i$. Thus admission requires $G_0(\pi)\ge g_{\min}$.
+By \eqref{eq:shiftIdentity}, the replacement test is
 \begin{equation}\label{eq:replacement}
-\begin{aligned}
- G_0(\pi)&\ge G_0(\pi_k^s),\\
- D_d(\pi)&\le D_d(\pi_k^s)\quad (g_{\min}\le d\le d_*) .
-\end{aligned}
+ G_i(\pi)\ge G_{i+1}(\pi_{k-1}),\qquad 0\le i\le N .
 \end{equation}
-Indeed, the thresholds are nondecreasing, so they
-bound the suffix minima from below exactly when they
-bound the individual certificates. Now use
-$G_i\ge d\ \Leftrightarrow\ D_d\le i$ at each level.
-The outer maximum in \eqref{eq:threshold} preserves
-the inherited minimum even when it exceeds $d_*$.
+The inherited policy attains equality. Since $G_{N+1}=G_N$,
+the last row preserves the previous terminal bound.
 
 Collect the hard actuator, operating, sensing,
 containment and terminal entry rows in
@@ -1106,14 +1072,13 @@ use the quadratic program
 \begin{aligned}
  \min_{\mathbf u}\quad &\|D_u(\bar u_0-u_k^p)\|_2^2\\
  \text{s.t.}\quad &H_u\mathbf u\le b_u,\quad
- \underline g^{\rm term}(\mathbf u)\ge d_N^{\rm req},\\
- &L_i(\mathbf u),R_i(\mathbf u)\ge d_i^{\rm req}+m_i,\quad i<N .
+ \underline g^{\rm term}(\mathbf u)\ge g_{k,N}^{\rm req},\\
+ &L_i(\mathbf u),R_i(\mathbf u)\ge g_{k,i}^{\rm req}+m_i,\quad i<N .
 \end{aligned}
 \end{equation}
-All prediction data and margins are fixed. Prescribing
-a floor avoids a preliminary maximization of $G_0$.
-It gives up that optimality and may exclude positive
-policies that fail the prescribed floor or terminal test.
+Prediction data, margins and thresholds are fixed.
+A large inherited terminal bound may exclude a policy
+that improves first-hold clearance.
 
 Let $\mathcal P_k$ contain the verified new policies
 satisfying the rows of \eqref{eq:filter}. Define
@@ -1122,9 +1087,10 @@ satisfying the rows of \eqref{eq:filter}. Define
  \Pi_k=\{\pi_k^s\}\cup\mathcal P_k\quad(k>0)
 \end{equation}
 until handoff. For direct admission to the continuation
-one may instead take $\Pi_0$ to be that verified
-continuation alone. At and after handoff keep only
-the continuation. For a new policy the current command
+one may take $\Pi_0$ to contain just that verified
+continuation with $\underline g^{\rm term}\ge g_{\min}$.
+At and after handoff keep only the continuation.
+For a new policy the current command
 is $\bar u_0$. For the inherited policy evaluate
 \eqref{eq:policyReadout} and \eqref{eq:policy} in its
 original frame. Choose the command with least weighted
@@ -1142,7 +1108,7 @@ creation. Verification includes the continuous model
 enclosure, both projections of each hold, the corner
 acceleration bounds, admissible transfer and a
 continuation satisfying \eqref{eq:terminalSupport}
-and $\underline g^{\rm term}\ge d_*$.
+and $\underline g^{\rm term}\ge g_{\min}$.
 
 \begin{assumption}[Model coverage and execution]\label{ass:coverage}
 The ego vehicle follows \eqref{eq:egoDynamics} within
@@ -1158,37 +1124,27 @@ selected command is applied throughout its hold and
 the continuation begins at handoff.
 \end{assumption}
 
-For the selected policy $\pi_k$ write
-$\underline g_k=G_0(\pi_k)$, $Q_k=Q(\pi_k)$ and
-$B_k=B(\pi_k)$. The augmented safe set
-consists of states carrying an executable verified
-policy with $G_0(\pi)\ge g_{\min}$.
+The augmented safe set consists of states carrying
+an executable verified policy with $G_0\ge g_{\min}$.
+Let $\pi_k$ be the selected policy, retaining the
+continuation and its bound after handoff.
 
-\begin{theorem}[Continuous clearance and recovery]\label{thm:shift}
+\begin{theorem}[Continuous clearance under replanning]\label{thm:shift}
 Let Assumptions~\ref{ass:sensors} and~\ref{ass:coverage}
 hold. Initialize the observers at $a\le0$ with
 $c_\psi(a)=0$, $s_\psi(a)\ge V_E(a)$ and
 $\tau_o(a)>V_o(a)$. If $\Pi_0\ne\varnothing$,
 then each $\Pi_k$ contains an executable policy and
 the filter attains its minimum. Every feasible
-selection respects actuator and operating limits
-and satisfies
+selection respects actuator and operating limits.
+For all $k,i\ge0$,
 \begin{equation}\label{eq:actualGap}
-\begin{aligned}
- \min\{\underline g_{k+1},\inf_{[t_k,t_{k+1}]}g\}
- &\ge\underline g_k\ge g_{\min}>0,\\
- g(t)&\ge d\quad\text{for all }t\ge t_k+hD_d(\pi_k)
-\end{aligned}
+ \inf_{t\ge t_k+ih}g(t)\ \ge\ G_0(\pi_{k+i})
+ \ \ge\ G_i(\pi_k)\ \ge\ g_{\min}>0 .
 \end{equation}
-for every $d\in[g_{\min},d_*]$. In particular, $g(t)\ge d_*$
-for $t\ge hD_{d_*}(\pi_0)$ and $D_{d_*}(\pi_0)\le N$.
-With $c_k=\sup_{t_k\le t\le t_{k+1}}[d_*-g(t)]_+$,
-\begin{equation}\label{eq:physicalShortfall}
-\begin{aligned}
- B_{k+1}+c_k&\le B_{k+1}+Q_k\le B_k,\\
- \int_{t_k}^\infty\sup_{s\ge t}[d_*-g(s)]_+\,dt&\le h B_k .
-\end{aligned}
-\end{equation}
+In particular, if $\pi_k$ has $M$ holds left, then
+$g(t)\ge G_M(\pi_k)=\underline g^{\rm term}(\pi_k)$
+for all $t\ge t_k+Mh$, even after replacements.
 \end{theorem}
 \begin{proof}
 \emph{From observation to a verified hold.}
@@ -1224,45 +1180,90 @@ compactness of the available commands give a minimizer
 at every decision without nesting successive observer
 sets.
 
-\emph{Clearance and deadlines.}
-Both the suffix and every allowed replacement satisfy
-\eqref{eq:replacement}. By \eqref{eq:shiftIdentity},
+\emph{Preservation of clearance.}
+By \eqref{eq:shiftIdentity} and \eqref{eq:replacement},
+every selection satisfies
 \[
-\begin{aligned}
- \underline g_{k+1}&\ge G_1(\pi_k)\ge \underline g_k,\\
- D_d(\pi_{k+1})&\le [D_d(\pi_k)-1]_+ .
-\end{aligned}
+ G_i(\pi_{k+1})\ge G_{i+1}(\pi_k)\ge G_i(\pi_k)
+ \qquad(i\ge0).
 \]
-Each executed hold has clearance at least $\underline g_k$.
-Admission and iteration now give \eqref{eq:actualGap}
-and forward invariance of the augmented safe set.
-Integrating the deadline inequality and using
-\eqref{eq:storage} gives $B_{k+1}\le B_k-Q_k$.
-For $t\in[t_j,t_{j+1}]$ every subsequent gap is
-at least $\underline g_j$, so $\sup_{s\ge t}[d_*-g(s)]_+\le Q_j$.
-Integrating and summing the decrease proves
-\eqref{eq:physicalShortfall}.
+The terminal extension covers $i>N$ and all steps
+after handoff. Thus admission implies forward
+invariance of the augmented safe set. Iterating
+the first inequality gives $G_0(\pi_{k+i})\ge G_i(\pi_k)$.
+Each executed hold $j\ge k+i$ has clearance at least
+$g_0^{\pi_j}\ge G_0(\pi_j)\ge G_0(\pi_{k+i})$.
+This proves \eqref{eq:actualGap}.
 \end{proof}
 
-\begin{remark}[Which deadlines are needed?]\label{rem:scope}
-Consider certificates with $N=2$, equal hold
-shortfalls $q_k>0$, $q_{k+1}=q_k/2$ and a terminal
-bound of $d_*$. Then $B_{k+1}=B_k-Q_k$ but
-$D_{d_*}=2$ forever. Thus scalar decrease alone does
-not imply a deadline. For recovery only to $d_*$,
-one may instead retain the first inequality of
-\eqref{eq:replacement} and just the deadline $D_{d_*}$.
-This sets the floor to $G_0(\pi_k^s)$ before that
-deadline and at least $\max\{G_0(\pi_k^s),d_*\}$
-thereafter. The product $D_{d_*}Q$ then decreases
-by at least $Q$, since $Q$ cannot increase and
-$D_{d_*}$ drops by at least one while positive.
-This product can replace $B$ in
-\eqref{eq:physicalShortfall}. The full rule also
-protects intermediate levels without adding rows.
-Recursive feasibility concerns $\Pi_k$, not necessarily
-the new quadratic program.
+\begin{remark}[Why inherit every suffix minimum?]\label{rem:scope}
+For $N=2$ and $g_{\min}=1$ m, bounds $(1,1,2)$ m
+shift to $(1,2,2)$ m. Repeatedly restoring $(1,1,2)$ m
+preserves the minimum and terminal bound but postpones
+the 2 m guarantee indefinitely. Equation~\eqref{eq:replacement}
+excludes that choice. A flat profile need not improve.
+Recursive feasibility holds for $\Pi_k$ even if the
+new quadratic program is infeasible.
 \end{remark}
+
+\paragraph{Deadlines and cumulative shortfall}
+At any decision $k$, fix $d\in[g_{\min},G_N(\pi_k)]$
+for analysis only. The terminal bound is nondecreasing
+by \eqref{eq:replacement}, so the same $d$ lies in this
+range at all later decisions. For policies with $G_0\ge g_{\min}$
+and $G_N\ge d$, define
+\begin{equation}\label{eq:area}
+\begin{aligned}
+ D_d(\pi)&=\min\{i\ge0:G_i(\pi)\ge d\},\\
+ Q_d(\pi)&=[d-G_0(\pi)]_+,\quad
+ B_d(\pi)=\sum_{i=0}^{N-1}Q_d(\mathcal T^i\pi).
+\end{aligned}
+\end{equation}
+Then $D_d(\pi_k)\le M$ and \eqref{eq:actualGap} gives
+$g(t)\ge d$ for all $t\ge t_k+hD_d(\pi_k)$. Moreover,
+\[
+ D_d(\pi_{k+1})\le D_d(\mathcal T\pi_k)
+ =[D_d(\pi_k)-1]_+ .
+\]
+
+\begin{proposition}[Least storage at each certified level]\label{prop:area}
+For fixed $d$ on this policy domain,
+\begin{equation}\label{eq:storage}
+\begin{aligned}
+ B_d(\pi)&=\int_{g_{\min}}^d D_y(\pi)\,{\rm d}y,\\
+ B_d(\pi)-B_d(\mathcal T\pi)&=Q_d(\pi).
+\end{aligned}
+\end{equation}
+Moreover, $B_d$ is the pointwise least nonnegative $F$
+with $F(\pi)-F(\mathcal T\pi)\ge Q_d(\pi)$.
+For $c_{k,d}=\sup_{t_k\le t\le t_{k+1}}[d-g(t)]_+$,
+\begin{equation}\label{eq:physicalShortfall}
+\begin{aligned}
+ c_{k,d}\le Q_d(\pi_k)
+ &\le B_d(\pi_k)-B_d(\pi_{k+1}),\\
+ \int_{t_k}^\infty\sup_{s\ge t}[d-g(s)]_+\,{\rm d}t
+ &\le h B_d(\pi_k).
+\end{aligned}
+\end{equation}
+\end{proposition}
+\begin{proof}
+Since $G_i$ is nondecreasing, $D_y$ counts the indices
+$i<N$ with $G_i<y$. Integrating each indicator gives
+$[d-G_i]_+=Q_d(\mathcal T^i\pi)$. Shifting the sum
+removes its first term and adds $Q_d(\mathcal T^N\pi)=0$.
+Iteration gives $F(\pi)\ge B_d(\pi)+F(\mathcal T^N\pi)
+\ge B_d(\pi)$. Likewise, $Q_d$ is the least upper
+bound on $[d-g_0^\pi]_+$ that cannot increase under
+a shift, since it is the maximum over all suffixes.
+
+By \eqref{eq:replacement},
+$B_d(\pi_{k+1})\le B_d(\mathcal T\pi_k)$.
+For $t\in[t_j,t_{j+1}]$, $j\ge k$, \eqref{eq:actualGap}
+gives $\sup_{s\ge t}[d-g(s)]_+\le Q_d(\pi_j)$.
+This bounds $c_{k,d}$ at $j=k$. Integrating over each
+hold and summing the decrease proves
+\eqref{eq:physicalShortfall}.
+\end{proof}
 
 \appendices
 \section{Comparing Directional Error Bounds}\label{app:motion}
