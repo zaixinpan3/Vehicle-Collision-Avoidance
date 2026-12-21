@@ -1,10 +1,10 @@
 # State Estimation and Predictive Control Barrier Functions for Vehicle Collision Avoidance
 
 The [manuscript](manuscript.tex) derives a continuous clearance guarantee
-for two rectangular vehicles under output feedback. Admission uses one
-minimum clearance \(g_{\min}>0\). For a policy selected at \(t_k\), Theorem 2
-guarantees \(g(t)\ge G_i(\pi_k)\) for every \(t\ge t_k+ih\), even
-if the filter replans at every decision.
+for two rectangular vehicles under output feedback. Admission requires a
+certified policy with \(N\ge1\) holds and a continuation. For a policy
+selected at \(t_k\), Theorem 2 preserves its suffix bound \(G_i(\pi_k)\)
+for every \(t\ge t_k+ih\), with integer \(i\ge0\).
 
 ## Reading guide
 
@@ -19,57 +19,48 @@ if the filter replans at every decision.
   Lemma 3 bounds the second derivative of the prediction radius from
   below. Lemma 4 uses that curvature to reduce the interpolation
   allowance in a common separation direction.
-- Section V uses one affine projection for both endpoints of each
-  hold and for handoff. The quadratic program has \(2N+1\) clearance
-  rows in addition to hard operating constraints. Admission uses
-  \(g_{\min}\). The barrier \(G_i\) takes the minimum over all
-  remaining rows. Replacements inherit every \(G_i\) of the shifted
-  policy, including the terminal guarantee.
-- Section VI proves recursive feasibility and preservation of all future
-  clearance guarantees. For any fixed level \(d\) between \(g_{\min}\) and
-  the policy's terminal bound, Proposition 2 relates the integral of the
-  deadlines to the least storage for the specified decrease and bounds
-  cumulative shortfall. The choice of \(d\) affects only this analysis.
-- Appendix A gives directional bounds for inertial errors and rotating
-  rectangles, including a constant-curvature example. Appendix B verifies
-  a neutral continuation under additional motion conditions. Appendix C
-  gives initial levels. Appendices D and E cover held dynamics and
-  interpolation.
+- Section V uses a single quadratic program with \(2N+1\) clearance
+  rows plus hard constraints. The required vector starts at
+  \(g_{\min}\mathbf 1\) and shifts the selected profile with the last
+  entry repeated. The filter compares a new policy with the inherited
+  suffix when available. Any minimizer may be selected.
+- Section VI proves containment on each hold, robust entry at the end
+  of a policy and recursive feasibility under shifts. Proposition 2
+  uses a scalar level \(d\) only to analyze deadlines and cumulative
+  shortfall.
+- Appendix A illustrates footprint and finite-horizon motion bounds.
+  Appendix B gives one neutral continuation with zero remaining
+  approach. Appendix C covers initialization. Appendices D and E
+  give the held dynamics, domain checks and interpolation bounds.
 
 ## Scope
 
-Observation starts at \(a\le0\) and ends at handoff. The Gramian
-matrices and bandwidths are fixed offline. Both observers use a linear
-scalar equation to update the error level. Coverage allows uniform
-straight travel. The ego heading error can persist without excitation.
-The quantitative window condition in Section III.B is used only for
-stability of the ego observer.
+Sensor accuracy is conditional on range, relative speed and true ego
+acceleration. A valid history is needed through the admission sample.
+The filter checks acceleration from the vehicle model on each local
+region. It verifies containment and uses start-of-hold position and
+velocity margins to maintain sensing validity up to the next node.
 
-The target observer needs no ego velocity estimate, target speed floor
-or curvature model. It is input-to-state stable with respect to sensor
-errors and target jerk. Zero nominal jerk minimizes the instantaneous
-worst-case disturbance norm for a fixed estimate and the symmetric
-uncertainty set. This does not rank the levels along different observer
-trajectories. True jerk can drive the error even with exact sensors.
-With exact sensors and zero true jerk the error decays exponentially.
+Both observers use fixed Gramians and linear scalar level equations.
+The ego heading error may persist without excitation. The target
+observer is input-to-state stable with respect to sensor errors and
+jerk. Zero nominal jerk minimizes the worst instantaneous forcing
+for a fixed estimate and the symmetric disturbance set. It does not
+guarantee zero error when true jerk is nonzero.
 
-Observation and prediction share the same target jerk bound. The
-filter combines the two observer outputs for directional footprint
-and approach bounds when the extra geometry is known. Without a target
-heading bound the maximum corner radius suffices on each hold. The
-cubic jerk allowance can be conservative at long horizons. Handoff
-requires an independent bound on future approach.
+The clearance rows require certified footprint bounds \(H_i\) and a
+uniform approach bound \(C_f\) on the continuation entry set. A finite
+jerk limit alone cannot supply the latter. A missing certificate rules
+out a new policy. A previously verified suffix remains available.
+Executing the last hold starts the continuation and ends online
+optimization. Its profile stays constant for the analysis.
 
-Theorem 2 requires an initially verified policy, timely execution,
-coverage of every retained suffix and a certified continuation.
-The policy's terminal bound holds permanently by the end of its
-remaining horizon.
-A flat sequence of bounds need not improve. Preserving a
-large terminal bound may rule out a new policy that improves near-term
-clearance. Recursive feasibility applies to the policy set including
-the inherited policy. A new quadratic program can be infeasible.
-The paper gives theoretical bounds. It makes no claim about numerical
-solver performance, admission rates or vehicle trials.
+Recursive feasibility concerns the policy set. The new quadratic
+program may be infeasible. The guarantee preserves the profile from
+each grid time onward and can stay flat. It does not extend to arbitrary
+stronger bounds beginning inside a hold. Replacements can postpone
+handoff indefinitely. No solver performance, admission rate or vehicle
+trial is claimed.
 
 ## Build
 
