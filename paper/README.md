@@ -8,14 +8,11 @@ if the filter replans at every decision.
 
 ## Reading guide
 
-- Sections II and III derive dynamic-size invariant ellipsoidal observers.
-  Each uses a fixed metric in its error coordinates and one scalar level
-  driven by the measured innovation. Lemma 1 proves the common identity
-  and comparison bound. Proposition 1 gives the ego velocity disk.
-  Proposition 2 characterizes exponential stability of the homogeneous
-  ego error via excitation of the filtered acceleration. A window
-  bound also gives input-to-state stability under bounded forcing. Theorem 1
-  separates target coverage from conditional exponential convergence.
+- Sections II and III derive two dynamic-size invariant ellipsoidal
+  observers. A common Schur complement certifies one linear scalar
+  equation per observer. The filtered acceleration drives heading
+  feedback. The nonlinear target model retains the physical jerk law.
+  Both estimation error bounds allow equality at initialization.
 - Section IV subtracts the common tangent and integrates the target
   arc. Lemma 2 propagates each constraint backward through feedback
   to the shared inertial errors. Lemmas 3 and 4 combine target and ego
@@ -27,32 +24,36 @@ if the filter replans at every decision.
   terminal row.
 - Section VI proves recursive feasibility and preservation of all future
   clearance guarantees. For any fixed level \(d\) between \(g_{\min}\) and
-  the policy's terminal bound, Proposition 3 relates the integral of the
+  the policy's terminal bound, Proposition 2 relates the integral of the
   deadlines to the least storage for the specified decrease and bounds
   cumulative shortfall. The choice of \(d\) affects only this analysis.
 - Appendix A compares joint and separate error bounds. Appendix B
   bounds ego course rotation and the target footprint for a neutral
-  continuation. Appendix C derives the bounded jerk extension, proves
-  Theorem 1, compares the ellipsoids obtained with \(|\Psi(c)|\) and
-  \(\Gamma\), and initializes both observers.
+  continuation. Appendix C gives a common initialization, a local
+  target ISS condition and an optional tighter disturbance bound.
   Appendices D and E cover held dynamics and interpolation.
 
 ## Scope
 
-From observer initialization at \(a\le 0\) through handoff, the target
-has positive speed and the same tangential acceleration and path
-curvature across all policy updates. Section II shows why the jerk
-law implies these constants at positive speed. The scalar certificate starts
-strictly above the initial error energy for each observer. The ego
-metric is fixed in the transformed translation and heading coordinates.
-The heading gain varies with the filtered input. A lack of excitation
-can prevent heading convergence while the bound remains valid.
-Appendix C quantifies the initial cost of the direct velocity bound
-and gives an offline heading weight for a prescribed initial range.
-Target coverage includes zero estimated target speed. Its exponential
-convergence condition uses a nonzero estimated velocity and a positive
-decay rate with exact inputs. Theorem 2 requires
-an initially verified policy, timely execution, coverage of every
+The observation interval starts at \(a\le0\) and ends at handoff.
+Both vehicles maneuver. Uniform straight travel is excluded. Straight
+acceleration, braking and steady turning remain in scope. The target
+has positive speed and constant tangential acceleration and curvature
+across policy updates. Nonzero motion excitation on individual
+intervals does not imply a uniform lower bound on filtered acceleration
+energy. Section III states the extra window condition used for ego
+input-to-state stability (ISS). Coverage does not require that condition.
+
+The Gramian matrices and bandwidths are fixed offline. The ego metric
+is fixed in transformed translation and heading coordinates. The heading
+gain uses the measured acceleration filter. Both observers update their
+levels by the same linear equation, with no online matrix optimization.
+The target bound uses the physical jerk limit and remains valid at
+zero estimated target speed. It can be conservative even with exact
+inputs. Appendix C gives a tighter algebraic option when the local
+decay margin permits it.
+
+Theorem 2 requires an initially verified policy, timely execution, coverage of every
 retained suffix and a certified continuation. The policy's terminal
 bound is guaranteed permanently by the end of its remaining horizon.
 A flat sequence of bounds need not improve. Preserving a

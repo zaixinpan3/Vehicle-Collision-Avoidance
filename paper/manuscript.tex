@@ -28,13 +28,13 @@
 \begin{abstract}
 We derive an output-feedback safety filter for two
 rectangular vehicles during coupled braking and steering.
-Two invariant ellipsoidal observers use fixed quadratic
-metrics and update one scalar level each from the measured
-innovation. The ego observer estimates heading from position
-and inertial measurements. A direct bound on body velocity
-holds even without heading excitation. A window condition
-characterizes uniform exponential stability of the noiseless
-ego error. For constant target tangential acceleration and
+For maneuvering vehicles we derive both observer
+bounds from one quadratic dissipation inequality.
+A Schur complement certifies a linear scalar update
+for each fixed error metric using the measured innovation. Position
+and inertial measurements suffice to bound ego body
+velocity without a heading sensor.
+For constant target tangential acceleration and
 curvature, velocity and acceleration determine target jerk.
 The nonlinear target observer uses this relation without
 differentiating ego acceleration. Its error bound requires
@@ -153,8 +153,8 @@ and lateral acceleration \cite{ImslandEtAl2006}.
 Here a global navigation satellite system (GNSS)
 supplies position. A filtered inertial signal determines
 how strongly the position innovation corrects heading.
-We quantify its effect on both velocity uncertainty and
-convergence.
+We use the same innovation to update a joint error
+bound for translation and heading.
 
 A safety filter must account for these errors when
 constraining the ego vehicle's motion. Field-based planners
@@ -194,8 +194,8 @@ compatible with observations
 \cite{Schweppe1968,BertsekasRhodes1971}. Polyak and Topunov
 use linear matrix inequalities to design filters with
 invariant error ellipsoids \cite{PolyakTopunov2008}.
-We choose each metric analytically and let the innovation
-adjust its level. We make no minimum-volume claim.
+We verify the matrix inequality analytically and use
+the innovation to update the level of each quadratic form.
 K\"ohler, M\"uller and Allg\"ower
 \cite{KohlerMullerAllgower2021} relate estimation and
 tracking error bounds in output-feedback MPC. In our
@@ -232,12 +232,10 @@ must a replacement inherit to preserve its timing?
 
 We make three contributions.
 \begin{enumerate}
-\item We construct two dynamic-size invariant ellipsoidal
-observers. One identity yields their gains and scalar
-level updates. For the ego vehicle we bound body velocity
-without measuring heading and characterize when heading
-error decays exponentially. For the target we recover
-jerk from velocity and acceleration in rotating axes.
+\item One dissipation inequality gives two dynamic-size
+invariant ellipsoidal observers. Each requires one linear
+scalar equation for uncertainty. We project the resulting
+bounds onto ego body velocity and relative motion.
 \item We combine the target footprint and the ego
 response in one directional bound. A backward recursion
 collects all effects of each inertial error before taking
@@ -369,7 +367,11 @@ $|\rho|\le D$ and $|s|\le U_s$. From observer start
 $a\le0$ through handoff, $X$ is absolutely continuous
 and \eqref{eq:jerk} holds almost everywhere. The same
 $A_C,\kappa_C$ apply across admission and all policy
-updates. A jerk magnitude bound alone is insufficient.
+updates. We study maneuvers during observation.
+The target satisfies $(A_C,\kappa_C)\ne(0,0)$ and
+$\int_I|a_E(t)|^2\,dt>0$ on every observation interval
+$I$ of positive length. This excludes uniform straight
+travel while allowing straight braking and steady turns.
 \end{assumption}
 
 Let $t_0=0$ denote admission to the safety filter.
@@ -402,272 +404,202 @@ preserve that guarantee through all subsequent updates.
 Write $[x]_+=\max\{0,x\}$.
 
 \section{Dynamic-Size Invariant Ellipsoidal Observers}\label{sec:estimator}
-We use an invariant ellipsoidal observer (IEO) for
-each vehicle. With $M\succ0$ fixed in the chosen error
-coordinates, replace the unit level by $\tau(t)$.
-All semiaxes of $\{e:e^*Me\le\tau(t)\}$ scale by
-$\sqrt{\tau(t)}$. The level does not enter the center
-dynamics. Invariance here means that initial coverage
-persists along every admissible measurement history.
-Convergence requires separate conditions.
+Each invariant ellipsoidal observer (IEO) uses a fixed
+metric $M\succ0$ and one time-varying level $\tau$.
+Write $\|e\|_M^2=e^*Me$. The state estimates evolve
+independently of their error levels.
 
-\subsection{A Common Innovation Identity}
-\begin{lemma}[Fixed metric and dynamic level]\label{lem:iss}
-Let $\dot e=Ae+\xi-L\nu$ and $\nu=Ce+n_y$, allowing
-time-varying $A,C$. With $V=e^*Me$, set
+\subsection{One Quadratic Dissipation Inequality}
+\begin{lemma}[Invariant error bound]\label{lem:iss}
+Suppose
 \[
- L=M^{-1}C^*,\qquad \mathcal D=C^*C-A^*M-MA .
+ \dot e=Ae-L\nu+Gd+\xi,\quad
+ \nu=Ce+n,\quad L=M^{-1}C^* .
 \]
-Then
-\begin{equation}\label{eq:storageIdentity}
- \dot V+e^*\mathcal D e+|\nu|^2
- =|n_y|^2+2\Real(e^*M\xi).
+Take $|n|\le\epsilon$, $\|d\|_W\le\delta$ with $W\succ0$
+and $2\Real(e^*M\xi)\le\omega$. Let
+$\mathcal D=C^*C-A^*M-MA$. For $\alpha>0$ and
+$\lambda\ge0$ suppose
+\begin{equation}\label{eq:schur}
+ \begin{bmatrix}
+ \mathcal D-\lambda M&-MG\\
+ -G^*M&W/\alpha
+ \end{bmatrix}\succeq0 .
 \end{equation}
-Suppose $\dot V\le f_\tau(t,V)$ almost everywhere and set
+Keep $M,W$ fixed. Take the remaining coefficients
+and bounds, including $1/\alpha$, measurable and
+locally bounded. Use the scalar equation
 \begin{equation}\label{eq:observerDissipation}
-\begin{aligned}
- f_\tau(t,u)&=-\lambda(t)u+2\sqrt u\,B(t,u)+\omega(t)-|\nu|^2,\\
- \dot\tau&=f_\tau(t,\tau).
-\end{aligned}
+ \boxed{\dot\tau=-\lambda\tau+\epsilon^2+
+             \delta^2/\alpha+\omega-|\nu|^2 .}
 \end{equation}
-Assume $\lambda\ge0$ is locally integrable, $B\ge0$ is
-nondecreasing in $u$, and the scalar field is locally
-Lipschitz for $u>0$ with locally integrable constants.
-For $\tau(a)>V(a)$, on the common solution interval,
+Then $V=\|e\|_M^2$ satisfies
 \begin{equation}\label{eq:levelGap}
  \tau(t)-V(t)\ge e^{-\int_a^t\lambda(s)\,ds}
- [\tau(a)-V(a)]>0 .
+                      [\tau(a)-V(a)] .
 \end{equation}
 \end{lemma}
 \begin{proof}
-Differentiate $V$ and expand $|n_y|^2=|\nu-Ce|^2$
-to get \eqref{eq:storageIdentity}.
-Matching the cross term for all $e,\nu$ requires $ML=C^*$,
-so the metric and output determine the gain. At $V=\tau$,
-$\dot V\le\dot\tau$ wherever the inequalities hold.
-While $\tau\ge V$, monotonicity of $\sqrt u\,B(t,u)$
-gives $\dot\tau-\dot V\ge-\lambda(\tau-V)$.
-Integration excludes a first contact and proves
-\eqref{eq:levelGap}. For equality at initialization,
-scalar comparison also preserves $V\le\tau$ as long as
-$\tau>0$.
+Since $ML=C^*$, expanding $|\nu-Ce|^2$ gives
+\begin{equation}\label{eq:storageIdentity}
+ \dot V+e^*\mathcal D e+|\nu|^2
+ =|n|^2+2\Real(e^*M(Gd+\xi)).
+\end{equation}
+Apply \eqref{eq:schur} to $(e,d)$. This is the
+S-procedure with multiplier $1/\alpha$ on
+$d^*Wd\le\delta^2$. Hence
+$\dot V+\lambda V+|\nu|^2\le\epsilon^2+\delta^2/\alpha+\omega$.
+Integrate $\dot\tau-\dot V\ge-\lambda(\tau-V)$.
 \end{proof}
+Initial equality is allowed, including at zero.
+In both cases we verify \eqref{eq:schur} directly via
+$\mathcal D-\lambda M-\alpha MGW^{-1}G^*M\succeq0$.
 
-For the order-$n$ chain $N_n$ let $H=(1,0,\ldots,0)$.
-Choose a bandwidth $b>0$ in $\mathrm{s}^{-1}$ for each
-chain, with $n=2$ for translation and $n=3$ for
-relative motion. Define
+For the order-$n$ chain $N_n$ with $H=(1,0,\ldots,0)$,
+fix a bandwidth $b>0$ in $\mathrm{s}^{-1}$ and set
 \begin{equation}\label{eq:gramian}
-\begin{aligned}
- W&=\int_0^\infty e^{-bt} e^{-N_n^\top t}
-        H^\top H e^{-N_n t}\,dt,\\
- P&=W^{-1},\qquad K=P H^\top .
-\end{aligned}
+ \begin{aligned}
+ W&=\int_0^\infty e^{-bt}e^{-N_n^\top t}H^\top H e^{-N_n t}\,dt,\\
+ P&=W^{-1},\qquad K=PH^\top,\qquad \alpha=b/2 .
+ \end{aligned}
 \end{equation}
-For every nonzero $x$, $H e^{-N_n t}x$ is a nonzero
-polynomial, so $W\succ0$. Termwise integration gives
-\[
- W_{ij}=\frac{(-1)^{i+j}\binom{i+j-2}{i-1}}{b^{i+j-1}} .
-\]
-Thus $K=(2b,b^2)^\top$ or $(3b,3b^2,b^3)^\top$,
-respectively. The characteristic polynomial of
-$N_n-KH$ is $(s+b)^n$.
-
-Integrating the derivative of the integrand yields
-$N_n^\top W+WN_n+bW=H^\top H$. Thus for $M=W$,
-$C=H$ and $A=N_n-\ii r_m I$ the common rotation
-cancels and $\mathcal D=bW$. If $|\xi|\le d_\xi$
-componentwise and $|n_y|\le\epsilon$, Young's inequality
-in \eqref{eq:storageIdentity} gives
-\begin{equation}\label{eq:chainISS}
- \dot V+\alpha V+|\nu|^2\le
- \epsilon^2+d_\xi^\top |W|d_\xi/\alpha,\qquad \alpha=b/2 .
-\end{equation}
-Here $|W|$ is entrywise. Integration gives input-to-state
-stability (ISS) of the chain with respect to $\xi,n_y$.
+The polynomial $H e^{-N_n t}x$ vanishes identically
+only for $x=0$, so $W\succ0$. Integration gives
+$N_n^\top W+WN_n+bW=H^\top H$. Hence $K=(2b,b^2)^\top$
+for $n=2$ and $K=(3b,3b^2,b^3)^\top$ for $n=3$.
+All matrices in \eqref{eq:gramian} are fixed offline.
 
 \subsection{Ego Observer Without Heading Measurements}\label{sec:egoObserver}
 Use \eqref{eq:gramian} with $n=2$, subscript $E$ and
-bandwidth $b_E$. For $F=N_2-K_EH_E$ and $B_E=(0,1)^\top$
-run the two filters
+bandwidth $b_E$. Put $B_E=(0,1)^\top$, $F=N_2-K_EH_E$
+and fix $\sigma>0$ in $\mathrm{m}^2\,\mathrm{s}$. For
+$z_E=(z_p,z_b)^\top$ and $U=(U_p,U_b)^\top$, run
 \begin{equation}\label{eq:egoParallel}
 \begin{aligned}
- \dot z_E&=Fz_E+K_Ep_m, & z_E&=(z_p,z_b)^\top,\\
- \nabla_{r_m}U&=FU+B_E a_m, & U&=(U_p,U_b)^\top .
+ \dot z_E&=Fz_E+K_Ep_m,\qquad \nabla_{r_m}U=FU+B_Ea_m,\\
+ \nu_E&=p_m-z_p-U_p z_q,\quad
+ \dot z_q=\ii r_m z_q+\overline{U_p}\nu_E/\sigma .
 \end{aligned}
 \end{equation}
-Write $Z=(p_E,qv)^\top$, $\chi=Z-qU$ and
-$X_E=(\chi^\top,q)^\top$. Since $\dot q=\ii r q$,
-differentiation gives $\dot X_E=A_E X_E+\xi_E$ and
-$p_m=C_E X_E+n_p$, where
-\begin{equation}\label{eq:latent}
-\begin{aligned}
- A_E&=\begin{bmatrix}N_2&K_E U_p\\0&\ii r_m\end{bmatrix},
- & C_E&=\begin{bmatrix}H_E&U_p\end{bmatrix},\\
- \xi_E&=q\begin{bmatrix}\ii n_r U-B_E n_a\\-\ii n_r\end{bmatrix}.
-\end{aligned}
-\end{equation}
-Fix $\sigma>0$ in $\mathrm{m}^2\,\mathrm{s}$ offline and
-put $M_E=\operatorname{diag}(W_E,\sigma)$.
-For $\hat X_E=(z_E^\top,z_q)^\top$ define
-\begin{equation}\label{eq:headingFlow}
- \nu_E=p_m-z_p-U_p z_q,\quad
- \dot z_q=\ii r_m z_q+\frac{\overline{U_p}}{\sigma}\nu_E .
-\end{equation}
-Indeed, $L_E=M_E^{-1}C_E^*=(K_E^\top,\overline{U_p}/\sigma)^\top$.
-In $\dot{\hat X}_E=A_E\hat X_E+L_E\nu_E$ the two
-$K_EU_p z_q$ terms cancel, leaving \eqref{eq:egoParallel}.
-Only the heading gain varies. The metric is fixed in
-$(\chi,q)$ coordinates, and $z_q$ need not have unit modulus.
-
-With $\alpha_E=b_E/2$ and $d_\xi=\epsilon_r|U|+B_E\epsilon_a$,
-set
+For $\tau_E$ use \eqref{eq:observerDissipation} with
+$\epsilon=\epsilon_p$, $\alpha_E=b_E/2$ and
 \begin{equation}\label{eq:egoLevel}
 \begin{aligned}
- \lambda_E&=\min\{\alpha_E,|U_p|^2/\sigma\},\\
- \omega_E&=\epsilon_p^2+d_\xi^\top |W_E|d_\xi/\alpha_E,\\
- \dot\tau_E&=-\lambda_E\tau_E+2\epsilon_r\sqrt{\sigma\tau_E}
-             +\omega_E-|\nu_E|^2 .
+ \lambda_E&=\min\{\alpha_E,|U_p|^2/\sigma\},\quad
+ \omega_E=2\sigma\epsilon_r|z_q|,\\
+ \delta_E&=\epsilon_r\|U\|_{W_E}+\epsilon_a\sqrt{(W_E)_{22}} .
 \end{aligned}
 \end{equation}
 
-\begin{proposition}[Ego coverage and velocity bound]\label{prop:ego}
-Under Assumption~\ref{ass:sensors}, write
-$\tilde e_E=X_E-\hat X_E=(e_E^\top,e_q)^\top$ and
-$V_E=\tilde e_E^*M_E\tilde e_E$.
-If $\tau_E(a)>V_E(a)$, then
-\begin{equation}\label{eq:egoJoint}
- V_E(t)=e_E^*W_Ee_E+\sigma|e_q|^2<\tau_E(t).
-\end{equation}
-With $P_b=(P_E)_{22}=b_E^3$, the body velocity satisfies
+\begin{proposition}[Ego bound]\label{prop:ego}
+Let $e_E=(p_E,qv)^\top-qU-z_E$, $e_q=q-z_q$ and
+$V_E=\|e_E\|_{W_E}^2+\sigma|e_q|^2$. Under
+Assumption~\ref{ass:sensors}, $V_E(a)\le\tau_E(a)$
+implies $V_E\le\tau_E$ and
 \begin{equation}\label{eq:egoRead}
-\begin{aligned}
- \hat v&=U_b+\overline{z_q}z_b,\\
- |v-\hat v|&\le R_v=\sqrt{\tau_E(P_b+|z_b|^2/\sigma)} .
-\end{aligned}
+ \hat v=U_b+\overline{z_q}z_b,\quad
+ |v-\hat v|\le R_v=\sqrt{\tau_E(b_E^3+|z_b|^2/\sigma)} .
 \end{equation}
 \end{proposition}
 \begin{proof}
-The error obeys $\dot{\tilde e}_E=A_E\tilde e_E+\xi_E-L_E\nu_E$.
-Since $W_E K_E=H_E^\top$, the off-diagonal blocks cancel,
+Differentiation gives the error model of Lemma~\ref{lem:iss} with
+$e=(e_E^\top,e_q)^\top$, $M=\operatorname{diag}(W_E,\sigma)$,
+$C=(H_E,U_p)$, $n=n_p$ and
 \[
- C_E^*C_E-A_E^*M_E-M_E A_E
- =\operatorname{diag}(b_EW_E,|U_p|^2).
+ \begin{aligned}
+ A&=\begin{bmatrix}N_2&K_E U_p\\0&\ii r_m\end{bmatrix},
+ &G&=\begin{bmatrix}I_2\\0\end{bmatrix},\\
+ d&=q(\ii n_r U-B_E n_a),
+ &\xi&=(0,0,-\ii n_r q)^\top .
+ \end{aligned}
 \]
-Apply the Young bound of \eqref{eq:chainISS} to the
-translation block in \eqref{eq:storageIdentity}. The heading
-disturbance contributes at most $2\sigma\epsilon_r|e_q|$.
-Hence
-\[
- \dot V_E+\lambda_E V_E+|\nu_E|^2
- \le\omega_E+2\epsilon_r\sqrt{\sigma V_E}.
-\]
-Lemma~\ref{lem:iss} gives \eqref{eq:levelGap} with
-$B=\epsilon_r\sqrt{\sigma}$, even when $U_p=0$.
-The filters have locally bounded solutions and
-\eqref{eq:egoLevel} has at most linear growth.
-Finally $|q|=1$ gives
-\[
- v-\hat v=\bar q(e_E)_2+\overline{e_q}z_b .
-\]
-Use $|(e_E)_2|\le\sqrt{P_b\,e_E^*W_Ee_E}$ and weighted
-Cauchy--Schwarz to obtain \eqref{eq:egoRead}.
+The gain is $L=(K_E^\top,\overline{U_p}/\sigma)^\top$.
+Since $W_E K_E=H_E^\top$, the cross blocks of
+$\mathcal D$ cancel. The Schur complement is
+$\operatorname{diag}((\alpha_E-\lambda_E)W_E,
+|U_p|^2-\sigma\lambda_E)\succeq0$. The triangle
+inequality bounds $\|d\|_{W_E}$ by $\delta_E$.
+As $\Real(-\ii n_r\bar q q)=0$, only $z_q$ contributes
+to $2\Real(e^*M\xi)\le\omega_E$. Finally
+$v-\hat v=\bar q(e_E)_2+\bar e_q z_b$.
+Weighted Cauchy--Schwarz with $(P_E)_{22}=b_E^3$
+gives \eqref{eq:egoRead}.
 \end{proof}
 
-\begin{proposition}[Heading excitation]\label{prop:excitation}
-For bounded $U_p$ on a half-line, the homogeneous
-error system $\dot{\tilde e}_E=(A_E-L_E C_E)\tilde e_E$
-is uniformly exponentially stable if and
-only if there exist $T,\mu>0$ such that
-\begin{equation}\label{eq:excitation}
- \int_s^{s+T}|U_p(t)|^2\,dt\ge\mu
- \qquad\text{for every start }s .
-\end{equation}
-\end{proposition}
-\begin{proof}
-Set $\xi_E=0$ and $n_p=0$ for a given $U_p,r_m$.
-Then \eqref{eq:storageIdentity} gives
-$\dot V_E\le-\lambda_E V_E$. If $|U_p|\le U_+$ with $U_+>0$,
-put $\beta=\mu\min\{\alpha_E/U_+^2,1/\sigma\}/(2T)$.
-Each full window contracts $V_E$ by a factor at most
-$e^{-2\beta T}$. Between windows $V_E$ cannot increase,
-so the transition norm in $M_E$ is at most
-$e^{\beta T}e^{-\beta(t-s)}$ for $t\ge s$.
-Conversely $e_E=0$ is invariant since $\dot e_E=Fe_E$.
-On this subspace,
-\[
- |e_q(t)|=|e_q(s)|\exp\!\left(-\sigma^{-1}
- \int_s^t|U_p(u)|^2\,du\right).
-\]
-Uniform exponential stability implies at least a halving
-of this norm over some common $T$, giving $\mu=\sigma\log 2$.
-\end{proof}
-Bounded $a_m$ gives bounded $U$ by stability of $F$
-after removing the common rotation. Under \eqref{eq:excitation},
-variation of constants gives the ISS estimate
-\[
- \sqrt{V_E(t)}\le e^{\beta T}\left(
- e^{-\beta(t-s)}\sqrt{V_E(s)}
- +\frac{\|\xi_E-L_E n_p\|_{\infty,M_E}}{\beta}\right),
-\]
-where the norm is the essential supremum of the
-$M_E$ norm on $[s,t]$. On a finite encounter only
-complete windows inside $[s,t]$ need satisfy the condition.
-If $U_p$ vanishes on an interval, a pure heading error
-keeps its magnitude. Coverage persists but the bound
-can grow. For example, with $U=0$, $\nu_E=0$ and
-$\epsilon_a=\epsilon_r=0$, \eqref{eq:egoLevel} gives
-$\dot\tau_E=\epsilon_p^2$. Appendix~\ref{app:ego}
-gives a heading-free initialization and a choice of $\sigma$.
+\paragraph{Excitation and stability}
+The bound never divides by $U_p$. For exponential
+decay, suppose $\int_s^{s+T}\lambda_E(t)\,dt\ge\mu>0$
+on each full window of length $T$. In the homogeneous
+system $\dot V_E\le-\lambda_E V_E$, so the transition
+norm in $M$ is at most $e^{\mu/2}e^{-\mu(t-s)/(2T)}$.
+Variation of constants gives input-to-state stability
+(ISS) with respect to $Gd+\xi-Ln_p$. For bounded $U_p$
+the window condition is also necessary for uniform
+exponential stability on a half-line. Indeed $e_E=0$
+is invariant in the homogeneous system, whereupon
+$|e_q|$ decays at rate $|U_p|^2/\sigma$, comparable to
+$\lambda_E$. Maneuvering alone gives no uniform lower
+bound on this rate. Coverage needs no excitation test.
 
 \subsection{Target Vehicle Observer}\label{sec:targetObserver}
 Use \eqref{eq:gramian} with $n=3$, subscript $o$ and
-bandwidth $b$. From \eqref{eq:egoRead} take $\hat v(t),R_v(t)$.
-Set $\hat w=\hat v+\hat s$, $\nu=\rho_m-\hat\rho$ and
-$\hat j_C=\mathcal F(\hat w,\hat a_C)$ using the bounded
-extension \eqref{eq:driftExtension} of \eqref{eq:jerkRatio}.
-For $\hat X=(\hat\rho,\hat s,\hat a_C)^\top$ use
+bandwidth $b$. Equation~\eqref{eq:jerk} gives
+$|j_C|\le\Gamma|w|\le J_m$ with
+\[
+ \Gamma=\bar\kappa\sqrt{9\bar A^2+\bar\kappa^2\bar V^4},
+ \qquad J_m=\Gamma\bar V .
+\]
+Set $\hat w=\hat v+\hat s$ and $\nu=\rho_m-\hat\rho$.
+For $\hat w\ne0$ project $f(\hat w,\hat a_C)$ from
+\eqref{eq:jerkRatio} onto the disk of radius
+$\Gamma\min\{|\hat w|,\bar V\}$ about zero to obtain
+$\hat j_C$. Set $\hat j_C=0$ at $\hat w=0$.
+This continuous extension agrees with the physical drift.
+For $\hat X=(\hat\rho,\hat s,\hat a_C)^\top$ run
 \begin{equation}\label{eq:observerFlow}
-\begin{aligned}
- \nabla_{r_m}\hat\rho&=\hat s+3b\nu,\\
- \nabla_{r_m}\hat s&=\hat a_C-a_m+3b^2\nu,\\
- \nabla_{r_m}\hat a_C&=\hat j_C+b^3\nu .
-\end{aligned}
+ \nabla_{r_m}\hat X=N_3\hat X+
+ (0,-a_m,\hat j_C)^\top+K_o\nu .
 \end{equation}
-For $e=X-\hat X$ write $V_o=\|e\|_{W_o}^2=e^*W_o e$.
-A single scalar certifies all three complex states,
-\begin{equation}\label{eq:update}
-\begin{aligned}
- \dot\tau_o&=-b\tau_o+2\sqrt{\tau_o}\,B_o(t,\tau_o)
-                  +\epsilon_\rho^2-|\nu|^2,\\
- \mathcal E(t)&=\{X:\|X-\hat X(t)\|_{W_o}^2\le\tau_o(t)\}.
-\end{aligned}
+For $\tau_o$ use \eqref{eq:observerDissipation} with
+$\epsilon=\epsilon_\rho$, $\lambda_o=\alpha_o=b/2$,
+$\omega_o=0$ and
+\begin{equation}\label{eq:forcingBound}
+ \delta_o=\epsilon_r\|\hat X\|_{W_o}+
+ \epsilon_a\sqrt{(W_o)_{22}}+
+ (J_m+|\hat j_C|)\sqrt{(W_o)_{33}} .
 \end{equation}
-For a given $\hat v$, neither $R_v$ nor $\tau_o$
-enters the state dynamics \eqref{eq:observerFlow}.
+For given $\hat v$, neither $R_v$ nor $\tau_o$ enters
+\eqref{eq:observerFlow}.
 
-\begin{theorem}[Target coverage and convergence]\label{thm:target}
-Let Assumption~\ref{ass:sensors} hold with
-$|v-\hat v|\le R_v$ throughout observation.
-For $B_o$ in \eqref{eq:forcingBound}, $b>0$ and
-$\tau_o(a)>V_o(a)$, every observer solution satisfies
+\begin{theorem}[Target bound]\label{thm:target}
+Under Assumption~\ref{ass:sensors}, if
+$V_o(a)\le\tau_o(a)$ then every solution satisfies
 \begin{equation}\label{eq:targetCover}
- \tau_o(t)-V_o(t)\ge e^{-b(t-a)}[\tau_o(a)-V_o(a)]>0 .
+ V_o=\|X-\hat X\|_{W_o}^2\le\tau_o .
 \end{equation}
 With exact measurements and $\hat v=v$, zero error
-is invariant. On any interval starting at $t_s$ with
-$\hat w\ne0$ and $c=\hat a_C/\hat w$, a sufficient
-condition for exponential convergence is
-\begin{equation}\label{eq:targetRate}
- \lambda(c)=b-2\sqrt{(W_o)_{33}}\,\mu(c)\ge\lambda_0>0 ,
-\end{equation}
-where $\mu$ is given in \eqref{eq:incrementCoefficients}.
-Then $V_o(t)\le e^{-\lambda_0(t-t_s)}V_o(t_s)$ on
-that interval under the same exact inputs.
+is invariant.
 \end{theorem}
-Coverage includes $\hat w=0$ and does not require
-\eqref{eq:targetRate}. Appendix~\ref{app:ego} gives
-the proof and the corresponding ISS bound.
+\begin{proof}
+For $e=X-\hat X$ use $A=N_3-\ii r_m I$, $C=H$,
+$M=W_o$, $G=I_3$, $n=v_o$ and
+\[
+ d=\ii n_r\hat X+(0,n_a,j_C-\hat j_C)^\top,\qquad
+ \xi=\ii n_r e .
+\]
+Both common rotations vanish in the energy derivative.
+Hence $\mathcal D=bW_o$, the Schur complement is zero
+and $\Real(e^*M\xi)=0$. The triangle inequality gives
+$\|d\|_{W_o}\le\delta_o$. Apply Lemma~\ref{lem:iss}.
+The bounded drift gives at most linear growth and
+is locally Lipschitz near the true trajectory since
+$|w|>0$. With exact inputs the true state solves
+\eqref{eq:observerFlow}, proving invariance.
+\end{proof}
+The global jerk limit can leave a positive margin
+even with exact inputs. Appendix~\ref{app:ego} gives
+initial bounds, a local ISS condition and an optional
+refinement.
 
 \paragraph{Bounds at policy creation}
 By Proposition~\ref{prop:ego} and Theorem~\ref{thm:target},
@@ -742,7 +674,7 @@ zero. For $L_t=(1,t,t^2/2)$ this yields
 \end{equation}
 The linear velocity term is $ts_0$. No separate
 initial ego velocity radius is needed for that term.
-The remainder vanishes for straight motion, including
+The remainder vanishes for straight acceleration or
 braking. Equation~\eqref{eq:arc} retains the dependence
 of the target footprint on the same arc.
 
@@ -1201,8 +1133,8 @@ continuation and its bound after handoff.
 \begin{theorem}[Continuous clearance under replanning]\label{thm:shift}
 Let Assumptions~\ref{ass:sensors} and~\ref{ass:coverage}
 hold. Initialize the observers at $a\le0$ with
-$\tau_E(a)>V_E(a)$ and
-$\tau_o(a)>V_o(a)$. If $\Pi_0\ne\varnothing$,
+$\tau_E(a)\ge V_E(a)$ and
+$\tau_o(a)\ge V_o(a)$. If $\Pi_0\ne\varnothing$,
 then each $\Pi_k$ contains an executable policy and
 the filter attains its minimum. Every feasible
 selection respects actuator and operating limits.
@@ -1357,7 +1289,7 @@ $E_a h^2\|a\|_2/4$, half that bound.
 By Taylor's integral formula,
 $\mathcal R_t=\tfrac12\int_0^t(t-u)^2 j^f(u)\,du$
 with $j^f=e^{\ii\theta}j_C$. Using $J_m$ from
-Appendix~\ref{app:ego} and \eqref{eq:rowRadius} gives
+Section~\ref{sec:targetObserver} and \eqref{eq:rowRadius} gives
 \begin{equation}\label{eq:targetDisk}
  |Y_t-L_t\hat X_0|\le
  \sqrt{L_t P_k L_t^*}+J_m t^3/6 .
@@ -1438,7 +1370,7 @@ using the principal argument. All other operating
 limits must also hold on this cone.
 
 \paragraph{Target motion}
-For straight motion with nonnegative speed and
+For straight acceleration or braking without reversal and
 $\ip{n_f}{d_0}\ge0$, \eqref{eq:approach} holds with
 $C_f=0$. One may take
 $\phi_f=\ip{n_f}{Y_T}-h_C(-n_f,\psi_C(T))$.
@@ -1473,246 +1405,78 @@ $R_{\rm turn}$ diverges as $\kappa\to0$. The straight
 case cannot justify an infinite horizon of arbitrarily
 small nonzero persistent curvatures.
 
-\section{Target Error Bounds and Observer Initialization}\label{app:ego}
-\subsection{Physical Extension and Jerk Increment}
-Let $\Omega=\bar\kappa\bar V$ and define
-\[
- \Gamma=\bar\kappa\sqrt{9\bar A^2+\bar\kappa^2\bar V^4},
- \qquad J_m=\Gamma\bar V .
-\]
-Equation~\eqref{eq:jerk} gives $|j_C|\le\Gamma|w|$.
-Let $\operatorname{sat}_R$ be Euclidean projection
-onto the closed complex disk of radius $R$ about zero.
-Extend the drift to arbitrary estimates by
-\begin{equation}\label{eq:driftExtension}
- \mathcal F(w,a)=
- \begin{cases}
-  \operatorname{sat}_{\Gamma\min(|w|,\bar V)}(w\Phi(a/w)),&w\ne0,\\
-  0,&w=0 .
- \end{cases}
-\end{equation}
-It agrees with $f$ on every admissible state, commutes
-with rotations, and is continuous at zero since
-$|\mathcal F(w,a)|\le\Gamma|w|$. The global bound is $J_m$.
-
-\begin{lemma}[Jerk increment]\label{lem:jerkIncrement}
-Let $\Psi(u)=\operatorname{sat}_\Gamma(\Phi(u))$ and
-$T(u)=3\ii\Real u-\Imag u$. For $\hat w\ne0$ put
-$c=\hat a_C/\hat w$, $L(c)=3\Omega+|T(c)|$ and
-$\ell_c=(0,-c,1)$. Define
-\begin{equation}\label{eq:incrementCoefficients}
-\begin{aligned}
- \mu(c)&=|\Psi(c)|\sqrt{(P_o)_{22}}+
-         L(c)\sqrt{\ell_c P_o\ell_c^*},\\
- \eta(c)&=|\Psi(c)|+L(c)|c| .
-\end{aligned}
-\end{equation}
-Then $\Delta f=j_C-\hat j_C$ satisfies
-\begin{equation}\label{eq:targetIncrement}
- |\Delta f|\le\mu(c)\sqrt{V_o}+\eta(c)|v-\hat v| .
-\end{equation}
-\end{lemma}
-\begin{proof}
-For $z=a_C/w$ we have $|\Imag z|\le\Omega$ and
-$\Phi(z)=(\Imag z)T(z)$. Since $T$ is real linear
-with $|T(u)|\le3|u|$,
-\[
-\begin{aligned}
- \Phi(z)-\Phi(c)&=(\Imag z)T(z-c)+\Imag(z-c)T(c),\\
- |\Phi(z)-\Phi(c)|&\le L(c)|z-c|.
-\end{aligned}
-\]
-Since $|\Phi(z)|\le\Gamma$ and $|j_C|\le J_m$, we have
-$\Psi(z)=\Phi(z)$ and, by radial projection,
-$\hat j_C=\operatorname{sat}_{J_m}(\hat w\Psi(c))$.
-Nonexpansiveness of the two projections gives
-\[
-\begin{aligned}
- |\Delta f|&\le |w\Phi(z)-\hat w\Psi(c)|\\
- &\le |\Psi(c)|\,|w-\hat w|+|w|\,|\Psi(z)-\Psi(c)|\\
- &\le |\Psi(c)|\,|w-\hat w|+L(c)|w(z-c)|.
-\end{aligned}
-\]
-Write $e=(e_\rho,e_s,e_a)^\top$ and $\delta v=v-\hat v$.
-The true speed denominator cancels because
-\[
- w-\hat w=e_s+\delta v,\qquad
- w(z-c)=\ell_c e-c\delta v .
-\]
-Projecting $e_s$ and $\ell_c e$ in the $W_o$ metric
-gives \eqref{eq:targetIncrement}.
-\end{proof}
-Inverting \eqref{eq:gramian} gives
-\[
- P_o=\begin{bmatrix}
- 3b&3b^2&b^3\\
- 3b^2&5b^3&2b^4\\
- b^3&2b^4&b^5
- \end{bmatrix},\qquad
- (W_o)_{33}=6/b^5 .
-\]
-In particular
-$\ell_cP_o\ell_c^*=b^5-4b^4\Real c+5b^3|c|^2$.
-For $c$ in a fixed bounded set, $\sqrt{(W_o)_{33}}\,\mu(c)$
-stays bounded as $b$ increases. A large enough $b$ thus
-satisfies \eqref{eq:targetRate} on that set, but cannot
-ensure $c$ stays there and can amplify radar noise.
-
-\subsection{Scalar Error Bound}
-For $u\ge0$ and $\hat w\ne0$, use the smaller of
-two bounds on $|\Delta f|$ when $V_o\le u$,
-\begin{equation}\label{eq:jerkRadius}
- R_f(t,u)=\min\{J_m+|\hat j_C|,\,
-                   \mu(c)\sqrt u+\eta(c)R_v\}.
-\end{equation}
-When $\hat w=0$ use instead
-\[
- R_f(t,u)=\Gamma\min\{\bar V,\sqrt{u(P_o)_{22}}+R_v\}.
-\]
-Indeed $\hat j_C=0$ and $|w|\le|e_s|+R_v$ in this case.
-In both cases define
-\begin{equation}\label{eq:forcingBound}
- B_o(t,u)=\epsilon_r\|\hat X\|_{W_o}
-  +\sqrt{(W_o)_{22}}\,\epsilon_a+\sqrt{(W_o)_{33}}\,R_f(t,u).
-\end{equation}
-
-\begin{proof}[Proof of Theorem~\ref{thm:target}]
-The center dynamics are measurable in time, continuous
-in state and of at most linear growth on compact time
-intervals. Hence absolutely continuous solutions exist.
-We do not require uniqueness at $\hat w=0$.
-For any such center, $R_f\le2J_m$ bounds the growth
-of \eqref{eq:update}. Its scalar field is locally Lipschitz for
-$\tau_o>0$ even when $c$ becomes large, since the
-incremental branch is active only if
-$\mu(c)\sqrt{\tau_o}\le2J_m$.
-
-Subtract \eqref{eq:observerFlow} from \eqref{eq:chain}.
-Apply Lemma~\ref{lem:iss} with $A=N_3-\ii r_m I$,
-$M=W_o$, $C=H$, $n_y=v_o$ and
-$\xi=\ii n_r X+(0,n_a,\Delta f)^\top$. Since
-$\Real(e^*W_o\ii n_r e)=0$, the gyro term can use
-$\hat X$ in place of $X$. Equation~\eqref{eq:storageIdentity}
-and the jerk radius at $u=V_o$ give
-\[
- \dot V_o+bV_o+|\nu|^2
- \le\epsilon_\rho^2+2\sqrt{V_o}\,B_o(t,V_o).
-\]
-The bound $B_o(t,u)$ is nondecreasing in $u$ on
-both speed branches. Thus \eqref{eq:update} is
-\eqref{eq:observerDissipation} with $\lambda=b$,
-$B=B_o$ and $\omega=\epsilon_\rho^2$.
-Equation~\eqref{eq:levelGap} proves \eqref{eq:targetCover}.
-
-With exact inputs, $e=0$ makes $\nu=\Delta f=0$.
-The drift is locally Lipschitz near the exact trajectory
-since $|w|>0$, so zero error persists.
-
-For $\hat w\ne0$, retain $X$ in the gyro term and apply
-Lemma~\ref{lem:jerkIncrement} to \eqref{eq:storageIdentity}.
-Cauchy--Schwarz in the $W_o$ metric gives
-\[
-\begin{aligned}
- \dot V_o+\lambda(c)V_o+|\nu|^2
- &\le |v_o|^2+2D_o\sqrt{V_o},\\
- D_o&=|n_r|\|X\|_{W_o}+\sqrt{(W_o)_{22}}\,|n_a|\\
- &\quad+\sqrt{(W_o)_{33}}\,\eta(c)|v-\hat v| .
-\end{aligned}
-\]
-Exact inputs give the claimed exponential rate.
-On a bounded range of $c$ satisfying \eqref{eq:targetRate},
-$X$ is bounded by Assumption~\ref{ass:sensors}. Thus
-$\dot V_o+\lambda_0 V_o/2\le |v_o|^2+2D_o^2/\lambda_0$
-gives ISS with respect to sensor and ego velocity
-errors while the estimate stays in this region.
-\end{proof}
-
-\paragraph{Comparison with the uniform bound}
-Use subscript $\Gamma$ for the alternative that replaces
-$|\Psi(c)|$ by $\Gamma$ in \eqref{eq:incrementCoefficients}.
-For $\hat w\ne0$ the decay rate bound improves by
-\[
- \lambda(c)-\lambda_\Gamma(c)
- =\frac{2\sqrt{30}}{b}\big(\Gamma-|\Psi(c)|\big)\ge0 .
-\]
-This difference is maximal for real $c$, since $\Psi(c)=0$.
-For the same $b$, inputs and center trajectory,
-$R_f(t,u)\le R_{f,\Gamma}(t,u)$
-at every $u>0$, with equality at $\hat w=0$ or when
-both use the physical cap. Scalar comparison in
-\eqref{eq:update} from the same strict initial bound gives
-$\tau_o\le\tau_{o,\Gamma}$ and $\mathcal E\subseteq\mathcal E_\Gamma$.
-With all other prediction data fixed, restricting
-$\mathcal A$ accordingly cannot lower the infimum
-in \eqref{eq:jointProjection}.
-
-\subsection{Initialization of the Two Observers}
-Use a local preparation clock on $[0,T_b]$ with $T_b>0$.
-Its final instant corresponds to observer start $a\le0$
-on the clock of Theorem~\ref{thm:shift}.
-Require GNSS bounds at both endpoints. At the end set
-\[
-\begin{aligned}
- z_p&=p_m(T_b),\qquad z_b=(p_m(T_b)-p_m(0))/T_b,\\
- U_p&=0,\qquad U_b=T_b^{-1}\int_0^{T_b}
- t e^{-\ii\int_t^{T_b}r_m(u)\,du}a_m(t)\,dt .
-\end{aligned}
-\]
-\begin{proof}[Initial translation and heading coverage]
-Integration by parts gives $T_b q(T_b)v(T_b)=p_E(T_b)-p_E(0)
-+\int_0^{T_b}tq(t)a_E(t)\,dt$. Relative to $q(T_b)$,
-the gyro rotation error in chord length is at most
-$(T_b-t)\epsilon_r$. Thus for $|a_m|\le A_m$,
-\[
-\begin{aligned}
- |(e_E)_1|&\le r_1=\epsilon_p,\\
- |(e_E)_2|&\le r_2=2\epsilon_p/T_b+
- T_b\epsilon_a/2+T_b^2 A_m\epsilon_r/6 .
-\end{aligned}
-\]
-Write $r=(r_1,r_2)^\top$. At observer start set
+\section{Observer Initialization and Target ISS}\label{app:ego}
+\subsection{A Common Initialization}
+Given componentwise bounds $|e(a)|\le\mathbf r$, set
+$\tau(a)=\mathbf r^\top|M|\mathbf r$ with entrywise
+absolute values. Initialize the position estimates at
+their measured values and all other filter states at
+zero. One choice for the two error vectors is
 \begin{equation}\label{eq:egoInit}
 \begin{aligned}
- A_0&=r^\top|W_E|r+\epsilon_p^2/b_E,\\
- z_q(a)&=0,\qquad \tau_E(a)=A_0+\sigma .
+ \mathbf r_E&=(\epsilon_p,\bar V+U_s,1)^\top,\\
+ \mathbf r_o&=(\epsilon_\rho,U_s,\sqrt{\bar A^2+\bar\kappa^2\bar V^4})^\top .
 \end{aligned}
 \end{equation}
-Then $|e_q(a)|=1$ for every initial heading and
-$\epsilon_p>0$ ensures strict coverage.
-\end{proof}
+These bounds follow from $|v|\le|w|+|s|$, $|q|=1$ and
+\eqref{eq:jerk}. With an earlier position fix one may
+instead set $z_b(a)=[p_m(a)-p_m(a-T_b)]/T_b$ for $T_b>0$.
+The two fix errors and $|\ddot p_E|\le A_m+\epsilon_a$
+on that interval give
+$(\mathbf r_E)_2=2\epsilon_p/T_b+(A_m+\epsilon_a)T_b/2$.
 
-\paragraph{Choosing the fixed heading weight}
-Let $Z_b=|z_b(a)|$. Using $e_E^*W_Ee_E\le A_0$ and
-$|q|=1$ separately gives radius $Z_b+\sqrt{A_0P_b}$
-about $U_b(a)$. The excess in squared radius in
-\eqref{eq:egoRead} is
+\subsection{Local Dissipation of the Target Error}
+For $\hat w\ne0$ set $c=\hat a_C/\hat w$,
+$\ell=(0,-c,1)$, $T(u)=3\ii\Real u-\Imag u$,
+$L=3\bar\kappa\bar V+|T(c)|$ and
+$\Psi=\operatorname{sat}_\Gamma(\Phi(c))$, where
+$\operatorname{sat}_R$ projects onto the radius-$R$ disk.
+For $z=a_C/w$, $\Phi(z)=(\Imag z)T(z)$ and
+$|T(z-c)|\le3|z-c|$ give
 \[
- R_v(a)^2-(Z_b+\sqrt{A_0P_b})^2
- =\left(\sqrt{\sigma P_b}-Z_b\sqrt{A_0/\sigma}\right)^2 .
+ |\Phi(z)-\Phi(c)|\le
+ (3|\Imag z|+|T(c)|)|z-c|\le L|z-c| .
 \]
-For a prescribed range $0\le Z_b\le Z_+$ with $Z_+>0$,
-the worst initial $R_v$ occurs at $Z_+$ and is minimized
-by $\sigma=Z_+\sqrt{A_0/P_b}$. This choice minimizes
-only the initial bound. Coverage holds for every fixed
-$\sigma>0$ even outside that range.
-
-\paragraph{Target initialization}
-At $a$, a radar position measurement and
-the motion limits in Assumption~\ref{ass:sensors} suffice
-to initialize the target observer. With
-$L_C=\sqrt{\bar A^2+\Omega^2\bar V^2}$ one may take
+Since $\hat j_C=\operatorname{sat}_{J_m}(\hat w\Psi)$,
+nonexpansiveness of both projections yields
+\[
+ |j_C-\hat j_C|\le|\Psi|\,|w-\hat w|+L|w(z-c)|.
+\]
+Write $e=(e_\rho,e_s,e_a)^\top$. Use
+$w-\hat w=e_s+v-\hat v$ and $w(z-c)=\ell e-c(v-\hat v)$.
+For $p=\sqrt{(W_o)_{33}}$, set
 \[
  \begin{aligned}
- \hat X(a)&=(\rho_m(a),0,0)^\top,\\
- r_o&=(\epsilon_\rho,U_s,L_C)^\top,\\
- \tau_o(a)&=r_o^\top |W_o| r_o+\epsilon_\rho^2/b .
+ \mu&=p\left(|\Psi|\sqrt{(P_o)_{22}}+L\sqrt{\ell P_o\ell^*}\right),\\
+ \delta_c&=\epsilon_r\|\hat X\|_{W_o}+\epsilon_a\sqrt{(W_o)_{22}}
+       +p(|\Psi|+L|c|)R_v .
  \end{aligned}
 \]
-The entries of $r_o$ bound the three error components.
-Thus $V_o(a)\le r_o^\top|W_o|r_o<\tau_o(a)$ since
-$\epsilon_\rho>0$. The last term is one choice of
-strict reserve. Neither observer requires initial
-speed or heading measurements.
+Projection gives $\|d\|_{W_o}\le\mu\sqrt{V_o}+\delta_c$.
+Thus \eqref{eq:storageIdentity} implies
+\begin{equation}\label{eq:targetRate}
+ \dot V_o+(b-2\mu)V_o+|\nu|^2
+ \le\epsilon_\rho^2+2\delta_c\sqrt{V_o}.
+\end{equation}
+If $c$ is bounded and $b-2\mu\ge\lambda_0>0$, the
+error decays exponentially for exact inputs and is ISS
+on this region. Indeed one can use the actual input
+errors in \eqref{eq:targetRate} and replace $\hat X$
+by the bounded $X$ in the gyro term since
+$\Real(e^*W_o\ii n_r e)=0$. Young's inequality then
+bounds $2\delta_c\sqrt{V_o}$ by
+$\lambda_0 V_o/2+2\delta_c^2/\lambda_0$.
+
+\paragraph{Optional tighter level}
+When $\alpha_o>2\mu$, absorb $(\alpha_o-2\mu)V_o$
+in \eqref{eq:targetRate}. In \eqref{eq:observerDissipation}
+one can then replace $\delta_o^2/\alpha_o$ by
+$\min\{\delta_o^2/\alpha_o,\delta_c^2/(\alpha_o-2\mu)\}$
+using the measured bounds above. Otherwise, including
+at $\hat w=0$, use \eqref{eq:forcingBound}. This test
+can require a large bandwidth. At $c=0$ it requires
+$b>12\sqrt6\,\bar\kappa\bar V$, which can amplify
+radar noise through $K_o$.
 
 \section{Uniform Bounds for the Held Vehicle Dynamics}\label{app:heldDynamics}
 \subsection{Combined Braking and Steering}
@@ -1870,26 +1634,22 @@ unknown. GNSS interpolation uses the vector chord
 bound directly in inertial axes.
 
 \subsection{Why the Projection Must Be Common}
-Positive endpoint distances alone do not imply positive
-clearance, even for translation at constant velocity.
-Consider two axis-aligned rectangles whose Minkowski
-difference at coincident centers is
-$[-a,a]\times[-b,b]$. Let $0<2\eta<\min\{a,b\}$.
-For normalized time $s\in[0,1]$, take the relative
-center displacement
+Take two rectangles moving along perpendicular axes
+with fixed headings. Their Minkowski difference at
+coincident centers is $[-a,a]\times[-b,b]$. Let
+$0<2\eta<\min\{a,b\}$. In normalized time $s\in[0,1]$
+both travel $3\eta u$ along their respective axes,
+where $u=s(1+s)/2$. Both accelerate. Choose initial
+positions so the relative displacement is
 \[
- p(s)=(a-2\eta+3\eta s,\ b+\eta-3\eta s).
+ p(s)=(a-2\eta+3\eta u,\ b+\eta-3\eta u).
 \]
-At $s=0$ the vertical gap is $\eta$, and at $s=1$ the
-horizontal gap is $\eta$. At $s=1/2$ both coordinates
-lie inside the difference rectangle by $\eta/2$, so the
-signed distance is $-\eta/2$. In fact the signed distance is
-\[
- g(s)=\eta\max\{3s-2,1-3s\}.
-\]
-Its derivative jumps at $s=1/2$, where the maximizing
-normal changes. Each fixed corner projection is affine
-in $s$ and satisfies Lemma~\ref{lem:chord} with $M=0$.
+The signed distance is $\eta\max\{3u-2,1-3u\}$.
+It equals $\eta$ at both endpoints and $-\eta/2$ at
+$u=1/2$. Its derivative jumps there as the maximizing
+normal changes. Each fixed corner projection is quadratic
+in $s$ and satisfies Lemma~\ref{lem:chord} with
+$M=3\sqrt{2}\eta$ in normalized time.
 This distinction explains the common direction in
 Lemma~\ref{lem:interval}.
 
