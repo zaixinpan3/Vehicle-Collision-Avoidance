@@ -66,11 +66,22 @@ classdef predictiveSafetyGeometry
             peak = max([0;active(:)]);
         end
 
-        function [score,profile] = planScore(plan)
-            % Zero extension is justified by the hard swept continuation.
-            active = plan.shortfall(plan.first:end);
-            profile = [cummax(active(:),'reverse');zeros(plan.first-1,1)];
-            score = sum(profile);
+        function weights = deadlineWeights(count,remaining)
+            % Columns are holds, rows are left and right endpoint weights.
+            nodes = [0:count-1;1:count];
+            weights = max(remaining-nodes,0)/max(remaining,1);
+        end
+
+        function score = planScore(plan)
+            % Least initial concession (m) for the remaining affine chords.
+            deficits = plan.endpointShortfall(:,plan.first:end);
+            w = predictiveSafetyGeometry.deadlineWeights(size(deficits,2),plan.deadlineSteps);
+            if any(deficits(w==0)>0)
+                score = Inf;
+                return
+            end
+            active = w>0;
+            score = max([0;reshape(deficits(active)./w(active),[],1)]);
         end
 
         function [gain,metric,rho] = incrementalFeedback(phi,gamma,next,q,r)
@@ -180,6 +191,21 @@ classdef predictiveSafetyGeometry
                 speed = o.v+o.x.'*derivative;
                 speedRadius = o.rv+vecnorm(root*derivative)+velocityError*(abs(o.x(3))+o.rx(3));
             end
+        end
+
+        function prior = transportForecast(previous,increment,time)
+            % Previous relative chain projected along the new common tangent.
+            % Remove the measured moments together, with weight h-u+t.
+            cfg = previous.cfg;
+            h = cfg.sampleTime;
+            elapsed = h+time;
+            kernel = [ones(size(time));elapsed;elapsed.^2/2];
+            center = previous.x.'*kernel-increment.displacementMeters-time*increment.velocityMps;
+            prior.center = exp(-1i*increment.yawRadians)*center;
+            prior.angleRadius = h*cfg.yawRateError;
+            motion = cfg.accelerationError*(h^2/2+h*time) ...
+                +(cfg.imuAccelerationMax+cfg.accelerationError)*cfg.yawRateError*(h^3/6+h^2*time/2);
+            prior.radius = vecnorm(chol(previous.p)*kernel)+cfg.flow.jerk*elapsed.^3/6+motion;
         end
 
         function tube = ellipsoidForecast(state,time)

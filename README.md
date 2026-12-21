@@ -78,11 +78,11 @@ minimizes the largest sampled radar radius. Reinitialize and verify the
 plan before using a new design. Without samples the design uses straight
 position rows at 0, h and 2h.
 
-## Continuous clearance and the remaining shortfall profile
+## Continuous clearance with a fixed deadline
 
 Set `prior.contract.steps` to the fresh horizon N in holds. Zero requests
 direct transfer. Start a new admission with `previousState=[]` after
-upgrading. The `tubePcbf-v7` state stores a feedback policy and rejects
+upgrading. The `tubePcbf-v9` state stores a feedback policy and rejects
 earlier plans. The preparation path still accepts unknown ego speed and
 heading.
 
@@ -116,10 +116,34 @@ right deductions (m). The interval lower bound subtracts `interpolation`
 times the squared hold duration divided by eight. Each endpoint row
 includes the joint uncertainty of ego displacement and yaw.
 
-At admission the LP minimizes the sum of a nonincreasing vector that
-dominates every interval shortfall. The QP then projects the requested
-command while preserving those caps. Later trials need only the QP.
-At 20 holds the admission LP has 60 variables and the QP has 40.
+Set a hard clearance floor and, optionally, a reserve to recover by the
+original deadline. Both are in meters. For example, the following settings
+require 0.10 m throughout and 0.15 m after the first N holds.
+
+```matlab
+cfg.outputFeedback.clearanceMeters = .10;
+cfg.outputFeedback.clearanceReserveMeters = .05;
+```
+
+The reserve defaults to zero. In that case the projection QP directly
+requires full clearance. With a positive reserve, admission first minimizes
+a single initial concession in meters. The allowed concession at node
+\(j\) is \(s\max(0,1-j/m)\) for \(m>0\) holds left to the deadline.
+All weights are zero at \(m=0\). The two ends of a hold use their own
+weights. The interpolation correction certifies the straight line between
+them. The terminal continuation must meet the full target in every case.
+A verified concession may never exceed the reserve. Failure to verify any
+eligible policy at admission raises `ellipsoidPcbf:noCertificate`.
+
+The filter projects the requested command within the verified concession.
+For 20 holds the optional LP has 41 variables and the QP has 40.
+Subsequent steps use one fresh QP at most. A fresh plan can use the
+previous target forecast after rotating it and subtracting the completed
+IMU velocity and displacement moments with their error bound. The endpoint
+comparison preserves the initial velocity and radar feedback correlations.
+The physical acceleration correction remains valid when endpoints use
+different forecasts. `usedPrior` identifies these selections in each step.
+
 Supply optional `block.proposedInput` as a 2 by 1 column of steering
 angle (rad) and longitudinal force ratio. The default is the first
 cruise command. The filter verifies candidates, including the guide
@@ -131,37 +155,54 @@ in its original frame. This requires the synchronized sensor stream.
 commands in `state.storedPlan.originalInputs` require feedback at execution.
 Keep the full returned state for the next call.
 
-The active suffix begins at `first`. The vector `prediction.profile` (m)
-contains the maximum shortfall from each remaining interval onward,
-extended with zeros. Its sum is `pcbfValue`. A fresh trial must satisfy
-the shifted caps entry by entry. Compare the verified current commands
-by normalized deviation from the proposal. The
-[manuscript](paper/manuscript.tex) proves that the number of positive
-profile entries bounds the remaining steps to full clearance.
+The active suffix begins at `first`. The two rows of `endpointShortfall`
+store the left and right deficits from the target (m). `prediction.pcbfValue`
+is the least concession required by the selected policy, an upper bound on
+the optimum. To obtain it, divide each deficit by its positive weight and
+take the largest ratio, requiring zero deficit wherever the weight is zero.
+A replacement may use at most the shifted suffix's score. The counter
+`prediction.deadlineSteps` decreases on every update down to zero,
+including when `remainingSteps` returns to N on a fresh plan.
 
-`peak` and `shortfallSum` give the maximum and sum of individual interval
-shortfalls in meters. `continuousClearanceCertified` requires zero peak.
-`continuousSeparationCertified` requires peak below the design clearance.
-A larger peak can permit contact. The certificate assumes a valid model,
-timely execution, bounded sensor errors and safe terminal continuation.
-Numeric roundoff and physical coasting envelopes need independent checks.
+`peak` and `shortfallSum` describe individual hold deficits relative to
+the target. `continuousClearanceCertified` refers to the hard floor and
+`targetClearanceCertified` to the full target. Returning a positive score
+requires an explicit reserve. The guarantee assumes valid model and sensor
+bounds, timely execution and a safe continuation. Numerical rounding and
+physical coasting envelopes require independent checks.
 
-## Swept terminal clearance
+## Terminal clearance under neutral rolling
 
-Supply `prior.contract.directionalHandoff = [L R0 P phi delta]`. The first
-three entries are in meters. Certify total neutral forward travel at most
-L and lateral travel plus ego corner radius at most R0. The yaw interval
-phi plus or minus delta radians must contain all subsequent headings,
-including entry, with delta below pi/2. The target keeps its curvature
-and positive speed. The application must establish these physical bounds.
+Supply a 4 by 2 interval matrix in `prior.contract.terminalDomain`.
+Rows give yaw relative to the frozen frame (rad), longitudinal and
+lateral velocity (m/s), and yaw rate (rad/s). Each row contains its
+lower and upper limits. The longitudinal lower limit must be positive.
+Remove the former `directionalHandoff` field and start a new admission.
 
-At the guide endpoint, the terminal check bounds the distance between
-inflated ego travel and the target path. A straight family uses forward
-rays. Turning families use complete circles and the straight-line limit.
-Four sign inequalities limit the change of relative entry position.
-The additional range diamond of radius P, terminal state box and transition
-to zero remain hard checks. The range diamond bounds the 1-norm of the
-relative entry position. `normal` is a fallback for degenerate node geometry.
+The controller derives an invariant rolling cone from the modified Fiala
+forces, fractional tire parameter bounds and configured road load.
+Faces with positive forward projection require a positive lower bound on
+drag divided by mass and forward speed. Pure quadratic drag cannot supply
+that bound. An overly wide entry box can rule out a certificate even when
+the nominal terminal state has ample clearance.
+
+The target keeps its curvature and sideslip after transfer and may vary
+its positive speed. A strictly straight family uses a forward ray at
+transfer. For turns the controller compares the initial and final anchors
+at the guide, or uses `prior.contract.terminalAnchor` to select a node
+from 0 through `steps`. It fixes one complete region before solving.
+Each face combines the anchor and terminal position errors with the
+terminal speed error before taking support. The transition to zero,
+entry box and every face remain hard constraints.
+
+In `state.storedPlan.terminal`, `anchor` and `anchorTime` (s) refer to the
+original policy, including after a shift. `slack` holds the face reserves
+in meters. The lower bound `gap` equals the target clearance plus their
+minimum. The PCBF uses the dynamic bicycle at positive speed. For numerical
+propagation use `nonlinearBicycleModel.fialaDerivative(x,u,cfg)` or
+`fialaSample(x,u,cfg,duration)` with duration in seconds. After transfer
+the command is zero. The general simulation methods have a separate
+low-speed model outside the certificate.
 
 ## Checks
 
@@ -182,11 +223,57 @@ rectangle distances throughout synthetic turning and crossing maneuvers.
 addpath('scripts')
 [admissions, fallback] = verifyIntervalPolicies(false);
 [~, replanning] = verifyIntervalPolicies(true);
+[withReserve, recovery] = verifyIntervalPolicies(true, .10);
 ```
 
-Each run covers 19 preselected cases and 236 holds of 50 ms. The
-fallback run executes the entire initial policy. The replanning run
+The fallback run executes the entire initial policy. The replanning run
 checks the same number of holds per case with new trials enabled.
-The test uses illustrative terminal contracts and dense RK4 sampling.
+Each rejected admission has status `noCertificate` and no hold rows.
+The directional margin comparison uses outward turns with 30 m initial
+lateral separation. The interval replay retains the original 20 m lateral
+offset for both turn signs. Dense RK4 sampling checks admitted holds.
 It can reveal a violated bound. It cannot establish a guaranteed
 execution deadline, continuous coverage or the size of the feasible domain.
+
+## Scalar PCBF replay
+
+Across 19 synthetic encounters, 8 admitted a policy and 11 returned
+`noCertificate` in each run. The 8 admitted cases account for 104 holds
+per run. Each test uses the floor prescribed by that encounter.
+
+| Extra reserve (m) | Replanning | Holds with a fresh plan | Smallest sampled gap (m) |
+|---:|:---|---:|---:|
+| 0 | Disabled | 8 | 0.16465 |
+| 0 | Enabled | 37 | 0.16156 |
+| 0.10 | Disabled | 8 | 0.18595 |
+| 0.10 | Enabled | 30 | 0.18595 |
+
+Fresh counts include admission. With the extra reserve, three cases used
+a positive concession and certified the full target after 4, 7 and 7
+holds in both modes. In the two replanning runs, 20 and 2 executed
+endpoints respectively used the transported forecast. All sampled gaps
+met the active affine lower bound. These checks include fixed sensor
+bounds, a positive-speed model and long solver budgets. A rejected trial
+does not show that collision is inevitable.
+
+## Prior synthetic checks
+
+The following results predate the orbit-based terminal design and used
+illustrative travel limits. They do not evaluate the current controller.
+
+The earlier replay used 12 straight or turning cases and seven close
+crossings. Each run checks 236 holds of 50 ms with 30,848 RK4
+substeps. Sixteen initial policies certify the design clearance.
+The other three certify positive gaps and recover the full margin
+after 4, 7 and 7 holds. The active policies use the retained suffix
+through those positive-shortfall periods even with replanning enabled.
+The symmetric correction ranges from 3.056 to 5.199 mm. In the
+separate comparison of 132 left endpoint rows, preserving the radar
+correlation reduces the deduction by at most 0.016 mm.
+
+These cases use synthetic sensing, longitudinal ego speeds above
+4 m/s and illustrative swept envelopes. They do not measure
+population admission rates or guarantee physical coasting behavior,
+real-time performance or numerical enclosure. The paper uses the
+dynamic bicycle and modified Fiala law throughout. The separate
+low-speed simulation extension is outside this analysis.

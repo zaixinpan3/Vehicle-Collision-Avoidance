@@ -74,6 +74,12 @@ classdef collisionAvoidanceControllerConfigTest < matlab.unittest.TestCase
             testCase.verifyError(@()collisionAvoidanceControllerConfig(override), ...
                 'collisionAvoidanceController:invalidConfiguration');
         end
+        function clearanceReserveMustBeNonnegative(testCase,invalidCrossingGap)
+            override = struct('outputFeedback',struct('clearanceReserveMeters',invalidCrossingGap));
+            testCase.verifyError(@()collisionAvoidanceControllerConfig(override), ...
+                'collisionAvoidanceController:invalidConfiguration');
+        end
+
         function tubeTimingUsesTheWholeCallBudget(testCase)
             cfg=collisionAvoidanceControllerConfig();
             testCase.verifyEqual(cfg.outputFeedback.maximumSolveSeconds,.1);

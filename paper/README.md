@@ -2,9 +2,10 @@
 
 The [manuscript](manuscript.tex) derives a continuous clearance guarantee
 for two rectangular vehicles under output feedback. Admission requires a
-certified policy with \(N\ge1\) holds and a continuation. For a policy
-selected at \(t_k\), Theorem 2 preserves its suffix bound \(G_i(\pi_k)\)
-for every \(t\ge t_k+ih\), with integer \(i\ge0\).
+certified policy with \(N\ge1\) holds and a continuation. The target \(d\) is at least
+the hard minimum \(g_{\min}\). Admission limits the initial concession
+to \(d-g_{\min}\) meters. Theorem 2 gives a continuous lower bound
+that reaches \(d\) by \(Nh\) seconds even under repeated replanning.
 
 ## Reading guide
 
@@ -18,16 +19,18 @@ for every \(t\ge t_k+ih\), with integer \(i\ge0\).
   of shared inertial errors in one backward pass per constraint.
   Lemma 3 bounds the second derivative of the prediction radius from
   below. Lemma 4 uses that curvature to reduce the interpolation
-  allowance in a common separation direction.
-- Section V uses a single quadratic program with \(2N+1\) clearance
-  rows plus hard constraints. The required vector starts at
-  \(g_{\min}\mathbf 1\) and shifts the selected profile with the last
-  entry repeated. The filter compares a new policy with the inherited
-  suffix when available. Any minimizer may be selected.
-- Section VI proves containment on each hold, robust entry at the end
-  of a policy and recursive feasibility under shifts. Proposition 2
-  uses a scalar level \(d\) only to analyze deadlines and cumulative
-  shortfall.
+  allowance in a common separation direction. A new trial can reuse
+  the previous forecast via two measured inertial moments and a
+  rotation bound. Mixed forecasts require the physical chord bound.
+- Section V minimizes one initial concession over verified policies.
+  The two endpoint inequalities of each hold use different weights.
+  The terminal continuation and all rows on or after the deadline
+  must meet the full target. A zero reserve permits an immediate
+  projection QP without the admission LP.
+- Section VI proves containment, terminal entry and recursive feasibility.
+  With \(m>0\) holds to the deadline, a shift scales the required
+  concession by at most \((m-1)/m\). Only the number of remaining
+  planned holds can reset to \(N\) on replacement.
 - Appendix A illustrates footprint and finite-horizon motion bounds.
   Appendix B gives one neutral continuation with zero remaining
   approach. Appendix C covers initialization. Appendices D and E
@@ -53,14 +56,19 @@ uniform approach bound \(C_f\) on the continuation entry set. A finite
 jerk limit alone cannot supply the latter. A missing certificate rules
 out a new policy. A previously verified suffix remains available.
 Executing the last hold starts the continuation and ends online
-optimization. Its profile stays constant for the analysis.
+optimization. Its score is zero.
 
-Recursive feasibility concerns the policy set. The new quadratic
-program may be infeasible. The guarantee preserves the profile from
-each grid time onward and can stay flat. It does not extend to arbitrary
-stronger bounds beginning inside a hold. Replacements can postpone
-handoff indefinitely. No solver performance, admission rate or vehicle
-trial is claimed.
+Recursive feasibility concerns the policy family including the retained
+suffix. A fresh QP may fail. The bound protects one schedule. Incidental
+larger gaps carry no future guarantee. A selected policy provides an
+upper bound on the optimal value. Continuity of that optimum across
+changing feasible branches is unproved.
+
+The MATLAB controller uses a scheduled observer, a target arc, a physical
+corner interpolation bound and swept terminal regions. The manuscript
+derives a sufficient construction with a jerk disk and a directional
+continuation. Verification of numerical enclosures, execution time and
+model validity remains separate from the shift argument.
 
 ## Build
 

@@ -33,6 +33,19 @@ classdef nonlinearBicycleModel
             end
         end
 
+        function dx = fialaDerivative(x,u,cfg)
+            % The PCBF plant in frozen axes, including neutral rolling at u=0.
+            yaw = x(3);
+            dx = [cos(yaw)*x(4)-sin(yaw)*x(5);sin(yaw)*x(4)+cos(yaw)*x(5); ...
+                x(6);localFialaBody(x,u,cfg)];
+        end
+
+        function next = fialaSample(x,u,cfg,duration)
+            % Numerical guide only. The hold certificate uses nrmmJointEnclosure.
+            if nargin<4,duration=cfg.controller.sampleTime;end
+            next = localIntegrate(x,u,cfg,[],duration,false,true);
+        end
+
         function count = meshCount(cfg)
             % RK4 steps per hold: one when integrationStep covers the hold,
             % otherwise an even number so that the midpoint is a mesh node.
@@ -535,9 +548,8 @@ end
 
 function body=localFialaBody(x,u,cfg)
     % The Fiala bicycle's body accelerations (Fahmy et al., 2018).
-    if x(4)<=cfg.model.scheduleSpeedFloor
-        error('collisionAvoidanceController:nonlinearDomain', ...
-            'Positive-speed Fiala dynamics require vx above the declared domain floor.');
+    if ~(x(4)>0)
+        error('collisionAvoidanceController:nonlinearDomain','Fiala dynamics require vx > 0.');
     end
     tire=nonlinearBicycleModel.tireParameters(cfg);
     slip=atan2([x(5)+cfg.vehicle.lf*x(6);x(5)-cfg.vehicle.lr*x(6)],x(4))-[u(1);0];
@@ -613,17 +625,17 @@ function [a,b]=localKinematicJacobian(x,u,cfg)
     b(6,1)=x(4)*(1+t^2)/(wheelbase*lag);
 end
 
-function y=localIntegrate(x,u,cfg,curvature,duration,variational,resetAtEnd)
-    if nargin<7,resetAtEnd=true;end
+function y=localIntegrate(x,u,cfg,curvature,duration,variational,fialaOnly)
+    if nargin<7,fialaOnly=false;end
     % One even integration mesh for full holds and their midpoints.
     count=max(1,round(nonlinearBicycleModel.meshCount(cfg)*duration/cfg.controller.sampleTime));
     h=duration/count;
     if variational,y=[x;reshape(eye(6),[],1);zeros(12,1)];else,y=x;end
     for index=1:count
-        k1=localDerivative(y,u,cfg,curvature,variational);
-        k2=localDerivative(y+h*k1/2,u,cfg,curvature,variational);
-        k3=localDerivative(y+h*k2/2,u,cfg,curvature,variational);
-        k4=localDerivative(y+h*k3,u,cfg,curvature,variational);
+        k1=localDerivative(y,u,cfg,curvature,variational,fialaOnly);
+        k2=localDerivative(y+h*k1/2,u,cfg,curvature,variational,fialaOnly);
+        k3=localDerivative(y+h*k2/2,u,cfg,curvature,variational,fialaOnly);
+        k4=localDerivative(y+h*k3,u,cfg,curvature,variational,fialaOnly);
         y=y+h*(k1+2*k2+2*k3+k4)/6;
     end
     % A braked vehicle slower than a fifth of brakeHoldSpeed (5 cm/s) at the
@@ -633,7 +645,7 @@ function y=localIntegrate(x,u,cfg,curvature,duration,variational,resetAtEnd)
     % ill-conditioned while the vehicle crept to a stop. Under light braking
     % the tail would still cover about 1.5 cm.
     next=y(1:6);stopped=false;
-    if resetAtEnd,[next,stopped]=nonlinearBicycleModel.sampleEndState(next,u,cfg);end
+    if ~fialaOnly,[next,stopped]=nonlinearBicycleModel.sampleEndState(next,u,cfg);end
     y(1:6)=next;
     if stopped
         if variational
@@ -643,7 +655,11 @@ function y=localIntegrate(x,u,cfg,curvature,duration,variational,resetAtEnd)
     end
 end
 
-function dy=localDerivative(y,u,cfg,curvature,variational)
+function dy=localDerivative(y,u,cfg,curvature,variational,fialaOnly)
+    if fialaOnly
+        dy = nonlinearBicycleModel.fialaDerivative(y,u,cfg);
+        return
+    end
     dx=nonlinearBicycleModel.derivative(y(1:6),u,cfg,curvature);
     if ~variational,dy=dx;return;end
     [a,b]=nonlinearBicycleModel.jacobian(y(1:6),u,cfg,curvature);

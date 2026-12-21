@@ -43,17 +43,19 @@ function rows = replay(design,m,curve)
     cfg.outputFeedback.noiseBounds = 1e-4*ones(4,1);
     cfg.referenceSpeed = 10;
     c = struct('observer',design,'steps',m,'parameterRadius',zeros(4,1), ...
-        'normal',[0;1],'terminalDomain',[-.2 .2;8 12;-1 1;-1 1], ...
-        'directionalHandoff',[8 4 40 0 .21]);
+        'normal',[0;1],'terminalDomain',[-.017 .017;9.7 10.3;-.045 .045;-.021 .021]);
     prior = struct('contract',c,'s',5,'a',1i*curve*15^2,'b',10,'q',1, ...
         'rs',.001,'ra',.001,'rb',.001,'rq',.001);
-    sample = struct('time',.05,'position',[.5;0],'relativePosition',[10;20], ...
+    % Use outward turns for the paired margin comparison. The separate
+    % interval replay keeps the original encounters, including rejections.
+    start = [10;30*(1-2*(curve<0))];
+    sample = struct('time',.05,'position',[.5;0],'relativePosition',start, ...
         'acceleration',[0;0],'yawRate',0,'radarAvailable',true);
     block = struct('kind',"jointSensorBlock-v1",'time',sample.time, ...
         'heldInput',[0;0],'samples',sample,'ellipsoidPrior',prior,'proposedInput',[.003;-.025]);
     [u,~,info,state] = collisionAvoidanceController(block,[],[],cfg,[]);
     assert(all(contains(split(info.status," / "),"Solve_Succeeded")), ...
-        'Both stages must complete before the forced fallback.');
+        'The admission projection must complete before the forced fallback.');
     p = state.storedPlan;
     block = rmfield(block,'ellipsoidPrior');
     h = cfg.controller.sampleTime;
@@ -67,7 +69,7 @@ function rows = replay(design,m,curve)
     truth = zeros(m,4);
     for j = 1:m
         step = p.tube.steps(j);
-        [target,velocity,acceleration] = targetAt((j-1)*h,curve,design.rearDistance);
+        [target,velocity,acceleration] = targetAt(start,(j-1)*h,curve,design.rearDistance);
         actual = predictiveSafetyGeometry.rectangleNumeric(x(1:3),shape,target,obstacle);
         rotation = exp(-1i*x(3));
         rho = rotation*complex(target(1)-x(1),target(2)-x(2));
@@ -81,16 +83,16 @@ function rows = replay(design,m,curve)
         truth(j,:) = [storage tracking p.gaps(j) actual];
         block.heldInput = u;
         block.time = p.times(j+1);
-        dx = nonlinearBicycleModel.derivative(x,u,cfg);
+        dx = nonlinearBicycleModel.fialaDerivative(x,u,cfg);
         acc = dx(4:5)+x(6)*[-x(5);x(4)];
         for k = 1:count
             old = [x(6);acc];
-            x = nonlinearBicycleModel.sample(x,u,cfg,[],h/count);
-            dx = nonlinearBicycleModel.derivative(x,u,cfg);
+            x = nonlinearBicycleModel.fialaSample(x,u,cfg,h/count);
+            dx = nonlinearBicycleModel.fialaDerivative(x,u,cfg);
             acc = dx(4:5)+x(6)*[-x(5);x(4)];
             assert(abs(x(6)-old(1))<=design.yawRateError && norm(acc-old(2:3))<=design.accelerationError)
             sample.time = block.time-(count-k)*(h/count);
-            target = targetAt(sample.time-p.times(1),curve,design.rearDistance);
+            target = targetAt(start,sample.time-p.times(1),curve,design.rearDistance);
             sample.position = [.5;0]+x(1:2);
             sample.relativePosition = [cos(x(3)) sin(x(3));-sin(x(3)) cos(x(3))]*(target(1:2)-x(1:2));
             sample.yawRate = x(6);
@@ -106,11 +108,11 @@ function rows = replay(design,m,curve)
         'independentRadarMeters','directionalMeters','observedStorage','observedTracking','certifiedGapMeters','plantGapMeters'});
 end
 
-function [pose,velocity,acceleration] = targetAt(time,curve,rear)
+function [pose,velocity,acceleration] = targetAt(start,time,curve,rear)
     phase = 15*curve*time;
     offset = 15*time;
     if curve~=0,offset = expm1(1i*phase)/(1i*curve);end
-    pose = [10+real(offset);20+imag(offset);phase-asin(rear*curve)];
+    pose = [start+[real(offset);imag(offset)];phase-asin(rear*curve)];
     velocity = 15*exp(1i*phase);
     acceleration = 1i*curve*15*velocity;
 end

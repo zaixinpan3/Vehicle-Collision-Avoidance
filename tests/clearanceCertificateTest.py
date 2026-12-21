@@ -28,37 +28,34 @@ class ClearanceCertificateTest(unittest.TestCase):
         actual = projected + (position*errors).sum(axis=1)
         self.assertTrue(np.all(actual <= upper.max(axis=1) + support + 1e-12))
 
-    def test_inherited_profiles_recover_under_full_length_replanning(self):
+    def test_full_length_replacements_preserve_the_admission_ramp(self):
         rng = np.random.default_rng(20261221)
-        n, required = 20, .1
-        errors = np.maximum(0, required-rng.uniform(-.1, .3, (10000, n)))
-        errors[:1000] = 0
-        errors[1000:2000, 4:] = 0
-
-        def profile(e):
-            return np.maximum.accumulate(e[:, ::-1], axis=1)[:, ::-1]
-
-        initial = profile(errors)
-        deadline = np.count_nonzero(initial, axis=1)
-        realized = np.zeros(len(errors))
+        n = 20
+        node = np.column_stack((np.arange(n), np.arange(1, n+1))).ravel()
+        initial = rng.uniform(0, .08, (1000, 1))
+        cap = initial
+        fraction = np.linspace(0, 1, 51)
         for k in range(n):
-            before = profile(errors)
-            realized += errors[:, 0]
-            caps = np.column_stack((before[:, 1:], np.zeros(len(errors))))
-            errors = caps*rng.random(caps.shape)
-            after = profile(errors)
-            self.assertTrue(np.all(after <= caps))
-            self.assertTrue(np.all(after.sum(1)+before[:, 0] <= before.sum(1)+1e-12))
-            self.assertTrue(np.all(after.sum(1) <= (1-1/n)*before.sum(1)+1e-12))
-            self.assertTrue(np.all(after[deadline <= k+1] == 0))
-        self.assertTrue(np.all(realized <= initial.sum(1)+1e-12))
+            m = n-k
+            w = np.maximum(0, m-node)/m
+            deficits = cap*w*rng.random((len(cap), len(node)))
+            active = w > 0
+            score = (deficits[:, active]/w[active]).max(axis=1, keepdims=True)
+            chord = deficits[:, :1]*(1-fraction)+deficits[:, 1:2]*fraction
+            self.assertTrue(np.all(chord <= initial*(n-k-fraction)/n+1e-14))
+            self.assertTrue(np.all(deficits[:, ~active] == 0))
+            if m == 1:
+                self.assertTrue(np.all(deficits[:, 1:] == 0))
+                break
+            shifted = np.maximum(0, m-1-node[:-2])/(m-1)
+            positive = shifted > 0
+            cap = (deficits[:, 2:][:, positive]/shifted[positive]).max(axis=1, keepdims=True)
+            self.assertTrue(np.all(cap <= score*(m-1)/m+1e-14))
 
-    def test_lower_peak_and_sum_cannot_replace_componentwise_caps(self):
-        caps = np.array([.2, 0., 0.])
-        proposal = np.array([.09, .09, 0.])
-        self.assertLess(proposal.sum(), caps.sum())
-        self.assertLess(proposal.max(), caps.max())
-        self.assertFalse(np.all(proposal <= caps))
+    def test_equal_peaks_at_different_nodes_have_different_costs(self):
+        weights = np.array([1., 2/3, 1/3])
+        scores = (.02*np.eye(3)/weights).max(axis=1)
+        np.testing.assert_allclose(scores, [.02, .03, .06])
 
     def test_nodes_do_not_certify_intersample_separation(self):
         # An exact scalar projection can cross zero twice in one hold.

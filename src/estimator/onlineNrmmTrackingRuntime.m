@@ -67,7 +67,7 @@ function state = localEllipsoidInitialize(time,x,rx,z,rz,cfg,moment)
     state = nrmmContinuousObserver.initialize(time,x,rx,z,rz,cfg,moment);
 end
 
-function [state,out] = localEllipsoidStep(state,frame)
+function [state,out,increment] = localEllipsoidStep(state,frame)
     cfg = state.cfg;
     validateattributes(frame.time,{'double'},{'scalar','real','finite','>',state.time});
     h = frame.time-state.time;
@@ -77,6 +77,9 @@ function [state,out] = localEllipsoidStep(state,frame)
     [theta,i0,i1] = localPreintegrate(frame,h,state.time);
     state = nrmmContinuousObserver.step(state,frame,theta,i0,i1);
     out = localEllipsoidOutput(state);
+    % Completed hold, in axes frozen at its start. Displacement excludes
+    % the common initial tangent used in the target prediction.
+    increment = struct('yawRadians',theta,'velocityMps',i0,'displacementMeters',i1);
 end
 
 function out = localEllipsoidOutput(state)

@@ -69,43 +69,76 @@ classdef tubePcbfTest < matlab.unittest.TestCase
                 max(2*abs(sin(theta))+abs(cos(theta))+theta));
         end
 
-        function sweptDistanceCoversEitherTurnAndTheStraightLimit(testCase)
-            tube = struct('speed',[10;11],'course',0,'courseRadius',.01, ...
-                'curvature',[-.001 .001]);
-            shapes = [1 1;0 0;0 0;0 0];
-            c = struct('directionalHandoff',[8 2 30 0 .02],'terminalDomain',[-.02 .02]);
-            gap = terminalSafeSet.sweptGap(tube,shapes,c,15i);
-            testCase.verifyGreaterThan(gap,11);
-            for k = [-.001 -.0005 0 .0005 .001]
-                for angle = [-.01 0 .01]
-                    x = 15i-linspace(0,8,100).*(1+1i*tan(.02));
-                    if k==0
-                        distance = abs(imag(x*exp(-1i*angle)));
-                    else
-                        distance = abs(abs(x+1i*exp(1i*angle)/k)-1/abs(k));
-                    end
-                    testCase.verifyLessThanOrEqual(gap,min(distance)-3);
-                end
-            end
-            testCase.verifyLessThanOrEqual(terminalSafeSet.sweptGap(tube,shapes,c,25),0);
-            tube.curvature = [0 0];
-            testCase.verifyEqual(terminalSafeSet.sweptGap(tube,shapes,c,25),14,'AbsTol',1e-12);
-            tube.courseRadius = pi/2;
-            testCase.verifyEqual(terminalSafeSet.sweptGap(tube,shapes,c,25),-Inf);
+        function neutralConeCoversTireAndDragUncertainty(testCase)
+            [block,cfg] = fixture(testCase.design,0);
+            domain = block.ellipsoidPrior.contract.terminalDomain;
+            roll = terminalSafeSet.rollingBounds(domain,.1*ones(4,1),cfg);
+            speed = linspace(1e-6,roll.speed,501);
+            rates = nonlinearBicycleModel.roadLoad(speed,cfg)./(cfg.vehicle.m*speed);
+            testCase.verifyGreaterThanOrEqual(min(rates),roll.dragRates(1));
+            testCase.verifyLessThanOrEqual(max(rates),roll.dragRates(2));
+            testCase.verifyGreaterThan(roll.decay,roll.dragRates(2));
+            testCase.verifyEmpty(terminalSafeSet.rollingBounds(domain,.99*ones(4,1),cfg));
+            domain(2,1) = 0;
+            testCase.verifyEmpty(terminalSafeSet.rollingBounds(domain,zeros(4,1),cfg));
         end
 
-        function directionalEntryStillChecksRangeAndYaw(testCase)
+        function neutralFieldUsesFialaDownToPositiveSpeeds(testCase)
+            cfg = collisionAvoidanceControllerConfig();
+            x = [0;0;.1;.5;.002;-.001];
+            dx = nonlinearBicycleModel.fialaDerivative(x,[0;0],cfg);
+            v = cfg.vehicle;
+            slip = atan((x(5)+[v.lf;-v.lr]*x(6))/x(4));
+            fy = nonlinearBicycleModel.tireForces(slip,0,cfg);
+            expected = [sum(fy)/v.m-x(4)*x(6);[v.lf -v.lr]*fy/v.Iz];
+            testCase.verifyEqual(dx(5:6),expected,'AbsTol',1e-12);
+            testCase.verifyLessThan(x(5)*dx(5)+v.Iz/v.m*x(6)*dx(6),0);
+        end
+
+        function zeroDragFloorAllowsOnlyNonforwardFaces(testCase)
             [block,cfg] = fixture(testCase.design,0);
-            block.samples.relativePosition = [0;25];
-            block.ellipsoidPrior.contract.directionalHandoff(3) = 30;
+            cfg.roadLoad.rollingCoefficient = 0;
+            block.ellipsoidPrior.s = -25;
+            block.samples.relativePosition = [-25;0];
             [~,~,info] = collisionAvoidanceController(block,[],[],cfg,[]);
-            testCase.verifySize(info.certificate.terminal.faces,[4 2]);
-            block.ellipsoidPrior.contract.directionalHandoff(3) = 24;
+            term = info.certificate.terminal;
+            testCase.verifyEqual(term.roll.dragRates(1),0);
+            testCase.verifyEqual(term.gamma,0);
+            block.ellipsoidPrior.s = 5;
+            block.samples.relativePosition = [25;0];
             testCase.verifyError(@() collisionAvoidanceController(block,[],[],cfg,[]), ...
                 'ellipsoidPcbf:noCertificate');
-            block.ellipsoidPrior.contract.directionalHandoff = [8 4 30 0 .19];
-            testCase.verifyError(@() collisionAvoidanceController(block,[],[],cfg,[]), ...
-                'ellipsoidPcbf:noCertificate');
+        end
+
+        function diskFacesCoverAllIntermediateNormals(testCase)
+            eta = .12;
+            k = .01;
+            c = 4;
+            bound = terminalSafeSet.diskBounds([k c eta],[-6;-10;15;-20]);
+            vertices = [bound(3) bound(3) -bound(4) -bound(4); ...
+                bound(1) -bound(2) bound(1) -bound(2)];
+            angles = linspace(-eta,eta,101).';
+            normals = [cos(angles) sin(angles)];
+            distance = normals*vertices-k/2*(sum(vertices.^2,1)-c^2);
+            testCase.verifyGreaterThanOrEqual(min(distance,[],'all'),c-1e-12);
+            testCase.verifyEmpty(terminalSafeSet.diskBounds([k c pi/2],zeros(4,1)));
+        end
+
+        function turnSignsAndVanishingCurvatureUseDifferentRegions(testCase)
+            [block,cfg] = fixture(testCase.design,0);
+            roll = terminalSafeSet.rollingBounds(block.ellipsoidPrior.contract.terminalDomain,zeros(4,1),cfg);
+            t = struct('course',0,'courseRadius',.1,'curvature',[0 .02]);
+            make = @(tube) terminalSafeSet.orbitRegions(tube,1,[-.04 .04], ...
+                [2;1;.3;-.1],.1,[0;25],roll);
+            line = make(t);
+            testCase.verifyEqual(line{1}.kind,"line");
+            testCase.verifySize(line{1}.faces,[2 2]);
+            t.curvature = [-.02 -.01];
+            turn = make(t);
+            testCase.verifyTrue(any(cellfun(@(r) r.kind=="exterior" && r.side==-1,turn)));
+            t.curvature = [-.02 .02];
+            t.courseRadius = pi/2;
+            testCase.verifyEmpty(make(t));
         end
 
         function wholeBoxKernelCoversFrozenDisplacements(testCase)
@@ -166,16 +199,54 @@ classdef tubePcbfTest < matlab.unittest.TestCase
             testCase.verifyLessThan(min(f),.1);
         end
 
-        function tailShiftSpendsThePeakDespiteZeroCurrentShortfall(testCase)
-            plan = struct('first',1,'shortfall',[0;.1;.05]);
-            [before,profile] = predictiveSafetyGeometry.planScore(plan);
-            testCase.verifyEqual(profile,[.1;.1;.05]);
+        function lateDeficitContractsBeforeItIsRealized(testCase)
+            % Only the right endpoint of the second hold misses d by 2 cm.
+            plan = struct('first',1,'deadlineSteps',3,'endpointShortfall',[0 0 0;0 .02 0]);
+            testCase.verifyEqual(predictiveSafetyGeometry.planScore(plan),.06,'AbsTol',1e-14);
             plan.first = 2;
-            [after,next] = predictiveSafetyGeometry.planScore(plan);
-            testCase.verifyEqual(next,[.1;.05;0]);
-            testCase.verifyEqual(before-after,profile(1),'AbsTol',1e-12);
-            plan.first = 4;
+            plan.deadlineSteps = 2;
+            testCase.verifyEqual(predictiveSafetyGeometry.planScore(plan),.04,'AbsTol',1e-14);
+            plan.first = 3;
+            plan.deadlineSteps = 1;
             testCase.verifyEqual(predictiveSafetyGeometry.planScore(plan),0);
+        end
+
+        function bothRowsAtDeadlineAndEveryLaterRowAreHard(testCase)
+            plan = struct('first',1,'deadlineSteps',1,'endpointShortfall',[.01 0;0 0]);
+            testCase.verifyEqual(predictiveSafetyGeometry.planScore(plan),.01);
+            plan.endpointShortfall(2,1) = eps;
+            testCase.verifyEqual(predictiveSafetyGeometry.planScore(plan),Inf);
+            plan.endpointShortfall = [0 eps;0 0];
+            testCase.verifyEqual(predictiveSafetyGeometry.planScore(plan),Inf);
+            plan.deadlineSteps = 0;
+            testCase.verifyEqual(predictiveSafetyGeometry.planScore(plan),Inf);
+            plan.first = 3;
+            testCase.verifyEqual(predictiveSafetyGeometry.planScore(plan),0);
+        end
+
+        function fullHorizonCannotRestartTheDeadline(testCase)
+            w = predictiveSafetyGeometry.deadlineWeights(4,2);
+            testCase.verifyEqual(w,[1 .5 0 0;.5 0 0 0]);
+            testCase.verifyEqual(predictiveSafetyGeometry.deadlineWeights(4,0),zeros(2,4));
+            testCase.verifyEqual(predictiveSafetyGeometry.deadlineWeights(4,1)/2,[w(:,2:end) zeros(2,1)]);
+        end
+
+        function previousProjectionRemovesTheMeasuredCommonTangent(testCase)
+            [block,cfg] = fixture(testCase.design,4);
+            [~,~,~,state] = collisionAvoidanceController(block,[],[],cfg,[]);
+            old = state.observer;
+            h = cfg.controller.sampleTime;
+            t = [0 .1 .2];
+            inc = struct('yawRadians',.3,'velocityMps',.4-.3i,'displacementMeters',.02+.01i);
+            prior = predictiveSafetyGeometry.transportForecast(old,inc,t);
+            kernel = [ones(1,3);h+t;(h+t).^2/2];
+            actual = exp(.3i)*prior.center+inc.displacementMeters+t*inc.velocityMps;
+            testCase.verifyEqual(actual,old.x.'*kernel,'AbsTol',1e-12);
+            sensor = old.cfg;
+            imu = sensor.accelerationError*(h^2/2+h*t) ...
+                +(sensor.imuAccelerationMax+sensor.accelerationError)*sensor.yawRateError*(h^3/6+h^2*t/2);
+            testCase.verifyEqual(prior.radius,sqrt(diag(kernel.'*old.p*kernel)).'+imu,'AbsTol',1e-12);
+            testCase.verifyEqual(prior.angleRadius,h*sensor.yawRateError);
         end
 
         function jointReadoutDominatesTheGatedVelocityAlternative(testCase)
@@ -225,8 +296,9 @@ classdef tubePcbfTest < matlab.unittest.TestCase
             testCase.verifyEqual(newState.storedPlan.angle,0);
             testCase.verifyLessThanOrEqual(fresh.pcbfValue,old.pcbfValue);
             testCase.verifyLessThanOrEqual(fresh.peak,old.peak);
-            testCase.verifyLessThanOrEqual(fresh.profile,old.profile);
-            testCase.verifyEqual(newState.storedPlan.profileCap,old.profile);
+            testCase.verifyEqual(fresh.deadlineSteps,3);
+            testCase.verifyEqual(fresh.deadlineSteps,old.deadlineSteps);
+            testCase.verifyEqual(newState.storedPlan.creationCapMeters,old.pcbfValue);
             testCase.verifyEqual(newState.storedPlan.programSizes,[0 8]);
             testCase.verifyNumElements(split(fresh.status," / "),1);
             scale = [cfg.outputFeedback.steeringMaximum;1];
@@ -395,20 +467,20 @@ classdef tubePcbfTest < matlab.unittest.TestCase
             testCase.verifyLessThanOrEqual(max(increments+[slew(1,:) correction(1,end)]),allowance);
         end
 
-        function admissionProjectionPreservesTheProfile(testCase)
+        function strictAdmissionProjectsWithZeroConcession(testCase)
             [block,cfg] = fixture(testCase.design,4);
             cfg.outputFeedback.initializationSolveSeconds = 60;
             block.proposedInput = [.003;0];
             [u,~,info] = collisionAvoidanceController(block,[],[],cfg,[]);
             plan = info.certificate;
             testCase.verifyTrue(all(contains(split(info.status," / "),"Solve_Succeeded")));
-            testCase.verifyLessThanOrEqual(info.profile,plan.profileCap);
-            testCase.verifyEqual(info.pcbfValue,sum(info.profile));
+            testCase.verifyEqual(plan.creationCapMeters,0);
+            testCase.verifyEqual(info.pcbfValue,0);
             testCase.verifyEqual(u,block.proposedInput,'AbsTol',2e-5);
             testCase.verifyGreaterThan(norm(plan.admissionInput-u),1e-4);
             block.proposedInput = [.9;2];
             [u,~,info] = collisionAvoidanceController(block,[],[],cfg,[]);
-            testCase.verifyLessThanOrEqual(info.profile,info.certificate.profileCap);
+            testCase.verifyEqual(info.certificate.creationCapMeters,0);
             testCase.verifyLessThan(abs(u(1)),cfg.outputFeedback.steeringMaximum);
             testCase.verifyLessThan(abs(u(2)),1);
         end
@@ -416,13 +488,14 @@ classdef tubePcbfTest < matlab.unittest.TestCase
         function terminalClearanceIsHardAndHasNoReserveCost(testCase)
             [block,cfg] = fixture(testCase.design,2);
             [~,~,info] = collisionAvoidanceController(block,[],[],cfg,[]);
-            gap = info.certificate.terminal.gap;
+            term = info.certificate.terminal;
             d = cfg.outputFeedback.clearanceMeters;
-            block.ellipsoidPrior.contract.directionalHandoff(2) = 4+gap-1.3*d;
-            [~,~,info] = collisionAvoidanceController(block,[],[],cfg,[]);
-            testCase.verifyEqual(info.profile,zeros(2,1));
-            testCase.verifyGreaterThanOrEqual(info.certificate.terminal.gap,d);
-            block.ellipsoidPrior.contract.directionalHandoff(2) = 4+gap-.9*d;
+            testCase.verifyEqual(info.pcbfValue,0);
+            testCase.verifyEqual(term.kind,"ray");
+            testCase.verifyEqual(term.anchor,2);
+            testCase.verifyGreaterThan(term.gamma,0);
+            testCase.verifyEqual(term.gap,d+min(term.slack));
+            block.ellipsoidPrior.contract.terminalDomain(1,:) = [-.2 .2];
             testCase.verifyError(@() collisionAvoidanceController(block,[],[],cfg,[]), ...
                 'ellipsoidPcbf:noCertificate');
         end
@@ -439,18 +512,26 @@ classdef tubePcbfTest < matlab.unittest.TestCase
                 old.ellipsoidPrior.contract.tube.(name) = 0;
                 testCase.verifyError(@() collisionAvoidanceController(old,[],[],cfg,[]),'tubePcbf:contract');
             end
-            block.ellipsoidPrior.contract = rmfield(block.ellipsoidPrior.contract,'directionalHandoff');
+            block.ellipsoidPrior.contract.directionalHandoff = [8 4 40 0 .21];
             testCase.verifyError(@() collisionAvoidanceController(block,[],[],cfg,[]),'tubePcbf:contract');
         end
 
         function forwardRayAdmitsLongitudinalClearanceAndRejectsLegacySuffix(testCase)
             [block,cfg] = fixture(testCase.design,0);
             block.samples.relativePosition = [25;0];
+            testCase.verifyError(@() collisionAvoidanceController(block,[],[],cfg,[]), ...
+                'ellipsoidPcbf:noCertificate');
+            block.ellipsoidPrior.b = 1;
+            block.ellipsoidPrior.s = 14;
+            block.ellipsoidPrior.contract.terminalDomain(2,:) = [.95 1.05];
             [~,~,info] = collisionAvoidanceController(block,[],[],cfg,[]);
-            testCase.verifyGreaterThan(info.certificate.terminal.gap,10);
+            testCase.verifyGreaterThan(info.certificate.terminal.gap,9);
             block.samples.relativePosition = [-25;0];
             testCase.verifyError(@() collisionAvoidanceController(block,[],[],cfg,[]), ...
                 'ellipsoidPcbf:noCertificate');
+            old = struct('kind',"tubePcbf-v7");
+            testCase.verifyError(@() collisionAvoidanceController(block,[],[],cfg,old), ...
+                'ellipsoidPcbf:continuation');
             old = struct('kind',"tubePcbf-v6");
             testCase.verifyError(@() collisionAvoidanceController(block,[],[],cfg,old), ...
                 'ellipsoidPcbf:continuation');
@@ -471,8 +552,13 @@ classdef tubePcbfTest < matlab.unittest.TestCase
             base.targetAccelerationMax = .1;
             observer = nrmmContinuousDesign(base);
             [block,cfg] = fixture(observer,3);
+            testCase.verifyError(@() collisionAvoidanceController(block,[],[],cfg,[]), ...
+                'ellipsoidPcbf:noCertificate');
+            block.samples.relativePosition(2) = 35;
             [~,~,info] = collisionAvoidanceController(block,[],[],cfg,[]);
             steps = info.certificate.tube.steps;
+            testCase.verifyEqual(info.certificate.terminal.kind,"disk");
+            testCase.verifySize(info.certificate.terminal.faces,[4 2]);
             testCase.verifyTrue(info.certificate.terminal.valid);
             testCase.verifyFalse(isfield(steps,'link'));
             testCase.verifyTrue(all(isfinite(steps(3).yawSlope)));
@@ -577,7 +663,7 @@ classdef tubePcbfTest < matlab.unittest.TestCase
             p = state.storedPlan;
             xi = max(0,max(reshape(p.tube.deficit*[1;p.originalInputs(:)],2,4),[],1).');
             testCase.verifyEqual(info.solver,"casadiIpoptTubePcbf");
-            testCase.verifyEqual(numel(split(info.status," / ")),2);
+            testCase.verifyEqual(numel(split(info.status," / ")),1);
             testCase.verifyFalse(contains(info.status,"solver error"));
             testCase.verifySize(prefix,[2 1]);
             testCase.verifySize(p.tube.deficit,[8 9]);
@@ -588,14 +674,14 @@ classdef tubePcbfTest < matlab.unittest.TestCase
             testCase.verifyTrue(info.continuousSeparationCertified);
             testCase.verifyTrue(info.continuousClearanceCertified);
             testCase.verifyFalse(isfield(p,'peakCap'));
-            testCase.verifyEqual(p.programSizes,[12 8]);
+            testCase.verifyEqual(p.programSizes,[0 8]);
             testCase.verifyLessThanOrEqual(p.tube.hard*p.originalInputs(:),p.tube.limit);
             testCase.verifyTrue(p.terminal.valid);
             step = p.tube.steps;
             testCase.verifyEqual(step(1).yaw,[0 0],'AbsTol',1e-14);
             testCase.verifyLessThan(diff(step(2).yaw),.01);
             testCase.verifyEqual(p.tube.blocks.sizes(1:3),[2 6 1]);
-            testCase.verifyEqual(info.profile,cummax(xi,'reverse'),'AbsTol',1e-12);
+            testCase.verifyEqual(p.endpointShortfall,max(0,reshape(p.tube.deficit*[1;p.originalInputs(:)],2,4)),'AbsTol',1e-12);
         end
 
         function projectedGapsCoverMeasuredBicycleFallback(testCase)
@@ -675,9 +761,12 @@ classdef tubePcbfTest < matlab.unittest.TestCase
 
         function twentyHoldsUseSlackLpThenProjectionQp(testCase)
             [block,cfg] = fixture(testCase.design,20);
+            cfg.outputFeedback.clearanceReserveMeters = .05;
             cfg.outputFeedback.initializationSolveSeconds = 60;
             [~,~,info,state] = collisionAvoidanceController(block,[],[],cfg,[]);
-            testCase.verifyEqual(state.storedPlan.programSizes,[60 40]);
+            testCase.verifyEqual(state.storedPlan.programSizes,[41 40]);
+            testCase.verifyEqual(state.storedPlan.tube.design,.15,'AbsTol',1e-14);
+            testCase.verifyGreaterThanOrEqual(state.storedPlan.terminal.gap,.15);
             testCase.verifySize(state.storedPlan.tube.deficit,[40 41]);
             testCase.verifyEqual(numel(split(info.status," / ")),2);
             testCase.verifyFalse(contains(info.status,"solver error"));
@@ -702,33 +791,51 @@ classdef tubePcbfTest < matlab.unittest.TestCase
             testCase.verifyEqual(second.storedPlan.tube,plan.tube);
             testCase.verifyEqual(second.storedPlan.first,2);
             testCase.verifyEqual(info.remainingSteps,2);
-            testCase.verifyLessThanOrEqual(second.pcbfValue+max(plan.shortfall),first.pcbfValue+1e-12);
+            testCase.verifyLessThanOrEqual(second.pcbfValue,2*first.pcbfValue/3);
         end
 
         function positiveInitialShortfallIsSpentAtTheNextNode(testCase)
             [block,cfg] = crossingFixture(testCase.design,3.41);
+            cfg.outputFeedback.clearanceMeters = .05;
+            cfg.outputFeedback.clearanceReserveMeters = .05;
             [u,~,info,state] = collisionAvoidanceController(block,[],[],cfg,[]);
             testCase.verifyGreaterThan(info.peak,0);
             testCase.verifyTrue(info.continuousSeparationCertified);
-            testCase.verifyFalse(info.continuousClearanceCertified);
+            testCase.verifyTrue(info.continuousClearanceCertified);
+            testCase.verifyFalse(info.targetClearanceCertified);
+            testCase.verifyLessThanOrEqual(info.pcbfValue,.05);
+            testCase.verifyEqual(info.deadlineSteps,12);
             testCase.verifyEqual(info.shortfallSum,state.storedPlan.shortfall(1));
             testCase.verifyEqual(info.pcbfValue,info.peak);
             block = following(block,u);
             block.samples.relativePosition = [-3.91;.75];
             [~,~,next] = collisionAvoidanceController(block,[],[],cfg,state);
             testCase.verifyEqual(next.source,"suffix");
-            testCase.verifyTrue(next.continuousClearanceCertified);
+            testCase.verifyTrue(next.targetClearanceCertified);
+            testCase.verifyEqual(next.deadlineSteps,11);
             testCase.verifyEqual(next.pcbfValue,0);
         end
 
-        function recoveryDoesNotClaimSeparation(testCase)
+        function positiveSeparationBelowRequiredClearanceIsRejected(testCase)
+            [block,cfg] = crossingFixture(testCase.design,3.41);
+            cfg.outputFeedback.initializationSolveSeconds = 60;
+            testCase.verifyError(@()collisionAvoidanceController(block,[],[],cfg,[]), ...
+                'ellipsoidPcbf:noCertificate');
+        end
+
+        function concessionCannotAdmitPossibleContact(testCase)
             [block,cfg] = crossingFixture(testCase.design,3.25);
-            [~,~,info] = collisionAvoidanceController(block,[],[],cfg,[]);
-            d = cfg.outputFeedback.clearanceMeters;
-            testCase.verifyGreaterThanOrEqual(info.peak,d);
-            testCase.verifyFalse(info.continuousSeparationCertified);
-            testCase.verifyFalse(info.continuousClearanceCertified);
-            testCase.verifyEqual(info.pcbfValue,sum(info.profile));
+            cfg.outputFeedback.clearanceMeters = .01;
+            cfg.outputFeedback.clearanceReserveMeters = .09;
+            testCase.verifyError(@()collisionAvoidanceController(block,[],[],cfg,[]), ...
+                'ellipsoidPcbf:noCertificate');
+        end
+
+        function previousFormatCannotRestartDeadline(testCase)
+            [block,cfg] = fixture(testCase.design,4);
+            old = struct('kind',"tubePcbf-v8");
+            testCase.verifyError(@()collisionAvoidanceController(block,[],[],cfg,old), ...
+                'ellipsoidPcbf:continuation');
         end
 
         function shiftDeletesExactlyOneNonzeroShortfall(testCase)
@@ -750,6 +857,7 @@ classdef tubePcbfTest < matlab.unittest.TestCase
             [u,~,info,second] = collisionAvoidanceController(block,[],[],cfg,first);
             testCase.verifyEqual(info.source,"terminalNeutral");
             testCase.verifyEqual(info.remainingSteps,0);
+            testCase.verifyEqual(info.deadlineSteps,0);
             testCase.verifyEqual(u,first.storedPlan.terminal.input);
             block.time = .15;
             block.heldInput = u;
@@ -803,8 +911,8 @@ function [block,cfg] = fixture(observer,steps)
     cfg.outputFeedback.noiseBounds = 1e-4*ones(4,1);
     cfg.referenceSpeed = 10;
     c = struct('observer',observer,'steps',steps,'parameterRadius',zeros(4,1), ...
-        'normal',[0;1],'terminalDomain',[-.2 .2;8 12;-1 1;-1 1], ...
-        'directionalHandoff',[8 4 40 0 .21]);
+        'normal',[0;1],'terminalDomain',[-.017 .017;9.7 10.3;-.045 .045;-.021 .021]);
+    c.terminalDomain(1,:) = [-1 1]*(.002+.00075*steps);
     prior = struct('contract',c,'s',5,'a',0,'b',10,'q',1, ...
         'rs',.001,'ra',.001,'rb',.001,'rq',.001);
     sample = struct('time',.05,'position',[.5;0],'relativePosition',[0;25], ...

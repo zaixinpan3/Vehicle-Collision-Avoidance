@@ -5,11 +5,13 @@ Add `scripts`, `src/config`, `src/controller` and `src/estimator` to the MATLAB 
 - `setupJointNlpSolver` loads an external CasADi distribution and checks IPOPT.
 - `prepareCollisionAvoidanceController(block,road,cfg)` runs the same continuous
   observer and tube admission used by the controller. The block must carry
-  a complete ellipsoid prior with verified directional handoff bounds.
+  a complete ellipsoid prior with a terminal state domain.
   The preparation discards the command.
 - `verifyIntervalPolicies(false)` executes the full admitted feedback policy.
   Pass `true` to allow new trials. The two tables report admissions,
-  profile decay and sampled signed gaps for 19 synthetic cases.
+  the scalar deadline bound and sampled gaps for 19 synthetic cases.
+  The second argument adds an optional reserve in meters. Rejected
+  cases keep their admission status and contribute no hold rows.
 - `compareDirectionalTubeMargins` checks joint radar support against a
   backward projection of each left endpoint row.
 - `synthesizeClfMatrices` and `validateNominalClf` handle offline calibration

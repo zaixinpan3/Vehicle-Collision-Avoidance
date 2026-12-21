@@ -22,17 +22,21 @@ function [command,predictedInput,prediction,controllerState] = ...
 %   parameterRadius  4x1 fractional tire stiffness and friction radii
 %   terminalDomain   4x2 lower/upper [yaw;vx;vy;r] at prefix handoff
 %   normal           2x1 fallback separation normal in the decision frame
-%   directionalHandoff  [L R0 P phi delta]. Certify total forward
-%                    travel <= L and lateral travel plus corner radius
-%                    <= R0 in meters. P bounds separation at transfer in
-%                    meters. Yaw stays in phi +/- delta radians forever.
-%                    The target follows its fixed curvature at positive speed.
-%                    Straight motion uses rays, other families use circles.
-%                    Every contract must allow neutral input after transfer.
+%   terminalAnchor   optional zero-based turn anchor, 0 through steps.
+%                    Default compares the first and last nodes. A straight
+%                    ray always uses the last node.
+% The dynamic bicycle rolls at zero input after handoff. Its invariant
+% cone and directional travel bounds use the tire and road load data.
+% The target keeps curvature and sideslip at any positive speed.
+% terminal.anchor is the zero-based node in the original frame. Each
+% terminal.slack (m) must be nonnegative, including at direct transfer.
 %
-% Admission minimizes the sum of remaining peak shortfalls (LP), then
-% filters the requested input (QP). Later updates inherit the shifted
-% profile and use one QP. Each hold has two common-normal endpoint rows.
+% cfg.outputFeedback.clearanceMeters is the hard floor (m). The target
+% adds clearanceReserveMeters (m, default zero). Admission with a reserve
+% minimizes one concession (LP), then projects the requested command (QP).
+% Without a reserve use the QP alone. The concession decreases to zero
+% over the original horizon. Fresh trials never reset the deadline.
+% Each hold uses two endpoint rows with one normal and separate weights.
 % Optional block.proposedInput is [steering angle (rad);force ratio].
 % By default the proposal is the first cruise command.
 % Optional prior.contract.tube fields (SI units)
@@ -44,16 +48,18 @@ function [command,predictedInput,prediction,controllerState] = ...
 % and any integration error. Terminal entry uses the existing neutral law.
 % predictedInput returns one 2-by-1 command. The remaining nominal inputs
 % need future measured feedback. Keep controllerState for every update.
-% Start a new admission after upgrading to tubePcbf-v7. In storedPlan.tube.steps,
+% Start a new admission after upgrading to tubePcbf-v9. In storedPlan.tube.steps,
 % estimation bounds radar storage. clearanceMargin (m) gives both endpoint
 % deductions. interpolation (m) bounds the additional loss within the hold.
 % slewMargin bounds changes of the feedback correction in rad and force ratio.
-% first selects the active suffix. prediction.profile is the vector of
-% remaining peak shortfalls (m), zero-padded after transfer. Its sum is
-% pcbfValue. shortfallSum and peak use the individual hold deficits (m).
-% continuousSeparationCertified requires peak < clearanceMeters.
-% continuousClearanceCertified requires zero peak. Both depend on model,
-% sensing, timing and terminal coverage. Roundoff is unverified.
+% first selects the active suffix. prediction.deadlineSteps counts holds
+% to the original deadline. prediction.pcbfValue is the selected policy's
+% verified scalar concession (m), an upper bound on the optimal value.
+% peak and shortfallSum use the individual target deficits (m). usedPrior
+% in each step marks endpoint bounds tightened by the preceding forecast.
+% A returned command certifies the hard floor. targetClearanceCertified
+% means zero concession. All certificates depend on model, sensing,
+% timing and terminal coverage. Roundoff is unverified.
 % Yaw in terminalDomain is relative to the decision frame.
 % Inputs are held exactly. Use one persistent target with configured
 % dimensions. Later blocks omit the prior, span one command hold and use

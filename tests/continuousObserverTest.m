@@ -394,7 +394,6 @@ classdef continuousObserverTest < matlab.unittest.TestCase
 
         function freshAdmissionRetainsContinuousDesignAndTerminalWitness(testCase)
             % Exercise the planner seed without relying on solver timing.
-            % The support is an assumed terminal contract for this unit test.
             cfg = collisionAvoidanceControllerConfig();
             cfg.outputFeedback.initializationSolveSeconds = eps;
             cfg.outputFeedback.noiseBounds = 1e-4*ones(4,1);
@@ -409,7 +408,7 @@ classdef continuousObserverTest < matlab.unittest.TestCase
             bounds.targetAccelerationMax = 0;
             contract = struct('observer',nrmmContinuousDesign(bounds), ...
                 'steps',1,'parameterRadius',zeros(4,1),'normal',[0;1], ...
-                'terminalDomain',[-.2 .2;8 12;-1 1;-1 1],'directionalHandoff',[8 4 40 0 .21]);
+                'terminalDomain',[-.017 .017;9.7 10.3;-.045 .045;-.021 .021]);
             prior = struct('contract',contract,'s',5,'a',0,'b',10,'q',1, ...
                 'rs',.001,'ra',.001,'rb',.001,'rq',.001);
             frame = reading();

@@ -1,37 +1,168 @@
 classdef terminalSafeSet
 %terminalSafeSet Collision-free terminal continuation and shared CLF and geometry utilities.
     methods (Static)
-        function gap = sweptGap(tube,shapes,contract,reference)
-            % Lower distance in meters at a fixed relative entry position.
-            % The caller certifies the neutral travel and yaw envelope.
-            a = contract.directionalHandoff;
-            gap = -Inf;
-            radius = vecnorm(shapes(1:2,:)+abs(shapes(3:4,:)));
-            spread = tube.courseRadius(end);
-            if tube.speed(1,end)<=0 || a(2)<radius(1) || spread>=pi/2 || ...
-                    a(5)>=pi/2 || any(abs(contract.terminalDomain(1,:)-a(4))>a(5))
+        function roll = rollingBounds(domain,radius,cfg)
+            % Invariant energy cone of the neutral dynamic bicycle. SI units.
+            roll = [];
+            v = cfg.vehicle;
+            dc = sqrt(v.Iz/v.m);
+            lower = domain(2,1);
+            peak = max(abs(domain),[],2);
+            y = hypot(peak(3),dc*peak(4));
+            speed = hypot(domain(2,2),y);
+            if lower<=0 || speed>cfg.model.speedMaximum || y>cfg.model.lateralVelocityMaximum || ...
+                    y>dc*cfg.model.yawRateMaximum || y>lower*tan(cfg.model.sideslipMaximum)
                 return
             end
-            vertices = a(1)*exp(1i*a(4))*[0 1+1i*tan(a(5)) 1-1i*tan(a(5))];
-            x = reference-vertices;
-            heading = tube.course(end);
-            k = max(abs(tube.curvature));
-            if k==0
-                % Each normal has nonnegative projection on every forward ray.
-                cone = pi/2-spread;
-                offset = angle(reference*exp(-1i*heading));
-                angles = heading+[-cone;0;cone;max(-cone,min(cone,offset))];
-                distance = max(min(real(exp(-1i*angles).*x),[],2));
+            cone = y/lower;
+            b = [1 1;v.lf/dc -v.lr/dc];
+            tire = nonlinearBicycleModel.tireParameters(cfg);
+            capacity = tire.longitudinalForceScale.*(1-radius(3:4));
+            stiffness = tire.corneringStiffness.*(1-radius(1:2));
+            slip = cone*vecnorm(b).';
+            % The minimum Fiala secant uses both lower tire parameters.
+            % Evaluate the unsaturated quotient without cancellation at zero.
+            u = stiffness.*slip./(3*capacity);
+            secant = stiffness.*(1-u+u.^2/3);
+            full = u>=1;
+            secant(full) = capacity(full)./slip(full);
+            a = b*diag(secant/v.m)*b.';
+            j = [0 1;1 0]/(2*dc);
+            a = (a+a.')/2;
+            lambda = min([eig(a);eig(a+speed^2*j)])/speed;
+
+            % tanh(v/s)/v decreases. The polynomial and aero terms increase.
+            % Enclose the ratio on whole speed intervals, including v -> 0.
+            road = cfg.roadLoad;
+            aero = road.airDensity*road.dragCoefficient*road.frontalArea/(2*v.m);
+            nodes = linspace(0,speed,33);
+            rolling = v.gravity*(road.rollingCoefficient+road.rollingSpeedCoefficient*nodes ...
+                +road.rollingQuarticCoefficient*nodes.^4);
+            ratio = [1/road.rollingTransitionSpeed, ...
+                tanh(nodes(2:end)/road.rollingTransitionSpeed)./nodes(2:end)];
+            floorRate = min(aero*nodes(1:end-1)+rolling(1:end-1).*ratio(2:end));
+            ceiling = max(aero*nodes(2:end)+rolling(2:end).*ratio(1:end-1));
+            if ~(all(isfinite([lambda floorRate ceiling])) && lambda>0 && lambda>=ceiling),return;end
+            roll = struct('cone',cone,'speed',speed,'lateral',y,'decay',lambda, ...
+                'dragRates',[floorRate ceiling],'yaw',domain(1,:)+[-1 1]*y/(dc*lambda));
+        end
+
+        function [offset,gamma] = rollingSupport(roll,shape,faces)
+            % Project the entire swept ego footprint relative to handoff.
+            yaw = mean(roll.yaw);
+            spread = diff(roll.yaw)/2;
+            offset = predictiveSafetyGeometry.rotationSupport(shape,yaw,spread,faces) ...
+                +roll.lateral/roll.decay;
+            chi = max(0,predictiveSafetyGeometry.rotationSupport([0;0;1;0],yaw,spread,faces));
+            gamma = zeros(size(chi));
+            active = chi>0;
+            if roll.dragRates(1)>0
+                gamma(active) = chi(active)*hypot(1,roll.cone)/roll.dragRates(1);
             else
-                % Both signs of curvature, including the limiting line.
-                % Positive endpoint projections bound the entire normal arc.
-                angles = heading+pi/2+[-spread;spread];
-                y = real(exp(-1i*angles).*x);
-                lateral = max(min(y,[],'all'),min(-y,[],'all'));
-                far = max(abs(x));
-                distance = max(0,2*lateral-k*far^2)/(2+k*far);
+                gamma(active) = Inf;
             end
-            gap = distance-a(2)-radius(2);
+        end
+
+        function regions = orbitRegions(t,i,slip,shape,clearance,entry,roll)
+            % Each cell is a complete sufficient region for T_i - q (m).
+            % Freeze one region before optimization. Never mix its faces
+            % with those of a different sign or anchor.
+            regions = {};
+            course = t.course(i);
+            spread = t.courseRadius(i);
+            curvature = t.curvature;
+            if any(~isfinite([course spread curvature slip(:).'])) || ...
+                    curvature(1)>curvature(2) || spread<0 || slip(1)>slip(2)
+                return
+            end
+            ray = all(curvature==0);
+            toward = atan2(entry(2),entry(1));
+            away = mean(roll.yaw)+pi;
+            boundary = away+[-1 1]*(pi/2-diff(roll.yaw)/2-1e-10);
+            if ray
+                if i~=numel(t.course) || spread>=pi/2,return;end
+                % Project candidate directions into the common forward cone.
+                cone = (pi/2-spread)*(1-1e-12);
+                angles = [toward away boundary course+[-pi/2 0 pi/2]]-course;
+                angles = course+max(-cone,min(cone,atan2(sin(angles),cos(angles))));
+                for angle = unique(angles)
+                    a = [cos(angle) sin(angle)];
+                    width = predictiveSafetyGeometry.rotationSupport(shape,t.yaw(i),t.yawRadius(i),-a);
+                    add(a,clearance+width,"ray",0)
+                end
+                return
+            end
+            corners = shape(3:4)+shape(1:2).*[-1 1 1 -1;-1 -1 1 1];
+            for side = [1 -1]
+                lower = min(side*curvature);
+                upper = max([0 side*curvature]);
+                % <side*i*exp(i*beta),-b> = <-side*i,exp(-i*beta)*b>.
+                [~,~,projection] = predictiveSafetyGeometry.rotationSupport( ...
+                    shape,-mean(slip),diff(slip)/2,[0 -side]);
+                numerator = 2*projection+upper*sum(corners.^2,1);
+                distance = numerator./(1+sqrt(max(0,1+upper*numerator)));
+                c = clearance+max([0 distance]);
+                center = course+side*pi/2;
+                axis = [cos(center) sin(center)];
+                if lower>0
+                    % Exterior of the target orbit. Use a supporting plane.
+                    radial = axis+lower*entry.';
+                    angles = [center atan2(radial(2),radial(1)) toward away boundary];
+                    for angle = unique(angles)
+                        a = [cos(angle) sin(angle)];
+                        delta = abs(atan2(sin(angle-center),cos(angle-center)));
+                        loss = 2*sin(min(pi,delta+spread)/2)^2/lower;
+                        add(a,c+loss,"exterior",side)
+                    end
+                elseif spread<pi/2
+                    k = -lower;
+                    if k==0
+                        ends = unique(center+[-spread;spread]);
+                        add([cos(ends) sin(ends)],c*ones(size(ends)),"line",side)
+                    elseif sin(spread)<1-k*c && roll.dragRates(1)>0
+                        % Inscribe a rectangle in the two endpoint disks.
+                        transverse = [-axis(2) axis(1)];
+                        faces = [transverse;-transverse;axis;-axis];
+                        add(faces,[],"disk",side)
+                        regions{end}.disk = [k c spread];
+                    end
+                end
+            end
+
+            function add(faces,bound,kind,side)
+                regions{end+1} = struct('faces',faces,'bound',bound,'kind',kind, ...
+                    'side',side,'anchor',i-1,'course',[course spread],'curvature',curvature);
+            end
+        end
+
+        function bound = diskBounds(disk,projection)
+            % Four unit-face offsets for an inscribed rectangle. At the
+            % guide, balance the transverse and axial reserves in meters.
+            k = disk(1);
+            c = disk(2);
+            eta = disk(3);
+            bound = [];
+            if ~(k>0 && c>0 && eta>=0 && eta<pi/2 && sin(eta)<1-k*c),return;end
+            radius = 1-k*c;
+            limit = (radius-sin(eta))/k;
+            required = max(0,-min(projection(1:2)));
+            axial = max(cos(eta)-k*projection(3),-cos(eta)-k*projection(4));
+            transverse = sin(eta)+k*required;
+            % Increasing the common reserve s adds k*s to each component.
+            slack = radius^2-axial^2-transverse^2;
+            width = required;
+            if slack>0
+                total = axial+transverse;
+                width = required+slack/(k*(total+sqrt(total^2+2*slack)));
+            end
+            if width<=0 || width>=limit,width = limit/2;end
+            edge = sin(eta)+k*width;
+            if ~(width>0 && edge<radius),return;end
+            root = sqrt((radius-edge)*(radius+edge));
+            % Rationalize the near face for k approaching zero.
+            far = cos(eta)+root;
+            near = (2*c-k*c^2+2*width*sin(eta)+k*width^2)/far;
+            bound = [-width;-width;near;-far/k];
         end
 
         function [rows,lower] = continuousInnovationRows(center,design,h,normal,l,offset,budget,generator)
@@ -58,7 +189,7 @@ classdef terminalSafeSet
 
         function ok = admissibleSlab(lo,hi,cfg)
             maximum = max(abs(lo),abs(hi));
-            ok = lo(4)>cfg.model.brakeHoldSpeed/5 && hi(4)<=cfg.model.speedMaximum && ...
+            ok = lo(4)>0 && hi(4)<=cfg.model.speedMaximum && ...
                 maximum(5)<=min(cfg.model.lateralVelocityMaximum,lo(4)*tan(cfg.model.sideslipMaximum)) && ...
                 maximum(6)<=cfg.model.yawRateMaximum;
         end

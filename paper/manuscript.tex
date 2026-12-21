@@ -44,14 +44,16 @@ the allowance for motion between samples. We combine
 the effects of shared inertial errors in each constraint.
 Two endpoint tests in a common direction certify the
 whole hold. A bound on remaining approach extends
-the certificate beyond handoff. One quadratic program
-tests full-horizon policies against a clearance profile
-initialized at admission and shifted after each hold.
-We prove that the filter maintains the sensing and
-vehicle model domains during the holds. Retaining the
-shifted policy ensures recursive feasibility. Each
-certified suffix minimum bounds continuous clearance
-from its grid time onward, even under repeated replanning.
+the certificate beyond handoff. We minimize one
+clearance concession that decreases linearly to zero at
+a fixed deadline. Its optimal value satisfies a robust
+predictive barrier inequality. A verified policy supplies
+a computable upper bound for the next input filter.
+Retaining the shifted feedback policy ensures recursive
+feasibility without requiring nested observer ellipsoids.
+The certified minimum clearance holds throughout the
+maneuver, and the target margin holds from the original
+deadline onward even under repeated replanning.
 \end{abstract}
 
 \begin{IEEEkeywords}
@@ -208,28 +210,25 @@ The support identities of Girard and Le Guernic
 \cite{GirardLeGuernic2008} let us project the resulting
 errors onto each constraint.
 
-Two further issues arise when using these projections
-to certify safety. First, sampled-data safety requires
-control of the motion between updates
-\cite{BreedenGargPanagou2021}. For two rotating rectangles,
-even the corners that determine the gap can change during
-one control interval. Second, the next observer set
-and the preceding prediction can both contain the true
-state without being nested. Which control actions then
-preserve feasibility at the next decision?
-
+Two issues remain. Rotating corners can attain their
+smallest gap between updates \cite{BreedenGargPanagou2021}.
+Also, a new observer ellipsoid may extend beyond the
+preceding forecast even when both cover the true state.
 Wabersich and Zeilinger \cite{WabersichZeilinger2023}
 separate safety optimization from input filtering.
-Didier and Zeilinger \cite{DidierZeilinger2026} analyze
-robust predictive barriers with feedback tubes and
-a feasible plan in the augmented state. Here the
-augmented state includes the remaining feedback policy,
-its original uncertainty bounds and the inertial integrals
-accumulated during execution. Shifting this policy
-leaves either an executable suffix or its continuation.
-Preserving only the minimum clearance can postpone a
-larger certified clearance indefinitely. Which bounds
-must a replacement inherit to preserve its timing?
+Huang \emph{et al.}\ \cite{HuangWangMargellosGoulart2025}
+minimize the sum of stage relaxations. Removing the
+first relaxation can leave this sum unchanged when
+only a future constraint is active. Didier and Zeilinger
+\cite{DidierZeilinger2026} bound the slack cost in a
+performance optimization by a shifted solution. Their
+error feedback uses the true state. Here we retain a
+policy driven by measurements, with its original frame,
+uncertainty bounds and accumulated inertial integrals.
+We ask how small a clearance concession suffices if it
+must vanish by a fixed deadline. Using the same slope
+between the two ends of each hold ties the barrier
+decrease to continuous clearance.
 
 We make three contributions.
 \begin{enumerate}
@@ -245,11 +244,10 @@ One backward recursion collects the effects of each
 inertial error before taking support.
 \item We prove that the policy keeps the vehicle and
 sensors within their validity domains until handoff.
-The same shift advances the policy and its certified
-clearance profile. Preserving each suffix minimum
-protects its grid deadline. Integrating these deadlines
-over clearance levels gives the least storage for a
-specified decrease and bounds cumulative shortfall.
+A single scalar relaxation of the endpoint rows defines
+a predictive barrier on the information state. Shifting
+the policy contracts its required relaxation, preserving
+the original deadline under full-horizon replacements.
 \end{enumerate}
 Sections~\ref{sec:systemDesign}--\ref{sec:errors} derive the model and
 bounds. Sections~\ref{sec:control} and~\ref{sec:proofs} give
@@ -358,11 +356,9 @@ Using the measurement history, bound ego velocity and
 relative motion. Admit a feedback policy with $N\ge1$
 holds and a certified continuation. Maintain an
 executable policy and guarantee \eqref{eq:goal}.
-For each policy $\pi_k$ selected at $t_k$, preserve
-the suffix bounds $G_i(\pi_k)$ of Section~\ref{sec:control}
-under later decisions, so that
-$\inf_{t\ge t_k+ih}g(t)\ge G_i(\pi_k)$ for every integer
-$i\ge0$. Write $[x]_+=\max\{0,x\}$.
+For a target $d\ge g_{\min}$, also guarantee $g(t)\ge d$
+for all $t\ge Nh$. The special case $d=g_{\min}$
+imposes only \eqref{eq:goal}. Write $[x]_+=\max\{0,x\}$.
 
 \section{Dynamic-Size Invariant Ellipsoidal Observers}\label{sec:estimator}
 Each invariant ellipsoidal observer (IEO) uses a fixed
@@ -821,7 +817,11 @@ Set
 \end{equation}
 For every covered trajectory and $t\in I_i$,
 \begin{equation}\label{eq:holdClearance}
- g(t_k+t)\ge\min_{j\in\{i,i+1\}}\mathcal L_j(n_i)-B_i .
+ \begin{aligned}
+ c_{i,j}&=\mathcal L_j(n_i)-B_i,\qquad j\in\{i,i+1\},\\
+ g(t_k+t)&\ge(1-\theta)c_{i,i}+\theta c_{i,i+1},
+ \qquad \theta=(t-t_i)/h .
+\end{aligned}
 \end{equation}
 \end{lemma}
 \begin{proof}
@@ -833,16 +833,50 @@ $g(t_k+t)\ge F(t)-H_i$ throughout the hold, where
 The endpoint values of $F$ dominate $\mathcal L_j(n_i)$.
 Moreover $F''=\ip{n_i}{\hat a_{C,0}-a^f}-E''\le M_i$
 almost everywhere by Lemma~\ref{lem:radius}.
-Apply the one-sided chord bound of
-Appendix~\ref{app:interpolation} to $F$. The largest
-loss is $M_i h^2/8$, attained for a quadratic with
-$F''=M_i$ and equal endpoints.
+The one-sided chord bound in Appendix~\ref{app:interpolation}
+deducts at most $M_i h^2\theta(1-\theta)/2\le M_i h^2/8$.
 \end{proof}
-Only $F$ is differentiated. If $M_i=0$, the two
-endpoint tests incur no interpolation loss. The same normal
-must serve both endpoints but may change between holds.
-One may use $A_i=\bar a_E$ on any region satisfying
-the acceleration limit in \eqref{eq:motionBounds}.
+Only $F$ is differentiated. The same normal serves both
+endpoints but may change between holds. Keeping the
+two endpoint values allows an affine clearance requirement
+without an additional interpolation loss.
+
+\subsection{Reusing a Forecast in Rotated Axes}
+A fresh plan may also use the preceding observation.
+Write $D_k(t)=p(t)+b(t)$ in the axes of sample $k$.
+Let $\phi$ be the true yaw increment from $k$ to $k+1$.
+Splitting \eqref{eq:increments} at $h$ gives
+\begin{equation}\label{eq:transport}
+ e^{\ii\phi}D_{k+1}(t)=D_k(h+t)-b(h)-t c(h).
+\end{equation}
+The terms on the right use the previous axes. This
+identity holds under any subsequent ego commands.
+With $\check\phi=\theta_m(h)$ from that hold define
+\[
+\begin{aligned}
+ a(t)&=L_{h+t}\hat X_k-\check b(h)-t\check c(h),\\
+ R(t)&=E_k(h+t)+\int_0^h(h-u+t)E_a(u)\,du .
+\end{aligned}
+\]
+The integral bounds both IMU moments. With $E_k$
+from \eqref{eq:targetDisk}, \eqref{eq:transport} gives
+\[
+ \ip n{D_{k+1}(t)}
+ \ge\min_{|\varphi-\check\phi|\le h\epsilon_r}
+     \ip{e^{\ii\varphi}n}{a(t)}-R(t).
+\]
+Where both forecasts apply, take the larger directional
+lower bound before subtracting the fresh ego
+displacement and its uncertainty. The angular minimum uses
+the largest angular distance capped at $\pi$.
+
+When mixing endpoint bounds, use the physical
+upper bound $\bar a_C+\bar a_E$ on $\ip n p''$
+in place of $M_i$ in \eqref{eq:holdCost}. Indeed the
+chord argument then applies directly to $\ip n p$.
+The maximum of two forecast bounds can have a kink,
+so its curvature need not satisfy Lemma~\ref{lem:radius}.
+The retained policy never needs this refinement.
 
 \section{Predictive Control Barrier Function Safety Filter}\label{sec:control}
 \subsection{Actuator and Operating Limits}
@@ -891,78 +925,97 @@ Thus the clearance tests use the supplied footprint
 bounds $H_i$ and approach bound $C_f$ without a choice
 of motion class in the filter.
 
-\subsection{Remaining Clearance as a Predictive Barrier}
-For a new policy $\pi$ take $\mathcal I_i=\{i,i+1\}$
-for $i<N$ and $\mathcal I_N=\{N\}$. The rows of
-\eqref{eq:holdClearance} and \eqref{eq:terminalTime}
-define $G(\pi)=(G_0,\ldots,G_N)^\top$ by
+\subsection{A Single Clearance Concession}
+At admission set $m_0=N$. Decrement $m_{k+1}=[m_k-1]_+$
+even when choosing a new $N$-hold plan. In this section
+$m=m_k$ counts holds to the deadline. It is independent
+of the number $M$ of holds remaining in a policy.
+For local time $t\ge0$ define
+\begin{equation}\label{eq:weight}
+ w_m(t)=[1-t/(mh)]_+\quad(m>0),\qquad w_0(t)=0.
+\end{equation}
+A concession $\ell\ge0$ in metres specifies the lower
+bound $d-\ell w_m(t)$. This function is affine on each
+hold, including those beyond the deadline. Let
+$\mathcal J_M=\{(i,j):0\le i<M,\ j=i,i+1\}$.
+The chord in \eqref{eq:holdClearance} need only meet
+this bound at both ends. At a shared node the two
+rows can have different normals but the same weight.
+Require $\mathcal L_N(n_N)-B_N\ge d$ at handoff.
+
+Let $\mathcal I$ contain the current observer states,
+their bounds, the preceding command, the frozen data
+for a fresh trial and any retained feedback policy
+with its original frame and accumulated measurements.
+Let $\Pi(\mathcal I)$ contain all new policies satisfying
+the hard rows of Sections~\ref{sec:errors} and
+\ref{sec:control}, together with the retained suffix
+when present. At admission only new policies are
+available. At the end of a retained plan execute the
+continuation without further optimization.
+
+The predictive barrier is the optimal concession
 \begin{equation}\label{eq:pcbf}
- \boxed{G_i(\pi)=\min_{\substack{i\le l\le N\\j\in\mathcal I_l}}
-                      \{\mathcal L_j(n_l)-B_l\}.}
+ \boxed{\begin{aligned}
+ V_m(\mathcal I)&=\min_{\pi\in\Pi(\mathcal I),\,\ell\ge0}\ \ell\\
+ \text{s.t.}\quad c_{i,j}(\pi)&\ge d-\ell w_m(jh),\quad (i,j)\in\mathcal J_M .
+ \end{aligned}}
 \end{equation}
-The predictive barrier is $G_0$. The profile $G$ is
-the greatest nondecreasing vector below the rows.
-Indeed any such vector $a$ satisfies
-$a_i\le a_l\le\mathcal L_j(n_l)-B_l$ for every listed row.
-
-After each realized hold $\mathcal T\pi$ retains the
-suffix in the original frame. Only the profile is
-reindexed. Stored rows keep their original time origin.
-Let $(\mathsf S x)_i=x_{\min\{i+1,N\}}$. Discarding
-the first hold and repeating the terminal row gives
-\begin{equation}\label{eq:shiftIdentity}
- G(\mathcal T\pi)=\mathsf S G(\pi).
+Denote the least concession of one policy by
+$\mathcal S_m(\pi)$. It equals
+\begin{equation}\label{eq:score}
+ \max_{\substack{(i,j)\in\mathcal J_M\\w_m(jh)>0}}
+          \frac{[d-c_{i,j}(\pi)]_+}{w_m(jh)}
 \end{equation}
-With $M$ holds left, $G_i=G_M$ for $i\ge M$, including
-indices beyond $N$. Only a shift can produce $M=0$.
-Then the continuation starts and online optimization
-ends. For analysis its certificate remains constant
-under all further shifts.
+if all zero-weight rows satisfy $c_{i,j}\ge d$.
+Use zero for an empty maximum and $+\infty$ for
+infeasibility. The certified continuation has score zero.
+A shortfall near the deadline costs more because
+less time remains to recover. For example, when $m=3$
+a sole deficit of $0.02$ m at node 2 costs $0.06$ m.
 
-\subsection{Admission and Replacement by the Same Filter}
-Initialize and advance the required clearance vector by
+\subsection{Admission and Online Filtering}
+Admit only a verified policy with
+$\mathcal S_N(\pi_0)\le d-g_{\min}$.
+A finite score above this limit does not certify the
+required clearance. A score at least $d$ need not even
+certify separation. At admission minimize \eqref{eq:pcbf}
+on the fresh family and set $b_0$ to its value. The
+condensed linear program has $2N+1$ variables. For
+$d=g_{\min}$ simply set $b_0=0$ and test feasibility
+in the projection below.
+
+After a completed hold retain $\mathcal T\pi$ with
+the original gains, integrals, rows and time origin.
+Reindex only the remaining holds. Set
 \begin{equation}\label{eq:threshold}
- \boxed{\mathbf d_0=g_{\min}\mathbf1,\qquad
-        \mathbf d_{k+1}=\mathsf S G(\pi_k).}
+ b_{k+1}=\mathcal S_{m_{k+1}}(\mathcal T\pi_k).
 \end{equation}
-At each online decision fix the prediction data,
-normals, bounds and continuation before optimizing.
-Collect the actuator, operating, sensing, containment
-and entry rows in $H_u\mathbf u\le b_u$. For requested
-command $u_k^p$ and positive diagonal $D_u$, solve
+For proposed input $u_k^p$ and positive diagonal $D_u$
+select
 \begin{equation}\label{eq:filter}
-\begin{aligned}
- \min_{\mathbf u}\quad&\|D_u(\bar u_0-u_k^p)\|_2^2\\
- \text{s.t.}\quad&H_u\mathbf u\le b_u,\\
- &\mathcal L_j(n_i)\ge B_i+d_{k,i},\quad
-        0\le i\le N,\ j\in\mathcal I_i .
-\end{aligned}
+ \pi_k\in\arg\min_{\substack{\pi\in\Pi(\mathcal I_k)\\
+                      \mathcal S_{m_k}(\pi)\le b_k}}
+ \|D_u(u_{\rm first}(\pi)-u_k^p)\|_2^2 .
 \end{equation}
-The $2N+1$ clearance rows are affine. Since $\mathbf d_k$
-is nondecreasing in $i$, their joint test is equivalent
-to $G(\pi)\ge\mathbf d_k$ by \eqref{eq:pcbf}.
+For a new policy $u_{\rm first}=\bar u_0$. Fixing
+$\ell=b_k$ in \eqref{eq:pcbf} gives $2N$ affine
+rows in the $2N$ nominal controls in addition to the
+hard rows. Thus one quadratic program and at most
+one comparison suffice. Evaluate the inherited input
+using \eqref{eq:policy} with the actual readout, including
+the previously accumulated integrals.
 
-Let $\Pi_k$ consist of the new $N$-hold policies feasible
-in \eqref{eq:filter}, together with $\mathcal T\pi_{k-1}$
-if that suffix has a hold left. Missing certificates
-leave the new set empty. At admission $\Pi_0$ contains
-only feasible $N$-hold policies.
-For $\Pi_k\ne\varnothing$ select
-\begin{equation}\label{eq:selection}
- \pi_k\in\arg\min_{\pi\in\Pi_k}
-       \|D_u(u_{\rm first}(\pi)-u_k^p)\|_2^2 .
-\end{equation}
-For a new policy the first command is $\bar u_0$.
-Evaluate the inherited command by \eqref{eq:policy}
-with its accumulated measurements and original gains.
-Thus one QP and at most one comparison suffice.
-Any minimizer is allowed.
+The proof also allows suboptimal choices. A verified
+admission witness may supply $b_0\le d-g_{\min}$.
+Subsequent replacements must pass the same score
+test. If no replacement is verified in time, apply
+the retained feedback law. The score of the selected
+policy is an upper bound on \eqref{eq:pcbf}.
 
 \section{Recursive Feasibility and Continuous Clearance}\label{sec:proofs}
-A new policy uses local bounds on specified sets, as in
-Appendix~\ref{app:heldDynamics}. Its hard rows include
-fixed positive reserves on the state region faces and
-robust inclusion in the continuation entry set.
+Use positive reserves on local state faces and robust
+terminal inclusion as in Appendix~\ref{app:heldDynamics}.
 
 \begin{assumption}[Physical models and execution]\label{ass:coverage}
 On its stated domain the ego vehicle obeys
@@ -978,24 +1031,33 @@ Selections are made in time, commands are held as
 specified and the continuation is executed at handoff.
 \end{assumption}
 
-\begin{theorem}[Continuous clearance under replanning]\label{thm:shift}
-Let Assumptions~\ref{ass:sensors} and~\ref{ass:coverage}
-hold. Require a valid sensing history from $a\le0$
-through the admission sample, with $\tau_E(a)\ge V_E(a)$
-and $\tau_o(a)\ge V_o(a)$. If \eqref{eq:filter} is feasible
-with certified data at admission, every subsequent
-online decision has a nonempty $\Pi_k$ and the minimum
-in \eqref{eq:selection} is attained. Every selection maintains
-the vehicle and sensing domains on the holds and
-respects actuator and operating limits through the
-continuation. For all integers $k,i\ge0$, using the
-constant extension after handoff,
-\begin{equation}\label{eq:actualGap}
- \inf_{t\ge t_k+ih}g(t)\ \ge\ G_0(\pi_{k+i})
- \ \ge\ G_i(\pi_k)\ \ge\ g_{\min}>0 .
+\begin{theorem}[Barrier decrease and continuous clearance]\label{thm:shift}
+Under Assumptions~\ref{ass:sensors} and~\ref{ass:coverage}
+require a valid sensing history from $a\le0$ through
+admission, with $\tau_E(a)\ge V_E(a)$ and
+$\tau_o(a)\ge V_o(a)$. For $m'=[m-1]_+$ put
+$r_m=m'/m$ if $m>0$ and $r_0=0$. Every policy with
+finite score admits, for every covered successor
+$\mathcal I^+$ after executing its first hold,
+\begin{equation}\label{eq:replacement}
+ V_{m'}(\mathcal I^+)
+ \le\mathcal S_{m'}(\mathcal T\pi)\le r_m\mathcal S_m(\pi).
 \end{equation}
-In particular $G_M(\pi_k)$ holds permanently from
-$t_k+Mh$ when $\pi_k$ has $M$ holds left.
+In particular a minimizing policy for \eqref{eq:pcbf}
+gives $V_{m'}(\mathcal I^+)\le r_m V_m(\mathcal I)$.
+
+Given admission, the filter remains feasible. Every
+accepted selection maintains actuator and operating
+limits through continuation and the sensing domain
+on the holds. With $\ell_k=\mathcal S_{m_k}(\pi_k)$,
+for every online $k$ and $t\ge0$,
+\begin{equation}\label{eq:actualGap}
+ \begin{aligned}
+ \ell_k&\le \ell_0 [N-k]_+/N,\\
+ g(t_k+t)&\ge d-\ell_k w_{m_k}(t)\ge g_{\min}>0 .
+ \end{aligned}
+\end{equation}
+In particular $g(t)\ge d$ from $Nh$ onward.
 \end{theorem}
 \begin{proof}
 \emph{One policy from a valid history.}
@@ -1025,103 +1087,67 @@ The terminal rows also permit the first continuation
 command. Hence \eqref{eq:terminalTime} applies.
 
 \emph{Feasibility under shifts.}
-After executing one hold, any admissible completion
-of the realized history was among the possibilities
-at creation. The suffix keeps the original integrals,
-frame, nominal states, gains and rows. Its next rate
-constraint uses the command actually applied.
-By \eqref{eq:shiftIdentity} and \eqref{eq:threshold}
-the suffix meets the next profile with equality.
-It is therefore executable at the next decision,
-or starts the certified continuation if exhausted.
-The new command set is a projection of a closed
-polyhedron with bounded inputs. Adding one inherited
-command preserves compactness. Induction gives
-feasibility and attainment without nesting observer sets.
+Every completion of the measured prefix was covered
+at creation. The retained suffix keeps its feedback
+and frame and uses the actual slew predecessor. Its
+rows remain valid without nesting observer ellipsoids.
 
-\emph{Preservation of clearance.}
-Every selection, including the analytical extension,
-satisfies
-\begin{equation}\label{eq:replacement}
- G_i(\pi_{k+1})\ge G_{i+1}(\pi_k)\ge G_i(\pi_k),
- \qquad i\ge0 .
+Directly from \eqref{eq:weight},
+\begin{equation}\label{eq:shiftIdentity}
+ \boxed{w_m(t+h)=r_m w_{m'}(t),\qquad t\ge0 .}
 \end{equation}
-Thus $G_0\ge g_{\min}$ is invariant on the augmented
-state carrying the executable policy. Iteration gives
-$G_0(\pi_{k+i})\ge G_i(\pi_k)$. Each interval $j\ge k+i$
-has clearance at least $G_0(\pi_j)\ge G_0(\pi_{k+i})$,
-which proves \eqref{eq:actualGap}.
+For each retained row, replacing $j$ by $j-1$ and
+$\ell$ by $r_m\ell$ leaves its right-hand side in
+\eqref{eq:pcbf} unchanged. The continuation
+already meets $d$, including when no hold remains.
+Thus the suffix is feasible at that concession.
+Minimizing over the next family proves
+\eqref{eq:replacement}. The fresh family with fixed
+data consists of a closed polyhedron with bounded
+commands. Finite scores are continuous maxima on
+the subset satisfying the zero-weight rows. Adding
+one inherited policy preserves attainment of a finite
+minimum. At every online step after admission the
+suffix itself meets \eqref{eq:threshold} with equality.
+The fresh quadratic program alone can be infeasible.
+
+\emph{Clearance under replacement.}
+By \eqref{eq:threshold}--\eqref{eq:filter} and
+\eqref{eq:replacement}, $\ell_{k+1}\le r_{m_k}\ell_k$.
+Iteration proves the first line of \eqref{eq:actualGap}.
+Moreover, $\ell_{k+1} w_{m_{k+1}}(t)\le
+\ell_k w_{m_k}(h+t)$ for every $t\ge0$. Thus replacements
+can only raise the promised lower bound at the same
+absolute time. The chord on each executed hold and
+the terminal guarantee give the second line of
+\eqref{eq:actualGap} by induction. This argument
+allows indefinite replanning without postponing the
+deadline.
 \end{proof}
 
-\begin{remark}[Scope of the guarantee]\label{rem:scope}
-For $N=2$, a profile $(1,1,2)$ m shifts to $(1,2,2)$ m.
-Repeatedly restoring the former profile preserves its
-minimum and terminal value but postpones the 2 m
-guarantee indefinitely. Equation~\eqref{eq:replacement}
-prevents this. Only the grid-indexed suffix bounds are
-inherited. A stronger bound beginning inside a hold
-need not persist. The profile can stay flat, the new
-QP can be infeasible and repeated replacements can
-defer handoff indefinitely.
+\begin{remark}[Domain and interpretation]\label{rem:scope}
+The sublevel $V_m\le d-g_{\min}$ is robustly invariant
+under minimizing selections on the augmented state.
+The practical filter preserves the corresponding sublevel
+of the selected score. For fixed discrete mode $(m,M)$,
+\eqref{eq:score} is continuous in the feasible stored
+rows. The argument does not establish continuity of
+$V_m$ across changing policy families, maximality of
+the safe set or asymptotic stability in physical state
+space. The guarantee concerns one scheduled lower
+bound. A stronger clearance obtained incidentally at
+a future node need not survive a replacement.
 \end{remark}
 
-\paragraph{Deadlines and cumulative shortfall}
-At any decision $k$, fix $d\in[g_{\min},G_N(\pi_k)]$
-for analysis only. The terminal bound is nondecreasing
-by \eqref{eq:replacement}, so the same $d$ lies in this
-range at all later decisions. For policies with $G_0\ge g_{\min}$
-and $G_N\ge d$, define
-\begin{equation}\label{eq:area}
-\begin{aligned}
- D_d(\pi)&=\min\{i\ge0:G_i(\pi)\ge d\},\\
- Q_d(\pi)&=[d-G_0(\pi)]_+,\quad
- B_d(\pi)=\sum_{i=0}^{N-1}Q_d(\mathcal T^i\pi).
-\end{aligned}
-\end{equation}
-Then $D_d(\pi_k)\le M$ and \eqref{eq:actualGap} gives
-$g(t)\ge d$ for all $t\ge t_k+hD_d(\pi_k)$. Moreover,
-\[
- D_d(\pi_{k+1})\le D_d(\mathcal T\pi_k)
- =[D_d(\pi_k)-1]_+ .
-\]
-
-\begin{proposition}[Least storage at each certified level]\label{prop:area}
-For fixed $d$ on this policy domain,
-\begin{equation}\label{eq:storage}
-\begin{aligned}
- B_d(\pi)&=\int_{g_{\min}}^d D_y(\pi)\,{\rm d}y,\\
- B_d(\pi)-B_d(\mathcal T\pi)&=Q_d(\pi).
-\end{aligned}
-\end{equation}
-Moreover, $B_d$ is the pointwise least nonnegative $F$
-with $F(\pi)-F(\mathcal T\pi)\ge Q_d(\pi)$.
-For $c_{k,d}=\sup_{t_k\le t\le t_{k+1}}[d-g(t)]_+$,
-\begin{equation}\label{eq:physicalShortfall}
-\begin{aligned}
- c_{k,d}\le Q_d(\pi_k)
- &\le B_d(\pi_k)-B_d(\pi_{k+1}),\\
- \int_{t_k}^\infty\sup_{s\ge t}[d-g(s)]_+\,{\rm d}t
- &\le h B_d(\pi_k).
-\end{aligned}
-\end{equation}
-\end{proposition}
-\begin{proof}
-Since $G_i$ is nondecreasing, $D_y$ counts the indices
-$i<N$ with $G_i<y$. Integrating each indicator gives
-$[d-G_i]_+=Q_d(\mathcal T^i\pi)$. Shifting the sum
-removes its first term and adds $Q_d(\mathcal T^N\pi)=0$.
-Iteration gives $F(\pi)\ge B_d(\pi)+F(\mathcal T^N\pi)
-\ge B_d(\pi)$. By \eqref{eq:pcbf}, $Q_d$ is the maximum of
-$[d+B_l-\mathcal L_j(n_l)]_+$ over the remaining rows.
-
-By \eqref{eq:replacement},
-$B_d(\pi_{k+1})\le B_d(\mathcal T\pi_k)$.
-For $t\in[t_j,t_{j+1}]$, $j\ge k$, \eqref{eq:actualGap}
-gives $\sup_{s\ge t}[d-g(s)]_+\le Q_d(\pi_j)$.
-This bounds $c_{k,d}$ at $j=k$. Integrating over each
-hold and summing the decrease proves
-\eqref{eq:physicalShortfall}.
-\end{proof}
+\paragraph{Implementation scope}
+MATLAB uses the same barrier with a scheduled
+observer, an arc forecast, feedback from sensor
+readouts and swept terminal regions. Forecast transport
+replaces only the direct target projection, keeping the
+velocity tangent and feedback response. Physical corner
+acceleration bounds control interpolation. Applying
+the theorem requires independent verification of these
+enclosures, the motion assumptions and timely execution.
 
 \appendices
 \section{Directional Bounds for a Hold}\label{app:motion}
