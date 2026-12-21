@@ -30,8 +30,9 @@ function [command,predictedInput,prediction,controllerState] = ...
 %                    Straight motion uses rays, other families use circles.
 %                    Every contract must allow neutral input after transfer.
 %
-% A fresh trial minimizes tightened slacks (LP), then filters the first
-% requested input (QP) under the individual slack caps using CasADi/IPOPT.
+% Admission minimizes the sum of remaining peak shortfalls (LP), then
+% filters the requested input (QP). Later updates inherit the shifted
+% profile and use one QP. Each hold has two common-normal endpoint rows.
 % Optional block.proposedInput is [steering angle (rad);force ratio].
 % By default the proposal is the first cruise command.
 % Optional prior.contract.tube fields (SI units)
@@ -43,17 +44,16 @@ function [command,predictedInput,prediction,controllerState] = ...
 % and any integration error. Terminal entry uses the existing neutral law.
 % predictedInput returns one 2-by-1 command. The remaining nominal inputs
 % need future measured feedback. Keep controllerState for every update.
-% Start a new admission after upgrading to tubePcbf-v6. In storedPlan.tube.steps,
-% estimation bounds true radar storage. clearanceMargin (m) combines the
-% shared initial error, target arc remainder and directional tracking bound.
+% Start a new admission after upgrading to tubePcbf-v7. In storedPlan.tube.steps,
+% estimation bounds radar storage. clearanceMargin (m) gives both endpoint
+% deductions. interpolation (m) bounds the additional loss within the hold.
 % slewMargin bounds changes of the feedback correction in rad and force ratio.
-% first selects the active suffix. prediction.slack and pcbfValue (m)
-% give its reindexed tightened slacks and verified sum, including the
-% extra terminal reserve. The physical handoff remains mandatory.
-% shortfallSum and peak (m) use the untightened pre-handoff gaps only.
-% nodeSeparationCertified requires peak < clearanceMeters.
-% nodeClearanceCertified requires zero peak. Contact between nodes is
-% possible even when both tests pass.
+% first selects the active suffix. prediction.profile is the vector of
+% remaining peak shortfalls (m), zero-padded after transfer. Its sum is
+% pcbfValue. shortfallSum and peak use the individual hold deficits (m).
+% continuousSeparationCertified requires peak < clearanceMeters.
+% continuousClearanceCertified requires zero peak. Both depend on model,
+% sensing, timing and terminal coverage. Roundoff is unverified.
 % Yaw in terminalDomain is relative to the decision frame.
 % Inputs are held exactly. Use one persistent target with configured
 % dimensions. Later blocks omit the prior, span one command hold and use

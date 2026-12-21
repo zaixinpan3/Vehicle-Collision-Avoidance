@@ -7,6 +7,11 @@ Add `scripts`, `src/config`, `src/controller` and `src/estimator` to the MATLAB 
   observer and tube admission used by the controller. The block must carry
   a complete ellipsoid prior with verified directional handoff bounds.
   The preparation discards the command.
+- `verifyIntervalPolicies(false)` executes the full admitted feedback policy.
+  Pass `true` to allow new trials. The two tables report admissions,
+  profile decay and sampled signed gaps for 19 synthetic cases.
+- `compareDirectionalTubeMargins` checks joint radar support against a
+  backward projection of each left endpoint row.
 - `synthesizeClfMatrices` and `validateNominalClf` handle offline calibration
   and checks of the nominal cruise reference.
 - `collisionThreatScenario` constructs initial geometry for a named encounter.

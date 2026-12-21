@@ -3,7 +3,8 @@
 This project combines relative-motion estimation from raw vehicle sensors with
 predictive collision avoidance. The controller uses CasADi and IPOPT to plan
 steering and longitudinal force. The [PCBF](paper/manuscript.tex) certifies
-rectangle clearance at control updates only. Contact between updates is possible.
+rectangle clearance throughout each hold under the stated coverage,
+execution and terminal assumptions.
 
 - [src](src/) contains the controller, estimator, perception, configuration and numerical routines.
 - [scripts](scripts/README.md) contains setup and calibration tools.
@@ -63,7 +64,7 @@ limits requires a new offline design before admission.
 
 For an offline redesign, use a representative verified tube plan with
 positive hold count. Use the scalar scale at the original plan creation.
-Each node projects the same initial six-dimensional radar error through
+Each hold endpoint projects the same initial six-dimensional radar error through
 its complex arc coefficient.
 
 ```matlab
@@ -77,11 +78,11 @@ minimizes the largest sampled radar radius. Reinitialize and verify the
 plan before using a new design. Without samples the design uses straight
 position rows at 0, h and 2h.
 
-## Two-stage control-node PCBF
+## Continuous clearance and the remaining shortfall profile
 
 Set `prior.contract.steps` to the fresh horizon N in holds. Zero requests
 direct transfer. Start a new admission with `previousState=[]` after
-upgrading. The `tubePcbf-v6` state stores a feedback policy and rejects
+upgrading. The `tubePcbf-v7` state stores a feedback policy and rejects
 earlier plans. The preparation path still accepts unknown ego speed and
 heading.
 
@@ -98,28 +99,31 @@ Each verified hold bounds range, relative speed and acceleration. These
 limits constrain both the radar disturbance channels and the error of
 interpolating rotated radar fixes. The first recursion forecasts a bound
 on true radar error storage without assuming future innovation credit.
-The second propagates the physical tracking error along each constraint
-direction in the incremental Lyapunov metric. A measurement error affects
-the next physical state through the feedback input. Shared initial errors
-are projected jointly. The slew constraint projects the difference of
-adjacent corrections before taking its worst case.
+The physical response map projects each constraint through the held
+closed-loop dynamics. The position and velocity in a future radar
+readout share an ellipsoid. A substitute velocity from the ego observer
+must satisfy the tighter joint threshold in `velocityGate` (m/s).
+Adjacent feedback corrections share their earlier uncertainty columns.
 
-For each step in `state.storedPlan.tube.steps`, `estimation` bounds radar
-storage. The clearance deduction in meters is
-`clearanceMargin = sharedMargin + arcMargin + directionScale * directionalRadius`.
-The direction includes the yaw slope. The scalar `tracking` checks the
-readout against the nominal state during replay. The controller evaluates
-the directional recursions together using response matrices whose column
-count grows with the horizon. This adds no optimization variables.
+Each hold fixes one normal from the two endpoint directions and a
+direction from the convex hull of both nominal footprint differences.
+The controller compares the smaller robust endpoint gap for each choice
+on the guide. It keeps the best pair, including at the last hold.
+In `state.storedPlan.tube.steps`, `clearanceMargin` gives the left and
+right deductions (m). The interval lower bound subtracts `interpolation`
+(m) from the smaller projected gap. This correction is the sum of
+`accelerationTerms` (relative translation and both rotations in m/s²)
+times the squared hold duration divided by eight. Each endpoint row
+includes the joint uncertainty of ego displacement and yaw.
 
-The LP minimizes the sum of nonnegative slacks on clearance tightened by
-`i * clearanceMeters / N` for i from 0 to N. Only the extra reserve at
-handoff can be relaxed. The QP then filters a proposed first command
-while respecting each attained slack. Supply optional `block.proposedInput`
-as a 2 by 1 column of steering angle (rad) and longitudinal force ratio.
-The default is the first cruise command. At 20 holds the LP has 61
-variables and the QP has 40. Replay checks feasible candidates, including
-the guide and cruise sequence, independently of solver status.
+At admission the LP minimizes the sum of a nonincreasing vector that
+dominates every interval shortfall. The QP then projects the requested
+command while preserving those caps. Later trials need only the QP.
+At 20 holds the admission LP has 60 variables and the QP has 40.
+Supply optional `block.proposedInput` as a 2 by 1 column of steering
+angle (rad) and longitudinal force ratio. The default is the first
+cruise command. The filter verifies candidates, including the guide
+and cruise sequence, independently of solver status.
 
 On timeout the controller uses the stored policy with the latest readout
 in its original frame. This requires the synchronized sensor stream.
@@ -127,18 +131,20 @@ in its original frame. This requires the synchronized sensor stream.
 commands in `state.storedPlan.originalInputs` require feedback at execution.
 Keep the full returned state for the next call.
 
-The active suffix begins at `first`. Reindex its tightenings after each
-hold. A new plan must match or improve the retained slack cost and
-preserve any certified positive clearance floor. The
-[two-page formulation](paper/tube_pcbf_two_pages.tex) gives the shift proof.
+The active suffix begins at `first`. The vector `prediction.profile` (m)
+contains the maximum shortfall from each remaining interval onward,
+extended with zeros. Its sum is `pcbfValue`. A fresh trial must satisfy
+the shifted caps entry by entry. Compare the verified current commands
+by normalized deviation from the proposal. The
+[manuscript](paper/manuscript.tex) proves that the number of positive
+profile entries bounds the remaining steps to full clearance.
 
-`prediction.slack` and `pcbfValue` report the tightened slacks and
-their verified sum in meters. The latter is an upper bound on the ideal
-barrier under incomplete optimization. `remainingSteps` counts holds.
-`peak` and `shortfallSum` describe untightened preterminal shortfalls
-in meters. `nodeClearanceCertified` requires a zero peak and
-`nodeSeparationCertified` requires a peak strictly below the design
-clearance. Recovery may allow contact.
+`peak` and `shortfallSum` give the maximum and sum of individual interval
+shortfalls in meters. `continuousClearanceCertified` requires zero peak.
+`continuousSeparationCertified` requires peak below the design clearance.
+A larger peak can permit contact. The certificate assumes a valid model,
+timely execution, bounded sensor errors and safe terminal continuation.
+Numeric roundoff and physical coasting envelopes need independent checks.
 
 ## Swept terminal clearance
 
@@ -167,9 +173,20 @@ matlab -batch "addpath('scripts'); compareDirectionalTubeMargins();"
 python3 -m unittest discover -s tests -p '*Test.py'
 ```
 
-The checks cover algebra, interfaces, node bounds, suffix replay and hard handoff.
-The [paired comparison](scripts/compareDirectionalTubeMargins.m) prints
-the last preterminal node of each synthetic replay. Assign its result to
-a variable for the full table. Appendix F describes the five deductions.
-They do not validate on-vehicle deadlines, roundoff bounds or the extent
-of the closed-loop feasible domain.
+The [paired comparison](scripts/compareDirectionalTubeMargins.m) checks
+the left endpoint deductions against an independent backward calculation.
+The [interval replay](scripts/verifyIntervalPolicies.m) checks signed
+rectangle distances throughout synthetic turning and crossing maneuvers.
+
+```matlab
+addpath('scripts')
+[admissions, fallback] = verifyIntervalPolicies(false);
+[~, replanning] = verifyIntervalPolicies(true);
+```
+
+Each run covers 19 preselected cases and 236 holds of 50 ms. The
+fallback run executes the entire initial policy. The replanning run
+checks the same number of holds per case with new trials enabled.
+The test uses illustrative terminal contracts and dense RK4 sampling.
+It can reveal a violated bound. It cannot establish a guaranteed
+execution deadline, continuous coverage or the size of the feasible domain.

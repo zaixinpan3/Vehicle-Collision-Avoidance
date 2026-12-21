@@ -103,7 +103,7 @@ function rows = replay(design,m,curve)
     rows = array2table([repmat([m curve],m,1) (0:m-1)' h*(0:m-1)' data truth], ...
         'VariableNames',{'holds','curvaturePerMeter','node','timeSeconds','globalStorage', ...
         'localStorage','readoutMeters','physicalMeters','globalJointMeters','localGeometryMeters', ...
-        'directionalMeters','observedStorage','observedTracking','certifiedGapMeters','plantGapMeters'});
+        'independentRadarMeters','directionalMeters','observedStorage','observedTracking','certifiedGapMeters','plantGapMeters'});
 end
 
 function [pose,velocity,acceleration] = targetAt(time,curve,rear)
@@ -131,35 +131,43 @@ function data = marginComparison(steps,b,t,o)
         radar = sqrt(storage(j)*diag(r.p));
         position = radar(1)+min(2,angle)*[b.rangeMax steps(j).distance]+t.kernelLoss(j);
         velocity = t.velocityRadius(j)+radar(2)+min(2,angle)*[b.targetSpeedMax t.speed(2,j)];
+        radii = steps(j).radarRadii;
+        independent = steps(j).noise+[radii(1);radii(1);0;radii(2);radii(2);0];
         allNoise(:,:,j) = [[position;position;angle angle;velocity;velocity;b.yawRateError*[1 1]], ...
-            steps(j).noise];
+            independent];
         sensor(:,j) = allNoise(:,1,j);
         sensor(1:2,j) = sensor(1:2,j)+t.observerRadius(j)+time*o.rv;
     end
     readout = 0;
     physical = 0;
-    data = zeros(m,7);
+    data = zeros(m,8);
+    correlation = abs(r.p(1,2))/sqrt(r.p(1,1)*r.p(2,2));
     for j = 1:m
         step = steps(j);
-        row = [step.normal.' step.yawSlope zeros(1,3)];
+        row = [step.normal.' step.yawSlope(1) zeros(1,3)];
         scale = norm(row/chol(step.metric));
         time = (j-1)*h;
         angle = time*b.yawRateError;
         first = scale*readout+sqrt(storage(j)*r.p(1,1)) ...
-            +b.rangeMax*min(2,angle)+abs(step.yawSlope)*angle;
+            +b.rangeMax*min(2,angle)+abs(step.yawSlope(1))*angle;
         second = scale*physical+t.radius(j)+time*o.rv;
         % Scalar support along each pulled-back row, independent of the
         % implementation's forward propagation of response columns.
-        margins = repmat(step.sharedMargin+step.arcMargin,1,3);
+        margins = repmat(step.sharedMargin(1)+step.arcMargin,1,3);
+        saving = 0;
         for k = j-1:-1:1
             prior = steps(k);
             g = row*prior.gamma*prior.gain;
             noise = g.'.*allNoise(:,:,k);
             margins = margins+abs(row)*prior.error+vecnorm(noise(1:2,:))+abs(noise(3,:)) ...
                 +vecnorm(noise(4:5,:))+abs(noise(6,:));
+            x = norm(g(1:2))*prior.radarRadii(1);
+            y = norm(g(4:5))*prior.radarRadii(2);
+            saving = saving+x+y-sqrt(x^2+y^2+2*correlation*x*y);
             row = row*prior.phi+g;
         end
-        assert(abs(margins(3)-step.clearanceMargin)<=1e-10 && all(diff(margins)<=1e-10))
+        margins(4) = margins(3)-saving;
+        assert(abs(margins(4)-step.clearanceMargin(1))<=1e-10 && all(diff(margins)<=1e-10))
         data(j,:) = [storage(j) step.estimation first second margins];
         if j==m,break;end
         next = chol(step.nextMetric);

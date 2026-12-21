@@ -2,7 +2,13 @@ classdef predictiveSafetyGeometry
     %predictiveSafetyGeometry Target prediction, uncertainty tubes and polygon geometry.
     methods (Static)
         function margin = tubeSupport(rows,widths)
-            % Support of each row on a product of unit Euclidean balls.
+            % Ordinary blocks are unit balls. In a feedback tube each
+            % four-column block is a pair of planar radar projections.
+            joint = isstruct(widths);
+            if joint
+                correlation = widths.correlation;
+                widths = widths.sizes;
+            end
             assert(all(widths>=1 & widths==fix(widths)) && sum(widths)==size(rows,2), ...
                 'tubePcbf:blocks','Every error column must belong to one block.');
             if isempty(widths)
@@ -11,7 +17,16 @@ classdef predictiveSafetyGeometry
             end
             group = repelem(1:numel(widths),widths);
             incidence = sparse(1:numel(group),group,1,numel(group),numel(widths));
-            margin = sum(sqrt((rows.^2)*incidence),2);
+            squared = (rows.^2)*incidence;
+            if joint && any(widths==4)
+                pairs = find(widths==4);
+                start = cumsum(widths);
+                first = start(pairs)-3;
+                x = hypot(rows(:,first),rows(:,first+1));
+                y = hypot(rows(:,first+2),rows(:,first+3));
+                squared(:,pairs) = squared(:,pairs)+2*correlation*(x.*y);
+            end
+            margin = sum(sqrt(squared),2);
         end
 
         function margin = adverseSupport(rows,widths,state)
@@ -44,20 +59,18 @@ classdef predictiveSafetyGeometry
         end
 
         function [total,peak,remaining] = planCost(plan)
-            % M pre-handoff node shortfalls in meters, indexed in the original frame.
+            % M pre-handoff interval shortfalls in meters, indexed in the original frame.
             active = plan.shortfall(plan.first:end);
             remaining = numel(active);
             total = sum(active);
             peak = max([0;active(:)]);
         end
 
-        function [score,slack] = planScore(plan)
-            % Re-index the tightening after each shift, including the
-            % additional clearance reserve at the hard neutral handoff.
-            gaps = [plan.gaps(plan.first:end);plan.terminal.gap];
-            m = numel(gaps)-1;
-            slack = max(0,plan.tube.design+(0:m)'*plan.tube.increment-gaps);
-            score = sum(slack);
+        function [score,profile] = planScore(plan)
+            % Zero extension is justified by the hard swept continuation.
+            active = plan.shortfall(plan.first:end);
+            profile = [cummax(active(:),'reverse');zeros(plan.first-1,1)];
+            score = sum(profile);
         end
 
         function [gain,metric,rho] = incrementalFeedback(phi,gamma,next,q,r)
@@ -75,12 +88,32 @@ classdef predictiveSafetyGeometry
             % Offline design samples. All nodes project the same initial error.
             steps = plan.tube.steps;
             validateattributes(tau,{'double'},{'real','positive','finite','scalar'});
-            rows = cell(numel(steps),1);
+            rows = cell(2*numel(steps),1);
             for i = 1:numel(steps)
-                l = steps(i).kernel;
                 n = steps(i).normal.';
-                rows{i} = -sqrt(tau)*(kron(real(l),n)+kron(imag(l),[n(2) -n(1)]));
+                for j = 1:2
+                    l = steps(i).kernel(:,j).';
+                    rows{2*i-2+j} = -sqrt(tau)*(kron(real(l),n)+kron(imag(l),[n(2) -n(1)]));
+                end
             end
+        end
+
+        function [axis,gap] = commonNormal(ego,target,shapes)
+            % Maximize the smaller nominal projection at two endpoint poses.
+            % The nearest feature of the convex hull is an edge or a vertex.
+            points = zeros(2,32);
+            for j = 1:2
+                e = localCorners(ego(:,j),shapes(:,1));
+                t = localCorners(target(:,j),shapes(:,2));
+                points(:,16*(j-1)+(1:16)) = repelem(t,1,4)-repmat(e,1,4);
+            end
+            k = convhull(points(1,:),points(2,:));
+            edge = diff(points(:,k),1,2);
+            normals = [points(:,k(1:end-1)) [-edge(2,:);edge(1,:)]];
+            normals = normals(:,vecnorm(normals)>0);
+            normals = normals./vecnorm(normals);
+            [gap,index] = max(min(points.'*normals,[],1));
+            axis = normals(:,index);
         end
 
         function values = cornerIntercept(shape,n,yaw,slope)
@@ -744,6 +777,12 @@ classdef predictiveSafetyGeometry
 
 
     end
+end
+
+function points = localCorners(pose,shape)
+    a = pose(3);
+    signs = [-1 1 1 -1;-1 -1 1 1];
+    points = pose(1:2)+[cos(a) -sin(a);sin(a) cos(a)]*(shape(3:4)+shape(1:2).*signs);
 end
 
 function [distance,normal,hessian]=localBoundaryDistance(position,chain)

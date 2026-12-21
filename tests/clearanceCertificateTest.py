@@ -1,4 +1,4 @@
-"""Independent algebra checks for the control-node PCBF."""
+"""Independent algebra checks for the interval PCBF."""
 
 import unittest
 
@@ -28,26 +28,37 @@ class ClearanceCertificateTest(unittest.TestCase):
         actual = projected + (position*errors).sum(axis=1)
         self.assertTrue(np.all(actual <= upper.max(axis=1) + support + 1e-12))
 
-    def test_tightened_slacks_shift_with_hard_terminal_clearance(self):
-        rng = np.random.default_rng(20261219)
+    def test_inherited_profiles_recover_under_full_length_replanning(self):
+        rng = np.random.default_rng(20261221)
         n, required = 20, .1
-        delta = required/n
-        gaps = rng.uniform(-.1, .3, (10000, n+1))
-        gaps[:, -1] = rng.uniform(required, 2*required, len(gaps))
-        gaps[:3000] = abs(gaps[:3000])
-        gaps[:1000] += 2*required
-        gaps[3000, 0] = 0.
-        for i in range(n):
-            active = gaps[:, i:]
-            slacks = np.maximum(0., required+np.arange(n-i+1)*delta-active)
-            value = slacks.sum(axis=1)
-            suffix = np.maximum(0., required+np.arange(n-i)*delta-active[:, 1:])
-            drop = slacks[:, 0]+np.minimum(slacks[:, 1:], delta).sum(axis=1)
-            np.testing.assert_allclose(value-suffix.sum(axis=1), drop, atol=1e-12)
-            self.assertTrue(np.all(drop+1e-12 >= np.minimum(value, delta)))
-            self.assertTrue(np.all(active[value == 0] >= required))
-            self.assertTrue(np.all(active[value < required] > 0))
-        self.assertTrue(np.all(suffix == 0))
+        errors = np.maximum(0, required-rng.uniform(-.1, .3, (10000, n)))
+        errors[:1000] = 0
+        errors[1000:2000, 4:] = 0
+
+        def profile(e):
+            return np.maximum.accumulate(e[:, ::-1], axis=1)[:, ::-1]
+
+        initial = profile(errors)
+        deadline = np.count_nonzero(initial, axis=1)
+        realized = np.zeros(len(errors))
+        for k in range(n):
+            before = profile(errors)
+            realized += errors[:, 0]
+            caps = np.column_stack((before[:, 1:], np.zeros(len(errors))))
+            errors = caps*rng.random(caps.shape)
+            after = profile(errors)
+            self.assertTrue(np.all(after <= caps))
+            self.assertTrue(np.all(after.sum(1)+before[:, 0] <= before.sum(1)+1e-12))
+            self.assertTrue(np.all(after.sum(1) <= (1-1/n)*before.sum(1)+1e-12))
+            self.assertTrue(np.all(after[deadline <= k+1] == 0))
+        self.assertTrue(np.all(realized <= initial.sum(1)+1e-12))
+
+    def test_lower_peak_and_sum_cannot_replace_componentwise_caps(self):
+        caps = np.array([.2, 0., 0.])
+        proposal = np.array([.09, .09, 0.])
+        self.assertLess(proposal.sum(), caps.sum())
+        self.assertLess(proposal.max(), caps.max())
+        self.assertFalse(np.all(proposal <= caps))
 
     def test_nodes_do_not_certify_intersample_separation(self):
         # An exact scalar projection can cross zero twice in one hold.
