@@ -8,18 +8,16 @@ if the filter replans at every decision.
 
 ## Reading guide
 
-- Sections II and III derive dynamic-size invariant ellipsoidal observers.
-  Each uses a fixed metric in its error coordinates and one scalar level
-  driven by the measured innovation. Lemma 1 proves the common identity
-  and comparison bound. Proposition 1 gives the ego velocity disk.
-  Proposition 2 characterizes exponential stability of the homogeneous
-  ego error via excitation of the filtered acceleration. A window
-  bound also gives input-to-state stability under bounded forcing. Theorem 1
-  separates target coverage from conditional exponential convergence.
-- Section IV subtracts the common tangent and integrates the target
-  arc. Lemma 2 propagates each constraint backward through feedback
-  to the shared inertial errors. Lemmas 3 and 4 combine target and ego
-  projections and extend the clearance certificate over each hold.
+- Sections II and III certify the full ego and relative-motion states.
+  Each has three complex components. Proposition 1 embeds the filtered
+  heading information in a fixed quadratic metric with a dynamic level.
+  Theorem 1 separates target coverage from conditional convergence.
+- Section IV uses the unit heading equality to read out body velocity.
+  Proposition 2 proves the complex S-procedure is lossless for this
+  certificate. The target observer uses the minimax velocity center
+  and radius. Control rows use separate supports for both signs.
+  Lemma 2 propagates the joint effect of shared inertial errors.
+  Lemmas 3 and 4 certify clearance over each hold.
 - Section V uses the minimum of the remaining clearance bounds
   \(G_i(\pi)=\inf_{j\ge i}g_j^\pi\). At admission the same floor applies
   to every hold and the continuation. At replacement the same quadratic
@@ -30,7 +28,9 @@ if the filter replans at every decision.
   the policy's terminal bound, Proposition 3 relates the integral of the
   deadlines to the least storage for the specified decrease and bounds
   cumulative shortfall. The choice of \(d\) affects only this analysis.
-- Appendix A compares joint and separate error bounds. Appendix B
+- Appendix A reduces the velocity radius to one scalar root and each
+  directional support to a scalar convex problem. It also compares
+  joint and separate error bounds. Appendix B
   bounds ego course rotation and the target footprint for a neutral
   continuation. Appendix C derives the bounded jerk extension, proves
   Theorem 1, compares the ellipsoids obtained with \(|\Psi(c)|\) and
@@ -42,13 +42,14 @@ if the filter replans at every decision.
 From observer initialization at \(a\le 0\) through handoff, the target
 has positive speed and the same tangential acceleration and path
 curvature across all policy updates. Section II shows why the jerk
-law implies these constants at positive speed. The scalar certificate starts
-strictly above the initial error energy for each observer. The ego
-metric is fixed in the transformed translation and heading coordinates.
-The heading gain varies with the filtered input. A lack of excitation
-can prevent heading convergence while the bound remains valid.
-Appendix C quantifies the initial cost of the direct velocity bound
-and gives an offline heading weight for a prescribed initial range.
+law implies these constants at positive speed. Initial equality is
+allowed for the ego certificate. The target certificate requires
+strict initial coverage. In transformed ego coordinates the fixed
+heading weight \(\sigma>0\) cancels on the unit heading constraint.
+The auxiliary heading center need not converge to the physical heading.
+Exactness applies to the joint quadratic certificate with the unit
+heading equality. Additional motion or history constraints can shrink
+the physical set. The command optimization remains a quadratic program.
 Target coverage includes zero estimated target speed. Its exponential
 convergence condition uses a nonzero estimated velocity and a positive
 decay rate with exact inputs. Theorem 2 requires
