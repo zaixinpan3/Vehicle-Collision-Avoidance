@@ -13,25 +13,28 @@ if the filter replans at every decision.
   equation per observer. The filtered acceleration drives heading
   feedback. The nonlinear target model retains the physical jerk law.
   Both estimation error bounds allow equality at initialization.
-- Section IV subtracts the common tangent and integrates the target
-  arc. Lemma 2 propagates each constraint backward through feedback
-  to the shared inertial errors. Lemmas 3 and 4 combine target and ego
-  projections and extend the clearance certificate over each hold.
-- Section V uses the minimum of the remaining clearance bounds
-  \(G_i(\pi)=\inf_{j\ge i}g_j^\pi\). At admission the same floor applies
-  to every hold and the continuation. At replacement the same quadratic
-  program uses the shifted \(G_i\) for every clearance row, including the
-  terminal row.
+- Section IV subtracts the common tangent and projects the target
+  ellipsoid directly onto displacement. Lemma 2 collects the effects
+  of shared inertial errors in one backward pass per constraint.
+  Lemma 3 bounds the second derivative of the prediction radius from
+  below. Lemma 4 uses that curvature to reduce the interpolation
+  allowance in a common separation direction.
+- Section V uses one affine projection for both endpoints of each
+  hold and for handoff. The quadratic program has \(2N+1\) clearance
+  rows in addition to hard operating constraints. Admission uses
+  \(g_{\min}\). The barrier \(G_i\) takes the minimum over all
+  remaining rows. Replacements inherit every \(G_i\) of the shifted
+  policy, including the terminal guarantee.
 - Section VI proves recursive feasibility and preservation of all future
   clearance guarantees. For any fixed level \(d\) between \(g_{\min}\) and
   the policy's terminal bound, Proposition 2 relates the integral of the
   deadlines to the least storage for the specified decrease and bounds
   cumulative shortfall. The choice of \(d\) affects only this analysis.
-- Appendix A compares joint and separate error bounds. Appendix B
-  bounds ego course rotation and the target footprint for a neutral
-  continuation. Appendix C gives a common initialization, a local
-  target ISS condition and an optional tighter disturbance bound.
-  Appendices D and E cover held dynamics and interpolation.
+- Appendix A gives directional bounds for inertial errors and rotating
+  rectangles. Appendix B verifies a directional approach bound for a
+  neutral continuation. Appendix C gives a common initialization and
+  a local target ISS condition. Appendices D and E cover held dynamics
+  and interpolation.
 
 ## Scope
 
@@ -48,20 +51,29 @@ The Gramian matrices and bandwidths are fixed offline. The ego metric
 is fixed in transformed translation and heading coordinates. The heading
 gain uses the measured acceleration filter. Both observers update their
 levels by the same linear equation, with no online matrix optimization.
-The target bound uses the physical jerk limit and remains valid at
-zero estimated target speed. It can be conservative even with exact
-inputs. Appendix C gives a tighter algebraic option when the local
-decay margin permits it.
+Only the velocity estimate passes from the ego to the target observer.
+The target bound combines acceleration and jerk errors in one weighted
+norm. Coverage also holds at zero estimated target speed. The local ISS
+condition is used only in the analysis.
 
-Theorem 2 requires an initially verified policy, timely execution, coverage of every
-retained suffix and a certified continuation. The policy's terminal
+The filter uses the ego velocity radius in the ego response and in the
+bounds on target heading and curvature in Appendices A and B. Subtracting
+the common tangent removes the separate \(tR_v\) term. Projection
+uses the same jerk limit as the observer. Separating the initial
+ellipsoid, future jerk and footprint orientations can give conservative
+bounds even with exact inputs. The cubic jerk allowance grows with
+the horizon. Handoff requires an independent bound on future approach.
+
+Theorem 2 requires an initially verified policy, timely execution,
+coverage of every retained suffix and a certified continuation.
+The policy's terminal
 bound is guaranteed permanently by the end of its remaining horizon.
 A flat sequence of bounds need not improve. Preserving a
 large terminal bound may rule out a new policy that improves near-term
 clearance. Recursive feasibility applies to the policy set including
 the inherited policy. A new quadratic program can be infeasible.
-The theory assumes certified bounds on the joint projections. It makes
-no claim about the numerical solver, admission rates or vehicle trials.
+The paper gives theoretical bounds. It makes no claim about numerical
+solver performance, admission rates or vehicle trials.
 
 ## Build
 
