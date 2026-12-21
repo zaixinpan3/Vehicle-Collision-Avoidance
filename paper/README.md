@@ -8,15 +8,18 @@ if the filter replans at every decision.
 
 ## Reading guide
 
-- Sections II and III certify the full ego and relative-motion states.
-  Proposition 1 embeds the filtered heading information in a fixed
-  quadratic metric with a dynamic level. Proposition 2 gives the
-  ego velocity estimate and radius by weighted Cauchy–Schwarz using
-  the same offline weight. Theorem 1 separates target coverage
-  from conditional convergence.
-- Section IV projects these bounds and propagates shared inertial
-  errors through the feedback law in Lemma 2. Lemmas 3 and 4 certify
-  clearance over each hold.
+- Sections II and III derive dynamic-size invariant ellipsoidal observers.
+  Each uses a fixed metric in its error coordinates and one scalar level
+  driven by the measured innovation. Lemma 1 proves the common identity
+  and comparison bound. Proposition 1 gives the ego velocity disk.
+  Proposition 2 characterizes exponential stability of the homogeneous
+  ego error via excitation of the filtered acceleration. A window
+  bound also gives input-to-state stability under bounded forcing. Theorem 1
+  separates target coverage from conditional exponential convergence.
+- Section IV subtracts the common tangent and integrates the target
+  arc. Lemma 2 propagates each constraint backward through feedback
+  to the shared inertial errors. Lemmas 3 and 4 combine target and ego
+  projections and extend the clearance certificate over each hold.
 - Section V uses the minimum of the remaining clearance bounds
   \(G_i(\pi)=\inf_{j\ge i}g_j^\pi\). At admission the same floor applies
   to every hold and the continuation. At replacement the same quadratic
@@ -27,10 +30,7 @@ if the filter replans at every decision.
   the policy's terminal bound, Proposition 3 relates the integral of the
   deadlines to the least storage for the specified decrease and bounds
   cumulative shortfall. The choice of \(d\) affects only this analysis.
-- Appendix A gives explicit bounds for each signed control row and
-  for inertial and model errors. A cubic equation characterizes the
-  smallest radius for comparison. The complex S-procedure provides
-  an independent theoretical characterization. Appendix B
+- Appendix A compares joint and separate error bounds. Appendix B
   bounds ego course rotation and the target footprint for a neutral
   continuation. Appendix C derives the bounded jerk extension, proves
   Theorem 1, compares the ellipsoids obtained with \(|\Psi(c)|\) and
@@ -42,28 +42,13 @@ if the filter replans at every decision.
 From observer initialization at \(a\le 0\) through handoff, the target
 has positive speed and the same tangential acceleration and path
 curvature across all policy updates. Section II shows why the jerk
-law implies these constants at positive speed. Initial equality is
-allowed for the ego certificate. The target certificate requires
-strict initial coverage. The heading weight \(\sigma>0\) cancels from
-the physical set under the unit heading constraint. It still affects the
-explicit velocity estimate and radius. The auxiliary heading center
-need not have unit modulus or converge to the physical heading.
-
-## Computation
-
-The bandwidths, heading weight, Gramian metrics and observer gains are
-fixed offline. Both observers use differential equations and explicit
-algebraic outputs. Neither requires an online matrix optimization,
-root search or heading normalization. The fixed-weight radius may
-exceed the smallest radius compatible with the joint certificate.
-
-For the explicit safety filter, the held model enclosures, their
-validity domains and a bound on remaining approach are certified
-offline. At each decision the filter forms the margins algebraically
-and solves at most one command QP. A retained command is compared
-directly with the new one. The exact joint infimum is a benchmark.
-Conservative bounds can exclude otherwise certifiable policies.
-
+law implies these constants at positive speed. The scalar certificate starts
+strictly above the initial error energy for each observer. The ego
+metric is fixed in the transformed translation and heading coordinates.
+The heading gain varies with the filtered input. A lack of excitation
+can prevent heading convergence while the bound remains valid.
+Appendix C quantifies the initial cost of the direct velocity bound
+and gives an offline heading weight for a prescribed initial range.
 Target coverage includes zero estimated target speed. Its exponential
 convergence condition uses a nonzero estimated velocity and a positive
 decay rate with exact inputs. Theorem 2 requires
@@ -74,8 +59,8 @@ A flat sequence of bounds need not improve. Preserving a
 large terminal bound may rule out a new policy that improves near-term
 clearance. Recursive feasibility applies to the policy set including
 the inherited policy. A new quadratic program can be infeasible.
-These results concern the continuous-time theory. They give no
-runtime, admission rate or vehicle trial results.
+The theory assumes certified bounds on the joint projections. It makes
+no claim about the numerical solver, admission rates or vehicle trials.
 
 ## Build
 
