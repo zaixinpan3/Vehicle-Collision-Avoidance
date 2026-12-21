@@ -31,20 +31,22 @@ rectangular vehicles during coupled braking and steering.
 Two observers certify full state errors with fixed
 quadratic metrics and dynamic levels. From position and
 inertial measurements, the ego observer bounds body
-velocity without measuring heading. A lossless complex
-S-procedure gives the smallest radius and exact directional
-bounds for its certificate. Each reduces to a scalar problem.
+velocity without measuring heading. A weighted
+Cauchy--Schwarz inequality gives the velocity estimate
+and its error radius explicitly. Both observers use
+gains and metrics fixed offline.
 For constant target tangential acceleration and
 curvature, velocity and acceleration determine target jerk.
 The nonlinear target observer uses this relation without
 differentiating ego acceleration. Its error bound requires
 no uniform positive speed floor.
-We project the target arc and footprint
-together and propagate each constraint back to shared
-inertial errors. A common direction and a corner
+We bound the projected target footprint and
+propagate each constraint back to shared inertial errors. A common direction and a corner
 acceleration bound certify clearance throughout each
-control interval. One quadratic program tests new
-policies against a single minimum clearance at admission
+control interval. With certified model and continuation
+bounds supplied offline, the only online optimization
+is a quadratic program. It tests new policies against
+a single minimum clearance at admission
 and all remaining clearance guarantees at replacement.
 Under the stated assumptions, retaining the shifted
 policy ensures recursive feasibility and continuous
@@ -194,10 +196,10 @@ compatible with observations
 \cite{Schweppe1968,BertsekasRhodes1971}. Polyak and Topunov
 use linear matrix inequalities to design filters with
 invariant error ellipsoids \cite{PolyakTopunov2008}.
-Here the filter histories determine the levels
-of two fixed quadratic forms. We exploit the rank
-structure of complex semidefinite programs
-\cite{HuangZhang2007} to extract physical outputs.
+We construct both metrics and gains analytically.
+The filter histories set the levels of two fixed
+quadratic forms. Projecting the ego bound onto
+body velocity requires only scalar arithmetic.
 K\"ohler, M\"uller and Allg\"ower
 \cite{KohlerMullerAllgower2021} relate estimation and
 tracking error bounds in output-feedback MPC. In our
@@ -236,9 +238,8 @@ We make three contributions.
 \begin{enumerate}
 \item We certify two three-component complex states.
 Completing a square embeds heading information in
-a fixed positive metric. A lossless S-procedure gives
-the smallest velocity radius and directional bounds
-for this certificate. Target velocity and acceleration
+a fixed positive metric and gives an explicit bound
+on body velocity. Target velocity and acceleration
 determine jerk in rotating axes.
 \item We combine the target footprint and the ego
 response in one directional bound. A backward recursion
@@ -406,9 +407,11 @@ Write $[x]_+=\max\{0,x\}$.
 \section{Dynamic-Size Invariant Ellipsoidal Observers}\label{sec:estimator}
 We use two invariant ellipsoidal observers (IEOs).
 Each preserves $e^*Me\le\tau(t)$ from initial coverage
-along every admissible history. Only the level varies
-in the chosen error coordinates on $\mathbb C^3$
-(six real dimensions), where $M\succ0$ is fixed.
+along every admissible history. We fix the metric
+$M\succ0$ and gains offline. In the chosen error
+coordinates on $\mathbb C^3$ (six real dimensions) only
+the level varies. Online estimation consists of integrating
+the filter equations and evaluating explicit formulas.
 
 \subsection{A Common Innovation Identity}
 For the order-$n$ chain $N_n$ let $H=(1,0,\ldots,0)$.
@@ -505,15 +508,16 @@ accumulate its coefficient and a real bound by
 \end{aligned}
 \end{equation}
 
-Fix $\sigma>0$ in $\mathrm{m}^2\,\mathrm{s}$ and set
+Fix $\sigma>0$ in $\mathrm{m}^2\,\mathrm{s}$ offline.
+With $\hat q=c_\psi/\sigma$ set
 \begin{equation}\label{eq:egoCoordinates}
  \xi_E=\begin{bmatrix}Z-qU\\q\end{bmatrix},\;
- \hat\xi_E=\begin{bmatrix}z_E\\c_\psi/\sigma\end{bmatrix},\;
+ \hat\xi_E=\begin{bmatrix}z_E\\\hat q\end{bmatrix},\;
  M_E=\operatorname{diag}(W_E,\sigma).
 \end{equation}
 The inverse $Z=(\xi_E)_{1:2}+qU$ depends on $U(t)$.
 The metric is fixed in $\xi_E$. The auxiliary center
-$c_\psi/\sigma$ need not have unit modulus or converge to $q$.
+$\hat q$ need not have unit modulus or converge to $q$.
 
 \begin{proposition}[Joint ego certificate]\label{prop:ego}
 Under Assumption~\ref{ass:sensors}, set
@@ -546,10 +550,37 @@ on every physical trajectory. Integration gives the claim.
 At $c_\psi=0$, $M_E$ stays positive definite even
 though every heading is possible.
 
+\begin{proposition}[Explicit velocity bound]\label{prop:readout}
+Under Proposition~\ref{prop:ego}, with $P_b=(P_E)_{22}=b_E^3$,
+the following outputs satisfy $|v-\hat v|\le R_v$,
+\begin{equation}\label{eq:egoRead}
+ \hat v=U_b+\overline{\hat q}\,z_b,\qquad
+ R_v^2=\left(P_b+\frac{|z_b|^2}{\sigma}\right)\tau_E .
+\end{equation}
+\end{proposition}
+\begin{proof}
+Write $e_q=q-\hat q$. Since $|q|=1$,
+\[
+ v-\hat v=\bar q(e_{\rm tr})_2+\bar e_q z_b .
+\]
+Use $|(e_{\rm tr})_2|\le\sqrt{P_bV_{\rm tr}}$ and
+weighted Cauchy--Schwarz to get
+\[
+ |v-\hat v|^2\le
+ (P_b+|z_b|^2/\sigma)(V_{\rm tr}+\sigma|e_q|^2).
+\]
+Apply Proposition~\ref{prop:ego}.
+\end{proof}
+By \eqref{eq:egoGap}, $\sigma$ cancels on the physical set.
+The explicit center and radius in \eqref{eq:egoRead}
+generally depend on it. This bound can be conservative.
+Appendix~\ref{app:motion} derives the smallest radius
+for comparison. Neither observer needs that calculation.
+
 \subsection{Target Vehicle Observer}\label{sec:targetObserver}
 Use \eqref{eq:gramian} with $n=3$, subscript $o$ and
-bandwidth $b$. Take locally bounded measurable
-$\hat v(t),R_v(t)$ from Section~\ref{sec:errors}.
+bandwidth $b$. Equation~\eqref{eq:egoRead} supplies
+locally bounded measurable $\hat v(t),R_v(t)$.
 Set $\hat w=\hat v+\hat s$, $\nu=\rho_m-\hat\rho$ and
 $\hat j_C=\mathcal F(\hat w,\hat a_C)$ using the bounded
 extension \eqref{eq:driftExtension} of \eqref{eq:jerkRatio}.
@@ -597,97 +628,18 @@ Coverage includes $\hat w=0$ and does not require
 the proof and the corresponding ISS bound.
 
 \section{From Observer Bounds to Interval Clearance}\label{sec:errors}
-\subsection{Quadratic Readout of Physical Quantities}
-At any observation time define $\zeta=(\xi_E^\top,1)^\top$.
-Let $e_j$ denote column $j$ of $I_4$ and put
-\begin{equation}\label{eq:physicalSet}
-\begin{aligned}
- E_4&=e_4e_4^*,\quad Q_q=e_3e_3^*-E_4,\\
- Q_E&=[I_3,-\hat\xi_E]^*M_E[I_3,-\hat\xi_E]-\tau_E E_4 .
-\end{aligned}
-\end{equation}
-The joint certificate is $\zeta^*Q_E\zeta\le0$ and
-$\zeta^*Q_q\zeta=0$. By \eqref{eq:egoGap},
-$Q_E(\sigma')-Q_E(\sigma)=(\sigma'-\sigma)Q_q$.
-Thus $\sigma$ only shifts the free equality multiplier.
-
-\begin{proposition}[Exact quadratic readout]\label{prop:readout}
-For any Hermitian $Q$ and nonempty joint certificate,
-the maximum of $\zeta^*Q\zeta$ over that certificate is
-\begin{equation}\label{eq:dual}
- \mathcal H(Q)=\inf_{\gamma,\lambda,\mu\in\mathbb R}
- \{\gamma:\lambda\ge0,\;
- \gamma E_4+\lambda Q_E+\mu Q_q\succeq Q\}.
-\end{equation}
-The infimum is attained if $s_\psi+2|c_\psi|>0$.
-\end{proposition}
-\begin{proof}
-With $A\bullet B=\operatorname{tr}(AB)$, lift
-$\zeta\zeta^*$ to a Hermitian $H\succeq0$ and maximize
-$Q\bullet H$ subject to
-\[
- E_4\bullet H=1,\qquad Q_q\bullet H=0,\qquad
- Q_E\bullet H\le0 .
-\]
-The feasible set is compact since
-$Q_E+(\tau_E+1)E_4\succ0$. Choose an extreme maximizer
-$H=BB^*$ with $B$ of full column rank $r$. If $r\ge2$,
-the $r^2$ real degrees of freedom in a Hermitian $D$
-allow $D\ne0$ with $BDB^*$ orthogonal to all three
-constraint matrices. For small $\epsilon>0$ both
-$B(I\pm\epsilon D)B^*$ are feasible, contradicting
-extremality \cite{HuangZhang2007}. Hence $r=1$.
-Rotate its factor to make the last entry one.
-
-The dual \eqref{eq:dual} is strictly feasible by taking
-$\mu=0$, then $\lambda$ and $\gamma$ sufficiently large.
-Strong duality follows \cite[Th.~3.1]{VandenbergheBoyd1996}.
-For $s_\psi+2|c_\psi|>0$, take $e_{\rm tr}=0$ and a unit
-$q$ with $\Real(\bar q c_\psi)=|c_\psi|$. The inequality
-is strict by \eqref{eq:egoGap}. Mixing the resulting
-rank-one matrix with a small fraction of $I_4$ preserves
-both equalities and gives strict primal feasibility,
-hence dual attainment.
-\end{proof}
-
-\paragraph{Velocity for the target observer}
-Since $(\xi_E)_2=q(v-U_b)$, for any center $v_c$ the row
-$L(v_c)=(0,1,U_b-v_c,0)$ gives $L(v_c)\zeta=q(v-v_c)$.
-Choose $\hat v$ minimizing $\mathcal H(L^*L)$ over
-$v_c\in\mathbb C$. By the Schur complement the optimal
-squared radius is
-\begin{equation}\label{eq:egoRead}
-\begin{aligned}
- R_v^2={}&\inf_{\gamma,v_c,\lambda,\mu}\ \gamma,\quad
-           \gamma,\lambda\ge0,\quad \mu\in\mathbb R\\
- \text{s.t. }&
- \begin{bmatrix}
- \gamma E_4+\lambda Q_E+\mu Q_q&L(v_c)^*\\
- L(v_c)&1
- \end{bmatrix}\succeq0 .
-\end{aligned}
-\end{equation}
-Exactness concerns the two constraints in
-\eqref{eq:physicalSet}. Additional history constraints
-may shrink the set.
-
-\paragraph{Directional bounds for control}
-Let $\mathcal V$ contain exactly the velocities
-$U_b+\bar q(\xi_E)_2$ admitted by the joint certificate.
-For $\ell\in\mathbb C$ put $L=L(\hat v)$ and
+\subsection{Bounds at Policy Creation}
+Let $\mathcal V_k$ denote the body velocities
+$U_b+\bar q(z_b+(e_{\rm tr})_2)$ allowed by
+\eqref{eq:egoJoint} and $|q|=1$ at decision $t_k$.
+This set need never be constructed. For any complex
+direction $\ell$ use the explicit bound
 \begin{equation}\label{eq:velocitySupport}
-\begin{aligned}
- Q_\ell&=(\bar\ell e_3 L+\ell L^*e_3^*)/2,\\
- \gamma_\ell&=\mathcal H(Q_\ell)=
- \max_{v\in\mathcal V}\ip{\ell}{v-\hat v}\le R_v|\ell| .
-\end{aligned}
+ \ip{\ell}{v_k-\hat v_k}\le \gamma_\ell,\qquad
+ \gamma_\ell=R_{v,k}|\ell| .
 \end{equation}
-Indeed $\zeta^*Q_\ell\zeta=\ip{\ell}{v-\hat v}$.
-Appendix~\ref{app:motion} reduces both semidefinite
-programs to scalar expressions. All output bounds are
-fixed before command optimization.
-
-\paragraph{Bounds at policy creation}
+Appendix~\ref{app:motion} gives a tighter algebraic
+alternative when the sign of a row matters.
 By Propositions~\ref{prop:ego} and~\ref{prop:readout}
 and Theorem~\ref{thm:target}, at each decision $t_k$
 during observation,
@@ -869,11 +821,11 @@ intervals, the support of $J-l_v^\top\delta v$ is
 \end{aligned}
 \end{equation}
 For $M=0$ use $l_v=f$ and $m(J)=\epsilon_r|a_0^r|$.
-Including $\delta v\in\mathcal V_k-\hat v_0$ gives, with
-$l_v$ identified with its complex representative,
+For any certified $\bar m(J)\ge m(J)$, identifying
+$l_v$ with its complex representative gives
 \begin{equation}\label{eq:combinedSupport}
- \mathcal M(J)=\gamma_{l_v}+m(J)
- \le R_v\|l_v\|_2+m(J).
+ J\le\mathcal M(J)=\gamma_{l_v}+\bar m(J)
+ \le R_v\|l_v\|_2+\bar m(J).
 \end{equation}
 \end{lemma}
 \begin{proof}
@@ -893,22 +845,25 @@ only on $\Delta u_0$. Each disturbance in the product
 can align with its own coefficient
 \cite{GirardLeGuernic2008}. In particular choose
 $\eta$ along $k_a$ wherever nonzero. Isolated sampled
-values do not affect the integrals. Adding
-\eqref{eq:velocitySupport} proves \eqref{eq:combinedSupport}
-on the product, which can overbound
-the physical errors since $\eta$ itself depends on
-gyro error.
+values do not affect the integrals. Equation~\eqref{eq:velocitySupport}
+now gives \eqref{eq:combinedSupport}. The product can
+overbound physical errors since $\eta$ depends on gyro error.
 \end{proof}
 
-For an error row shared with a target quantity
-$\phi(X_0,\delta v)$, retain the common velocity
-inside a single lower bound over the compatible pairs,
+For a target term $\phi(X_0,\delta v)$, let $\underline\phi$
+be any certified lower bound on $\mathcal A$. Use
 \begin{equation}\label{eq:jointProjection}
- \mathcal P(\phi,J)=
- \inf_{\mathcal A}\{\phi-l_v^\top\delta v\}-m(J).
+\begin{aligned}
+ \mathcal P(\phi,J)&=\underline\phi-\mathcal M(J)\\
+ &\le\inf_{\mathcal A}\{\phi-l_v^\top\delta v\}-m(J)
+ \le \phi-J .
+\end{aligned}
 \end{equation}
-Thus $\phi-J\ge\mathcal P(\phi,J)$. Appendix~\ref{app:motion}
-compares these projections with separate error bounds.
+The middle expression retains the common initial
+velocity. It is a comparison value. Any certified lower
+bound on it independent of $\mathbf u$ may replace
+$\mathcal P$. The explicit choice on the first line
+avoids computing the infimum.
 
 \subsection{Frozen-Frame Separation and Signed Distance}
 For a rectangular vehicle $j\in\{E,C\}$ with half-length $l_j^B$, half-width $w_j^B$, and geometric center offset $o_j$ in body axes, the support function in unit direction $n$ at heading $\psi$ is
@@ -929,12 +884,15 @@ The heading in $h_C$ is given by \eqref{eq:arc}.
 \subsection{Affine Bounds on Projected Clearance}
 At endpoint $j$ fix a unit normal $n$, a slope $\ell_j$
 and a lifted interval $\Psi_j$ covering every compatible
-ego yaw. Set
-\[
- c_j^B=\max_{\theta\in\Psi_j}\{h_E(n,\theta)-\ell_j\theta\}.
-\]
-Even $\ell_j=0$ yields a valid support bound. Choose all data
-before optimizing the commands.
+ego yaw. Choose $c_j^B$ with
+$h_E(n,\theta)\le c_j^B+\ell_j\theta$ on $\Psi_j$.
+Let $R_E,R_C$ be the maximum corner radii relative to
+the reference points. One choice for any yaw interval
+is $\ell_j=0$, $c_j^B=R_E$. For $\Psi_j=[\theta_c-d,\theta_c+d]$
+one may reduce $c_j^B$ to
+$\min\{R_E,h_E(n,\theta_c)+R_Ed\}$ at zero slope,
+since each corner moves by at most $R_Ed$.
+Fix these data before choosing commands.
 
 \begin{lemma}[Projected endpoint clearance]\label{lem:endpoint}
 For the target and ego terms
@@ -956,9 +914,20 @@ $c_j^B+\ell_j\theta_j$ leaves $\phi_j-J_j$ and the
 displayed nominal terms. Apply \eqref{eq:jointProjection}.
 Only $z_j$ depends on $\mathbf u$, affinely.
 \end{proof}
-The infimum in \eqref{eq:jointProjection} may be
-nonconvex. Any certified lower bound independent of
-$\mathbf u$ preserves the affine form.
+For a direct evaluation, Taylor's formula in frozen
+axes gives $|\mathcal R_t|\le J_m t^3/6$ with the jerk
+limit $J_m$ of Appendix~\ref{app:ego}. Thus for $t=t_j$,
+\begin{equation}\label{eq:targetDisk}
+\begin{aligned}
+ \hat Y_t&=L_t\hat X_0,\qquad
+ R_t=\sqrt{L_t P_k L_t^*}+J_m t^3/6,\\
+ \underline\phi_j&=\ip n{\hat Y_t}-R_t-R_C .
+\end{aligned}
+\end{equation}
+Indeed \eqref{eq:rowRadius} and \eqref{eq:identity}
+give $|Y_t-\hat Y_t|\le R_t$, and $h_C\le R_C$.
+The initial ego velocity has already canceled from
+$L_tX_0$. Its error enters the row through $J_j$.
 
 \subsection{Clearance Throughout a Control Hold}
 Use the same unit direction at both endpoints of a
@@ -1010,29 +979,23 @@ $f(t_i+u)=L-M_i u(h-u)/2$ for equal endpoints.
 For constant target curvature and tangential acceleration,
 $r_C=\kappa_C V_C$ and $\dot r_C=\kappa_C A_C$.
 The held region and the yaw equation in
-Appendix~\ref{app:heldDynamics} bound the ego terms. Use
-the largest compatible target speed over the hold and
-the largest absolute curvature and acceleration. The
-relative acceleration bound may use an IMU ceiling only
-where the hard rows certify that ceiling. Both bounds must extend through the last hold.
+Appendix~\ref{app:heldDynamics} bound the ego terms.
+One may take $\bar r_{C,i}=\bar\kappa\bar V$,
+$\bar\alpha_{C,i}=\bar\kappa\bar A$ and
+$L_i^a=\bar a_{E,i}+\sqrt{\bar A^2+\bar\kappa^2\bar V^4}$,
+where $\bar a_{E,i}$ bounds $|a_E|$ throughout the hold.
+An IMU ceiling requires hard rows certifying it.
+All bounds must extend through the last hold.
 Acceleration can jump between holds. The argument requires
 one common normal within each hold and permits different
 normals on adjacent holds.
 
 \paragraph{Choice of normal}
-Let $\mathcal D_0,\mathcal D_1$ be the two nominal target-minus-ego
-footprint differences at the endpoints. Then
-\[
- \min_{z\in\operatorname{conv}(\mathcal D_0\cup\mathcal D_1)}n^\top z
- =\min_{j=0,1}\min_{z\in\mathcal D_j} n^\top z.
-\]
-When the hull excludes the origin, the direction of
-its point nearest the origin maximizes this common
-nominal margin. This follows from the projection
-inequality and Cauchy--Schwarz. If the origin lies inside
-the hull, an inward normal of a nearest edge maximizes
-the minimum projection. The interval inequality holds
-for any common unit normal fixed independently of $\mathbf{u}$.
+No maximization in \eqref{eq:distance} is required.
+For example, take $n_i=\hat Y_{t_i+h/2}/|\hat Y_{t_i+h/2}|$
+when the numerator is nonzero and $n_i=1$ otherwise.
+Any unit normal fixed independently of $\mathbf u$
+is valid. Its choice affects feasibility.
 
 \section{Predictive Control Barrier Function Safety Filter}\label{sec:control}
 Lemma~\ref{lem:interval} gives one lower bound on $g(t)$
@@ -1042,8 +1005,10 @@ specify which policies are executable, then combine
 these bounds into a single predictive barrier.
 
 \subsection{Actuator and Operating Limits}
-The velocity set need not be symmetric about $\hat v$.
-Apply \eqref{eq:combinedSupport} componentwise for each sign,
+Apply \eqref{eq:combinedSupport} componentwise for each sign.
+The two velocity margins agree for \eqref{eq:velocitySupport}
+and can differ for the refinement in Appendix~\ref{app:motion}.
+Define
 \begin{equation}\label{eq:trackingRow}
 \begin{aligned}
  m_i^{u,\pm}&=\mathcal M(\pm\Delta u_i),\\
@@ -1091,8 +1056,9 @@ remaining approach of the reference points,
  \ip{n_f}{p(T)-p(T+s)}\le C_f,\qquad s\ge0 ,
 \end{equation}
 permits $\phi_f=\ip{n_f}{Y_T}-C_f-R_C$ by
-\eqref{eq:identity}. Appendix~\ref{app:terminal}
-gives a direct footprint bound when curvature persists.
+\eqref{eq:identity}. Thus \eqref{eq:targetDisk} gives
+$\underline\phi_f=\ip{n_f}{\hat Y_T}-R_T-C_f-R_C$.
+Appendix~\ref{app:terminal} supplies examples.
 
 Use $J_f=\ip{n_f}{\xi_M^b}$ and the ego corner radius
 $R_E$ of Lemma~\ref{lem:interval}. The terminal row is
@@ -1171,9 +1137,19 @@ use the quadratic program
  &L_i(\mathbf u),R_i(\mathbf u)\ge g_{k,i}^{\rm req}+m_i,\quad i<N .
 \end{aligned}
 \end{equation}
-Prediction data, margins and thresholds are fixed.
-A large inherited terminal bound may exclude a policy
-that improves first-hold clearance.
+\paragraph{Offline and online calculations}
+Fix the bandwidths, $\sigma$, feedback gains, held
+model enclosures and continuation conditions offline.
+For the explicit construction, supply certified bounds
+on their validity domains, including a uniform $C_f$,
+and check membership by the hard rows. At each decision,
+use \eqref{eq:egoRead}, \eqref{eq:tubeStep} and the
+algebraic bounds in Appendix~\ref{app:motion} to evaluate
+the margins. Equations~\eqref{eq:jointProjection} and
+\eqref{eq:targetDisk} then give affine clearance rows.
+Thus \eqref{eq:filter} is the only online optimization.
+If a required bound is unavailable or a domain check
+fails, the corresponding new policy cannot be certified.
 
 Let $\mathcal P_k$ contain the verified new policies
 satisfying the rows of \eqref{eq:filter}. Define
@@ -1190,8 +1166,9 @@ is $\bar u_0$. For the inherited policy evaluate
 \eqref{eq:policyReadout} and \eqref{eq:policy} in its
 original frame. Choose the command with least weighted
 deviation over $\Pi_k$, retaining the inherited policy
-on ties or when $\mathcal P_k$ is empty.
-The new command set is compact by projection of the
+on ties or when $\mathcal P_k$ is empty. This takes
+one comparison with the inherited command after a
+successful solve. The new command set is compact by projection of the
 closed affine rows with bounded inputs and fixed positive
 containment reserves. Adding the inherited command
 preserves compactness but need not preserve convexity.
@@ -1360,103 +1337,33 @@ hold and summing the decrease proves
 \end{proof}
 
 \appendices
-\section{Scalar Readouts and Directional Error Bounds}\label{app:motion}
-\subsection{Exact Velocity Readouts}
-Write $c=c_\psi$, $s=s_\psi$, $S=|c|$, $Z_b=|z_b|$
-and $P_b=(P_E)_{22}=b_E^3$ in this subsection.
-By \eqref{eq:egoGap},
-\[
- e_{\rm tr}^*W_Ee_{\rm tr}\le s+2\Real(\bar q c),\quad
- v=U_b+\bar q(z_b+(e_{\rm tr})_2).
-\]
-
-Hence $s+2S\ge0$. Equality forces $e_{\rm tr}=0$.
-For $S>0$ it also fixes $q=c/S$, giving
-$(\hat v,R_v)=(U_b+\bar c z_b/S,0)$. For $S=0$ any
-heading is possible, giving $(\hat v,R_v)=(U_b,Z_b)$.
-Both cases give $\gamma_\ell=R_v|\ell|$.
-Below $s+2S>0$, so the infima are attained.
-
-\paragraph{Optimized center}
-For every $x>0$ the same physical set admits the metric
-in \eqref{eq:egoCoordinates} with weight $x$. Thus
-$v-v_{\rm c}(x)=\bar q(e_{\rm tr})_2+\overline{(q-c/x)}z_b$
-and weighted Cauchy--Schwarz gives
-\begin{equation}\label{eq:radiusFamily}
+\section{Algebraic Margins and a Velocity Benchmark}\label{app:motion}
+\subsection{Directional Velocity Margin}
+The following optional refinement of \eqref{eq:velocitySupport}
+uses the same $\hat v$ and $\sigma$. For $\ell\ne0$
+and $\tau_E>0$, set $u=\ell/|\ell|$ and
+\begin{equation}\label{eq:directionExplicit}
 \begin{aligned}
- v_{\rm c}(x)&=U_b+\bar c z_b/x,\\
- |v-v_{\rm c}(x)|^2&\le R^2(x)=(P_b+Z_b^2/x)(s+x+S^2/x).
+ d&=\sqrt{\tau_E/(P_b+|z_b|^2/\sigma)},\quad
+ q_\ell=\hat q+d\bar u z_b/\sigma,\\
+ \gamma_\ell&=|\ell|\left[R_v-
+       \frac{\sigma}{2d}(1-|q_\ell|)^2\right]_+ .
 \end{aligned}
 \end{equation}
-Here $x$ is a readout variable. It changes no filter state.
-If $Z_b>0$, use $\hat v=v_{\rm c}(x)$ and $R_v=R(x)$ at the
-unique $x>S$ satisfying
-\begin{equation}\label{eq:radiusRoot}
- P_b(x^2-S^2)=Z_b^2(s+2S^2/x).
-\end{equation}
-The left side increases from zero to infinity and
-the right side is nonincreasing and initially positive.
-For $S=0$ this gives $x=Z_b\sqrt{s/P_b}$, hence
-$\hat v=U_b$ and $R_v=Z_b+\sqrt{P_b s}$.
-
-To prove optimality for the full certificate, choose
-unit $q_\pm$ with mean $c/x$. Then
-$\Real(\bar q_\pm c)=S^2/x$ and
-$|q_\pm-c/x|^2=1-S^2/x^2$.
-For $j=(0,1)^\top$ take
+Otherwise set $\gamma_\ell=0$. To verify the formula,
+multiply the velocity error in Proposition~\ref{prop:readout}
+by $2d\bar u$ and take real parts. Young's inequality
+bounds the translation term by $V_{\rm tr}+d^2 P_b$.
+Completing the heading square gives
 \[
- e_{\rm tr}^{\pm}=P_E j(x-q_\pm\bar c)/\bar z_b .
+ 2d\Real(\bar u\bar e_q z_b)=\sigma|e_q|^2+
+ d^2|z_b|^2/\sigma-\sigma|q-q_\ell|^2 .
 \]
-Their energies equal $P_b(x^2-S^2)/Z_b^2$, so both
-states are feasible by \eqref{eq:radiusRoot}. They give
-\[
- v_\pm-v_{\rm c}(x)=(1+P_b x/Z_b^2)z_b(\bar q_\pm-\bar c/x).
-\]
-These errors sum to zero and each has squared modulus
-$R^2(x)$ by \eqref{eq:radiusRoot}. Averaging their squared
-distances to any other center adds its squared offset.
-This proves uniqueness and optimality of the center.
+Their sum is at most $2dR_v-\sigma(1-|q_\ell|)^2$
+since $|q|=1$. The positive part keeps the margin
+nonnegative. It never exceeds $R_v|\ell|$.
 
-If $Z_b=0$, take $\hat v=U_b$ and $R_v^2=P_b(s+2S)$.
-Choose $q$ maximizing $\Real(\bar q c)$ and opposite
-translation errors along $P_E j$ to attain this bound.
-These formulas are measurable and locally bounded
-since the optimal radius is bounded by \eqref{eq:radiusFamily}
-at any fixed $x$ and $|\hat v-U_b|\le Z_b$.
-
-\paragraph{One direction}
-For $\ell\ne0$, \eqref{eq:velocitySupport} reduces to
-\begin{equation}\label{eq:scalarSupport}
-\begin{aligned}
- \gamma_\ell={}&\ip{\ell}{U_b-\hat v}\\
- &+\min_{\lambda>0}\left\{\lambda s+
- \frac{P_b|\ell|^2}{4\lambda}
- +|\bar\ell z_b+2\lambda c|\right\}.
-\end{aligned}
-\end{equation}
-Set $\gamma_0=0$. For fixed $\lambda>0$, subtract
-$\lambda(e_{\rm tr}^*W_Ee_{\rm tr}-s-2\Real(\bar q c))$
-from the directional objective. Maximizing over
-$e_{\rm tr}$ gives the reciprocal term by completing
-the square. Maximizing over $|q|=1$ gives the modulus.
-This is an upper bound for any $\lambda$ and a lower
-bound on every dual certificate using that multiplier,
-since the equality term vanishes. For $\ell\ne0$,
-$\lambda=0$ cannot bound the free translation.
-Proposition~\ref{prop:readout} now gives equality.
-The scalar objective is strictly convex and diverges at
-both ends since $s+2S>0$. At $s=S=0$
-the reciprocal term stays positive for every finite
-$\lambda>0$ and vanishes only in the limit. This explains
-the infimum in \eqref{eq:dual}.
-
-For example, in normalized units let $P_b=z_b=c=1$,
-$s=2$ and $U_b=0$. Then $x=2$, $\hat v=1/2$ and
-$R_v=3\sqrt3/2$. Equation~\eqref{eq:scalarSupport}
-gives $\gamma_1=5/2$ and $\gamma_{-1}=2$. The two
-margins differ and both improve on the radius.
-
-\subsection{Comparison with Separate Bounds}
+\subsection{Algebraic Bounds for the Backward Recursion}
 \paragraph{Inertial measurements}
 On hold $i$ the kernel in \eqref{eq:margin} has the form
 $k_a(t_i+u)=(h-u)a+b$ almost everywhere for fixed
@@ -1469,35 +1376,104 @@ norm and integration of the affine weights give
        +\tfrac h6(E_i+2E_{i+1})\|b\|_2 .
 \end{aligned}
 \end{equation}
-The right side is exactly the support obtained by
+The right side is the support obtained by
 bounding the two moments of $\eta(t_i+u)$ with weights
 $1-u/h$ and $u/h$ in separate disks. For constant
 $E_a$ and $b=-ha/2$ the integral is
 $E_a h^2\|a\|_2/4$, half that bound.
 
-\paragraph{Target motion}
-By Taylor's integral formula,
-$\mathcal R_t=\tfrac12\int_0^t(t-u)^2 j^f(u)\,du$
-with $j^f=e^{\ii\theta}j_C$. Using $J_m$ from
-Appendix~\ref{app:ego} and \eqref{eq:rowRadius} gives
-\begin{equation}\label{eq:targetDisk}
- |Y_t-L_t\hat X_0|\le
- \sqrt{L_t P_k L_t^*}+J_m t^3/6 .
-\end{equation}
-For any disk $|Y_t-T_t|\le R_t$ and target support
-bound $\bar h_{C,j}$ valid on the same set, at $t=t_j$
-each term in \eqref{eq:jointProjection} gives
+\paragraph{Held model errors}
+For each required elapsed time $t$, store an entrywise
+upper bound $B_i(t)$ on $\int_0^t |e^{A^\top s}|\,ds$
+offline for the model of Appendix~\ref{app:heldDynamics}.
+Then \eqref{eq:heldSupport} gives
+$\sigma_{\mathcal W_i(t)}(p)\le\mathbf w^\top B_i(t)|p|$.
+This bound, \eqref{eq:moments} and the constant
+value of $k_r$ inside each hold give $\bar m(J)$
+in \eqref{eq:combinedSupport} by finite sums.
+
+\subsection{Smallest Radius for Comparison}
+The following calculation quantifies the cost of fixing
+$\sigma$. It is independent of the online filter.
+Write $c=c_\psi$, $s=s_\psi$, $S=|c|$, $Z_b=|z_b|$.
+Equation~\eqref{eq:egoGap} gives the same physical set
+for every weight,
 \[
-\begin{aligned}
- \mathcal P(\phi_j,J_j)
- &\ge \ip n{T_t}-R_t-\bar h_{C,j}-\mathcal M(J_j).
-\end{aligned}
+ e_{\rm tr}^*W_E e_{\rm tr}\le s+2\Real(\bar q c),\qquad |q|=1 .
 \]
-Thus the exact joint projection is at least as tight
-as separate bounds. The right side itself is a valid
-affine alternative, for example with
-\eqref{eq:targetDisk} and $\bar h_{C,j}=R_C$. A coarse
-lower enclosure of the infimum need not improve it.
+In particular $s+2S\ge0$. Using a scalar $x>0$ only
+to complete the square in this set, Proposition~\ref{prop:readout}
+gives the family
+\begin{equation}\label{eq:radiusFamily}
+\begin{aligned}
+ v_c(x)&=U_b+\bar c z_b/x,\\
+ R^2(x)&=(P_b+Z_b^2/x)(s+x+S^2/x).
+\end{aligned}
+\end{equation}
+For $SZ_b>0$ the optimum satisfies
+\begin{equation}\label{eq:radiusRoot}
+ P_b x^3-(P_b S^2+Z_b^2s)x-2Z_b^2S^2=0 .
+\end{equation}
+Indeed $x^2(dR^2/dx)=P_b(x^2-S^2)-Z_b^2(s+2S^2/x)$
+increases strictly from $-\infty$ to $+\infty$ and is
+nonpositive at $S$. Hence the unique positive root
+satisfies $x\ge S$. Substituting
+$P_b S^2+Z_b^2s=P_bx^2-2Z_b^2S^2/x$ in the difference
+$R^2(\sigma)-R^2(x)$ gives the exact cost of fixing
+the weight,
+\begin{equation}\label{eq:fixedCost}
+ R_v^2-R^2(x)=P_b\frac{(\sigma-x)^2}{\sigma}
+                  +|\hat v-v_c(x)|^2 .
+\end{equation}
+
+This radius is smallest over all centers for the joint
+certificate. Choose unit $q_\pm$ with mean $c/x$.
+For $j=(0,1)^\top$ take
+\[
+ e_{\rm tr}^\pm=P_E j(x-q_\pm\bar c)/\bar z_b .
+\]
+Both energies equal $P_b(x^2-S^2)/Z_b^2=s+2S^2/x$,
+so both states are feasible. The errors
+\[
+ v_\pm-v_c(x)=(1+P_b x/Z_b^2)z_b(\bar q_\pm-\bar c/x)
+\]
+are opposite and have modulus $R(x)$ by \eqref{eq:radiusRoot}.
+Averaging squared distances to any other center adds
+its squared offset. For $Z_b=0$ the best radius is
+$\sqrt{P_b(s+2S)}$ about $U_b$, attained at a heading
+maximizing $\Real(\bar q c)$ with opposite translation
+errors. For $S=0$ it is $Z_b+\sqrt{P_bs}$ about $U_b$
+since any heading and any translation error direction
+are allowed. These formulas include initial equality.
+
+\paragraph{S-procedure}
+The same set also admits a lossless quadratic test.
+Put $\zeta=(\xi_E^\top,1)^\top$,
+$E_4=\operatorname{diag}(0,0,0,1)$,
+$Q_q=\operatorname{diag}(0,0,1,-1)$ and
+$Q_E=[I_3,-\hat\xi_E]^*M_E[I_3,-\hat\xi_E]-\tau_E E_4$.
+Under $\zeta^*Q_E\zeta\le0$ and $\zeta^*Q_q\zeta=0$,
+the maximum of $\zeta^*Q\zeta$ for Hermitian $Q$ equals
+\[
+ \inf_{\lambda\ge0,\,\mu,\gamma\in\mathbb R}
+ \{\gamma:\gamma E_4+\lambda Q_E+\mu Q_q\succeq Q\}.
+\]
+Indeed, relax $\zeta\zeta^*$ to a positive semidefinite
+Hermitian matrix with the same three trace constraints,
+including normalization by $E_4$. The feasible set is
+compact since $Q_E+(\tau_E+1)E_4\succ0$. An extreme
+maximizer $BB^*$ with $B$ of full column rank $r\ge2$
+would admit a nonzero Hermitian perturbation $BDB^*$
+orthogonal to all three matrices, since $r^2>3$.
+Both signs preserve feasibility for small steps
+\cite{HuangZhang2007}. Thus an optimal factor has rank
+one and can be rotated to have last entry one. Taking
+$\mu=0$, then $\lambda$ and $\gamma$ sufficiently large,
+gives strict dual feasibility and equality of values
+\cite[Th.~3.1]{VandenbergheBoyd1996}. For a fixed center
+$v_c$, $Q=L^*L$ with $L=(0,1,U_b-v_c,0)$ gives
+$|v-v_c|^2$. These multipliers depend on the observed
+data. No such optimization enters \eqref{eq:egoRead}.
 
 \section{A Departing Neutral Continuation}\label{app:terminal}
 We construct \eqref{eq:terminalSupport} by bounding
@@ -1589,6 +1565,10 @@ point cannot advance along $n_f$ thereafter. This proves
 A full turn aligns the longest corner radius with
 $-n_f$, so the target bound is exact over a full turn
 and valid over a partial turn. Also $R_{\rm turn}\le1/|\kappa|+R_C$.
+For a certified $|\kappa|\ge\kappa_{\min}>0$ the target
+reference point moves by at most $2/\kappa_{\min}$ from
+its transfer position. With the departing ego motion,
+$C_f=2/\kappa_{\min}$ suffices in \eqref{eq:approach}.
 A finite uniform lower bound is essential. For example,
 if $d_0=n_f$, the center offset projects to zero while
 $R_{\rm turn}$ diverges as $\kappa\to0$. The straight
@@ -1764,7 +1744,8 @@ both use the physical cap. Scalar comparison in
 $\tau_o\le\tau_{o,\Gamma}$ and $\mathcal E\subseteq\mathcal E_\Gamma$.
 With all other prediction data fixed, restricting
 $\mathcal A$ accordingly cannot lower the infimum
-in \eqref{eq:jointProjection}.
+in \eqref{eq:jointProjection}. It also cannot increase
+$R_t$ in \eqref{eq:targetDisk}.
 
 \subsection{Initialization of the Two Observers}
 Use a local preparation clock on $[0,T_b]$ with $T_b>0$.
@@ -1855,13 +1836,14 @@ field by
 \end{equation}
 Coefficients here are local to one hold. For each
 component bound the absolute difference of the true
-and affine fields uniformly over the region,
-$\delta v\in\mathcal V_k-\hat v_0$ and the tire parameter set
-(the outer bound $|\delta v|\le R_v$ also suffices), including
-any transition to saturation. Check $v_x>0$, the slip
+and affine fields uniformly over the region, prescribed
+ranges of $\hat v_0$ and $\delta v$, and tire parameters,
+including any transition to saturation. Check $v_x>0$, the slip
 chart and operating limits over that domain. Smaller
 regions can reduce residuals but require tighter
-containment checks.
+containment checks. For fixed offline enclosures
+check that $\hat v_0$ and the full disk $|\delta v|\le R_v$
+lie within their respective ranges.
 
 With $J(A,t)=\int_0^t e^{As}\,ds$, variation of
 constants gives the maps at elapsed time $t\le h$,
@@ -1894,7 +1876,9 @@ in \eqref{eq:stateRows},
              -(\tau_{j+1}-\tau_j)|a_c|\mathbf m .
 \end{aligned}
 \]
-The last term covers motion to the next point. Verify
+The support may be replaced by the upper bound of
+Appendix~\ref{app:motion}. The last term covers motion
+to the next point. Verify
 entry and use a strictly positive reserve on state
 region faces. Up to a putative first exit the field
 bounds hold, hence the exit state would still be in
@@ -1906,9 +1890,13 @@ rotation in \eqref{eq:frozenPlant} on that box.
 
 For sensing limits use \eqref{eq:identity} and
 $\dot p(t)=(V+At)d_0e^{\ii\kappa\ell(t)}-v_0-c(t)$.
-Project both quantities by \eqref{eq:jointProjection},
-using both signs of each coordinate and boxes within
-the allowed disks. The relative speed and $L_i^a$
+Use both signs of each coordinate and boxes within
+the allowed disks. For position use \eqref{eq:targetDisk}
+without the footprint term. For velocity the derivative
+of $Y_t$ has center $(0,1,t)\hat X_0$ and radius
+$\sqrt{(0,1,t)P_k(0,1,t)^\top}+J_m t^2/2$ by the
+same Taylor argument. Subtract the corresponding ego
+increments using \eqref{eq:combinedSupport}. The relative speed and $L_i^a$
 bound intersample variation of position and velocity,
 respectively. A measured acceleration ceiling must
 include sensor error.
