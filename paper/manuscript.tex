@@ -28,15 +28,18 @@
 \begin{abstract}
 We derive an output-feedback safety filter for two
 rectangular vehicles during coupled braking and steering.
-Under constant tangential acceleration and curvature,
-the ratio of target acceleration to velocity determines
-jerk per unit velocity. A nonlinear observer uses this
-relation and the measured ego acceleration. A common
-storage identity cancels ego rotation and yields a scalar
-update for the joint error ellipsoid. Coverage requires
-no uniform lower speed bound. A separate gain condition
-gives exponential convergence with exact measurements
-and ego velocity. We project the target arc and footprint
+Two invariant ellipsoidal observers use fixed quadratic
+metrics and update one scalar level each from the measured
+innovation. The ego observer estimates heading from position
+and inertial measurements. A direct bound on body velocity
+holds even without heading excitation. A window condition
+characterizes uniform exponential stability of the noiseless
+ego error. For constant target tangential acceleration and
+curvature, velocity and acceleration determine target jerk.
+The nonlinear target observer uses this relation without
+differentiating ego acceleration. Its error bound requires
+no uniform positive speed floor.
+We project the target arc and footprint
 together and propagate each constraint back to shared
 inertial errors. A common direction and a corner
 acceleration bound certify clearance throughout each
@@ -52,7 +55,7 @@ even with replanning at every step.
 
 \begin{IEEEkeywords}
 Vehicle collision avoidance, predictive control barrier functions,
-vehicle state estimation, output feedback, input-to-state stability.
+invariant ellipsoids, vehicle state estimation, output feedback.
 \end{IEEEkeywords}
 
 \section{Introduction}
@@ -148,9 +151,10 @@ velocity and inertial measurements \cite{Hua2010}.
 Vehicle velocity observers can exploit tire forces
 and lateral acceleration \cite{ImslandEtAl2006}.
 Here a global navigation satellite system (GNSS)
-supplies position. We use the alignment of the filtered
-position residual with the filtered inertial acceleration
-to bound the effect of heading uncertainty on velocity.
+supplies position. A filtered inertial signal determines
+how strongly the position innovation corrects heading.
+We quantify its effect on both velocity uncertainty and
+convergence.
 
 A safety filter must account for these errors when
 constraining the ego vehicle's motion. Field-based planners
@@ -188,8 +192,11 @@ must remain executable as measurements arrive during the maneuver.
 Recursive bounded-error estimation encloses the states
 compatible with observations
 \cite{Schweppe1968,BertsekasRhodes1971}. Polyak and Topunov
-study invariant error ellipsoids for filtering
-\cite{PolyakTopunov2008}. K\"ohler, M\"uller and Allg\"ower
+use linear matrix inequalities to design filters with
+invariant error ellipsoids \cite{PolyakTopunov2008}.
+We choose each metric analytically and let the innovation
+adjust its level. We make no minimum-volume claim.
+K\"ohler, M\"uller and Allg\"ower
 \cite{KohlerMullerAllgower2021} relate estimation and
 tracking error bounds in output-feedback MPC. In our
 setting, each new policy starts from a velocity disk
@@ -225,12 +232,12 @@ must a replacement inherit to preserve its timing?
 
 We make three contributions.
 \begin{enumerate}
-\item We recover target jerk from velocity and
-acceleration in rotating axes. One Gramian gives
-the observer gain and the shape of an error ellipsoid
-whose size evolves separately from the state estimate.
-We also derive the smallest ego velocity disk implied
-by the joint translation and heading bound.
+\item We construct two dynamic-size invariant ellipsoidal
+observers. One identity yields their gains and scalar
+level updates. For the ego vehicle we bound body velocity
+without measuring heading and characterize when heading
+error decays exponentially. For the target we recover
+jerk from velocity and acceleration in rotating axes.
 \item We combine the target footprint and the ego
 response in one directional bound. A backward recursion
 collects all effects of each inertial error before taking
@@ -282,58 +289,63 @@ $\beta_r\in[-1,1]$, drag $F_d$ and wheel forces $F_i=F_{x,i}+\ii F_{y,i}$,
 Each axle follows the modified Fiala tire law \cite[eq.~(4)]{GrayAliGaoHedrickBorrelli2013}, detailed in Appendix~\ref{app:heldDynamics}, in which the longitudinal command $\beta_r$ reduces the available lateral tire capacity at axle $i$ according to the friction circle $D_i=\mu_i F_{z,i}\sqrt{1-\beta_r^2}$, where $\mu_i$ is the road--tire friction coefficient and $F_{z,i}$ is the static axle load. Admissible inputs $u=(\delta,\beta_r)$ respect actuator, rate, and state limits and generate unique forward-rolling trajectories ($v_x>0$) through handoff. The terminal continuation must obey these limits on its declared domain.
 
 \subsection{Target Motion and Relative Kinematics}
-Since the target vehicle's control inputs are unknown, we model its motion over the prediction horizon by a constant tangential acceleration $A_C$ and a constant sideslip angle $|\beta_C|<\pi/2$. With rear-axle distance $l_C$, path curvature $\kappa_C=\sin\beta_C/l_C$, and course angle $\gamma_C=\psi_C+\beta_C$, the target kinematics satisfy
+We model the target with constant tangential acceleration
+$A_C$ and path curvature $\kappa_C$. For rear-axle
+distance $l_C$, the sideslip $\beta_C=\arcsin(l_C\kappa_C)$
+is constant. The course $\gamma_C=\psi_C+\beta_C$
+therefore turns at the yaw rate,
 \begin{equation}\label{eq:target}
  \dot p_C=V_C e^{\ii\gamma_C},\qquad \dot V_C=A_C,\qquad
  \dot\psi_C=\kappa_C V_C,
 \end{equation}
-with positive speed $V_C>0$ (and $V_C(0)+A_CH>0$ over any horizon of duration $H$). After handoff we require the projected footprint bound of
-Section~\ref{sec:control}. Appendix~\ref{app:terminal}
-gives one example with persistent curvature and sideslip.
+with $V_C>0$ throughout, including $V_C(0)+A_CH>0$
+on a horizon $[0,H]$. After handoff we require the
+projected footprint bound of Section~\ref{sec:control}.
 
-To formulate relative estimation directly in the ego sensor frame without global heading transformations, let
-\begin{equation*}
- \rho=\bar q(p_C-p_E)
-\end{equation*}
-denote the relative position in ego body axes, and let $\nabla_r=d/dt+\ii r$ denote the inertial time derivative expressed in those rotating axes. Defining the target unit course vector $d=\bar q e^{\ii\gamma_C}$ and target velocity $w=V_C d$ in ego axes, differentiating $\rho$ and $d$ using \eqref{eq:egoDynamics} and \eqref{eq:target} yields the relative kinematics
+In ego axes, the relative position is $\rho=\bar q(p_C-p_E)$
+and the target velocity is $w=V_Cd$ with $d=\bar q e^{\ii\gamma_C}$.
+The inertial derivative $\nabla_r=d/dt+\ii r$ gives
 \begin{equation}\label{eq:relativeMotion}
  \nabla_r\rho=w-v,\qquad \nabla_r d=\ii\kappa_C w.
 \end{equation}
 
-To estimate relative motion during steering and braking,
-let $s=w-v$ be the relative velocity. Express the
-inertial target acceleration $a_C=\nabla_r w$, target
-jerk $j_C=\nabla_r a_C$ and ego acceleration
-$a_E=\nabla_r v$ in ego axes. Stacking
-$X=(\rho,s,a_C)^\top\in\mathbb C^3$ gives
+Let $s=w-v$ denote relative velocity, $a_C=\nabla_r w$
+and $a_E=\nabla_r v$ the accelerations, and $j_C=\nabla_r a_C$
+the target jerk. Then $X=(\rho,s,a_C)^\top$ satisfies
 \begin{equation}\label{eq:chain}
  \nabla_r X=N_3 X+(0,-a_E,j_C)^\top,
 \end{equation}
-where $N_3\in\mathbb R^{3\times3}$ has sole nonzero
-entries $(N_3)_{12}=(N_3)_{23}=1$. Choosing target
-acceleration as the third state places ego acceleration
-in the second equation. Thus the forcing of the last
-equation involves only target jerk.
-
-Differentiating $w=V_Cd$ twice gives
+where $N_3$ has ones on the first superdiagonal
+and zeros elsewhere. Choosing target acceleration as
+the third state removes ego jerk. Differentiating
+$w=V_Cd$ twice gives
 \begin{equation}\label{eq:jerk}
 \begin{aligned}
  a_C&=(A_C+\ii\kappa_C V_C^2)d,\\
  j_C&=(-\kappa_C^2V_C^3+3\ii\kappa_C V_C A_C)d .
 \end{aligned}
 \end{equation}
-For $V_C>0$ the complex ratio $z=a_C/w$ is
-unchanged by a common rotation. Its real part is
-the fractional speed change and its imaginary part
-is the target yaw rate,
+For $V_C>0$, division eliminates the common rotation,
 \begin{equation}\label{eq:jerkRatio}
- z=A_C/V_C+\ii\kappa_C V_C,\qquad
+ z=\frac{a_C}{w}=\frac{A_C}{V_C}+\ii\kappa_C V_C,\qquad
  j_C=f(w,a_C)=w\Phi(z),
 \end{equation}
 where $\Phi(x+\ii y)=-y^2+3\ii xy$.
 Thus $f(uw,ua_C)=u f(w,a_C)$ for $|u|=1$.
-The velocity and acceleration determine the drift
-without additional parameter states.
+
+Conversely, suppose $w$ and $a_C=\nabla_r w$ are locally
+absolutely continuous with $|w|=V_C>0$ on an interval.
+If $j_C=w\Phi(z)$ almost everywhere, the common
+rotation cancels in the quotient rule,
+\[
+ \dot z=\frac{\nabla_r a_C}{w}-z^2
+       =\Phi(z)-z^2=-(\Real z)\bar z .
+\]
+Write $z=x+\ii y$, where $x=\dot V_C/V_C$ and $y=\dot\gamma_C$.
+Then $\dot x=-x^2$ and $\dot y=xy$ imply that
+$A_C=xV_C$ and $\kappa_C=y/V_C$ have zero derivatives
+almost everywhere. Both are absolutely continuous
+and hence constant. The ratio $z$ requires no extra state.
 
 \subsection{Measurements and Safety Objective}
 GNSS measures ego position $p_E$. An inertial measurement
@@ -353,13 +365,11 @@ Appendix~\ref{app:interpolation} gives a reconstruction bound.
 While sensing and prediction are required, assume
 $|a_m|\le A_m$, $0<V_C\le\bar V$, $|A_C|\le\bar A$,
 $|\kappa_C|\le\bar\kappa$, $l_C\bar\kappa<1$,
-$|\rho|\le D$ and $|s|\le U_s$. During observation
-$X$ is absolutely continuous and the identities
-in \eqref{eq:jerk} hold almost everywhere, as for
-constant tangential acceleration and curvature.
-A magnitude bound on jerk alone does not imply
-\eqref{eq:jerkRatio}. An unmodeled acceleration jump
-also violates these hypotheses.
+$|\rho|\le D$ and $|s|\le U_s$. From observer start
+$a\le0$ through handoff, $X$ is absolutely continuous
+and \eqref{eq:jerk} holds almost everywhere. The same
+$A_C,\kappa_C$ apply across admission and all policy
+updates. A jerk magnitude bound alone is insufficient.
 \end{assumption}
 
 Let $t_0=0$ denote admission to the safety filter.
@@ -391,12 +401,58 @@ a larger clearance from some future time onward,
 preserve that guarantee through all subsequent updates.
 Write $[x]_+=\max\{0,x\}$.
 
-\section{Continuous-Time State Estimation and Error Bounds}\label{sec:estimator}
-The measured ego acceleration enters \eqref{eq:chain}
-directly. Both observers use the same storage identity
-without differentiating either inertial measurement.
+\section{Dynamic-Size Invariant Ellipsoidal Observers}\label{sec:estimator}
+We use an invariant ellipsoidal observer (IEO) for
+each vehicle. With $M\succ0$ fixed in the chosen error
+coordinates, replace the unit level by $\tau(t)$.
+All semiaxes of $\{e:e^*Me\le\tau(t)\}$ scale by
+$\sqrt{\tau(t)}$. The level does not enter the center
+dynamics. Invariance here means that initial coverage
+persists along every admissible measurement history.
+Convergence requires separate conditions.
 
-\subsection{A Common Storage Identity}
+\subsection{A Common Innovation Identity}
+\begin{lemma}[Fixed metric and dynamic level]\label{lem:iss}
+Let $\dot e=Ae+\xi-L\nu$ and $\nu=Ce+n_y$, allowing
+time-varying $A,C$. With $V=e^*Me$, set
+\[
+ L=M^{-1}C^*,\qquad \mathcal D=C^*C-A^*M-MA .
+\]
+Then
+\begin{equation}\label{eq:storageIdentity}
+ \dot V+e^*\mathcal D e+|\nu|^2
+ =|n_y|^2+2\Real(e^*M\xi).
+\end{equation}
+Suppose $\dot V\le f_\tau(t,V)$ almost everywhere and set
+\begin{equation}\label{eq:observerDissipation}
+\begin{aligned}
+ f_\tau(t,u)&=-\lambda(t)u+2\sqrt u\,B(t,u)+\omega(t)-|\nu|^2,\\
+ \dot\tau&=f_\tau(t,\tau).
+\end{aligned}
+\end{equation}
+Assume $\lambda\ge0$ is locally integrable, $B\ge0$ is
+nondecreasing in $u$, and the scalar field is locally
+Lipschitz for $u>0$ with locally integrable constants.
+For $\tau(a)>V(a)$, on the common solution interval,
+\begin{equation}\label{eq:levelGap}
+ \tau(t)-V(t)\ge e^{-\int_a^t\lambda(s)\,ds}
+ [\tau(a)-V(a)]>0 .
+\end{equation}
+\end{lemma}
+\begin{proof}
+Differentiate $V$ and expand $|n_y|^2=|\nu-Ce|^2$
+to get \eqref{eq:storageIdentity}.
+Matching the cross term for all $e,\nu$ requires $ML=C^*$,
+so the metric and output determine the gain. At $V=\tau$,
+$\dot V\le\dot\tau$ wherever the inequalities hold.
+While $\tau\ge V$, monotonicity of $\sqrt u\,B(t,u)$
+gives $\dot\tau-\dot V\ge-\lambda(\tau-V)$.
+Integration excludes a first contact and proves
+\eqref{eq:levelGap}. For equality at initialization,
+scalar comparison also preserves $V\le\tau$ as long as
+$\tau>0$.
+\end{proof}
+
 For the order-$n$ chain $N_n$ let $H=(1,0,\ldots,0)$.
 Choose a bandwidth $b>0$ in $\mathrm{s}^{-1}$ for each
 chain, with $n=2$ for translation and $n=3$ for
@@ -417,138 +473,152 @@ Thus $K=(2b,b^2)^\top$ or $(3b,3b^2,b^3)^\top$,
 respectively. The characteristic polynomial of
 $N_n-KH$ is $(s+b)^n$.
 
-\begin{lemma}[Innovation and input-to-state bound]\label{lem:iss}
-Let $\dot e=(N_n-\ii r_m I)e+\xi-K\nu$, $\nu=He+v_o$
-and $V=e^*We$. Then
-\begin{equation}\label{eq:storageIdentity}
- \dot V+bV+|\nu|^2=|v_o|^2+2\Real(e^*W\xi).
+Integrating the derivative of the integrand yields
+$N_n^\top W+WN_n+bW=H^\top H$. Thus for $M=W$,
+$C=H$ and $A=N_n-\ii r_m I$ the common rotation
+cancels and $\mathcal D=bW$. If $|\xi|\le d_\xi$
+componentwise and $|n_y|\le\epsilon$, Young's inequality
+in \eqref{eq:storageIdentity} gives
+\begin{equation}\label{eq:chainISS}
+ \dot V+\alpha V+|\nu|^2\le
+ \epsilon^2+d_\xi^\top |W|d_\xi/\alpha,\qquad \alpha=b/2 .
 \end{equation}
-If $|\xi|\le d_\xi$ componentwise and $|v_o|\le\epsilon$,
-put $\alpha=b/2$ and
-$\omega=\epsilon^2+d_\xi^\top |W|d_\xi/\alpha$.
-Then
-\begin{equation}\label{eq:observerDissipation}
- \dot V+\alpha V+|\nu|^2\le\omega .
-\end{equation}
-\end{lemma}
-\begin{proof}
-Integrating the derivative of the Gramian integrand gives
-$N_n^\top W+WN_n+bW=H^\top H$.
-The common rotation contributes
-$2\Real(-\ii r_m e^*We)=0$ to $\dot V$.
-Use $WK=H^\top$ and complete the innovation square
-to obtain \eqref{eq:storageIdentity}. Then apply
-$2\Real(e^*W\xi)\le\alpha V+\xi^*W\xi/\alpha$.
-\end{proof}
-For bounded forcing, integration from $a$ gives
-\[
- V(t)\le e^{-\alpha(t-a)}V(a)
- +\frac{1-e^{-\alpha(t-a)}}{\alpha}\sup_{[a,t]}\omega .
-\]
-This proves input-to-state stability (ISS) of the chain
-with respect to its forcing and measurement noise.
-We use \eqref{eq:observerDissipation} for ego translation
-and keep the exact identity for the nonlinear target.
-Given initial component radii $r_j$, a storage bound
-is $r^\top|W|r$.
+Here $|W|$ is entrywise. Integration gives input-to-state
+stability (ISS) of the chain with respect to $\xi,n_y$.
 
-\subsection{Heading-Free Ego Observer}\label{sec:egoObserver}
-Stack inertial translation as $Z=(p_E,qv)^\top$.
-Use the subscript $E$ on the quantities in
-\eqref{eq:gramian} for $n=2$ and set $\alpha_E=b_E/2$. With $B_E=(0,1)^\top$,
-$F=N_2-K_EH_E$, run
+\subsection{Ego Observer Without Heading Measurements}\label{sec:egoObserver}
+Use \eqref{eq:gramian} with $n=2$, subscript $E$ and
+bandwidth $b_E$. For $F=N_2-K_EH_E$ and $B_E=(0,1)^\top$
+run the two filters
 \begin{equation}\label{eq:egoParallel}
 \begin{aligned}
  \dot z_E&=Fz_E+K_Ep_m, & z_E&=(z_p,z_b)^\top,\\
  \nabla_{r_m}U&=FU+B_E a_m, & U&=(U_p,U_b)^\top .
 \end{aligned}
 \end{equation}
-Neither filter needs heading. Write $e_E=Z-z_E-qU$,
-$Y=p_m-z_p$. Differentiating gives
-\[
- \dot e_E=N_2e_E+q(\ii n_r U-B_E n_a)-K_E(Y-qU_p).
-\]
-Here $Y-qU_p=H_Ee_E+n_p$. Lemma~\ref{lem:iss} with
-zero common rotation, $d_\xi=\epsilon_r|U|+B_E\epsilon_a$
-and $\epsilon=\epsilon_p$ gives
+Write $Z=(p_E,qv)^\top$, $\chi=Z-qU$ and
+$X_E=(\chi^\top,q)^\top$. Since $\dot q=\ii r q$,
+differentiation gives $\dot X_E=A_E X_E+\xi_E$ and
+$p_m=C_E X_E+n_p$, where
 \begin{equation}\label{eq:latent}
- \dot V_E+\alpha_E V_E\le\omega_E-|Y-qU_p|^2 .
+\begin{aligned}
+ A_E&=\begin{bmatrix}N_2&K_E U_p\\0&\ii r_m\end{bmatrix},
+ & C_E&=\begin{bmatrix}H_E&U_p\end{bmatrix},\\
+ \xi_E&=q\begin{bmatrix}\ii n_r U-B_E n_a\\-\ii n_r\end{bmatrix}.
+\end{aligned}
 \end{equation}
-The forcing bound is known since $U$ is a filter state.
-It stays bounded for bounded $a_m$ by stability of $F$
-and removal of the common rotation.
-
-Here $V_E=e_E^*W_E e_E$. The missing heading enters the squared residual through
-just one complex cross term. Track its coefficient
-$c_\psi$ and a scalar $s_\psi$, initialized with $c_\psi=0$
-and $s_\psi\ge V_E$. Set $S=|c_\psi|$,
-$\rho_r=\sqrt{\alpha_E^2+\epsilon_r^2}$ and use
+Fix $\sigma>0$ in $\mathrm{m}^2\,\mathrm{s}$ offline and
+put $M_E=\operatorname{diag}(W_E,\sigma)$.
+For $\hat X_E=(z_E^\top,z_q)^\top$ define
 \begin{equation}\label{eq:headingFlow}
+ \nu_E=p_m-z_p-U_p z_q,\quad
+ \dot z_q=\ii r_m z_q+\frac{\overline{U_p}}{\sigma}\nu_E .
+\end{equation}
+Indeed, $L_E=M_E^{-1}C_E^*=(K_E^\top,\overline{U_p}/\sigma)^\top$.
+In $\dot{\hat X}_E=A_E\hat X_E+L_E\nu_E$ the two
+$K_EU_p z_q$ terms cancel, leaving \eqref{eq:egoParallel}.
+Only the heading gain varies. The metric is fixed in
+$(\chi,q)$ coordinates, and $z_q$ need not have unit modulus.
+
+With $\alpha_E=b_E/2$ and $d_\xi=\epsilon_r|U|+B_E\epsilon_a$,
+set
+\begin{equation}\label{eq:egoLevel}
 \begin{aligned}
- \dot c_\psi&=(-2\alpha_E+\ii r_m)c_\psi+\overline{U_p}Y,\\
- \dot s_\psi&=-\alpha_E s_\psi+\omega_E+2\rho_r S-|Y|^2-|U_p|^2,\\
- \tau_E&=s_\psi+2S .
+ \lambda_E&=\min\{\alpha_E,|U_p|^2/\sigma\},\\
+ \omega_E&=\epsilon_p^2+d_\xi^\top |W_E|d_\xi/\alpha_E,\\
+ \dot\tau_E&=-\lambda_E\tau_E+2\epsilon_r\sqrt{\sigma\tau_E}
+             +\omega_E-|\nu_E|^2 .
 \end{aligned}
 \end{equation}
 
-\begin{proposition}[Joint ego bound]\label{prop:ego}
-Set $q_c=c_\psi/S$ if $S>0$ and choose any unit $q_c$
-otherwise. Then
+\begin{proposition}[Ego coverage and velocity bound]\label{prop:ego}
+Under Assumption~\ref{ass:sensors}, write
+$\tilde e_E=X_E-\hat X_E=(e_E^\top,e_q)^\top$ and
+$V_E=\tilde e_E^*M_E\tilde e_E$.
+If $\tau_E(a)>V_E(a)$, then
 \begin{equation}\label{eq:egoJoint}
- V_E+S|q-q_c|^2\le\tau_E .
+ V_E(t)=e_E^*W_Ee_E+\sigma|e_q|^2<\tau_E(t).
+\end{equation}
+With $P_b=(P_E)_{22}=b_E^3$, the body velocity satisfies
+\begin{equation}\label{eq:egoRead}
+\begin{aligned}
+ \hat v&=U_b+\overline{z_q}z_b,\\
+ |v-\hat v|&\le R_v=\sqrt{\tau_E(P_b+|z_b|^2/\sigma)} .
+\end{aligned}
 \end{equation}
 \end{proposition}
 \begin{proof}
-Put $D_E=V_E-2\Real(\bar q c_\psi)$.
-In $\dot D_E+\alpha_E D_E$, the cross term of
-$-|Y-qU_p|^2$ cancels that of $-2\Real(\bar q\dot c_\psi)$.
-The remaining heading term obeys
-$2\Real((\alpha_E-\ii n_r)\bar q c_\psi)\le2\rho_r S$.
-Thus $\dot D_E+\alpha_E D_E\le\dot s_\psi+\alpha_E s_\psi$.
-Comparison and addition of $2S$ give \eqref{eq:egoJoint}.
+The error obeys $\dot{\tilde e}_E=A_E\tilde e_E+\xi_E-L_E\nu_E$.
+Since $W_E K_E=H_E^\top$, the off-diagonal blocks cancel,
+\[
+ C_E^*C_E-A_E^*M_E-M_E A_E
+ =\operatorname{diag}(b_EW_E,|U_p|^2).
+\]
+Apply the Young bound of \eqref{eq:chainISS} to the
+translation block in \eqref{eq:storageIdentity}. The heading
+disturbance contributes at most $2\sigma\epsilon_r|e_q|$.
+Hence
+\[
+ \dot V_E+\lambda_E V_E+|\nu_E|^2
+ \le\omega_E+2\epsilon_r\sqrt{\sigma V_E}.
+\]
+Lemma~\ref{lem:iss} gives \eqref{eq:levelGap} with
+$B=\epsilon_r\sqrt{\sigma}$, even when $U_p=0$.
+The filters have locally bounded solutions and
+\eqref{eq:egoLevel} has at most linear growth.
+Finally $|q|=1$ gives
+\[
+ v-\hat v=\bar q(e_E)_2+\overline{e_q}z_b .
+\]
+Use $|(e_E)_2|\le\sqrt{P_b\,e_E^*W_Ee_E}$ and weighted
+Cauchy--Schwarz to obtain \eqref{eq:egoRead}.
 \end{proof}
 
-\begin{proposition}[Smallest velocity disk]\label{prop:velocity}
-Let $Z_b=|z_b|$, $P_b=(P_E)_{22}$ and
-$I=\{x\in[-1,1]:2S(1-x)\le\tau_E\}$. Define
-\[
-\begin{aligned}
- r_b(x)&=\sqrt{P_b[\tau_E-2S(1-x)]},\\
- H(x)&=Z_b\sqrt{1-x^2}+r_b(x),\quad x\in I .
-\end{aligned}
-\]
-Choose $x_*$ maximizing $H$ on $I$. The smallest disk implied by \eqref{eq:egoJoint}
-and $|q|=1$ alone is
-\begin{equation}\label{eq:egoRead}
- \hat v=U_b+x_*\bar q_c z_b,\qquad |v-\hat v|\le R_v=H(x_*).
+\begin{proposition}[Heading excitation]\label{prop:excitation}
+For bounded $U_p$ on a half-line, the homogeneous
+error system $\dot{\tilde e}_E=(A_E-L_E C_E)\tilde e_E$
+is uniformly exponentially stable if and
+only if there exist $T,\mu>0$ such that
+\begin{equation}\label{eq:excitation}
+ \int_s^{s+T}|U_p(t)|^2\,dt\ge\mu
+ \qquad\text{for every start }s .
 \end{equation}
 \end{proposition}
 \begin{proof}
-Write $v=U_b+\bar q z_b+\bar q(e_E)_2$.
-At $x=\Real(\bar q q_c)$ the last term ranges over the
-disk of radius $r_b(x)$ by projection of the ellipsoid
-in \eqref{eq:egoJoint}. Equality in weighted
-Cauchy--Schwarz gives every boundary direction.
-Subtract $U_b$ and rotate $\bar q_c z_b$ onto the
-nonnegative real axis. The two possible centers are
-$Z_b(x\pm\ii\sqrt{1-x^2})$. Thus the set contains
-$Z_b x_*\pm\ii H(x_*)$, forcing radius at least $H(x_*)$.
-The farthest distance from $Z_b x_*$ at any $x$ is
+Set $\xi_E=0$ and $n_p=0$ for a given $U_p,r_m$.
+Then \eqref{eq:storageIdentity} gives
+$\dot V_E\le-\lambda_E V_E$. If $|U_p|\le U_+$ with $U_+>0$,
+put $\beta=\mu\min\{\alpha_E/U_+^2,1/\sigma\}/(2T)$.
+Each full window contracts $V_E$ by a factor at most
+$e^{-2\beta T}$. Between windows $V_E$ cannot increase,
+so the transition norm in $M_E$ is at most
+$e^{\beta T}e^{-\beta(t-s)}$ for $t\ge s$.
+Conversely $e_E=0$ is invariant since $\dot e_E=Fe_E$.
+On this subspace,
 \[
- F(x)=Z_b\sqrt{1+x_*^2-2x_*x}+r_b(x).
+ |e_q(t)|=|e_q(s)|\exp\!\left(-\sigma^{-1}
+ \int_s^t|U_p(u)|^2\,du\right).
 \]
-For $Z_b,S,\tau_E>0$ the endpoint slopes of $H$ have
-opposite infinite signs, so $x_*$ is interior.
-Concavity of $F$ and $F'(x_*)=H'(x_*)=0$ give
-$F(x)\le F(x_*)=H(x_*)$. For $S=0$ take $x_*=0$.
-If $S>0$ and $Z_b\tau_E=0$, take $x_*=1$.
-These choices give the same conclusion directly.
+Uniform exponential stability implies at least a halving
+of this norm over some common $T$, giving $\mu=\sigma\log 2$.
 \end{proof}
-In particular, without heading information the disk
-has center $U_b$ and radius $Z_b+\sqrt{P_b\tau_E}$.
-A certified sideslip constraint can further restrict
-the set. Appendix~\ref{app:ego} initializes the filters
-without speed or heading measurements.
+Bounded $a_m$ gives bounded $U$ by stability of $F$
+after removing the common rotation. Under \eqref{eq:excitation},
+variation of constants gives the ISS estimate
+\[
+ \sqrt{V_E(t)}\le e^{\beta T}\left(
+ e^{-\beta(t-s)}\sqrt{V_E(s)}
+ +\frac{\|\xi_E-L_E n_p\|_{\infty,M_E}}{\beta}\right),
+\]
+where the norm is the essential supremum of the
+$M_E$ norm on $[s,t]$. On a finite encounter only
+complete windows inside $[s,t]$ need satisfy the condition.
+If $U_p$ vanishes on an interval, a pure heading error
+keeps its magnitude. Coverage persists but the bound
+can grow. For example, with $U=0$, $\nu_E=0$ and
+$\epsilon_a=\epsilon_r=0$, \eqref{eq:egoLevel} gives
+$\dot\tau_E=\epsilon_p^2$. Appendix~\ref{app:ego}
+gives a heading-free initialization and a choice of $\sigma$.
 
 \subsection{Target Vehicle Observer}\label{sec:targetObserver}
 Use \eqref{eq:gramian} with $n=3$, subscript $o$ and
@@ -600,8 +670,8 @@ Coverage includes $\hat w=0$ and does not require
 the proof and the corresponding ISS bound.
 
 \paragraph{Bounds at policy creation}
-By Propositions~\ref{prop:ego} and~\ref{prop:velocity}
-and Theorem~\ref{thm:target}, at each decision $t_k$
+By Proposition~\ref{prop:ego} and Theorem~\ref{thm:target},
+at each decision $t_k$
 during observation,
 \begin{equation}\label{eq:decisionCover}
  \begin{gathered}
@@ -1112,10 +1182,9 @@ and $\underline g^{\rm term}\ge g_{\min}$.
 
 \begin{assumption}[Model coverage and execution]\label{ass:coverage}
 The ego vehicle follows \eqref{eq:egoDynamics} within
-the specified parameter ranges. Each executed target
-history before handoff is covered by \eqref{eq:target}
-with a single compatible realization from the active
-policy's creation, including when a suffix is used.
+the specified parameter ranges. For each active policy,
+one realization in its original $\mathcal A$ covers the
+target history during execution, including retained suffixes.
 After handoff the target belongs to the family used
 in \eqref{eq:terminalSupport}. Measurements and a
 feasible selection whenever $\Pi_k\ne\varnothing$
@@ -1132,7 +1201,7 @@ continuation and its bound after handoff.
 \begin{theorem}[Continuous clearance under replanning]\label{thm:shift}
 Let Assumptions~\ref{ass:sensors} and~\ref{ass:coverage}
 hold. Initialize the observers at $a\le0$ with
-$c_\psi(a)=0$, $s_\psi(a)\ge V_E(a)$ and
+$\tau_E(a)>V_E(a)$ and
 $\tau_o(a)>V_o(a)$. If $\Pi_0\ne\varnothing$,
 then each $\Pi_k$ contains an executable policy and
 the filter attains its minimum. Every feasible
@@ -1148,8 +1217,7 @@ for all $t\ge t_k+Mh$, even after replacements.
 \end{theorem}
 \begin{proof}
 \emph{From observation to a verified hold.}
-Propositions~\ref{prop:ego} and~\ref{prop:velocity}
-and Theorem~\ref{thm:target} give
+Proposition~\ref{prop:ego} and Theorem~\ref{thm:target} give
 \eqref{eq:decisionCover} at each creation. Thus the
 true target term in \eqref{eq:identity} belongs to the
 family indexed by $\mathcal A$. The measured increments
@@ -1428,14 +1496,15 @@ with rotations, and is continuous at zero since
 $|\mathcal F(w,a)|\le\Gamma|w|$. The global bound is $J_m$.
 
 \begin{lemma}[Jerk increment]\label{lem:jerkIncrement}
-For $\hat w\ne0$, let $c=\hat a_C/\hat w$,
-$T(z)=3\ii\Real z-\Imag z$, $L(c)=3\Omega+|T(c)|$
-and $\ell_c=(0,-c,1)$. Define
+Let $\Psi(u)=\operatorname{sat}_\Gamma(\Phi(u))$ and
+$T(u)=3\ii\Real u-\Imag u$. For $\hat w\ne0$ put
+$c=\hat a_C/\hat w$, $L(c)=3\Omega+|T(c)|$ and
+$\ell_c=(0,-c,1)$. Define
 \begin{equation}\label{eq:incrementCoefficients}
 \begin{aligned}
- \mu(c)&=\Gamma\sqrt{(P_o)_{22}}+
+ \mu(c)&=|\Psi(c)|\sqrt{(P_o)_{22}}+
          L(c)\sqrt{\ell_c P_o\ell_c^*},\\
- \eta(c)&=\Gamma+L(c)|c| .
+ \eta(c)&=|\Psi(c)|+L(c)|c| .
 \end{aligned}
 \end{equation}
 Then $\Delta f=j_C-\hat j_C$ satisfies
@@ -1453,15 +1522,15 @@ with $|T(u)|\le3|u|$,
  |\Phi(z)-\Phi(c)|&\le L(c)|z-c|.
 \end{aligned}
 \]
-Define $\Psi(u)=\operatorname{sat}_\Gamma(\Phi(u))$.
-The physical bounds imply $\Psi(z)=\Phi(z)$ and
-$|j_C|\le J_m$. By radial projection,
+Since $|\Phi(z)|\le\Gamma$ and $|j_C|\le J_m$, we have
+$\Psi(z)=\Phi(z)$ and, by radial projection,
 $\hat j_C=\operatorname{sat}_{J_m}(\hat w\Psi(c))$.
 Nonexpansiveness of the two projections gives
 \[
 \begin{aligned}
- |\Delta f|&\le|w\Phi(z)-\hat w\Psi(c)|\\
- &\le\Gamma|w-\hat w|+L(c)|w(z-c)|.
+ |\Delta f|&\le |w\Phi(z)-\hat w\Psi(c)|\\
+ &\le |\Psi(c)|\,|w-\hat w|+|w|\,|\Psi(z)-\Psi(c)|\\
+ &\le |\Psi(c)|\,|w-\hat w|+L(c)|w(z-c)|.
 \end{aligned}
 \]
 Write $e=(e_\rho,e_s,e_a)^\top$ and $\delta v=v-\hat v$.
@@ -1519,23 +1588,21 @@ incremental branch is active only if
 $\mu(c)\sqrt{\tau_o}\le2J_m$.
 
 Subtract \eqref{eq:observerFlow} from \eqref{eq:chain}.
-The forcing in Lemma~\ref{lem:iss} is
+Apply Lemma~\ref{lem:iss} with $A=N_3-\ii r_m I$,
+$M=W_o$, $C=H$, $n_y=v_o$ and
 $\xi=\ii n_r X+(0,n_a,\Delta f)^\top$. Since
 $\Real(e^*W_o\ii n_r e)=0$, the gyro term can use
-$\hat X$ in place of $X$. By \eqref{eq:storageIdentity},
-whenever $V_o\le\tau_o$,
+$\hat X$ in place of $X$. Equation~\eqref{eq:storageIdentity}
+and the jerk radius at $u=V_o$ give
 \[
  \dot V_o+bV_o+|\nu|^2
- \le\epsilon_\rho^2+2\sqrt{V_o}\,B_o(t,\tau_o).
+ \le\epsilon_\rho^2+2\sqrt{V_o}\,B_o(t,V_o).
 \]
-Thus $g_o=\tau_o-V_o$ satisfies
-\[
- \dot g_o+b g_o\ge
- 2B_o(t,\tau_o)(\sqrt{\tau_o}-\sqrt{V_o})\ge0 .
-\]
-Integration up to any first contact gives
-\eqref{eq:targetCover}, excluding both contact and a
-finite exit through $\tau_o=0$.
+The bound $B_o(t,u)$ is nondecreasing in $u$ on
+both speed branches. Thus \eqref{eq:update} is
+\eqref{eq:observerDissipation} with $\lambda=b$,
+$B=B_o$ and $\omega=\epsilon_\rho^2$.
+Equation~\eqref{eq:levelGap} proves \eqref{eq:targetCover}.
 
 With exact inputs, $e=0$ makes $\nu=\Delta f=0$.
 The drift is locally Lipschitz near the exact trajectory
@@ -1559,6 +1626,25 @@ $\dot V_o+\lambda_0 V_o/2\le |v_o|^2+2D_o^2/\lambda_0$
 gives ISS with respect to sensor and ego velocity
 errors while the estimate stays in this region.
 \end{proof}
+
+\paragraph{Comparison with the uniform bound}
+Use subscript $\Gamma$ for the alternative that replaces
+$|\Psi(c)|$ by $\Gamma$ in \eqref{eq:incrementCoefficients}.
+For $\hat w\ne0$ the decay rate bound improves by
+\[
+ \lambda(c)-\lambda_\Gamma(c)
+ =\frac{2\sqrt{30}}{b}\big(\Gamma-|\Psi(c)|\big)\ge0 .
+\]
+This difference is maximal for real $c$, since $\Psi(c)=0$.
+For the same $b$, inputs and center trajectory,
+$R_f(t,u)\le R_{f,\Gamma}(t,u)$
+at every $u>0$, with equality at $\hat w=0$ or when
+both use the physical cap. Scalar comparison in
+\eqref{eq:update} from the same strict initial bound gives
+$\tau_o\le\tau_{o,\Gamma}$ and $\mathcal E\subseteq\mathcal E_\Gamma$.
+With all other prediction data fixed, restricting
+$\mathcal A$ accordingly cannot lower the infimum
+in \eqref{eq:jointProjection}.
 
 \subsection{Initialization of the Two Observers}
 Use a local preparation clock on $[0,T_b]$ with $T_b>0$.
@@ -1584,11 +1670,34 @@ $(T_b-t)\epsilon_r$. Thus for $|a_m|\le A_m$,
  T_b\epsilon_a/2+T_b^2 A_m\epsilon_r/6 .
 \end{aligned}
 \]
-Use $s_\psi(T_b)=r^\top|W_E|r$ with $r=(r_1,r_2)^\top$
-and $c_\psi(T_b)=0$. These data cover every heading.
+Write $r=(r_1,r_2)^\top$. At observer start set
+\begin{equation}\label{eq:egoInit}
+\begin{aligned}
+ A_0&=r^\top|W_E|r+\epsilon_p^2/b_E,\\
+ z_q(a)&=0,\qquad \tau_E(a)=A_0+\sigma .
+\end{aligned}
+\end{equation}
+Then $|e_q(a)|=1$ for every initial heading and
+$\epsilon_p>0$ ensures strict coverage.
 \end{proof}
 
-At the same instant, a radar position measurement and
+\paragraph{Choosing the fixed heading weight}
+Let $Z_b=|z_b(a)|$. Using $e_E^*W_Ee_E\le A_0$ and
+$|q|=1$ separately gives radius $Z_b+\sqrt{A_0P_b}$
+about $U_b(a)$. The excess in squared radius in
+\eqref{eq:egoRead} is
+\[
+ R_v(a)^2-(Z_b+\sqrt{A_0P_b})^2
+ =\left(\sqrt{\sigma P_b}-Z_b\sqrt{A_0/\sigma}\right)^2 .
+\]
+For a prescribed range $0\le Z_b\le Z_+$ with $Z_+>0$,
+the worst initial $R_v$ occurs at $Z_+$ and is minimized
+by $\sigma=Z_+\sqrt{A_0/P_b}$. This choice minimizes
+only the initial bound. Coverage holds for every fixed
+$\sigma>0$ even outside that range.
+
+\paragraph{Target initialization}
+At $a$, a radar position measurement and
 the motion limits in Assumption~\ref{ass:sensors} suffice
 to initialize the target observer. With
 $L_C=\sqrt{\bar A^2+\Omega^2\bar V^2}$ one may take
