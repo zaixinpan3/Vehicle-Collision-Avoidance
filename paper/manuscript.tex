@@ -28,17 +28,16 @@
 \begin{abstract}
 We derive an output-feedback safety filter for two
 rectangular vehicles during coupled braking and steering.
-For maneuvering vehicles we derive both observer
-bounds from one quadratic dissipation inequality.
-A Schur complement gives each fixed error metric a
-scalar level driven by the measured innovation. Position
-and inertial measurements suffice to bound ego body
-velocity without a heading sensor.
-For constant target tangential acceleration and
-curvature, velocity and acceleration determine target jerk.
-The nonlinear target observer uses this relation without
-differentiating ego acceleration. Its error bound requires
-no uniform positive speed floor.
+One quadratic dissipation inequality yields two
+observers with fixed error metrics and scalar levels
+driven by the measured innovations. Position and
+inertial measurements bound ego body velocity without
+a heading sensor. In parallel, a linear third-order
+observer estimates relative position, relative velocity
+and target acceleration from radar and inertial data.
+Observation and prediction use the same bound on
+target jerk. For a centered jerk disk, zero nominal
+jerk minimizes the worst instantaneous jerk mismatch.
 A direct projection of the target ellipsoid gives
 a convex prediction radius. Its curvature can reduce
 the allowance for motion between samples. We combine
@@ -234,10 +233,10 @@ must a replacement inherit to preserve its timing?
 
 We make three contributions.
 \begin{enumerate}
-\item One dissipation inequality gives two dynamic-size
-invariant ellipsoidal observers. Each requires one linear
-scalar equation for uncertainty. We project the resulting
-bounds onto ego body velocity and relative motion.
+\item A common dissipation inequality gives two parallel
+dynamic-size invariant ellipsoidal observers. Each uses
+one linear scalar equation for uncertainty. The relative
+observer needs neither ego velocity nor ego jerk.
 \item We project the target ellipsoid onto relative
 displacement after subtracting the common tangent.
 The curvature of the resulting radius offsets part of
@@ -290,63 +289,20 @@ $\beta_r\in[-1,1]$, drag $F_d$ and wheel forces $F_i=F_{x,i}+\ii F_{y,i}$,
 Each axle follows the modified Fiala tire law \cite[eq.~(4)]{GrayAliGaoHedrickBorrelli2013}, detailed in Appendix~\ref{app:heldDynamics}, in which the longitudinal command $\beta_r$ reduces the available lateral tire capacity at axle $i$ according to the friction circle $D_i=\mu_i F_{z,i}\sqrt{1-\beta_r^2}$, where $\mu_i$ is the road--tire friction coefficient and $F_{z,i}$ is the static axle load. Admissible inputs $u=(\delta,\beta_r)$ respect actuator, rate, and state limits and generate unique forward-rolling trajectories ($v_x>0$) through handoff. The terminal continuation must obey these limits on its declared domain.
 
 \subsection{Target Motion and Relative Kinematics}
-We model the target with constant tangential acceleration
-$A_C$ and path curvature $\kappa_C$. For rear-axle
-distance $l_C$, the sideslip $\beta_C=\arcsin(l_C\kappa_C)$
-is constant. The course $\gamma_C=\psi_C+\beta_C$
-therefore turns at the yaw rate,
-\begin{equation}\label{eq:target}
- \dot p_C=V_C e^{\ii\gamma_C},\qquad \dot V_C=A_C,\qquad
- \dot\psi_C=\kappa_C V_C,
-\end{equation}
-with $V_C>0$ throughout, including $V_C(0)+A_CH>0$
-on a horizon $[0,H]$. After handoff we require the
-directional approach bound of Section~\ref{sec:control}.
-
-In ego axes, the relative position is $\rho=\bar q(p_C-p_E)$
-and the target velocity is $w=V_Cd$ with $d=\bar q e^{\ii\gamma_C}$.
-The inertial derivative $\nabla_r=d/dt+\ii r$ gives
-\begin{equation}\label{eq:relativeMotion}
- \nabla_r\rho=w-v,\qquad \nabla_r d=\ii\kappa_C w.
-\end{equation}
-
-Let $s=w-v$ denote relative velocity, $a_C=\nabla_r w$
-and $a_E=\nabla_r v$ the accelerations, and $j_C=\nabla_r a_C$
-the target jerk. Then $X=(\rho,s,a_C)^\top$ satisfies
+In ego axes let $\rho=\bar q(p_C-p_E)$, $w=\bar q\dot p_C$
+and $s=w-v$. The inertial derivative
+$\nabla_r=d/dt+\ii r$ satisfies
+$\nabla_r(\bar q z)=\bar q\dot z$ for any inertial vector $z$.
+Define $a_E=\nabla_r v$, $a_C=\nabla_r w$ and
+$j_C=\nabla_r a_C$. The state $X=(\rho,s,a_C)^\top$ obeys
 \begin{equation}\label{eq:chain}
- \nabla_r X=N_3 X+(0,-a_E,j_C)^\top,
+ \nabla_r X=N_3 X+(0,-a_E,j_C)^\top ,
 \end{equation}
 where $N_3$ has ones on the first superdiagonal
-and zeros elsewhere. Choosing target acceleration as
-the third state removes ego jerk. Differentiating
-$w=V_Cd$ twice gives
-\begin{equation}\label{eq:jerk}
-\begin{aligned}
- a_C&=(A_C+\ii\kappa_C V_C^2)d,\\
- j_C&=(-\kappa_C^2V_C^3+3\ii\kappa_C V_C A_C)d .
-\end{aligned}
-\end{equation}
-For $V_C>0$, division eliminates the common rotation,
-\begin{equation}\label{eq:jerkRatio}
- z=\frac{a_C}{w}=\frac{A_C}{V_C}+\ii\kappa_C V_C,\qquad
- j_C=f(w,a_C)=w\Phi(z),
-\end{equation}
-where $\Phi(x+\ii y)=-y^2+3\ii xy$.
-Thus $f(uw,ua_C)=u f(w,a_C)$ for $|u|=1$.
-
-Conversely, suppose $w$ and $a_C=\nabla_r w$ are locally
-absolutely continuous with $|w|=V_C>0$ on an interval.
-If $j_C=w\Phi(z)$ almost everywhere, the common
-rotation cancels in the quotient rule,
-\[
- \dot z=\frac{\nabla_r a_C}{w}-z^2
-       =\Phi(z)-z^2=-(\Real z)\bar z .
-\]
-Write $z=x+\ii y$, where $x=\dot V_C/V_C$ and $y=\dot\gamma_C$.
-Then $\dot x=-x^2$ and $\dot y=xy$ imply that
-$A_C=xV_C$ and $\kappa_C=y/V_C$ have zero derivatives
-almost everywhere. Both are absolutely continuous
-and hence constant. The ratio $z$ requires no extra state.
+and zeros elsewhere. Choosing target acceleration
+as the third state removes ego jerk. The unknown
+input $j_C$ will enter observation and prediction
+through the same magnitude bound.
 
 \subsection{Measurements and Safety Objective}
 GNSS measures ego position $p_E$. An inertial measurement
@@ -361,21 +317,26 @@ The signals $p_m,a_m,r_m,\rho_m$ are locally bounded and measurable, and their e
 \begin{equation}\label{eq:sensorBounds}
  |n_p|\le\epsilon_p,\quad |n_a|\le\epsilon_a,\quad |n_r|\le\epsilon_r,\quad |v_o|\le\epsilon_\rho
 \end{equation}
-almost everywhere, with known constants $\epsilon_p,\epsilon_\rho>0$ and $\epsilon_a,\epsilon_r\ge0$ that include residual bias, delay, and intersample reconstruction error. The same bounds apply at sampled readouts.
+almost everywhere. The known nonnegative bounds account
+for residual bias, delay and intersample reconstruction
+error. They also apply at sampled readouts.
 Appendix~\ref{app:interpolation} gives a reconstruction bound.
-While sensing and prediction are required, assume
-$|a_m|\le A_m$, $0<V_C\le\bar V$, $|A_C|\le\bar A$,
-$|\kappa_C|\le\bar\kappa$, $l_C\bar\kappa<1$,
-$|\rho|\le D$ and $|s|\le U_s$. From observer start
-$a\le0$ through handoff, $X$ is absolutely continuous
-and \eqref{eq:jerk} holds almost everywhere. The same
-$A_C,\kappa_C$ apply across admission and all policy
-updates. We study maneuvers during observation.
-The target satisfies $(A_C,\kappa_C)\ne(0,0)$ and
-$\int_I|a_E(t)|^2\,dt>0$ on every observation interval
-$I$ of positive length. This excludes uniform straight
-travel while allowing straight braking and steady turns.
+From observer start $a\le0$ through handoff, $X$ is
+locally absolutely continuous and satisfies \eqref{eq:chain}.
+Assume the following known bounds almost everywhere
+over observation and all covered prediction intervals,
+\begin{equation}\label{eq:motionBounds}
+ \begin{aligned}
+ |a_m|&\le A_m,\quad |\rho|\le D,\quad |s|\le U_s,\\
+ |a_C|&\le\bar a_C,\qquad |j_C|\le J_m .
+ \end{aligned}
+\end{equation}
 \end{assumption}
+Appendix~\ref{app:motion} gives an example of $J_m$ in
+$\mathrm{m/s^3}$ for a turning target. Coverage allows
+uniform straight travel and requires no excitation test.
+Handoff requires the separate approach bound in
+Section~\ref{sec:control}.
 
 Let $t_0=0$ denote admission to the safety filter.
 Apply a constant input on each hold $[t_k,t_{k+1})$,
@@ -541,66 +502,80 @@ the window condition is also necessary for uniform
 exponential stability on a half-line. Indeed $e_E=0$
 is invariant in the homogeneous system, whereupon
 $|e_q|$ decays at rate $|U_p|^2/\sigma$, comparable to
-$\lambda_E$. Maneuvering alone gives no uniform lower
-bound on this rate. Coverage needs no excitation test.
+$\lambda_E$. If $U_p\equiv0$, the homogeneous heading
+error retains its magnitude. The coverage result still holds.
 
 \subsection{Target Vehicle Observer}\label{sec:targetObserver}
 Use \eqref{eq:gramian} with $n=3$, subscript $o$ and
-bandwidth $b$. Equation~\eqref{eq:jerk} gives
-$|j_C|\le\Gamma|w|\le J_m$ with
-\[
- \Gamma=\bar\kappa\sqrt{9\bar A^2+\bar\kappa^2\bar V^4},
- \qquad J_m=\Gamma\bar V .
-\]
-Set $\hat w=\hat v+\hat s$ and $\nu=\rho_m-\hat\rho$.
-For $\hat w\ne0$ project $f(\hat w,\hat a_C)$ from
-\eqref{eq:jerkRatio} onto the disk of radius
-$\Gamma\min\{|\hat w|,\bar V\}$ about zero to obtain
-$\hat j_C$. Set $\hat j_C=0$ at $\hat w=0$.
-This continuous extension agrees with the physical drift.
-For $\hat X=(\hat\rho,\hat s,\hat a_C)^\top$ run
+bandwidth $b$. For $\hat X=(\hat\rho,\hat s,\hat a_C)^\top$
+and $\nu=\rho_m-\hat\rho$, run
 \begin{equation}\label{eq:observerFlow}
- \nabla_{r_m}\hat X=N_3\hat X+
- (0,-a_m,\hat j_C)^\top+K_o\nu .
+ \boxed{\nabla_{r_m}\hat X=N_3\hat X+(0,-a_m,0)^\top+K_o\nu .}
 \end{equation}
-Use \eqref{eq:observerDissipation} with $\epsilon=\epsilon_\rho$,
-$\lambda_o=\alpha_o=b/2$, $\omega_o=0$ and
+This chain is linear for a given gyro signal. It runs
+in parallel with \eqref{eq:egoParallel} using only
+$\rho_m,a_m,r_m$. Use \eqref{eq:observerDissipation} with
+$\epsilon=\epsilon_\rho$, $\lambda_o=\alpha_o=b/2$,
+$\omega_o=0$ and
 \begin{equation}\label{eq:forcingBound}
  \delta_o=\epsilon_r\|\hat X\|_{W_o}
- +\|(0,\epsilon_a,-J_m-|\hat j_C|)^\top\|_{W_o}.
+ +\|(0,\epsilon_a,-J_m)^\top\|_{W_o}.
 \end{equation}
-The target observer takes only $\hat v$ from the ego
-observer. For given $\hat v$, neither $R_v$ nor $\tau_o$
-enters \eqref{eq:observerFlow}.
 
-\begin{theorem}[Target bound]\label{thm:target}
+\begin{theorem}[Target coverage and stability]\label{thm:target}
 Under Assumption~\ref{ass:sensors}, $V_o(a)\le\tau_o(a)$
-implies, for every solution,
+implies
 \begin{equation}\label{eq:targetCover}
  V_o=\|X-\hat X\|_{W_o}^2\le\tau_o .
 \end{equation}
-With exact measurements and $\hat v=v$, zero error
-is invariant.
+The error is ISS with respect to $(v_o,n_r,n_a,j_C)$.
+For exact measurements and $j_C=0$ almost everywhere,
+$V_o(t)\le e^{-b(t-a)}V_o(a)$.
 \end{theorem}
 \begin{proof}
-For $e=X-\hat X$ take $A=N_3-\ii r I$, $C=H$,
-$M=W_o$, $G=I_3$, $n=v_o$, $\xi=0$ and
+For $e=X-\hat X$ use $A=N_3-\ii r I$, $C=H$,
+$M=W=W_o$, $G=I_3$, $n=v_o$, $\xi=0$ and
 \[
- d=\ii n_r\hat X+(0,n_a,j_C-\hat j_C)^\top .
+ d=\ii n_r\hat X+(0,n_a,j_C)^\top .
 \]
 Rotation cancels, so $\mathcal D=bW_o$ and the Schur
 complement vanishes. Since $(W_o)_{23}=-3/b^4<0$,
-opposite phases maximize the norm of the last vector
-over the two magnitude bounds. Thus $\|d\|_{W_o}\le\delta_o$.
-By the triangle inequality the joint norm never exceeds
-the sum of the two separate bounds. Lemma~\ref{lem:iss} applies.
-The bounded jerk extension gives at most linear growth.
-With exact inputs the true trajectory solves
-\eqref{eq:observerFlow}. Since $|w|>0$, the drift is
-locally Lipschitz there, proving invariance.
+$\|(0,n_a,j_C)^\top\|_{W_o}$ attains its maximum at
+$n_a=\epsilon_a$, $j_C=-J_m$ on the two disks.
+Thus $\|d\|_{W_o}\le\delta_o$ and Lemma~\ref{lem:iss} applies.
+
+In \eqref{eq:storageIdentity} replacing $\hat X$ by $X$
+in $d$ adds only $\ii n_r e$, orthogonal to $e$ in the
+real energy product. The same Schur bound gives
+\[
+ \dot V_o+\tfrac b2 V_o+|\nu|^2\le |v_o|^2+
+ \tfrac2b\|\ii n_r X+(0,n_a,j_C)^\top\|_{W_o}^2 .
+\]
+By \eqref{eq:motionBounds} the right side is bounded by
+a constant times the squared input norm. Integration
+gives ISS. For zero input \eqref{eq:storageIdentity}
+gives $\dot V_o+bV_o=-|\nu|^2$.
 \end{proof}
-The level can remain positive even with exact inputs.
-Appendix~\ref{app:ego} gives initialization and local ISS.
+
+\paragraph{Why zero nominal jerk?}
+For fixed $\hat X$, let $\mathcal D_o$ be the set of
+values of $d$ in the proof as $n_r,n_a,j_C$ vary
+independently over their bounds. A nominal jerk
+$\upsilon\in\mathbb C$ shifts $d$ by $-e_3\upsilon$,
+where $e_3=(0,0,1)^\top$. Since $\mathcal D_o=-\mathcal D_o$,
+averaging the squared norms for $d$ and $-d$ gives
+\[
+ \max_{d\in\mathcal D_o}\|d-e_3\upsilon\|_{W_o}^2
+ \ge \max_{d\in\mathcal D_o}\|d\|_{W_o}^2+(W_o)_{33}|\upsilon|^2 .
+\]
+Thus zero uniquely minimizes the instantaneous worst-case
+forcing on this set. In particular,
+$\max_{|j|\le J_m}|j-\upsilon|=J_m+|\upsilon|$.
+This comparison does not order the resulting levels
+over time, since the innovations also change.
+With exact sensors the error derivative at $e=0$
+is $e_3 j_C$, so zero error persists precisely when
+$j_C=0$ almost everywhere.
 
 \paragraph{Projection at policy creation}
 At $t_k$ set $P_k=\tau_o(t_k)P_o$. For any complex
@@ -609,12 +584,12 @@ row $L$, weighted Cauchy--Schwarz gives
  |L(X_k-\hat X_k)|\le\sqrt{L P_k L^*}.
 \end{equation}
 The bound is attained on the ellipsoid along $P_oL^*$
-for $L\ne0$. Both observers run across policy updates.
+for $L\ne0$. Appendix~\ref{app:ego} gives initial
+levels. Both observers run across policy updates.
 
 \section{From Observer Bounds to Interval Clearance}\label{sec:errors}
 Consider a policy with $M$ holds created at $t_k$.
-Freeze axes at the
-ego heading at creation and place the origin at the
+Freeze axes at the ego heading and place the origin at the
 ego reference point. Use local time $t$, nodes $t_i=ih$
 and subscript zero for initial values in these axes.
 Write $\theta(t)=\int_0^t r(u)\,du$ and $p(t)$ for
@@ -634,7 +609,7 @@ in these axes gives, for $L_t=(1,t,t^2/2)$,
 \begin{equation}\label{eq:identity}
  p(t)+b(t)=L_t X_0+\tfrac12\int_0^t(t-u)^2j^f(u)\,du .
 \end{equation}
-The same jerk limit as in \eqref{eq:forcingBound}
+The same jerk disk as in \eqref{eq:forcingBound}
 and the projection \eqref{eq:rowRadius} give
 \begin{equation}\label{eq:targetDisk}
  \begin{aligned}
@@ -646,9 +621,10 @@ There is no $tR_v$ term. The initial velocity error
 still affects ego dynamics. The radius is exact for
 the product of the ellipsoid and the pointwise jerk
 disks, since both errors can align in any direction.
-This relaxation can be conservative. On a straight
-braking trajectory the jerk remainder vanishes, but
-a bound allowing turns still charges $J_m t^3/6$.
+This relaxation can be conservative. For straight
+braking at constant tangential acceleration the
+remainder vanishes, yet any positive $J_m$ contributes
+$J_m t^3/6$.
 
 \subsection{Feedback from Measured Increments}
 Use velocity and displacement increments as state coordinates,
@@ -813,8 +789,9 @@ From \eqref{eq:gramian}, with $x=bt$,
 \]
 For the displayed vector $u(x)$, convexity of the
 norm gives $(\|u\|_2)''\ge u^\top u''/\|u\|_2
-=u_3/\|u\|_2\ge1/\sqrt3$. Use
-$r_a=b^2\sqrt{b\tau_o(t_k)}$ and differentiate the cubic.
+=u_3/\|u\|_2\ge1/\sqrt3$ since $0<u_1\le u_2\le u_3$
+for $x\ge0$. Use $r_a=b^2\sqrt{b\tau_o(t_k)}$ and
+differentiate the cubic.
 \end{proof}
 
 \begin{lemma}[Interval clearance]\label{lem:interval}
@@ -1146,18 +1123,41 @@ values, using zero for a zero corner. Apply this rule
 along $n_i$ for the verified ego yaw interval and along
 $-n_i$ for the target. Their sum gives $H_i$.
 
-In particular, \eqref{eq:egoRead} and \eqref{eq:rowRadius}
-give $|w_0-\hat w_0|\le r_w=R_v+\sqrt{(P_k)_{22}}$.
-If $|\hat w_0|>r_w$, tangency to this disk bounds
-the initial course error by $\arcsin(r_w/|\hat w_0|)$.
-For the target take $\psi_0=\arg\hat w_0$ and
+Without heading information use $R_C$ for the target.
+For a directional bound the filter can combine the two
+observer outputs at policy creation. Set
+$\hat w_0=\hat v_0+\hat s_0$. Equations~\eqref{eq:egoRead}
+and \eqref{eq:rowRadius} give
+$|w_0-\hat w_0|\le r_w=R_v+\sqrt{(P_k)_{22}}$.
+
+\paragraph{Example of target motion bounds}
+Suppose the tangential acceleration $A_C$ and path
+curvature $\kappa_C$ are constant over the interval
+of interest, with $|A_C|\le\bar A$, $|\kappa_C|\le\bar\kappa$
+and $0<V_C\le\bar V$. For course $\gamma_C$,
+$\dot V_C=A_C$, $\dot\gamma_C=\kappa_C V_C$ and
+$w=V_C\bar q e^{\ii\gamma_C}$. Applying $\nabla_r$ twice gives
+$j_C=(-\kappa_C^2 V_C^3+3\ii\kappa_C V_CA_C)
+\bar q e^{\ii\gamma_C}$ and the admissible limits
+\begin{equation}\label{eq:arcBounds}
+ \begin{aligned}
+ \bar a_C&=\sqrt{\bar A^2+\bar\kappa^2\bar V^4},\\
+ J_m&=\bar\kappa\bar V\sqrt{9\bar A^2+\bar\kappa^2\bar V^4}.
+ \end{aligned}
+\end{equation}
+If additionally $\gamma_C-\psi_C=\arcsin(l_C\kappa_C)$
+with rear-axle distance $l_C$ and $l_C\bar\kappa<1$,
+a heading interval for hold $i$ follows when
+$|\hat w_0|>r_w$. Tangency to the velocity disk,
+sideslip and course change give $\psi_0=\arg\hat w_0$
+and
 \[
  d=\arcsin(r_w/|\hat w_0|)+\arcsin(l_C\bar\kappa)
    +\bar\kappa\bar V t_{i+1} .
 \]
-The last two terms cover sideslip and course change.
-Otherwise use $R_C$. Separate maxima can overestimate
-the support of the actual pair.
+Use this refinement only if the model holds from
+policy creation through the hold. Otherwise $R_C$
+remains valid, including at zero speed.
 
 \section{A Departing Neutral Continuation}\label{app:terminal}
 We verify \eqref{eq:approach} in the original axes
@@ -1220,10 +1220,13 @@ limits must also hold on this cone.
 
 \paragraph{Target motion}
 Use frozen axes for target positions and courses.
-For a certified straight path without reversal,
+The following examples require the stated path from
+policy creation through continuation. On a straight
+path with positive initial speed and no reversal,
 $\ip{n_M}{\hat w_0}\ge r_w$ ensures nonnegative target
-progress and $C_f=0$. On a continuing circular path let
-$d^f$ be the frozen unit course. The center
+progress and $C_f=0$. For a circular path with fixed
+nonzero signed curvature $\kappa_C$ and positive speed,
+let $d^f$ be the unit course in frozen axes. The center
 $p_C+\ii d^f/\kappa_C$ is constant, so for $s\ge0$
 \[
  \ip{n_M}{p_C(T)-p_C(T+s)}
@@ -1231,68 +1234,35 @@ $p_C+\ii d^f/\kappa_C$ is constant, so for $s\ge0$
  {|\kappa_C|} .
 \]
 Thus $C_f=2/\kappa_-$ suffices for $|\kappa_C|\ge\kappa_->0$.
-From $\Imag(\bar w_0 a_{C,0})=\kappa_C|w_0|^3$ we obtain
+For $|w_0|\le\bar V$, the identity
+$\Imag(\bar w_0 a_{C,0})=\kappa_C|w_0|^3$ gives
 \[
  \kappa_-=\frac{[|\Imag(\overline{\hat w_0}\hat a_{C,0})|
  -r_w|\hat a_{C,0}|-\bar V r_a]_+}{\bar V^3}.
 \]
 Expand the product difference as
 $(\bar w_0-\overline{\hat w_0})\hat a_{C,0}+
-\bar w_0(a_{C,0}-\hat a_{C,0})$ and use \eqref{eq:rowRadius}. A zero result gives
-no diameter bound. Excluding uniform straight motion
-alone supplies no positive curvature floor. The jerk
-bound on the holds cannot certify the continuation.
+\bar w_0(a_{C,0}-\hat a_{C,0})$ and use \eqref{eq:rowRadius}.
+A zero result gives no diameter bound. The finite-horizon
+jerk limit alone cannot certify \eqref{eq:approach}.
 
-\section{Observer Initialization and Target ISS}\label{app:ego}
-\subsection{A Common Initialization}
+\section{Observer Initialization}\label{app:ego}
 Given componentwise bounds $|e(a)|\le\mathbf r$, set
 $\tau(a)=\mathbf r^\top|M|\mathbf r$ with entrywise
 absolute values. Initialize the position estimates at
 their measured values and all other filter states at
-zero. One choice for the two error vectors is
+zero. Given an initial speed bound $|v(a)|\le V_{E,0}$,
+\eqref{eq:motionBounds} and $|q|=1$ give
 \begin{equation}\label{eq:egoInit}
-\begin{aligned}
- \mathbf r_E&=(\epsilon_p,\bar V+U_s,1)^\top,\\
- \mathbf r_o&=(\epsilon_\rho,U_s,\sqrt{\bar A^2+\bar\kappa^2\bar V^4})^\top .
-\end{aligned}
+ \mathbf r_E=(\epsilon_p,V_{E,0},1)^\top,\qquad
+ \mathbf r_o=(\epsilon_\rho,U_s,\bar a_C)^\top .
 \end{equation}
-These bounds follow from $|v|\le|w|+|s|$, $|q|=1$ and
-\eqref{eq:jerk}. With an earlier position fix one may
+For example, $|w(a)|\le\bar V$ permits $V_{E,0}=\bar V+U_s$.
+With an earlier position fix one may
 instead set $z_b(a)=[p_m(a)-p_m(a-T_b)]/T_b$ for $T_b>0$.
 The two fix errors and $|\ddot p_E|\le A_m+\epsilon_a$
 on that interval give
 $(\mathbf r_E)_2=2\epsilon_p/T_b+(A_m+\epsilon_a)T_b/2$.
-
-\subsection{Local Dissipation of the Target Error}
-For analysis on a region with $\hat w\ne0$ and bounded
-$c=\hat a_C/\hat w$, put $T(u)=3\ii\Real u-\Imag u$,
-$L=3\bar\kappa\bar V+|T(c)|$ and let $\Psi$ be the
-projection of $\Phi(c)$ onto $|z|\le\Gamma$.
-Since $\Phi(z)=(\Imag z)T(z)$ and $|T(u)|\le3|u|$,
-$|\Phi(z)-\Phi(c)|\le L|z-c|$ for $z=a_C/w$.
-Projecting $\hat w\Psi$ onto $|j|\le J_m$ gives $\hat j_C$.
-Both projections fix the respective true values, so
-\[
- |j_C-\hat j_C|\le|\Psi|\,|w-\hat w|+L|w(z-c)|.
-\]
-With $\ell=(0,-c,1)$ and $\delta v=v-\hat v$,
-$w(z-c)=\ell e-c\delta v$. Hence the coefficient of
-$\sqrt{V_o}$ in the bound on $\|d\|_{W_o}$ is
-\[
- \mu=\sqrt{(W_o)_{33}}\big(
- |\Psi|\sqrt{(P_o)_{22}}+L\sqrt{\ell P_o\ell^*}\big).
-\]
-In \eqref{eq:storageIdentity} we can replace $\hat X$
-by $X$ in the gyro term since $\Real(e^*W_o\ii n_r e)=0$.
-The remaining input coefficients are bounded. If
-$b-2\mu\ge\lambda_0>0$, Young's inequality gives
-\[
- \dot V_o\le-\tfrac12\lambda_0 V_o+
- C\|(v_o,n_r,n_a,\delta v)\|_2^2
-\]
-for some uniform $C$. This proves local ISS and exponential
-decay for exact inputs. The coverage proof needs
-neither a decay test nor a lower bound on $|\hat w|$.
 
 \section{Uniform Bounds for the Held Vehicle Dynamics}\label{app:heldDynamics}
 \subsection{Combined Braking and Steering}
@@ -1388,9 +1358,10 @@ with $L_t$ replaced by $\dot L_t$, $b$ by $c$ and $E(t)$ by
 \[
  \sqrt{\dot L_tP_k\dot L_t^*}+J_m t^2/2 .
 \]
-Use boxes inside the allowed disks. A bound $L_i^a$ on
-relative acceleration, obtained from the two models,
-covers intersample speed variation. The verified speed
+Use boxes inside the allowed disks. The relative
+acceleration bound $L_i^a=\bar a_C+A_m+\epsilon_a$
+covers intersample speed variation wherever the IMU
+ceiling is certified. The verified speed
 bound then covers position variation. Include sensor
 error when certifying the measured acceleration ceiling.
 

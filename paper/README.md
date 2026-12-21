@@ -10,9 +10,9 @@ if the filter replans at every decision.
 
 - Sections II and III derive two dynamic-size invariant ellipsoidal
   observers. A common Schur complement certifies one linear scalar
-  equation per observer. The filtered acceleration drives heading
-  feedback. The nonlinear target model retains the physical jerk law.
-  Both estimation error bounds allow equality at initialization.
+  equation per observer. Filtered acceleration drives the ego heading
+  feedback. A linear third-order chain uses radar, acceleration and yaw
+  rate in parallel. Both bounds allow equality at initialization.
 - Section IV subtracts the common tangent and projects the target
   ellipsoid directly onto displacement. Lemma 2 collects the effects
   of shared inertial errors in one backward pass per constraint.
@@ -31,43 +31,39 @@ if the filter replans at every decision.
   deadlines to the least storage for the specified decrease and bounds
   cumulative shortfall. The choice of \(d\) affects only this analysis.
 - Appendix A gives directional bounds for inertial errors and rotating
-  rectangles. Appendix B verifies a directional approach bound for a
-  neutral continuation. Appendix C gives a common initialization and
-  a local target ISS condition. Appendices D and E cover held dynamics
-  and interpolation.
+  rectangles, including a constant-curvature example. Appendix B verifies
+  a neutral continuation under additional motion conditions. Appendix C
+  gives initial levels. Appendices D and E cover held dynamics and
+  interpolation.
 
 ## Scope
 
-The observation interval starts at \(a\le0\) and ends at handoff.
-Both vehicles maneuver. Uniform straight travel is excluded. Straight
-acceleration, braking and steady turning remain in scope. The target
-has positive speed and constant tangential acceleration and curvature
-across policy updates. Nonzero motion excitation on individual
-intervals does not imply a uniform lower bound on filtered acceleration
-energy. Section III states the extra window condition used for ego
-input-to-state stability (ISS). Coverage does not require that condition.
+Observation starts at \(a\le0\) and ends at handoff. The Gramian
+matrices and bandwidths are fixed offline. Both observers use a linear
+scalar equation to update the error level. Coverage allows uniform
+straight travel. The ego heading error can persist without excitation.
+The quantitative window condition in Section III.B is used only for
+stability of the ego observer.
 
-The Gramian matrices and bandwidths are fixed offline. The ego metric
-is fixed in transformed translation and heading coordinates. The heading
-gain uses the measured acceleration filter. Both observers update their
-levels by the same linear equation, with no online matrix optimization.
-Only the velocity estimate passes from the ego to the target observer.
-The target bound combines acceleration and jerk errors in one weighted
-norm. Coverage also holds at zero estimated target speed. The local ISS
-condition is used only in the analysis.
+The target observer needs no ego velocity estimate, target speed floor
+or curvature model. It is input-to-state stable with respect to sensor
+errors and target jerk. Zero nominal jerk minimizes the instantaneous
+worst-case disturbance norm for a fixed estimate and the symmetric
+uncertainty set. This does not rank the levels along different observer
+trajectories. True jerk can drive the error even with exact sensors.
+With exact sensors and zero true jerk the error decays exponentially.
 
-The filter uses the ego velocity radius in the ego response and in the
-bounds on target heading and curvature in Appendices A and B. Subtracting
-the common tangent removes the separate \(tR_v\) term. Projection
-uses the same jerk limit as the observer. Separating the initial
-ellipsoid, future jerk and footprint orientations can give conservative
-bounds even with exact inputs. The cubic jerk allowance grows with
-the horizon. Handoff requires an independent bound on future approach.
+Observation and prediction share the same target jerk bound. The
+filter combines the two observer outputs for directional footprint
+and approach bounds when the extra geometry is known. Without a target
+heading bound the maximum corner radius suffices on each hold. The
+cubic jerk allowance can be conservative at long horizons. Handoff
+requires an independent bound on future approach.
 
 Theorem 2 requires an initially verified policy, timely execution,
 coverage of every retained suffix and a certified continuation.
-The policy's terminal
-bound is guaranteed permanently by the end of its remaining horizon.
+The policy's terminal bound holds permanently by the end of its
+remaining horizon.
 A flat sequence of bounds need not improve. Preserving a
 large terminal bound may rule out a new policy that improves near-term
 clearance. Recursive feasibility applies to the policy set including
