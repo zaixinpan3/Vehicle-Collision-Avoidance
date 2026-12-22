@@ -33,9 +33,13 @@ as the physical state evolves.
   remaining holds and its original absolute handoff node among the
   next candidates. After a one-hold plan, enter the certified coast.
   This guarantees strict separation even if the handoff keeps moving.
-  An optional linear constraint per length guarantees handoff by step
-  \(2m_0-1\) and at least half the initial certified clearance. It may
-  reject a command that otherwise satisfies strict separation.
+  For optional finite-time handoff, store the admitted length \(m_0\)
+  and the decoded clearance \(B^0\). One linear constraint per length
+  requires \(N=k+m<2m_0\) and clearance at least
+  \(\beta(N)=m_0 B^0/(2m_0-N)\). Shifting keeps \(N\) fixed and can
+  only improve the retained certificate. Handoff occurs by step
+  \(2m_0-1\), with clearance at least \(\beta(\min\{m_0,2\})>B^0/2\)
+  throughout. The constraint can reject an otherwise safe request.
 - Appendices A through F give the geometric bounds, terminal faces,
   initialization, tube construction, held dynamics and interpolation.
 

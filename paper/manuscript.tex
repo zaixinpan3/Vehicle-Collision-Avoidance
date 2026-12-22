@@ -48,9 +48,10 @@ each candidate horizon. A largest weight identifies
 a plan with minimum command deviation per metre of
 certified clearance. We execute that plan's first input.
 Retaining its remaining certificates guarantees recursive
-feasibility and strict separation. An optional linear
-constraint also bounds the time to handoff in terms
-of the plan selected at admission.
+feasibility and strict separation. One optional linear
+constraint per horizon guarantees handoff in fewer
+than twice the initial number of holds and preserves
+more than half the initial certified clearance.
 \end{abstract}
 
 \begin{IEEEkeywords}
@@ -1276,69 +1277,71 @@ only with the two-hold plan $(-x/2,1-x/2)$. This
 plan certifies $x/2>0$, yet replanning gives
 $x_k=2^{-k}$ and postpones handoff indefinitely.
 
-A single extra row per length controls the actual
-time of entry into the coast. Solve the
-unrestricted QP at admission. Let $m_0$ be the
-chosen length and $B^0=B_{0,m_0}(\pi_0)>0$. At
-each decision compute from the selected plan
-\begin{equation}\label{eq:progress}
- \Psi_k=\frac{m_k}{m_0}+\frac{B^0}{B_{k,m_k}(\pi_k)},
- \qquad \Psi_0=2 .
-\end{equation}
-If $m_k>1$, add to each block at $k+1$ the row
-\begin{equation}\label{eq:progressRow}
- \boxed{B^0\zeta_m+\frac{m}{m_0}w_m
-           \le\left(\Psi_k-\frac1{m_0}\right)w_m .}
-\end{equation}
-The ratio in \eqref{eq:progress} uses the decoded
-clearance. Even at an optimum $\zeta_m$ can exceed
-$w_m/B_{k+1,m}(\pi)$ when the intervention is zero.
+Solve \eqref{eq:filter} at admission and record the
+selected length $m_0$ and clearance $B^0=B_{0,m_0}(\pi_0)>0$.
+Use the decoded plan to compute $B^0$ since at zero
+intervention $\zeta_m$ can exceed $w_m/B_{k,m}(\pi)$.
 
-\begin{proposition}[Handoff and uniform separation]\label{prop:progress}
-Under Theorem~\ref{thm:shift}, the additional row
-preserves recursive feasibility and selects an
-optimal length among plans satisfying the decrease. For the
-actual handoff index $K_{\rm f}$,
+A shift preserves the absolute handoff node $N=k+m$.
+To require more clearance for later handoff, bound
+the reciprocal clearance from above by the line
+through $(m_0,1/B^0)$ and $(2m_0,0)$. This gives
+$N<2m_0$ and
+\begin{equation}\label{eq:handoffClearance}
+ B_{k,m}(\pi)\ge\beta(N),\qquad
+ \beta(N)=\frac{m_0 B^0}{2m_0-N}.
+\end{equation}
+The admitted plan satisfies $\beta(m_0)=B^0$.
+At $k\ge1$ add one row per length to \eqref{eq:filter},
+\begin{equation}\label{eq:handoffRow}
+ \boxed{m_0 B^0\zeta_m\le (2m_0-k-m)w_m .}
+\end{equation}
+
+\begin{proposition}[Handoff and uniform separation]\label{prop:handoff}
+Under Theorem~\ref{thm:shift}, \eqref{eq:handoffRow}
+preserves recursive feasibility and exact horizon
+selection among plans satisfying $N<2m_0$ and
+\eqref{eq:handoffClearance}. The actual handoff
+index $K_{\rm f}$ and clearance satisfy
 \begin{equation}\label{eq:uniformGap}
- K_{\rm f}\le 2m_0-1,\qquad
- \inf_{t\ge0}g(t)\ge B^0/2>0 .
+ \begin{aligned}
+ K_{\rm f}&\le 2m_0-1,\\
+ \inf_{t\ge0}g(t)&\ge\beta(\min\{m_0,2\})>B^0/2 .
+ \end{aligned}
 \end{equation}
 \end{proposition}
 \begin{proof}
-For $w_m>0$, a certified plan lifts at the smallest
-scale $w_m/B_{k+1,m}(\pi)$. Hence \eqref{eq:progressRow}
-is feasible for that plan exactly when
+For $w_m>0$ the smallest feasible scale for a certified
+plan in \eqref{eq:filter} is $w_m/B_{k,m}(\pi)>0$.
+Thus \eqref{eq:handoffRow} excludes $N\ge2m_0$ from
+positive weight. For earlier nodes a lift exists
+exactly when \eqref{eq:handoffClearance} holds.
+This bounds each affine clearance row from below.
+The zero block remains feasible. Lemma~\ref{lem:positive}
+therefore applies with $\Pi_{k,m}$, $V_k$ and
+$J_k^\star(m)$ restricted accordingly.
+
+For $m>1$ the shifted plan ends at the same node
+$(k+1)+(m-1)=N$. By \eqref{eq:replacement},
 \[
- \frac{m}{m_0}+\frac{B^0}{B_{k+1,m}(\pi)}
- \le\Psi_k-\frac1{m_0}.
+ B_{k+1,m-1}(\mathcal T\pi)\ge B_{k,m}(\pi)\ge\beta(N).
 \]
-For fixed $m$ this either excludes the block from
-positive weight or imposes an affine lower bound
-on each clearance row. Interpret $\Pi_{k+1,m}$,
-$V_{k+1}$ and $J_{k+1}^\star(m)$ with this restriction.
-The row is homogeneous and admits the zero block.
-Lemma~\ref{lem:positive} therefore applies unchanged.
-The shifted plan loses one hold and its clearance
-cannot decrease by the pointwise shift argument
-of Theorem~\ref{thm:shift}. It therefore passes the
-new test and establishes \eqref{eq:replacement}
-on the restricted set. Induction gives
-\[
- \frac{k+m_k}{m_0}+\frac{B^0}{B_{k,m_k}(\pi_k)}
- =\frac{k}{m_0}+\Psi_k\le2 .
-\]
-Thus $k+m_k<2m_0$ at every decision. Since $m_k\ge1$,
-a last one-hold plan must occur and its end is
-$K_{\rm f}$, giving $t_{K_{\rm f}}<2m_0 h$.
-Each selected clearance is at least
-$B^0/2$. Apply \eqref{eq:actualGap} through that
-last hold and its coast.
+Thus the remaining plan stays feasible. Since
+$k+m_k\le2m_0-1$, a decision at $k=2m_0-2$, if
+reached, must select one hold and then hand off.
+
+At admission $N=m_0$ and thereafter $N\ge2$.
+Since $\beta$ increases and
+$\beta(1)=m_0 B^0/(2m_0-1)>B^0/2$,
+\eqref{eq:actualGap} gives \eqref{eq:uniformGap}
+on all executed holds and the final coast.
 \end{proof}
 
-The normalization gives time and inverse clearance
-equal weight at admission. It sets no distance in
-advance but can exclude a request that is safe under
-\eqref{eq:goal} alone.
+For $m_0=3$, two-hold plans at $k=1,2$ with the same
+clearance $3B^0/2$ both meet \eqref{eq:handoffClearance},
+although the planned handoff moves from node three
+to four. The optional row can still exclude a request
+that satisfies \eqref{eq:goal} alone.
 
 \appendices
 \section{Directional Bounds for a Hold}\label{app:motion}
