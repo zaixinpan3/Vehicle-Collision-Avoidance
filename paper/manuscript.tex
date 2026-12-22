@@ -34,7 +34,9 @@ future clearance. Each observation can raise these bounds
 for the same maneuver, even when successive estimation
 ellipsoids are not nested. A relative-motion observer and
 a bounded ego readout give inertial target projections.
-An optional ego observer can sharpen them. A fixed
+An offline Lyapunov design selects the gains to bound
+forecast error over the entire horizon. An optional
+ego observer can sharpen the projections. A fixed
 tracking tube accounts for the use of measurements
 in feedback. We combine whole-interval clearance bounds
 for rotating rectangles and use a displacement collision
@@ -100,7 +102,8 @@ a third-order transformation under zero body jerk
 and yaw acceleration. We use target acceleration as a
 state so neither ego derivative is needed. Bounded-error
 observation \cite{Schweppe1968,PolyakTopunov2008} gives
-an ellipsoid whose projections can be retained. A
+an ellipsoid whose projections can be retained. We
+choose its metric to bound the rows used by the filter. A
 filtered acceleration can also help estimate heading
 \cite{Hua2010}. Straight motion illustrates why we
 make this refinement optional.
@@ -244,83 +247,124 @@ $d\ge g_{\min}$, guarantee $g(t)\ge d$ for all $t\ge T$.
 The special case $d=g_{\min}$
 imposes only \eqref{eq:goal}. Write $[x]_+=\max\{0,x\}$.
 
-\section{Dynamic-Size Invariant Ellipsoidal Observers}\label{sec:estimator}
-The relative observer and an optional ego observer each
-use a fixed metric $M\succ0$ and one scalar level $\tau$.
-Write $\|e\|_M^2=e^*Me$. The state estimates evolve
-independently of their error levels.
+\section{Observer Gains for Forecast Accuracy}\label{sec:estimator}
+\subsection{Eliminating the Gain}
+For $\dot e=Ae-L\nu+Gd+\xi$ with $\nu=Ce+n$ and
+fixed $M\succ0$, set $V=\|e\|_M^2=e^*Me$,
+$\mathcal D=C^*C-A^*M-MA$ and $B=ML-C^*$.
+Completing the square gives
+\begin{equation}\label{eq:storageIdentity}
+\begin{aligned}
+ \dot V+e^*\mathcal D e+|\nu+B^*e|^2
+ ={}& |n|^2+|B^*e|^2\\
+ &+2\Real(e^*M(Gd+\xi)).
+\end{aligned}
+\end{equation}
+Holding all other terms fixed, the supremum of
+$\dot V-|n|^2$ over unrestricted $n$ removes the
+square on the left. Setting $B=0$ minimizes the
+bound for every $e$ and makes the square measurable.
 
-\subsection{One Quadratic Dissipation Inequality}
 \begin{lemma}[Invariant error bound]\label{lem:iss}
-Suppose
-\[
- \dot e=Ae-L\nu+Gd+\xi,\quad
- \nu=Ce+n,\quad L=M^{-1}C^* .
-\]
-Take $|n|\le\epsilon$, $\|d\|_W\le\delta$ with $W\succ0$
-and $2\Real(e^*M\xi)\le\omega$. For $\alpha>0$ and $\lambda\ge0$ suppose
+Choose $L=M^{-1}C^*$. Suppose that for
+$\lambda\ge0$ and $Q\succ0$,
 \begin{equation}\label{eq:young}
- \mathcal D=C^*C-A^*M-MA
- \succeq \lambda M+\alpha MGW^{-1}G^*M .
+ \begin{bmatrix}
+ \mathcal D-\lambda M & MG\\
+ G^*M & Q
+ \end{bmatrix}\succeq0 .
 \end{equation}
-Keep $M,W$ fixed. Take the remaining coefficients
-and bounds, including $1/\alpha$, measurable and
-locally bounded. Use the scalar equation
+Take $|n|\le\epsilon$, $\|d\|_Q^2\le s_d$ and
+$2\Real(e^*M\xi)\le\omega$. Assume measurable,
+locally bounded coefficients and bounds. With
 \begin{equation}\label{eq:observerDissipation}
- \boxed{\dot\tau=-\lambda\tau+\epsilon^2+
-             \delta^2/\alpha+\omega-|\nu|^2 .}
+ \boxed{\dot\tau=-\lambda\tau+\epsilon^2+s_d+\omega-|\nu|^2,}
 \end{equation}
-Then $V=\|e\|_M^2$ satisfies
+we have
 \begin{equation}\label{eq:levelGap}
  \tau(t)-V(t)\ge e^{-\int_a^t\lambda(s)\,ds}
                       [\tau(a)-V(a)] .
 \end{equation}
 \end{lemma}
 \begin{proof}
-Since $ML=C^*$, expanding $|\nu-Ce|^2$ gives
-\begin{equation}\label{eq:storageIdentity}
- \dot V+e^*\mathcal D e+|\nu|^2
- =|n|^2+2\Real(e^*M(Gd+\xi)).
-\end{equation}
-Weighted Young's inequality gives
-\[
- 2\Real(e^*MGd)\le
- \alpha\|G^*Me\|_{W^{-1}}^2+\|d\|_W^2/\alpha .
-\]
-Subtract the resulting bound from
-\eqref{eq:observerDissipation} using \eqref{eq:young}
-and integrate $\dot\tau-\dot V\ge-\lambda(\tau-V)$.
-Initial equality is allowed.
+Apply \eqref{eq:young} to $(e,-d)$ in
+\eqref{eq:storageIdentity} and integrate
+$\dot\tau-\dot V\ge-\lambda(\tau-V)$.
 \end{proof}
 
-For the order-$n$ chain $N_n$ with $H=(1,0,\ldots,0)$,
-fix a bandwidth $b>0$ in $\mathrm{s}^{-1}$ and set
-\begin{equation}\label{eq:gramian}
- \begin{aligned}
- W&=\int_0^\infty e^{-bt}e^{-N_n^\top t}H^\top H e^{-N_n t}\,dt,\\
- P&=W^{-1},\qquad K=PH^\top,\qquad \alpha=b/2 .
- \end{aligned}
+\subsection{One Offline Design for Both Chains}\label{sec:synthesis}
+For the order-$n$ chain $N_n$ with $H=(1,0,\ldots,0)$
+fix an energy decay rate $\alpha>0$. With real $S\succ0$,
+$\chi>0$ and a separate weight for each disturbance
+in diagonal $\Pi\succ0$, impose the linear matrix inequality (LMI)
+\begin{equation}\label{eq:chainLmi}
+ \begin{bmatrix}
+ \chi H^\top H-N_n^\top S-SN_n-\alpha S&S\\
+ S&\Pi
+ \end{bmatrix}\succeq0 .
 \end{equation}
-The polynomial $H e^{-N_n t}x$ vanishes identically
-only for $x=0$, so $W\succ0$. Integration gives
-$N_n^\top W+WN_n+bW=H^\top H$. Hence $K=(2b,b^2)^\top$
-for $n=2$ and $K=(3b,3b^2,b^3)^\top$ for $n=3$.
-All matrices in \eqref{eq:gramian} are fixed offline.
+Divide by $\chi$ to recover \eqref{eq:young} with
+$G=I$, $A=N_n$, $C=H$, $M=W$, $\lambda=\alpha$ and
+\begin{equation}\label{eq:metricGain}
+ W=S/\chi,\quad Q=\Pi/\chi,\quad P=W^{-1},\quad
+ \boxed{K=PH^\top.}
+\end{equation}
+Uniform rotation $-\ii r I$ cancels from the LMI.
+
+\paragraph{Forecast objective}
+We specialize invariant ellipsoid design
+\cite{PolyakTopunov2008} to a finite observation
+history and a family of future projections.
+Let $|d|\le b_d$ and $|e(a)|\le\mathbf r$ componentwise.
+For history length $t_w=-a$ put
+\[
+ v_\infty=\frac{\chi\epsilon^2+b_d^\top\Pi b_d}{\alpha},
+ \qquad v_a=\mathbf r^\top |S|\mathbf r .
+\]
+Given a finite set of real rows $\mathcal R$, maximize
+$\mu$ subject to \eqref{eq:chainLmi} and
+\begin{equation}\label{eq:forecastDesign}
+\begin{aligned}
+ v_\infty&\le1,\quad
+ e^{-\alpha t_w}v_a+(1-e^{-\alpha t_w})v_\infty\le1,\\
+ S&\succeq\mu R^\top R \qquad(R\in\mathcal R).
+\end{aligned}
+\end{equation}
+Entrywise $|S|$ uses only linear inequalities with
+auxiliary variables.
+For the chain with $\xi=0$, \eqref{eq:storageIdentity}
+gives $\frac{d}{dt}(e^*Se)\le-\alpha(e^*Se-v_\infty)$.
+Thus $e^*Se\le1$ from admission onward. For $\mu>0$,
+$|Re|\le1/\sqrt\mu$ on $\mathcal R$ and hence on its
+convex hull. Search a finite set of rates offline
+and keep the smallest verified radius. Online,
+\eqref{eq:observerDissipation} also uses the innovation.
+
+For $L_u=(1,u,u^2/2)$ and $0\le u\le T$, take
+\[
+ \mathcal R_o=\{L_0,(1,T/2,0),L_T,h\dot L_0,h\dot L_T\}.
+\]
+The first three rows combine to $L_u$ with weights
+$(1-x)^2,2x(1-x),x^2$ for $x=u/T$. The last two
+interpolate $h\dot L_u$. Thus five rows bound the
+position and the velocity scaled by one hold, in
+metres, over the entire horizon.
 
 \subsection{Target Vehicle Observer}\label{sec:targetObserver}
-Use \eqref{eq:gramian} with $n=3$, subscript $o$ and
-bandwidth $b$. For $\hat X=(\hat\rho,\hat s,\hat a_C)^\top$
-and $\nu=\rho_m-\hat\rho$, run
+Use \eqref{eq:metricGain} with $n=3$ and subscript $o$.
+For $\hat X=(\hat\rho,\hat s,\hat a_C)^\top$ and
+$\nu=\rho_m-\hat\rho$, run
 \begin{equation}\label{eq:observerFlow}
  \boxed{\nabla_{r_m}\hat X=N_3\hat X+(0,-a_m,0)^\top+K_o\nu .}
 \end{equation}
-This chain is linear for a given gyro signal and needs
-only $\rho_m,a_m,r_m$. Use \eqref{eq:observerDissipation} with
-$\epsilon=\epsilon_\rho$, $\lambda_o=\alpha_o=b/2$,
-$\omega_o=0$ and
+Write $m=(D,U_s,\bar a_C)^\top$ and
+$b(x)=(0,\epsilon_a,J_m)^\top+\epsilon_r |x|$.
+Design for $b_d=b(m)$, $\epsilon=\epsilon_\rho$ and
+the prior of Appendix~\ref{app:ego}. In
+\eqref{eq:observerDissipation} use $\lambda=\alpha_o$,
+$\omega=0$ and
 \begin{equation}\label{eq:forcingBound}
- \delta_o=\epsilon_r\|\hat X\|_{W_o}
- +\|(0,\epsilon_a,-J_m)^\top\|_{W_o}.
+ s_d=\min\{\|b(\hat X)\|_{Q_o}^2,\|b(m)\|_{Q_o}^2\}.
 \end{equation}
 
 \begin{theorem}[Target coverage and stability]\label{thm:target}
@@ -330,42 +374,35 @@ Assumption~\ref{ass:sensors} and $V_o(a)\le\tau_o(a)$ imply
  V_o=\|X-\hat X\|_{W_o}^2\le\tau_o .
 \end{equation}
 The error is input-to-state stable (ISS) for inputs
-$v_o$, $n_r$, $n_a$ and $j_C$.
-For exact measurements and $j_C=0$ almost everywhere,
-$V_o(t)\le e^{-b(t-a)}V_o(a)$.
+$v_o$, $n_r$, $n_a$ and $j_C$. With exact measurements
+and zero jerk, $V_o(t)\le e^{-\alpha_o(t-a)}V_o(a)$.
 \end{theorem}
 \begin{proof}
-For $e=X-\hat X$ use $A=N_3-\ii r I$, $C=H$,
-$M=W=W_o$, $G=I_3$, $n=v_o$, $\xi=0$ and
+For $e=X-\hat X$ use $A=N_3-\ii rI$, $G=I$,
+$C=H$, $M=W_o$, $n=v_o$, $\xi=0$ and
+$d(x)=\ii n_r x+(0,n_a,j_C)^\top$ at $x=\hat X$.
+Replacing $\hat X$ by $X$ in $d$ adds only
+$\ii n_r e$, orthogonal to $e$ in the real energy
+product. Thus both choices give the same
+\eqref{eq:storageIdentity}. Diagonal $Q_o$ makes
+each complete bound in \eqref{eq:forcingBound} valid.
+Apply Lemma~\ref{lem:iss} with the smaller one.
+Using the actual inputs gives
 \[
- d=\ii n_r\hat X+(0,n_a,j_C)^\top .
+ \dot V_o+\alpha_o V_o+|\nu|^2\le |v_o|^2+\|d(X)\|_{Q_o}^2 .
 \]
-Rotation cancels, so $\mathcal D=bW_o$ and \eqref{eq:young}
-holds with equality. Since $(W_o)_{23}=-3/b^4<0$,
-$\|(0,n_a,j_C)^\top\|_{W_o}$ attains its maximum at
-$n_a=\epsilon_a$, $j_C=-J_m$ on the two disks.
-Thus $\|d\|_{W_o}\le\delta_o$ and Lemma~\ref{lem:iss} applies.
-
-In \eqref{eq:storageIdentity} replacing $\hat X$ by $X$
-in $d$ adds only $\ii n_r e$, orthogonal to $e$ in the
-real energy product. The same Young bound gives
-\[
- \dot V_o+\tfrac b2 V_o+|\nu|^2\le |v_o|^2+
- \tfrac2b\|\ii n_r X+(0,n_a,j_C)^\top\|_{W_o}^2 .
-\]
-The bounds on $\rho,s,a_C$ bound the right side by
-a constant times the squared input norm. Integration
-gives ISS. For zero input \eqref{eq:storageIdentity}
-gives $\dot V_o+bV_o=-|\nu|^2$.
+Since $|X|\le m$, integration gives ISS and the
+zero-input estimate.
 \end{proof}
 
 \begin{remark}[Zero nominal jerk]
-At fixed $\hat X$ the disturbance set is symmetric.
-Averaging $\|d\pm e_3\upsilon\|_{W_o}^2$ shows that a nominal
-jerk $\upsilon$ increases the worst squared forcing by at
-least $(W_o)_{33}|\upsilon|^2$. This instantaneous comparison
-does not order future levels.
+For a symmetric disturbance set, averaging
+$\|d\pm e_3\upsilon\|_{Q_o}^2$ shows that a nominal
+jerk $\upsilon$ increases the worst squared forcing by
+at least $(Q_o)_{33}|\upsilon|^2$. This instantaneous
+comparison does not order future levels.
 \end{remark}
+
 
 \paragraph{Projection at a sample}
 At $t_k$ set $P_k=\tau_o(t_k)P_o$. For any complex
@@ -373,15 +410,12 @@ row $L$, weighted Cauchy--Schwarz gives
 \begin{equation}\label{eq:rowRadius}
  |L(X_k-\hat X_k)|\le\sqrt{L P_k L^*}.
 \end{equation}
-The bound is attained on the ellipsoid along $P_oL^*$
-for $L\ne0$. Appendix~\ref{app:ego} gives initial
-levels. Run the relative observer until handoff.
+This support is attained along $P_oL^*$ for $L\ne0$.
 
 \subsection{Optional Ego Observer}\label{sec:egoObserver}
-Use \eqref{eq:gramian} with $n=2$, subscript $E$ and
-bandwidth $b_E$. Put $B_E=(0,1)^\top$, $F=N_2-K_EH_E$
-and fix $\sigma>0$ in $\mathrm{m}^2\,\mathrm{s}$. For
-$z_E=(z_p,z_b)^\top$ and $U=(U_p,U_b)^\top$, run
+For $n=2$ use \eqref{eq:metricGain} with subscript
+$E$. Set $H_E=(1,0)$, $B_E=(0,1)^\top$ and $F=N_2-K_EH_E$.
+For $z_E=(z_p,z_b)^\top$ and $U=(U_p,U_b)^\top$, run
 \begin{equation}\label{eq:egoParallel}
 \begin{aligned}
  \dot z_E&=Fz_E+K_Ep_m,\qquad \nabla_{r_m}U=FU+B_Ea_m,\\
@@ -390,14 +424,19 @@ $z_E=(z_p,z_b)^\top$ and $U=(U_p,U_b)^\top$, run
 \end{aligned}
 \end{equation}
 For $\tau_E$ use \eqref{eq:observerDissipation} with
-$\epsilon=\epsilon_p$, $\alpha_E=b_E/2$ and
+$\epsilon=\epsilon_p$, $\sigma>0$ and
 \begin{equation}\label{eq:egoLevel}
 \begin{aligned}
  \lambda_E&=\min\{\alpha_E,|U_p|^2/\sigma\},\quad
  \omega_E=2\sigma\epsilon_r|z_q|,\\
- \delta_E&=\epsilon_r\|U\|_{W_E}+\epsilon_a\sqrt{(W_E)_{22}} .
+ s_d&=\|\epsilon_r|U|+\epsilon_a B_E\|_{Q_E}^2 .
 \end{aligned}
 \end{equation}
+For translation use the steady constraint
+$v_\infty\le1$ with $\mathcal R_E=\{(1,0),(1,T),(0,h)\}$
+and nominal disturbance scales. Coverage uses the
+actual $U$ in \eqref{eq:egoLevel}. The objective
+alone gives no uniform heading accuracy.
 
 \begin{proposition}[Ego bound]\label{prop:ego}
 Let $e_E=(p_E,qv)^\top-qU-z_E$, $e_q=q-z_q$ and
@@ -406,12 +445,14 @@ from $a$ within \eqref{eq:motionBounds},
 Assumption~\ref{ass:sensors} and $V_E(a)\le\tau_E(a)$
 imply $V_E\le\tau_E$ and
 \begin{equation}\label{eq:egoRead}
- \hat v=U_b+\overline{z_q}z_b,\quad
- |v-\hat v|\le R_v=\sqrt{\tau_E(b_E^3+|z_b|^2/\sigma)} .
+\begin{aligned}
+ \hat v&=U_b+\overline{z_q}z_b,\\
+ |v-\hat v|&\le\sqrt{\tau_E((P_E)_{22}+|z_b|^2/\sigma)} .
+\end{aligned}
 \end{equation}
 \end{proposition}
 \begin{proof}
-Differentiation gives the error model of Lemma~\ref{lem:iss} with
+Differentiation gives the model of Lemma~\ref{lem:iss} with
 $e=(e_E^\top,e_q)^\top$, $M=\operatorname{diag}(W_E,\sigma)$,
 $C=(H_E,U_p)$, $n=n_p$ and
 \[
@@ -422,18 +463,17 @@ $C=(H_E,U_p)$, $n=n_p$ and
  &\xi&=(0,0,-\ii n_r q)^\top .
  \end{aligned}
 \]
-The gain is $L=(K_E^\top,\overline{U_p}/\sigma)^\top$.
 Since $W_E K_E=H_E^\top$, the cross blocks of
-$\mathcal D$ cancel. The residual in \eqref{eq:young} is
-$\operatorname{diag}((\alpha_E-\lambda_E)W_E,
-|U_p|^2-\sigma\lambda_E)\succeq0$. The triangle
-inequality bounds $\|d\|_{W_E}$ by $\delta_E$.
-As $\Real(-\ii n_r\bar q q)=0$, only $z_q$ contributes
-to $2\Real(e^*M\xi)\le\omega_E$. Finally
+$\mathcal D$ cancel. After permutation,
+\eqref{eq:young} reduces to the normalized chain
+LMI with $\lambda_E\le\alpha_E$ and the scalar
+$|U_p|^2-\sigma\lambda_E\ge0$. Also
+$\|d\|_{Q_E}^2\le s_d$. As $\Real(-\ii n_r\bar q q)=0$,
+only $z_q$ contributes to $2\Real(e^*M\xi)\le\omega_E$.
+Finally apply weighted Cauchy--Schwarz to
 $v-\hat v=\bar q(e_E)_2+\bar e_q z_b$.
-Weighted Cauchy--Schwarz with $(P_E)_{22}=b_E^3$
-gives \eqref{eq:egoRead}.
 \end{proof}
+
 
 \paragraph{Excitation and stability}
 The bound never divides by $U_p$. For exponential
@@ -588,7 +628,7 @@ before the control optimization.
 
 \subsection{Retaining Target Projections}
 Put $Y(t)=p_C(t)-O$, $p(t)=Y(t)-b(t)$.
-At $t_l$ let $u=t-t_l\ge0$, $L_u=(1,u,u^2/2)$.
+At $t_l$ let $u=t-t_l\ge0$.
 Taylor's formula with integral jerk remainder and
 \eqref{eq:rowRadius} give
 \begin{equation}\label{eq:identity}
@@ -685,23 +725,25 @@ Section~\ref{sec:proofs} proves residence in the region.
 Appendix~\ref{app:motion} gives one construction.
 
 \begin{lemma}[Curvature of the prediction radius]\label{lem:radius}
-For $u\ge0$ and $r_{a,l}=\sqrt{(P_l)_{33}}$,
+For a metric with $(P_o)_{j3}\ge0$ define
+$\kappa_o=\min_j (P_o)_{j3}/\sqrt{(P_o)_{jj}}$.
+For $u\ge0$,
 \begin{equation}\label{eq:curvature}
- E_l''(u)\ge r_{a,l}/\sqrt3+J_m u .
+ E_l''(u)\ge \sqrt{\tau_o(t_l)}\,\kappa_o+J_m u .
 \end{equation}
 \end{lemma}
 \begin{proof}
-From \eqref{eq:gramian} with $x=bu$,
+For $v=P_o^{1/2}L_u^\top$, convexity of the norm gives
 \[
- \sqrt{L_uP_lL_u^*}=\sqrt{b\tau_o(t_l)}
- \,\|(1,1+x,1+2x+x^2/2)\|_2 .
+ (\|v\|_2)''\ge\frac{v^\top v''}{\|v\|_2}
+ =\frac{L_uP_o e_3}{\|v\|_2}\ge\kappa_o .
 \]
-For the displayed vector $v(x)$, convexity of the
-norm gives $(\|v\|_2)''\ge v^\top v''/\|v\|_2
-=v_3/\|v\|_2\ge1/\sqrt3$ since $0<v_1\le v_2\le v_3$.
-Use $r_{a,l}=b^2\sqrt{b\tau_o(t_l)}$ and differentiate
-the cubic.
+Indeed $L_u$ is nonnegative and the triangle inequality
+gives $\|v\|_2\le\sum_j(L_u)_j\sqrt{(P_o)_{jj}}$.
+Scale by $\sqrt{\tau_o(t_l)}$ and differentiate
+the cubic. The sign check is made offline.
 \end{proof}
+
 
 \subsection{Retaining Whole-Hold Certificates}
 Write $[a,b]_\lambda=(1-\lambda)a+\lambda b$ for
@@ -727,7 +769,7 @@ $\ip{n_i}{z_{q,l}\hat a_{C,l}}+
 Both upper-bound $\ip{n_i}{q_l\hat a_{C,l}}$. Put
 \begin{equation}\label{eq:holdCost}
 \begin{aligned}
- M_{il}&=[a_{il}^++A_i-r_{a,l}/\sqrt3-J_m(t_i-t_l)]_+,\\
+ M_{il}&=[a_{il}^++A_i-\sqrt{\tau_o(t_l)}\,\kappa_o-J_m(t_i-t_l)]_+,\\
  D_{il}(\lambda)&=[Y_l^-(t_i),Y_l^-(t_{i+1})]_\lambda
                     -H_i-\tfrac{h^2}8 M_{il}.
 \end{aligned}
@@ -1065,8 +1107,7 @@ parallel offsets and three crossings. The script gives
 the positions, velocities and prescribed normals.
 
 \paragraph{Measurements}
-Use $b=10$, $b_E=4$ in $\mathrm{s}^{-1}$,
-$\sigma=0.002$ in SI units and $J_m=0.01$ m/s$^3$.
+Use $J_m=0.01$ m/s$^3$.
 Assumed errors $(\epsilon_p,\epsilon_a,\epsilon_r,
 \epsilon_\rho)$ are $(5\cdot10^{-6},10^{-3},10^{-5},10^{-4})$
 in SI units. The last $0.1$ s before admission is
@@ -1086,6 +1127,49 @@ $\dot c$ gives the uniform velocity error
 \]
 At admission use just the straight difference.
 
+\paragraph{Gain synthesis}
+Set $D=180$ m, $U_s=25$ m/s, $\bar a_C=0.2$ m/s$^2$
+and $t_w=6$ s. Write $a_+=\bar a_E+\epsilon_a$.
+For ego translation take
+$b_d=\epsilon_r a_+(T^2/2,T)^\top+\epsilon_a B_E$.
+With zero gyro and constant $a_m$, $(K_E)_2U_p$
+converges to $a_m$. Choose
+$\sigma=(a_+/(K_E)_2)^2/\alpha_E$ so this response
+at $a_+$ attains the cap in \eqref{eq:egoLevel}.
+We solve the LMIs at rates $3,3.5,3.8,4,5,6,8,12,16,20$
+in $\mathrm{s}^{-1}$. We round $W,Q$ to nine significant
+digits, verify \eqref{eq:young} in SI units and compare
+the resulting radii. The selected gains are
+\[
+\begin{aligned}
+ \alpha_o&=3.8,&K_o&=(25.37,173.24,385.43)^\top,\\
+ \alpha_E&=16,&K_E&=(40.50,495.84)^\top .
+\end{aligned}
+\]
+These displays round the gains to two decimals.
+
+\paragraph{Effect of the metric}
+Compare with a scalar Young bound at $\alpha_o=5$,
+$Q_o=W_o/5$, $N_3^\top W_o+W_oN_3+10W_o=H^\top H$.
+Use $b(m)^\top|Q_o|b(m)$ for its physical supply and
+the triangle inequality online,
+\[
+ s_d=\big(\epsilon_r\|\hat X\|_{W_o}+
+       \|(0,\epsilon_a,-J_m)^\top\|_{W_o}\big)^2/5 .
+\]
+The table gives the five-row bound after the history
+and mean radii $\sqrt{L_u P_0 L_u^\top}$ over the 20
+histories, excluding future jerk and ego errors.
+\[
+\begin{array}{l|rrr}
+ \text{Radius (mm)}&\text{Bound}&u=0&u=T\\\hline
+ \text{Scalar}&7.709&0.293&3.007\\
+ \text{Forecast LMI}&3.770&0.355&2.744
+\end{array}
+\]
+In every history the LMI reduces the handoff radius
+and increases the current radius.
+
 \paragraph{Fixed tube}
 The local half-widths in $(\theta,\Real c,\Imag c,r)$
 are $(0.0005,0.04,0.006,0.003)$ in SI units.
@@ -1101,44 +1185,37 @@ to $87.1\%$ and $50.8\%$. At four times the allowances,
 the fixed tube fails the local design test.
 
 \paragraph{Paired runs}
-We integrate six seconds of observer history.
-Run one uses constant velocity and exact samples.
-Run two uses $0.2$ m/s$^2$ longitudinal acceleration
-until the alignment window and deterministic errors
-up to half the assumed bounds. Each run uses the same
-encounters with and without \eqref{eq:jointRow}.
-In the lead case the ego-only lower longitudinal
-projection and the direct one at admission are
+Run one uses constant speed and exact samples before
+admission. Run two uses $0.2$ m/s$^2$ acceleration
+until alignment and errors up to half the assumed
+bounds. For the lead case we give the initial lower
+projections, alongside admissions per observer mode
+across all encounters.
 \[
 \begin{array}{c|rr|c}
  &\text{Ego only (m)}&\text{Direct (m)}&\text{Admitted per mode}\\\hline
- 1&-30.0013&29.9997&6/10\\
- 2&-9.5918&29.9997&6/10
+ 1&-30.2990&29.9996&6/10\\
+ 2&29.3976&29.9997&6/10
 \end{array}
 \]
-In both runs the ego bound alone is negative along
-the first normal in all ten encounters. The direct
-projection restores the lead vehicle's initial range,
-but the neutral coast still requires more room if the
-target slows down. Both modes reject that trial.
-Adding the ego refinement or doubling the readout
-allowances with the same data changes no admission.
+The direct projection preserves range in both runs.
+Both reject the lead case because coasting needs
+more room if the target slows down. Adding the ego
+refinement or doubling the readout allowances
+changes no admission.
 
-At the original allowances all 192 QPs returned
-feasible solutions. The maximum ratio of a tracking
-face value to its limit at a node was $0.8315$.
-All 168 shifted points satisfied the updated QP rows
-within $10^{-8}$ in the implemented units. For one
-crossing in run two the first shift gives
-$\bar B_1=0.08016$ m. The new projection reduces the
-same trajectory's score to $0.07995$ m. The selected
-score reaches zero at the fifth decision.
-The minimum sampled rectangle gap was $0.180$ m
-using 32 Runge--Kutta substeps per hold. These are
-synthetic checks on a narrow operating region with
-very small measurement errors. They do not establish
-an admission rate in traffic or certify roundoff,
-integration accuracy or real-time operation.
+All 192 holds returned feasible policies at the
+original allowances. The peak face ratio was $0.8315$
+and
+all 168 shifted points met the updated rows within
+$10^{-8}$ in SI units. In a crossing in the second run,
+new data lowered the first shifted score from $0.08062$
+to $0.08043$ m. The selected score reached zero at
+decision five. With 32 Runge--Kutta substeps per hold
+the minimum sampled gap was $0.180$ m. The narrow
+operating region and small synthetic errors limit
+these results. They do not establish traffic admission
+rates or certify roundoff, integration or real-time execution.
 
 \appendices
 \section{Directional Bounds for a Hold}\label{app:motion}

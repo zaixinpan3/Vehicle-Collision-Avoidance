@@ -15,19 +15,23 @@ certificate while preserving the previously feasible policy.
 ## Reproduce the paper's fixed-tube QP
 
 Run from the repository root with MATLAB, Control System Toolbox and
-Optimization Toolbox. The [reading guide](paper/README.md) describes
-the assumptions, outputs and limits of the example.
+Optimization Toolbox. Offline observer design uses YALMIP and SeDuMi on
+the MATLAB path or in `solver/YALMIP` and `solver/sedumi`. The
+[reading guide](paper/README.md) describes the design and its limits.
 
 ```matlab
 addpath('scripts')
 [trials,holds,tube] = verifyRetainedPcbf();
+disp(tube.observer.relative.gain)
+disp(tube.observer.relative.designRadius)
 results = runtests('tests/retainedPcbfTest.m');
 assertSuccess(results)
 ```
 
-The [experiment](scripts/verifyRetainedPcbf.m) integrates a continuous
-relative observer, constructs an inertial readout and optionally runs an
-ego observer. It calls `solvePredictiveControl("retained",request)` once
+The [experiment](scripts/verifyRetainedPcbf.m) selects the relative and
+ego observer gains by bounding forecast error with Lyapunov inequalities.
+The relative observer runs with a bounded inertial readout and an optional
+ego refinement. It calls `solvePredictiveControl("retained",request)` once
 per sample. The raw sensor API below has its own estimator and solver.
 Keep each interface's state with the controller that produced it.
 

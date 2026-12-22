@@ -15,8 +15,9 @@ function c = retainedPcbfConfig()
     % GNSS position (m), accelerometer (m/s^2), gyro (rad/s), radar (m).
     c.noise = [5e-6;.001;1e-5;.0001];
     c.useEgo = false;
-    c.observer = retainedMotionObserver.design(10,4,.002);
     c.historySeconds = 6;
+    c.observerRates = [3 3.5 3.8 4 5 6 8 12 16 20]; % energy decay (1/s)
+    c.observer = retainedMotionObserver.design(c,c.observerRates);
     c.alignmentSeconds = .1;
     c.alignmentSpeedFloor = 9;
     c.gyroWindowSeconds = 1;

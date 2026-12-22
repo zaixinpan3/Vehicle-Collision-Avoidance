@@ -2,17 +2,50 @@ classdef retainedMotionObserver
 %retainedMotionObserver Continuous relative observer and optional ego refinement.
 % Planar signals are complex. The inertial origin is fixed through handoff.
     methods (Static)
-        function observer = design(b,bE,sigma)
-            validateattributes(sigma,{'double'},{'scalar','positive','finite'});
-            observer = struct('relative',chain(3,b),'ego',chain(2,bE),'sigma',sigma);
-            function value = chain(order,bandwidth)
-                validateattributes(bandwidth,{'double'},{'scalar','positive','finite'});
-                n = diag(ones(order-1,1),1);
-                h = eye(order,1);
-                w = lyap(-n.'-bandwidth/2*eye(order),h*h.');
-                value = struct('chain',n,'w',w,'p',w\eye(order), ...
-                    'gain',w\h,'alpha',bandwidth/2);
+        function observer = design(c,rates)
+            % Offline Lyapunov design. Rates are energy decay candidates (1/s).
+            % Use one set of gains for the full run, including its history.
+            validateattributes(rates,{'double'},{'row','nonempty','real','positive','finite'});
+            validateattributes(c.noise,{'double'},{'size',[4 1],'positive','real','finite'});
+            validateattributes(c.historySeconds,{'double'},{'scalar','nonnegative','real','finite'});
+            t = c.steps*c.h;
+            h = c.h;
+            aMax = c.egoAcceleration+c.noise(2);
+            initial = [c.noise(4);c.relativeSpeed;c.targetAcceleration];
+            domain = [c.range;c.relativeSpeed;c.targetAcceleration];
+            forcing = [0;c.noise(2);c.jerk];
+            persistent lastKey lastDesign
+            key = {rates,c.noise,t,h,c.historySeconds,aMax,domain,forcing};
+            if isequal(key,lastKey)
+                observer = lastDesign;
+                return
             end
+            root = fullfile(fileparts(fileparts(fileparts(mfilename('fullpath')))),'solver');
+            oldPath = path;
+            cleanup = onCleanup(@() path(oldPath)); %#ok<NASGU>
+            if isempty(which('sdpvar')),addpath(genpath(fullfile(root,'YALMIP')));end
+            if isempty(which('sedumi')),addpath(genpath(fullfile(root,'sedumi')));end
+            assert(~isempty(which('sdpvar')) && ~isempty(which('sedumi')), ...
+                'retainedPcbf:solver','Offline observer design requires YALMIP and SeDuMi.');
+            % The three Bernstein rows enclose every position forecast.
+            % Multiplying velocity by h puts both outputs in metres.
+            rows = [1 0 0;1 t/2 0;1 t t^2/2;0 h 0;0 h h*t];
+            relative = forecastMetric(c.noise(4),forcing+c.noise(3)*domain, ...
+                rows,rates,initial,c.historySeconds);
+            p = relative.p;
+            % L_u is componentwise nonnegative, so the triangle inequality
+            % gives this lower bound on the unit-level radius curvature.
+            relative.curvature = min(p(:,3)./sqrt(diag(p)));
+            % The ego objective concerns only the translation filter.
+            % Online propagation uses the actual filtered IMU signal U.
+            uRef = aMax*[t^2/2;t];
+            ego = forecastMetric(c.noise(1),[0;c.noise(2)]+c.noise(3)*uRef, ...
+                [1 0;1 t;0 h],rates,zeros(2,1),0);
+            % At constant heading and acceleration, K(2)*U(1) tends to a_m.
+            sigma = (aMax/ego.gain(2))^2/ego.rate;
+            observer = struct('relative',relative,'ego',ego,'sigma',sigma);
+            lastKey = key;
+            lastDesign = observer;
         end
 
         function state = initialize(p,rho,velocity,velocityError,c)
@@ -32,10 +65,13 @@ classdef retainedMotionObserver
             r = c.observer.relative;
             x = state(1:3);
             innovation = rho-x(1);
-            error = [0;c.noise(2);-c.jerk];
-            supply = c.noise(3)*sqrt(real(x'*r.w*x))+sqrt(error'*r.w*error);
+            % Replacing the estimate by the true state adds a skew term
+            % to the energy derivative. Each entire supply is valid.
+            forcing = [0;c.noise(2);c.jerk];
+            domain = [c.range;c.relativeSpeed;c.targetAcceleration];
+            supply = min(r.penalty.'*(forcing+c.noise(3)*[abs(x) domain]).^2);
             rate = [r.chain*x-1i*gyro*x-[0;acceleration;0]+r.gain*innovation; ...
-                -r.alpha*state(4)+c.noise(4)^2+supply^2/r.alpha-abs(innovation)^2];
+                -r.rate*state(4)+c.noise(4)^2+supply-abs(innovation)^2];
             if ~c.useEgo,return;end
             e = c.observer.ego;
             sigma = c.observer.sigma;
@@ -43,12 +79,12 @@ classdef retainedMotionObserver
             u = state(7:8);
             q = state(9);
             innovation = p-z(1)-u(1)*q;
-            supply = c.noise(3)*sqrt(real(u'*e.w*u))+c.noise(2)*sqrt(e.w(2,2));
-            decay = min(e.alpha,abs(u(1))^2/sigma);
+            supply = e.penalty.'*([0;c.noise(2)]+c.noise(3)*abs(u)).^2;
+            decay = min(e.rate,abs(u(1))^2/sigma);
             rate = [rate;e.chain*z+e.gain*(p-z(1)); ...
                 e.chain*u-e.gain*u(1)+[0;acceleration]-1i*gyro*u; ...
                 1i*gyro*q+conj(u(1))*innovation/sigma; ...
-                -decay*state(10)+c.noise(1)^2+supply^2/e.alpha+ ...
+                -decay*state(10)+c.noise(1)^2+supply+ ...
                 2*sigma*c.noise(3)*abs(q)-abs(innovation)^2];
         end
 
@@ -79,7 +115,7 @@ classdef retainedMotionObserver
             f.position = f.direct;
             f.velocity = projectCenter(vel)+arc(speed)-c.readout(4)-rate;
             f.acceleration = -arc(-x(3));
-            f.curvature = sqrt(p(3,3)/3)+c.jerk*t;
+            f.curvature = sqrt(state(4))*c.observer.relative.curvature+c.jerk*t;
             f.speedCenter = vel+exp(1i*theta)*speed;
             f.speedRadius = c.readout(4)+rate+2*sin(epsYaw/2)*abs(speed);
             if ~c.useEgo,return;end
@@ -98,4 +134,65 @@ classdef retainedMotionObserver
             f.acceleration = min(f.acceleration,projectCenter(q*x(3))+abs(x(3))*sqrt(tau/sigma));
         end
     end
+end
+
+function best = forecastMetric(epsilon,b,rows,rates,initial,historySeconds)
+    % Scale the chain by position error and successive powers of a rate.
+    % With unit energy after warmup, maximize inverse squared row radius.
+    n = numel(b);
+    chain = diag(ones(n-1,1),1);
+    h = eye(n,1);
+    options = sdpsettings('solver','sedumi','verbose',0);
+    bestRadius = Inf;
+    for rate = rates
+        scale = max([rate;(b/epsilon).^(1./(1:n).')]);
+        s = diag(epsilon*scale.^(0:n-1));
+        a = s\chain*s;
+        d = s\diag(b);
+        outputs = rows*s;
+        outputs = outputs/max(vecnorm(outputs,2,2));
+        x = sdpvar(n,n,'symmetric');
+        weights = sdpvar(n+1,1);
+        precision = sdpvar(1);
+        residual = weights(1)*(h*h.')-a.'*x-x*a-rate*x;
+        block = [residual x*d;d.'*x diag(weights(2:end))];
+        margin = 1e-7;
+        constraints = [x>=margin*eye(n),weights>=margin, ...
+            block>=margin*eye(2*n),sum(weights)<=rate];
+        if historySeconds>0
+            factor = exp(-rate*historySeconds);
+            r = s\initial;
+            constraints = [constraints, factor*(r.'*abs(x)*r)+ ...
+                (1-factor)*sum(weights)/rate<=1]; %#ok<AGROW>
+        end
+        for row = outputs.'
+            constraints = [constraints,x>=precision*(row*row.')]; %#ok<AGROW>
+        end
+        result = optimize(constraints,-precision,options);
+        if ~ismember(result.problem,[0 4]),continue;end
+        % Normalize the innovation coefficient to one. Suppress solver
+        % roundoff before checking the physical LMI and recovering K.
+        v = value(weights);
+        chi = v(1)/epsilon^2;
+        w = (s\value(x)/s)/chi;
+        w = round((w+w.')/2,9,'significant');
+        z = round(v(2:end)./(chi*b.^2),9,'significant');
+        if any(~isfinite([w(:);z;chi])) || chi<=0 || any(z<=0),continue;end
+        delta = h*h.'-chain.'*w-w*chain-rate*w;
+        [~,badMetric] = chol(w);
+        [~,badSupply] = chol([delta w;w diag(z)]);
+        if badMetric || badSupply,continue;end
+        p = w\eye(n);
+        p = (p+p.')/2;
+        if n==3 && any(p(:,3)<0),continue;end
+        steady = (epsilon^2+z.'*b.^2)/rate;
+        level = steady+exp(-rate*historySeconds)*max(0,initial.'*abs(w)*initial-steady);
+        radius = sqrt(level*max(sum((rows*p).*rows,2)));
+        if radius<bestRadius
+            bestRadius = radius;
+            best = struct('chain',chain,'w',w,'p',p,'gain',w\h, ...
+                'rate',rate,'penalty',z,'designRadius',radius);
+        end
+    end
+    assert(isfinite(bestRadius),'retainedPcbf:observerDesign','No verified observer LMI candidate.');
 end

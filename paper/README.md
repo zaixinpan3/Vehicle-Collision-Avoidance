@@ -10,6 +10,9 @@ as the physical state evolves.
 
 - Sections II and III derive the covariant relative-motion chain and
   one dissipation identity for the relative and optional ego observers.
+  Completing the square gives the injection gain from the metric. An
+  offline LMI chooses the metric and separate disturbance weights to
+  bound future position and velocity scaled by one control interval.
   A bounded position, heading and velocity readout preserves the radar
   bearing during straight driving even without acceleration excitation.
 - Section IV constructs a fixed tracking tube. The predicted nominal
@@ -31,7 +34,8 @@ as the physical state evolves.
 ## Reproduce Section VII
 
 Use MATLAB with Control System Toolbox and Optimization Toolbox from the
-repository root. The paired runs use the same ten encounters, first with
+repository root. Put YALMIP and SeDuMi on the MATLAB path or under
+`solver/YALMIP` and `solver/sedumi`. The paired runs use the same ten encounters, first with
 exact data and then with bounded disturbances, with the ego observer off
 and on. The second call doubles the readout allowances for the same data.
 
@@ -39,6 +43,10 @@ and on. The second call doubles the readout allowances for the same data.
 addpath('scripts')
 [trials,holds,tube] = verifyRetainedPcbf();
 [wideTrials,wideHolds,wideTube] = verifyRetainedPcbf(2);
+disp(tube.observer.relative.gain)
+disp(tube.observer.ego.gain)
+disp(tube.observer.relative.designRadius)
+disp(1000*mean(trials{~trials.ego,{'currentRadius','handoffRadius'}}))
 disp(trials(trials.trial=="lead30",:))
 disp(holds(holds.trial=="crossRecover" & holds.disturbed & ~holds.ego,:))
 disp([tube.correction wideTube.correction])
@@ -48,12 +56,27 @@ assertSuccess(results)
 
 - [Configuration](../src/config/retainedPcbfConfig.m) fixes the sensor
   bounds, 10 m/s trim, operating box and eight 50 ms holds.
+  `retainedMotionObserver.design(c,c.observerRates)` solves one small
+  LMI problem per chain and candidate energy decay rate in inverse
+  seconds. It rounds the recovered metric and disturbance weights to
+  nine significant digits before verifying the LMI in physical units,
+  recovering the gain and scoring the forecast rows. It caches the
+  design for matching inputs. Repeat the design if the
+  domain, horizon, history length or sensor limits change.
 - [Simulation](../scripts/verifyRetainedPcbf.m) integrates the nonlinear
   plant and [observers](../src/estimator/retainedMotionObserver.m).
   Only sensor-derived quantities and design data enter the controller.
   A trial with zero holds failed admission. The `direct` and `egoOnly`
   columns report target projections in metres along the first normal
   before subtracting the ego and footprint bounds.
+- `currentRadius` and `handoffRadius` are the relative position supports
+  at admission for leads of 0 and 0.4 s, excluding future jerk and ego
+  errors. The twenty histories give mean radii of 0.355 and 2.744 mm.
+  The scalar comparison in Section VII gives 0.293 and 3.007 mm.
+  The 3.770 mm design bound covers every lead and the scaled velocity
+  rows under the stated model and six-second history. The ego design
+  radius describes a translation objective. Heading accuracy still
+  depends on excitation.
 - [Geometry](../src/controller/predictiveSafetyGeometry.m) builds the
   fixed invariant polytope and active chord envelope.
   [The solver](../src/controller/solvePredictiveControl.m) accepts
@@ -65,6 +88,7 @@ assertSuccess(results)
   within a trial. These are the same plan's scores before and after the
   new observation. The selected score can differ. A `retained` status
   identifies a verified feasible point used after an unsuccessful QP.
+  Inspect `nnz(holds.status=="retained")` when comparing solver runs.
 
 ## Scope
 

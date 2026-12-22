@@ -3,6 +3,8 @@ function [summary,holds,design] = verifyRetainedPcbf(readoutScale)
 % All truth variables remain in this simulator. The optimizer receives
 % sensor-derived quantities only. Run from the repository root.
 % Pass 2 to double the readout error allowances with unchanged sensor data.
+% The two radius columns are relative ellipsoid supports in metres at
+% admission. Jerk and readout allowances are added separately in projection.
     if nargin<1,readoutScale = 1;end
     validateattributes(readoutScale,{'double'},{'scalar','finite','real','>=',1});
     oldPath = path;
@@ -13,6 +15,7 @@ function [summary,holds,design] = verifyRetainedPcbf(readoutScale)
     c = retainedPcbfConfig();
     c.readout = readoutScale*c.readout;
     design = predictiveSafetyGeometry.fixedTube(c);
+    design.observer = c.observer;
     % Name, target origin (m), velocity (m/s), hold and terminal normals.
     side = exp(1i*(pi/2-.004));
     cross = [1i*ones(5,1);-ones(c.steps-5,1)];
@@ -104,6 +107,9 @@ function [summary,log] = simulate(c,tube,disturbed,name,position,velocity,normal
         forecast = retainedMotionObserver.project(observer,readout,directions(k),0,c);
         if k==1
             direct = forecast.direct;
+            t = c.steps*h;
+            rows = [1 0 0;1 t t^2/2];
+            radii = sqrt(observer(4)*diag(rows*c.observer.relative.p*rows.'));
             egoOnly = NaN;
             if c.useEgo,egoOnly = forecast.ego;end
         end
@@ -169,8 +175,9 @@ function [summary,log] = simulate(c,tube,disturbed,name,position,velocity,normal
         assert(all(abs(previous)<=h*c.slew+c.resolution) && prior.bound==0 && ...
             coast.info.status=="neutral" && all(coast.command==0))
     end
-    summary = table(name,disturbed,c.useEgo,direct,egoOnly,initialScore,height(log), ...
-        'VariableNames',{'trial','disturbed','ego','direct','egoOnly','score','holds'});
+    summary = table(name,disturbed,c.useEgo,direct,egoOnly,initialScore,height(log),radii(1),radii(2), ...
+        'VariableNames',{'trial','disturbed','ego','direct','egoOnly','score','holds', ...
+            'currentRadius','handoffRadius'});
 end
 
 function ds = coupled(t,s,u,target,time,bias,c)

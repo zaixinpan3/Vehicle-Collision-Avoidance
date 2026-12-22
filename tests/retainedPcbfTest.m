@@ -17,6 +17,65 @@ classdef retainedPcbfTest < matlab.unittest.TestCase
     end
 
     methods (Test)
+        function bothRecoveredGainsCertifyDissipation(testCase)
+            r = testCase.tube.observer.relative;
+            e = testCase.tube.observer.ego;
+            testCase.verifyEqual(r.w*r.gain,[1;0;0],'AbsTol',1e-11);
+            testCase.verifyEqual(e.w*e.gain,[1;0],'AbsTol',1e-11);
+            testCase.verifyGreaterThan(min(eig(physicalLmi(r))),0);
+            testCase.verifyGreaterThan(min(eig(physicalLmi(e))),0);
+            testCase.verifyGreaterThan(min(eig(r.w)),0);
+            testCase.verifyGreaterThan(min(eig(e.w)),0);
+        end
+
+        function forecastSupportsUseTheInitialErrorBudget(testCase)
+            c = retainedPcbfConfig();
+            r = c.observer.relative;
+            b = [0;c.noise(2);c.jerk]+c.noise(3)*[c.range;c.relativeSpeed;c.targetAcceleration];
+            initial = [c.noise(4);c.relativeSpeed;c.targetAcceleration];
+            steady = (c.noise(4)^2+r.penalty.'*b.^2)/r.rate;
+            level = steady+exp(-r.rate*c.historySeconds)*max(0,initial.'*abs(r.w)*initial-steady);
+            u = linspace(0,c.steps*c.h,201).';
+            rows = [ones(size(u)) u u.^2/2;c.h*[zeros(size(u)) ones(size(u)) u]];
+            radius = sqrt(level*sum((rows*r.p).*rows,2));
+            testCase.verifyLessThanOrEqual(max(radius),r.designRadius+1e-12);
+            testCase.verifyLessThan(r.designRadius,.0038);
+            testCase.verifyLessThan(max(testCase.summary.handoffRadius),r.designRadius);
+        end
+
+        function gyroRotationPreservesTheInnovationCredit(testCase)
+            c = retainedPcbfConfig();
+            r = c.observer.relative;
+            % Under exact sensing and zero jerk, common rotation cancels
+            % and the squared innovation appears with coefficient -1.
+            truth = [12+4i;3-2i;.1i];
+            x = truth-[.01i;.03;-.05i];
+            error = truth-x;
+            level = real(error'*r.w*error);
+            zero = retainedMotionObserver.derivative([x;level],0,truth(1),0,0,c);
+            turn = retainedMotionObserver.derivative([x;level],0,truth(1),0,.6,c);
+            residual = r.chain*truth-.6i*truth-turn(1:3);
+            energyRate = 2*real(error'*r.w*residual);
+            expected = -real(error'*(diag([1 0 0])-r.chain.'*r.w-r.w*r.chain)*error);
+            testCase.verifyEqual(energyRate,expected-abs(error(1))^2,'AbsTol',1e-13);
+            testCase.verifyEqual(turn(4),zero(4),'AbsTol',1e-14);
+            testCase.verifyLessThanOrEqual(energyRate,turn(4));
+        end
+
+        function radiusCurvatureCoversTheEntireHold(testCase)
+            c = retainedPcbfConfig();
+            u = linspace(0,c.steps*c.h,201).';
+            row = [ones(size(u)) u u.^2/2];
+            speed = [zeros(size(u)) ones(size(u)) u];
+            p = c.observer.relative.p;
+            radius = sqrt(sum((row*p).*row,2));
+            slope = sum((speed*p).*row,2)./radius;
+            second = (sum((speed*p).*speed,2)+row*p(:,3)-slope.^2)./radius+c.jerk*u;
+            f = retainedMotionObserver.project([0;0;0;1],zeros(6,1),1,u.',c);
+            testCase.verifyGreaterThan(f.curvature,0);
+            testCase.verifyLessThanOrEqual(f.curvature.',second+1e-10);
+        end
+
         function stationaryHeadingEstimateDoesNotEraseRange(testCase)
             a = testCase.summary;
             row = a(a.trial=="lead30" & a.ego & ~a.disturbed,:);
@@ -92,7 +151,8 @@ classdef retainedPcbfTest < matlab.unittest.TestCase
         function ablationReportsAdmissionAndPositiveConcessions(testCase)
             a = testCase.summary;
             testCase.verifyEqual(height(a),40);
-            testCase.verifyLessThan(max(a.egoOnly(a.ego)),0);
+            testCase.verifyLessThan(max(a.egoOnly(a.ego & ~a.disturbed)),0);
+            testCase.verifyGreaterThan(min(a.egoOnly(a.ego & a.disturbed)),0);
             testCase.verifyEqual(a.holds(a.ego),a.holds(~a.ego));
             testCase.verifyEqual(nnz(a.holds>0),24);
             testCase.verifyEqual(height(testCase.holds),192);
@@ -157,4 +217,11 @@ classdef retainedPcbfTest < matlab.unittest.TestCase
             testCase.verifyEqual(out.plan.score,0);
         end
     end
+end
+
+function block = physicalLmi(design)
+    w = design.w;
+    h = eye(size(w,1),1);
+    residual = h*h.'-design.chain.'*w-w*design.chain-design.rate*w;
+    block = [residual w;w diag(design.penalty)];
 end
