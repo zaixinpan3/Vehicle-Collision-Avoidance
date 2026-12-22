@@ -21,19 +21,29 @@ as the physical state evolves.
   The physical chord combines the best endpoint projections. The
   forecast-specific chords retain their own curvature corrections.
   Test the upper envelope at its endpoints and interior breakpoints.
-- Sections V and VI require strictly positive rectangle clearance
-  throughout each hold and the coast. The minimum of the affine knot
-  and terminal face bounds is the plan certificate in metres. Scaling
-  the variables by the reciprocal of a positive certificate turns the
-  open constraints into one QP with a dimensionless right side. The QP
-  minimizes weighted input deviation per metre of certified clearance.
-  It passes a request unchanged if a certified plan realizes it. Dropping
-  the first hold leaves a positive certificate for the shifted point.
-- Section VII tests the architecture on a nonlinear bicycle model.
-  Appendices A through F give the geometric bounds, terminal faces,
+- Section V lets a single convex QP select the number of holds before
+  the planned coast. Each candidate has its own operating, terminal
+  and clearance rows. With a common positive weight penalty the
+  optimal weights are proportional to \(1/(J_k^\star(m)+\eta)\).
+  A largest weight selects the plan with the smallest command
+  deviation per metre of certified clearance. Only the selected plan supplies
+  the applied input. No controls are averaged across lengths.
+- Section VI proves recursive feasibility. Keep the selected plan's
+  remaining holds and its original absolute handoff node among the
+  next candidates. After a one-hold plan, enter the certified coast.
+  This guarantees strict separation even if the handoff keeps moving.
+  An optional linear constraint per length guarantees handoff by step
+  \(2m_0-1\) and at least half the initial certified clearance. It may
+  reject a command that otherwise satisfies strict separation.
+- Appendices A through F give the geometric bounds, terminal faces,
   initialization, tube construction, held dynamics and interpolation.
 
-## Reproduce Section VII
+## Separate MATLAB experiment
+
+The MATLAB script uses one fixed handoff node. Its remaining length
+decreases by one per sample, which gives the singleton case of the
+manuscript QP. The runs below cover that special case only. They do
+not evaluate horizon selection or the optional handoff condition.
 
 Use MATLAB with Control System Toolbox and Optimization Toolbox from the
 repository root. Put YALMIP and SeDuMi on the MATLAB path or under
@@ -74,7 +84,6 @@ assertSuccess(results)
 - `currentRadius` and `handoffRadius` are the relative position supports
   at admission for leads of 0 and 0.4 s, excluding future jerk and ego
   errors. The twenty histories give mean radii of 0.355 and 2.744 mm.
-  The scalar comparison in Section VII gives 0.293 and 3.007 mm.
   The 3.770 mm design bound covers every lead and the scaled velocity
   rows under the stated model and six-second history. The ego design
   radius describes a translation objective. Heading accuracy still
