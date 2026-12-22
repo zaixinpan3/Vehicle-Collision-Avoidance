@@ -1,67 +1,90 @@
 # State Estimation and Predictive Control Barrier Functions for Vehicle Collision Avoidance
 
-The [manuscript](manuscript.tex) derives an output-feedback safety
-filter for two rectangular vehicles. The handoff time \(T=Nh\) is
-fixed at admission. The filter enforces a continuous clearance bound
-that rises from at least \(g_{\min}>0\) to \(d\ge g_{\min}\) by \(T\).
-A displacement collision cone certifies the subsequent coast.
+The [manuscript](manuscript.tex) asks how a new observation can improve a
+clearance guarantee without invalidating a feasible maneuver. For the same
+absolute time, axes and direction, keep the larger of two certified lower
+bounds. Successive estimation ellipsoids can change shape or move apart
+as the physical state evolves.
 
 ## Reading guide
 
-- Sections II and III give the physical domains and the two invariant
-  ellipsoidal observers. Each fixed metric has one scalar error level.
-  The ego observer uses position and inertial data. The target observer
-  uses radar and inertial data in parallel.
-- Section IV constructs a feedback gain by minimizing incremental
-  Lyapunov energy. The nominal tracking error and the injected readout
-  error are orthogonal in this metric. Lemma 2 constructs a fixed
-  robust positively invariant (RPI) tracking set. Section IV-C
-  combines measured and predicted face bounds to allow
-  a new nominal initial state while admitting the predicted point.
-- The two observer ellipsoids project into a common inertial target
-  forecast. The joint ego row combines the effects of the same heading
-  error before taking support. Each forecast yields an affine clearance
-  bound over a whole hold. Lemmas 3 and 4 use the
-  curvature of the prediction radius and combine these bounds by an
-  upper envelope. Its endpoints and breakpoints suffice for the QP.
-- Section V uses the shifted feasible solution in the spirit of
-  Didier and Zeilinger (Automatica, 2026, Algorithm 2). One admission
-  LP initializes the concession. At each sample the filter solves one
-  QP over the remaining holds. The preceding solution supplies a
-  nominal successor and a bound on the next concession. The QP
-  optimizes the input actually applied, including its feedback term.
-- Section VI proves recursive feasibility of this QP. The shift
-  preserves all constraints, including the new initial tube, the
-  slew limit from the applied command and the updated forecasts.
-  There are \(N-k\) free holds at sample \(k\). At \(N\), neutral
-  continuation starts without another optimization.
-- Appendices A to E give footprint and motion bounds, the invariant
-  terminal cone and its faces, observer initialization, local held
-  dynamics, sensing checks and interpolation inequalities.
+- Sections II and III derive the covariant relative-motion chain and
+  one dissipation identity for the relative and optional ego observers.
+  A bounded position, heading and velocity readout preserves the radar
+  bearing during straight driving even without acceleration excitation.
+- Section IV constructs a fixed tracking tube. The predicted nominal
+  successor and current readout each bound every initial face. Taking
+  their minimum permits recentering while retaining the shifted point.
+  The physical chord combines the best endpoint projections. The
+  forecast-specific chords retain their own curvature corrections.
+  Test the upper envelope at its endpoints and interior breakpoints.
+- Sections V and VI use one absolute-time weight \(\phi(t)=[1-t/T]_+\).
+  A positive clearance reserve permits an admission LP. Each online QP
+  filters the actual feedback-corrected input. Dropping the first hold
+  leaves the times of all surviving rows unchanged. The remaining score
+  cannot increase, and the displacement collision cone enforces the hard
+  clearance target from \(T\) onward.
+- Section VII tests the architecture on a nonlinear bicycle model.
+  Appendices A through F give the geometric bounds, terminal faces,
+  initialization, tube construction, held dynamics and interpolation.
+
+## Reproduce Section VII
+
+Use MATLAB with Control System Toolbox and Optimization Toolbox from the
+repository root. The paired runs use the same ten encounters, first with
+exact data and then with bounded disturbances, with the ego observer off
+and on. The second call doubles the readout allowances for the same data.
+
+```matlab
+addpath('scripts')
+[trials,holds,tube] = verifyRetainedPcbf();
+[wideTrials,wideHolds,wideTube] = verifyRetainedPcbf(2);
+disp(trials(trials.trial=="lead30",:))
+disp(holds(holds.trial=="crossRecover" & holds.disturbed & ~holds.ego,:))
+disp([tube.correction wideTube.correction])
+results = runtests('tests/retainedPcbfTest.m');
+assertSuccess(results)
+```
+
+- [Configuration](../src/config/retainedPcbfConfig.m) fixes the sensor
+  bounds, 10 m/s trim, operating box and eight 50 ms holds.
+- [Simulation](../scripts/verifyRetainedPcbf.m) integrates the nonlinear
+  plant and [observers](../src/estimator/retainedMotionObserver.m).
+  Only sensor-derived quantities and design data enter the controller.
+  A trial with zero holds failed admission. The `direct` and `egoOnly`
+  columns report target projections in metres along the first normal
+  before subtracting the ego and footprint bounds.
+- [Geometry](../src/controller/predictiveSafetyGeometry.m) builds the
+  fixed invariant polytope and active chord envelope.
+  [The solver](../src/controller/solvePredictiveControl.m) accepts
+  `"retained"` with a one-based index, the observer snapshot and readout,
+  previous command, requested command and previous state. Supply the
+  design and unit normals at admission. The next call uses those frozen
+  settings. After the eighth hold only the neutral command remains.
+- In `holds` compare `nextBound` with the following row's `shiftScore`
+  within a trial. These are the same plan's scores before and after the
+  new observation. The selected score can differ. A `retained` status
+  identifies a verified feasible point used after an unsuccessful QP.
 
 ## Scope
 
-Fix the held model regions, actuator limits, normals and terminal
-faces at admission. The tube requires a common contraction, uniform
-disturbance bounds and a bounded feedback readout. The GNSS example
-uses a preceding fix, a positive speed floor above the velocity
-error, a sideslip bound and a valid lifted heading interval.
-The filter verifies local containment and sensing validity over
-each controlled hold. The observer coverage proof itself needs no
-excitation test.
+Six of ten encounters pass admission in each mode. The ego refinement
+changes no admission in these runs. At a 30 m lead, the direct projection
+restores the initial range but cannot establish enough room for an entire
+neutral coast if the target slows down. The fixed tube consumes 51.2% of
+the steering deviation at the stated readout bounds and 87.1% when doubled.
 
-The RPI bound is independent of prediction length on the certified
-domain. Target forecast error still grows with lead time. A large
-tube or a restrictive entry region can preclude admission.
-The terminal model assumes a target moving along a line or circle
-with fixed sideslip from its anchor and arbitrary positive speed.
-A finite jerk bound alone does not justify this continuation.
+The example uses known tire parameters, a narrow operating box, very
+small synthetic measurement errors and prescribed separating normals.
+It assumes straight target motion with zero sideslip and arbitrary
+positive subsequent speed. The paper also derives a turning continuation.
+A jerk bound alone cannot justify either continuation. Sampled clearance
+checks and floating-point solves do not establish real-time capability,
+formal numerical guarantees or admission frequency in traffic.
 
-The MATLAB implementation uses a scheduled observer, arc forecasts
-and finite-horizon feedback propagation. The fixed tube, forecast
-envelope and single remaining-horizon QP in the manuscript are a
-theoretical design. The manuscript makes no claim about solver
-time, admission rate or experimental performance for that design.
+The raw `collisionAvoidanceController` interface retains its own scheduled
+observer, arc forecasts and finite-horizon propagation. It is separate
+from the fixed-tube experiment.
 
 ## Build
 

@@ -1,10 +1,10 @@
 # Collision Avoidance
 
-This project combines relative-motion estimation from raw vehicle sensors with
-predictive collision avoidance. The controller uses CasADi and IPOPT to plan
-steering and longitudinal force. The [PCBF](paper/manuscript.tex) certifies
-rectangle clearance throughout each hold under the stated coverage,
-execution and terminal assumptions.
+This project combines relative-motion estimation with predictive collision
+avoidance. The [paper](paper/manuscript.tex) derives a predictive control
+barrier function (PCBF) for continuous rectangle clearance. It retains
+certified bounds on future motion so a new observation can improve the
+certificate while preserving the previously feasible policy.
 
 - [src](src/) contains the controller, estimator, perception, configuration and numerical routines.
 - [scripts](scripts/README.md) contains setup and calibration tools.
@@ -12,7 +12,26 @@ execution and terminal assumptions.
 - [paper](paper/README.md) contains the manuscript, figures, theory and [references](paper/reference/).
 - Local solver dependencies live in `solver/`.
 
-## Continuous observer and PCBF admission
+## Reproduce the paper's fixed-tube QP
+
+Run from the repository root with MATLAB, Control System Toolbox and
+Optimization Toolbox. The [reading guide](paper/README.md) describes
+the assumptions, outputs and limits of the example.
+
+```matlab
+addpath('scripts')
+[trials,holds,tube] = verifyRetainedPcbf();
+results = runtests('tests/retainedPcbfTest.m');
+assertSuccess(results)
+```
+
+The [experiment](scripts/verifyRetainedPcbf.m) integrates a continuous
+relative observer, constructs an inertial readout and optionally runs an
+ego observer. It calls `solvePredictiveControl("retained",request)` once
+per sample. The raw sensor API below has its own estimator and solver.
+Keep each interface's state with the controller that produced it.
+
+## Raw sensor controller and PCBF admission
 
 Use MATLAB R2026a and CasADi 3.8.2 with IPOPT. Set `CASADI_PATH` to the folder
 containing `+casadi` if CasADi is outside the default installation.

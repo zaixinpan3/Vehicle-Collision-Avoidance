@@ -1,7 +1,15 @@
 function [result,diagnostics,problem] = solvePredictiveControl(interface,request)
-%solvePredictiveControl Raw-sensor PCBF with CasADi/IPOPT.
+%solvePredictiveControl Predictive clearance with two explicit interfaces.
+% "retained" solves the fixed-tube LP/QP experiment in verifyRetainedPcbf.
+% "outputFeedback" uses the raw sensor interface with CasADi/IPOPT.
 % A scalar clearance concession vanishes at the original admission deadline.
-% On timeout evaluate the retained feedback policy in its original frame.
+% Both interfaces retain the original frame until handoff.
+    if nargin==2 && (ischar(interface) || isstring(interface)) && isequal(string(interface),"retained")
+        result = localRetainedStep(request);
+        diagnostics = result.info;
+        problem = [];
+        return
+    end
     assert(nargin==2 && (ischar(interface) || isstring(interface)) && isequal(string(interface),"outputFeedback"), ...
         'collisionAvoidanceController:invalidSolverInterface','Expected the outputFeedback interface.');
     if ~isfield(request,'callTimer'),request.callTimer=tic;end
@@ -982,4 +990,206 @@ function [row,w] = endpoint(q,i,n,t,shapes,state,d)
         direction*q.relative(:,1:9),q.widths.sizes(1:3),state);
     row = direction*q.z;
     row(1) = row(1)+d-w.targetBound+w.padding;
+end
+
+function result = localRetainedStep(request)
+    % Fixed geometry and tube through an absolute handoff. This entry
+    % accepts a covered readout and observer snapshot in common axes.
+    state = request.previousState;
+    if isempty(state)
+        c = request.design;
+        validateattributes(request.held,{'double'},{'real','size',[2 1],'finite'});
+        assert(c.target>=c.floor && c.floor>0 && isvector(request.normals) && numel(request.normals)==c.steps+1 && ...
+            all(abs(abs(request.normals)-1)<1e-12),'retainedPcbf:design','Invalid floor or directions.');
+        state = struct('design',c,'tube',predictiveSafetyGeometry.fixedTube(c), ...
+            'normal',request.normals(:),'index',1,'bound',c.target-c.floor, ...
+            'held',request.held,'position',-inf(4,c.steps),'velocity',-inf(4,c.steps), ...
+            'terminal',-Inf,'pair',-inf(c.steps,2),'lines',{cell(c.steps,1)});
+    end
+    c = state.design;
+    tube = state.tube;
+    k = state.index;
+    assert(request.index==k && isequal(request.held,state.held), ...
+        'retainedPcbf:prefix','Require the expected node and applied command.');
+    if k>c.steps
+        % The last optimization certified the transition to zero and the
+        % complete coast. No fresh measurement or solve is needed.
+        state.held = zeros(2,1);
+        state.index = k+1;
+        result = struct('admitted',true,'command',state.held,'state',state, ...
+            'info',struct('status',"neutral",'bound',0));
+        return
+    end
+    validateattributes(request.proposal,{'double'},{'real','size',[2 1],'finite'});
+    n = state.normal;
+    directions = [n;1;-1;1i;-1i];
+    readout = request.readout;
+    validateattributes(readout,{'double'},{'real','size',[6 1],'finite'});
+    f = retainedMotionObserver.project(request.observer,readout,directions,(0:c.steps-k+1)*c.h,c);
+    if k==1
+        % The numerical experiment assumes a straight target with zero
+        % sideslip. Freeze the entire course interval from admission.
+        assert(abs(f.speedCenter(1))>f.speedRadius(1),'retainedPcbf:course','Unresolved course.');
+        course = angle(f.speedCenter(1));
+        spread = asin(f.speedRadius(1)/abs(f.speedCenter(1)));
+        assert(abs(angle(n(end)*exp(-1i*course)))+spread<=pi/2, ...
+            'retainedPcbf:course','The terminal face must cover every target course.');
+        cfg = c.cfg;
+        ego = [cfg.vehicle.length/2;cfg.vehicle.width/2;cfg.vehicle.rectangleOffset(:)];
+        target = [cfg.target.defaultLength/2;cfg.target.defaultWidth/2;0;0];
+        faces = [real(n) imag(n)];
+        width = predictiveSafetyGeometry.rotationSupport(target,course,spread,-faces);
+        state.footprint = width(1:end-1)+predictiveSafetyGeometry.rotationSupport( ...
+            ego,0,c.stateWidth(1),faces(1:end-1,:));
+        [offset,gamma] = terminalSafeSet.rollingSupport(tube.roll,ego,faces(end,:));
+        assert(isfinite(gamma),'retainedPcbf:travel','Unbounded forward exposure.');
+        state.face = [faces(end,:) 0 gamma 0 0];
+        state.cost = c.target+width(end)+offset+gamma*2*tube.roll.speed*sin(c.stateWidth(1)/2);
+    end
+
+    % Keep pointwise projections for sensing, terminal entry and the
+    % physical chord. Only complete lines enter the refined envelope.
+    state.position(:,k:end) = max(state.position(:,k:end),f.position(end-3:end,1:end-1));
+    state.velocity(:,k:end) = max(state.velocity(:,k:end),f.velocity(end-3:end,1:end-1));
+    state.terminal = max(state.terminal,f.position(c.steps+1,end));
+    for i=k:c.steps
+        j = i-k+1;
+        pair = f.position(i,j:j+1);
+        state.pair(i,:) = max(state.pair(i,:),pair);
+        a = abs([real(n(i)) imag(n(i))])*tube.acceleration;
+        physical = state.pair(i,:)-(c.targetAcceleration+a)*c.h^2/8;
+        refined = pair-max(0,f.acceleration(i)+a-f.curvature(j))*c.h^2/8;
+        [state.knots{i},state.lines{i}] = predictiveSafetyGeometry.certificateEnvelope( ...
+            [state.lines{i};physical;refined]);
+    end
+    [plan,info] = localRetainedProgram(state,readout,request.proposal);
+    result = struct('admitted',~isempty(plan),'info',info,'command',[],'state',[]);
+    if isempty(plan),return;end
+    state.held = plan.input;
+    state.seed = [plan.nominal(:,2);reshape(plan.controls(:,2:end),[],1)];
+    state.index = k+1;
+    state.bound = plan.nextBound;
+    result.command = state.held;
+    result.state = state;
+    result.plan = plan;
+end
+
+function [plan,info] = localRetainedProgram(state,readout,proposal)
+    c = state.design;
+    tube = state.tube;
+    k = state.index;
+    m = c.steps-k+1;
+    % Homogeneous affine maps in [z_k; nominal inputs; 1].
+    basis = eye(6+2*m+1);
+    z = basis(1:6,:);
+    one = basis(end,:);
+    n = state.normal;
+    y = tube.faces*readout+abs(tube.faces)*c.readout;
+    if k>1,y = min(y,tube.faces*state.seed(1:6)+tube.room);end
+    hard = cell(m+2,1);
+    hard{1} = (y-tube.room)*one-tube.faces*z;
+    previous = state.held*one;
+    margin = c.h*c.slew-tube.correction;
+    input = basis(7:8,:)+tube.gain*(readout*one-z);
+    sensing = [1 0;-1 0;0 1;0 -1];
+    range = (c.range-c.h*c.relativeSpeed)/sqrt(2);
+    speed = (c.relativeSpeed-c.h*(c.targetAcceleration+c.egoAcceleration))/sqrt(2);
+    deficit = cell(m,1);
+    for j=1:m
+        i = k+j-1;
+        u = basis(2*j+(5:6),:);
+        rows = [tube.guard*[z;u;one];u-tube.input*one;u-previous];
+        room = [tube.limit;c.inputWidth-tube.correction;margin];
+        limits = [state.position(:,i)+range-abs(sensing)*tube.radius(1:2); ...
+            state.velocity(:,i)+speed-abs(sensing)*tube.radius(4:5)];
+        hard{j+1} = [rows-room*one;-rows-room*one; ...
+            [sensing*z(1:2,:);sensing*z(4:5,:)]-limits*one];
+        previous = u;
+        margin = c.h*c.slew-2*tube.correction;
+        next = tube.map*[z;u;one];
+        knots = state.knots{i};
+        lambda = knots(:,1);
+        axis = [real(n(i)) imag(n(i))];
+        ego = [axis*z(1:2,:);axis*next(1:2,:)];
+        constant = c.target+state.footprint(i)+abs(axis)*tube.radius(1:2);
+        weight = (c.steps-i+1-lambda)/c.steps;
+        deficit{j} = [[1-lambda lambda]*ego+(constant-knots(:,2))*one weight];
+        z = next;
+    end
+    rows = [z(3:6,:)-tube.center*one;previous];
+    room = [c.stateWidth-tube.radius(3:6);c.h*c.slew-tube.correction];
+    terminal = state.cost+abs(state.face)*tube.radius-state.terminal;
+    hard{end} = [rows-room*one;-rows-room*one;state.face*z+terminal*one];
+    hard = vertcat(hard{:});
+    firstCount = size(deficit{1},1);
+    deficit = vertcat(deficit{:});
+    weight = deficit(:,end);
+    rows = [hard;deficit(:,1:end-1)];
+    a = rows(:,1:end-1);
+    b = -rows(:,end);
+    w = [zeros(size(hard,1),1);weight];
+    plan = [];
+    info = struct('status',"admission",'shiftResidual',NaN,'shiftScore',NaN);
+    cap = state.bound;
+    seed = [readout;repmat(tube.input,m,1)];
+    if k==1 && cap>0
+        % An admission LP is needed only for a positive reserve.
+        options = optimoptions('linprog','Display','none','ConstraintTolerance',1e-10);
+        [point,~,flag] = linprog([zeros(size(seed));1],[a -w],b,[],[], ...
+            [-inf(size(seed));0],[inf(size(seed));cap],options);
+        info.lpFlag = flag;
+        if flag<=0,return;end
+        seed = point(1:end-1);
+        cap = min(cap,point(end)+c.resolution);
+    elseif k>1
+        seed = state.seed;
+        [valid,info.shiftResidual,info.shiftScore] = check(seed);
+        assert(valid, ...
+            'retainedPcbf:shift','Shifted plan violates updated rows.');
+    end
+    map = input(:,1:end-1);
+    scale = diag([1/c.cfg.outputFeedback.steeringMaximum 1]);
+    cost = scale*map;
+    offset = scale*(input(:,end)-proposal);
+    options = optimoptions('quadprog','Display','none','Algorithm','active-set', ...
+        'ConstraintTolerance',1e-11,'OptimalityTolerance',1e-11,'MaxIterations',c.qpIterations);
+    [v,~,flag] = quadprog(cost.'*cost,cost.'*offset,a,b+w*cap,[],[],[],[],seed,options);
+    info.qpFlag = flag;
+    % The performance solve is optional for safety. Use the LP point or
+    % shifted policy only if it passes the updated rows and score budget.
+    info.status = "numericallyFeasible";
+    valid = false;
+    if flag>0
+        [valid,info.residual,selected] = check(v);
+    end
+    if ~valid
+        v = seed;
+        [valid,info.residual,selected] = check(v);
+        if ~valid
+            info.status = "unverified";
+            return
+        end
+        info.status = "retained";
+    end
+    info.bound = cap;
+    controls = reshape(v(7:end),2,[]);
+    nominal = v(1:6);
+    for j=1:m
+        nominal(:,j+1) = tube.map*[nominal(:,j);controls(:,j);1];
+    end
+    plan = struct('nominal',nominal,'controls',controls,'input',input*[v;1], ...
+        'score',selected,'nextBound',score(v,firstCount),'lambda',state.knots{k}(:,1), ...
+        'certificate',c.target-deficit(1:firstCount,1:end-1)*[v;1], ...
+        'terminalGap',c.target-terminal-state.face*nominal(:,end));
+
+    function [valid,residual,value] = check(vector)
+        residual = max(a*vector-b-w*cap);
+        value = score(vector,0);
+        valid = all(isfinite(vector)) && residual<=c.resolution && value<=cap+c.resolution;
+    end
+
+    function value = score(vector,skip)
+        positive = find(weight>0 & (1:numel(weight)).'>skip);
+        value = max([0;deficit(positive,1:end-1)*[vector;1]./weight(positive)]);
+    end
 end
