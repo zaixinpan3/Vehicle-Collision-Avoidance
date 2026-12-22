@@ -25,9 +25,10 @@ function [command,predictedInput,prediction,controllerState] = ...
 %   terminalAnchor   optional zero-based turn anchor, 0 through steps.
 %                    Default compares the first and last nodes. A straight
 %                    ray always uses the last node.
-% The dynamic bicycle rolls at zero input after handoff. Its invariant
-% cone and directional travel bounds use the tire and road load data.
-% The target keeps curvature and sideslip at any positive speed.
+% The terminal collision cone covers the entire zero-input coast.
+% terminal.roll.travelSeconds times entry vx (m/s) bounds forward travel
+% in meters. The target keeps curvature and sideslip from the selected
+% anchor at any positive speed. No forecast time limit applies to the coast.
 % terminal.anchor is the zero-based node in the original frame. Each
 % terminal.slack (m) must be nonnegative, including at direct transfer.
 %

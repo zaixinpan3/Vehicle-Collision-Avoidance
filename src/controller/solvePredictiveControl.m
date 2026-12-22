@@ -771,35 +771,52 @@ function best = localTerminalWitness(data,o,centers,response,widths,guide,cfg,d)
     for i = anchors
         target = [real(centers(i));imag(centers(i))];
         entry = target-guide(1:2);
-        regions = terminalSafeSet.orbitRegions(t,i,o.sideslip,data.shapes(:,2), ...
-            d,entry,roll);
+        regions = terminalSafeSet.collisionCone(t,i,o.sideslip,data.shapes(:,2), ...
+            d,entry,roll,guide(4));
         relative = response(1:2,:);
         relative(:,1:9) = relative(:,1:9)-localTargetError(t,i,data.time(i),o);
         for j = 1:numel(regions)
             r = regions{j};
-            [offset,gamma] = terminalSafeSet.rollingSupport(roll,data.shapes(:,1),r.faces);
-            if any(~isfinite(gamma)),continue;end
-            adverse = r.faces*relative+gamma*response(4,:);
-            padding = t.kernelLoss(i)+predictiveSafetyGeometry.adverseSupport(adverse,widths,data.observer);
-            projection = r.faces*entry-offset-gamma*guide(4)-padding;
             if r.kind=="disk"
-                r.bound = terminalSafeSet.diskBounds(r.disk,projection);
-                if isempty(r.bound),continue;end
+                projection = project(r.faces);
+                [r.faces,r.bound] = terminalSafeSet.coneChords(r.disk,r.faces,projection);
             end
-            slack = min(projection-r.bound);
-            if all(isfinite([projection;r.bound])) && isfinite(slack) && slack>score
+            [projection,offset,gamma,adverse,padding] = project(r.faces);
+            slack = projection-r.bound;
+            if r.kind=="ray" || r.kind=="exterior"
+                % Each separating normal suffices alone. A lens or line
+                % requires all its faces at the same anchor and side.
+                [slack,index] = max(slack);
+            else
+                index = 1:numel(slack);
+                slack = min(slack);
+            end
+            if isfinite(slack) && slack>score
                 score = slack;
                 best = r;
+                best.faces = r.faces(index,:);
+                best.bound = r.bound(index);
                 best.roll = roll;
                 best.target = target;
-                best.offset = offset;
-                best.gamma = gamma;
-                best.padding = padding;
-                best.adverse = adverse;
+                best.offset = offset(index);
+                best.gamma = gamma(index);
+                best.padding = padding(index);
+                best.adverse = adverse(index,:);
                 best.kernelLoss = t.kernelLoss(i);
                 best.anchorTime = data.observer.time+data.time(i);
             end
         end
+    end
+
+    function [projection,offset,gamma,adverse,padding] = project(faces)
+        [offset,gamma] = terminalSafeSet.rollingSupport(roll,data.shapes(:,1),faces);
+        % Infinite travel excludes only faces with forward exposure.
+        invalid = ~isfinite(gamma);
+        gamma(invalid) = 0;
+        adverse = faces*relative+gamma*response(4,:);
+        padding = t.kernelLoss(i)+predictiveSafetyGeometry.adverseSupport(adverse,widths,data.observer);
+        projection = faces*entry-offset-gamma*guide(4)-padding;
+        projection(invalid) = -Inf;
     end
 end
 

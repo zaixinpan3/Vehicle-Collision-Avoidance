@@ -1,9 +1,11 @@
 classdef terminalSafeSet
 %terminalSafeSet Collision-free terminal continuation and shared CLF and geometry utilities.
     methods (Static)
-        function roll = rollingBounds(domain,radius,cfg)
+        function [roll,travel] = rollingBounds(domain,radius,cfg)
             % Invariant energy cone of the neutral dynamic bicycle. SI units.
+            % Optional rows give energy speed E (m/s) and remaining W(E) (m).
             roll = [];
+            travel = [];
             v = cfg.vehicle;
             dc = sqrt(v.Iz/v.m);
             lower = domain(2,1);
@@ -36,37 +38,55 @@ classdef terminalSafeSet
             road = cfg.roadLoad;
             aero = road.airDensity*road.dragCoefficient*road.frontalArea/(2*v.m);
             nodes = linspace(0,speed,33);
-            rolling = v.gravity*(road.rollingCoefficient+road.rollingSpeedCoefficient*nodes ...
-                +road.rollingQuarticCoefficient*nodes.^4);
+            rolling = @(x) v.gravity*(road.rollingCoefficient+road.rollingSpeedCoefficient*x ...
+                +road.rollingQuarticCoefficient*x.^4);
             ratio = [1/road.rollingTransitionSpeed, ...
                 tanh(nodes(2:end)/road.rollingTransitionSpeed)./nodes(2:end)];
-            floorRate = min(aero*nodes(1:end-1)+rolling(1:end-1).*ratio(2:end));
-            ceiling = max(aero*nodes(2:end)+rolling(2:end).*ratio(1:end-1));
-            if ~(all(isfinite([lambda floorRate ceiling])) && lambda>0 && lambda>=ceiling),return;end
+            % E in [a,b] implies vx in [a/stretch,b]. Both road load
+            % and lateral dissipation give E' <= -drag*E on that bin.
+            stretch = hypot(1,cone);
+            low = nodes(1:end-1)/stretch;
+            drag = aero*low+rolling(low).*ratio(2:end);
+            ceiling = max(aero*nodes(2:end)+rolling(nodes(2:end)).*ratio(1:end-1));
+            if ~(all(isfinite([lambda drag ceiling])) && lambda>0 && lambda>=ceiling),return;end
+            % A nonincreasing rate makes the integral of 1/rate convex.
+            travel = [nodes;0 cumsum(diff(nodes)./cummin(drag))];
+            travelSeconds = stretch*travel(2,end)/speed;
             roll = struct('cone',cone,'speed',speed,'lateral',y,'decay',lambda, ...
-                'dragRates',[floorRate ceiling],'yaw',domain(1,:)+[-1 1]*y/(dc*lambda));
+                'dragRates',[min(drag) ceiling],'yaw',domain(1,:)+[-1 1]*y/(dc*lambda), ...
+                'travelSeconds',travelSeconds);
         end
 
         function [offset,gamma] = rollingSupport(roll,shape,faces)
-            % Project the entire swept ego footprint relative to handoff.
+            % Add the support of a truncated motion cone and a lateral error disk.
             yaw = mean(roll.yaw);
             spread = diff(roll.yaw)/2;
             offset = predictiveSafetyGeometry.rotationSupport(shape,yaw,spread,faces) ...
                 +roll.lateral/roll.decay;
-            chi = max(0,predictiveSafetyGeometry.rotationSupport([0;0;1;0],yaw,spread,faces));
+            chi = predictiveSafetyGeometry.rotationSupport([0;0;1;0],yaw,spread,faces);
             gamma = zeros(size(chi));
             active = chi>0;
-            if roll.dragRates(1)>0
-                gamma(active) = chi(active)*hypot(1,roll.cone)/roll.dragRates(1);
-            else
-                gamma(active) = Inf;
+            gamma(active) = chi(active)*roll.travelSeconds;
+        end
+
+        function normals = coneNormals(p,yaw,travel)
+            % Candidate separating normals of p minus a truncated motion
+            % cone. The closest feature is the apex, a flank or an end.
+            % Complex entries of p are guide positions in the frozen axes.
+            ends = exp(1i*yaw);
+            % Bias tangent candidates into the polar cone to avoid a
+            % spurious forward projection when travel is unbounded.
+            flank = angle(ends)+[-1 1]*(pi/2+1e-12);
+            normals = [angle(p(:)).' flank];
+            if isfinite(travel)
+                normals = [normals reshape(angle(p(:)-travel*ends),1,[])];
             end
         end
 
-        function regions = orbitRegions(t,i,slip,shape,clearance,entry,roll)
-            % Each cell is a complete sufficient region for T_i - q (m).
-            % Freeze one region before optimization. Never mix its faces
-            % with those of a different sign or anchor.
+        function regions = collisionCone(t,i,slip,shape,clearance,entry,roll,speed)
+            % x = target anchor minus a point of the swept ego body (m).
+            % A side of the turn is safe when (|a+K*x|-1)/K >= c
+            % for every x. At K=0 the left side is a'*x.
             regions = {};
             course = t.course(i);
             spread = t.courseRadius(i);
@@ -75,28 +95,25 @@ classdef terminalSafeSet
                     curvature(1)>curvature(2) || spread<0 || slip(1)>slip(2)
                 return
             end
-            ray = all(curvature==0);
-            toward = atan2(entry(2),entry(1));
-            away = mean(roll.yaw)+pi;
-            boundary = away+[-1 1]*(pi/2-diff(roll.yaw)/2-1e-10);
-            if ray
+            p = complex(entry(1),entry(2));
+            travel = roll.travelSeconds*max(speed,0);
+            if all(curvature==0)
                 if i~=numel(t.course) || spread>=pi/2,return;end
-                % Project candidate directions into the common forward cone.
-                cone = (pi/2-spread)*(1-1e-12);
-                angles = [toward away boundary course+[-pi/2 0 pi/2]]-course;
-                angles = course+max(-cone,min(cone,atan2(sin(angles),cos(angles))));
-                for angle = unique(angles)
-                    a = [cos(angle) sin(angle)];
-                    width = predictiveSafetyGeometry.rotationSupport(shape,t.yaw(i),t.yawRadius(i),-a);
-                    add(a,clearance+width,"ray",0)
-                end
+                % The dual of the target's forward cone clips both flanks.
+                span = (pi/2-spread)*(1-1e-12);
+                alpha = terminalSafeSet.coneNormals(p,roll.yaw,travel)-course;
+                alpha = unique(course+[-span span max(-span,min(span,angle(exp(1i*alpha))))]);
+                faces = [cos(alpha(:)) sin(alpha(:))];
+                width = predictiveSafetyGeometry.rotationSupport(shape,t.yaw(i),t.yawRadius(i),-faces);
+                add(faces,clearance+width,"ray",0)
                 return
             end
             corners = shape(3:4)+shape(1:2).*[-1 1 1 -1;-1 -1 1 1];
             for side = [1 -1]
                 lower = min(side*curvature);
                 upper = max([0 side*curvature]);
-                % <side*i*exp(i*beta),-b> = <-side*i,exp(-i*beta)*b>.
+                % Signed radial distance increases with signed curvature.
+                % Evaluate the target corners in course coordinates.
                 [~,~,projection] = predictiveSafetyGeometry.rotationSupport( ...
                     shape,-mean(slip),diff(slip)/2,[0 -side]);
                 numerator = 2*projection+upper*sum(corners.^2,1);
@@ -105,26 +122,22 @@ classdef terminalSafeSet
                 center = course+side*pi/2;
                 axis = [cos(center) sin(center)];
                 if lower>0
-                    % Exterior of the target orbit. Use a supporting plane.
-                    radial = axis+lower*entry.';
-                    angles = [center atan2(radial(2),radial(1)) toward away boundary];
-                    for angle = unique(angles)
-                        a = [cos(angle) sin(angle)];
-                        delta = abs(atan2(sin(angle-center),cos(angle-center)));
-                        loss = 2*sin(min(pi,delta+spread)/2)^2/lower;
-                        add(a,c+loss,"exterior",side)
-                    end
+                    % Translate to the turn center in scaled coordinates.
+                    % The worst course is an endpoint or opposite the normal.
+                    centers = exp(1i*(center+[-spread 0 spread]))+lower*p;
+                    alpha = terminalSafeSet.coneNormals([centers lower*p],roll.yaw,lower*travel);
+                    alpha = unique([center alpha]).';
+                    delta = abs(angle(exp(1i*(alpha-center))));
+                    loss = 2*sin(min(pi,delta+spread)/2).^2/lower;
+                    add([cos(alpha) sin(alpha)],c+loss,"exterior",side)
                 elseif spread<pi/2
-                    k = -lower;
-                    if k==0
+                    if lower==0
                         ends = unique(center+[-spread;spread]);
                         add([cos(ends) sin(ends)],c*ones(size(ends)),"line",side)
-                    elseif sin(spread)<1-k*c && roll.dragRates(1)>0
-                        % Inscribe a rectangle in the two endpoint disks.
+                    elseif sin(spread)<1+lower*c && isfinite(travel)
                         transverse = [-axis(2) axis(1)];
-                        faces = [transverse;-transverse;axis;-axis];
-                        add(faces,[],"disk",side)
-                        regions{end}.disk = [k c spread];
+                        add([transverse;-transverse;axis;-axis],[],"disk",side)
+                        regions{end}.disk = [-lower c spread];
                     end
                 end
             end
@@ -135,34 +148,36 @@ classdef terminalSafeSet
             end
         end
 
-        function bound = diskBounds(disk,projection)
-            % Four unit-face offsets for an inscribed rectangle. At the
-            % guide, balance the transverse and axial reserves in meters.
+        function [faces,bound] = coneChords(disk,basis,projection)
+            % In transverse/axial coordinates (z,y) the common lens is
+            % (k*abs(z)+sin(eta))^2+(k*y-cos(eta))^2 <= (1-k*c)^2.
+            % Join its two axial tips to the ends of each transverse cut.
             k = disk(1);
             c = disk(2);
             eta = disk(3);
-            bound = [];
-            if ~(k>0 && c>0 && eta>=0 && eta<pi/2 && sin(eta)<1-k*c),return;end
+            s = sin(eta);
+            a = cos(eta);
             radius = 1-k*c;
-            limit = (radius-sin(eta))/k;
-            required = max(0,-min(projection(1:2)));
-            axial = max(cos(eta)-k*projection(3),-cos(eta)-k*projection(4));
-            transverse = sin(eta)+k*required;
-            % Increasing the common reserve s adds k*s to each component.
-            slack = radius^2-axial^2-transverse^2;
-            width = required;
-            if slack>0
-                total = axial+transverse;
-                width = required+slack/(k*(total+sqrt(total^2+2*slack)));
-            end
-            if width<=0 || width>=limit,width = limit/2;end
-            edge = sin(eta)+k*width;
-            if ~(width>0 && edge<radius),return;end
-            root = sqrt((radius-edge)*(radius+edge));
-            % Rationalize the near face for k approaching zero.
-            far = cos(eta)+root;
-            near = (2*c-k*c^2+2*width*sin(eta)+k*width^2)/far;
-            bound = [-width;-width;near;-far/k];
+            limit = (radius-s)/k;
+            % Balance the guide's transverse and axial reserves in metres.
+            required = max(0,-projection(1:2));
+            axial = max(a-k*projection(3),-a-k*projection(4));
+            transverse = s+k*required;
+            room = max(0,radius^2-axial^2-transverse.^2);
+            total = axial+transverse;
+            width = required+room./(k*(total+sqrt(total.^2+2*room)));
+            width(~(width>0 & width<limit)) = limit/2;
+            edge = s+k*width;
+            tip = sqrt((radius-s)*(radius+s));
+            root = sqrt(max(0,(radius-edge).*(radius+edge)));
+            % Rationalize differences of nearly equal radii as k -> 0.
+            slope = (2*s+k*width)./(tip+root);
+            near = (2*c-k*c^2)/(a+tip);
+            far = (a+tip)/k;
+            faces = [basis(1:2,:);basis(3,:)+slope.*basis(1:2,:);basis(4,:)+slope.*basis(1:2,:)];
+            scale = vecnorm(faces,2,2);
+            faces = faces./scale;
+            bound = [-width;near;near;-far;-far]./scale;
         end
 
         function [rows,lower] = continuousInnovationRows(center,design,h,normal,l,offset,budget,generator)

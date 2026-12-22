@@ -83,6 +83,64 @@ classdef tubePcbfTest < matlab.unittest.TestCase
             testCase.verifyEmpty(terminalSafeSet.rollingBounds(domain,zeros(4,1),cfg));
         end
 
+        function energyIntegralCoversNeutralCoastingDistance(testCase)
+            [block,cfg] = fixture(testCase.design,0);
+            domain = block.ellipsoidPrior.contract.terminalDomain;
+            roll = terminalSafeSet.rollingBounds(domain,zeros(4,1),cfg);
+            % For zero lateral motion integrate dx/dvx = -m*vx/Fd(vx).
+            speed = linspace(1e-9,domain(2,2),10001);
+            distance = cumtrapz(speed,cfg.vehicle.m*speed./nonlinearBicycleModel.roadLoad(speed,cfg));
+            testCase.verifyGreaterThanOrEqual(min(roll.travelSeconds*speed-distance),0);
+            testCase.verifyLessThan(roll.travelSeconds,hypot(1,roll.cone)/roll.dragRates(1));
+        end
+
+        function neutralFlowPreservesDirectionalReserves(testCase)
+            [block,cfg] = fixture(testCase.design,0);
+            domain = block.ellipsoidPrior.contract.terminalDomain;
+            [roll,travel] = terminalSafeSet.rollingBounds(domain,zeros(4,1),cfg);
+            % Sample the derivative of the invariant set inside each
+            % energy bin with sideslip and yaw rate of either sign.
+            speed = (travel(1,1:end-1)+travel(1,2:end))/2;
+            slope = diff(travel(2,:))./diff(travel(1,:));
+            [energy,phase] = meshgrid(speed,(1:2:15)*pi/8);
+            dc = sqrt(cfg.vehicle.Iz/cfg.vehicle.m);
+            y = min(roll.lateral,energy*roll.cone/hypot(1,roll.cone));
+            states = [zeros(3,numel(y));sqrt(energy(:).^2-y(:).^2).'; ...
+                (y(:).*cos(phase(:))).';(y(:).*sin(phase(:))).'/dc];
+            flow = cell2mat(arrayfun(@(i) nonlinearBicycleModel.fialaDerivative( ...
+                states(:,i),[0;0],cfg),1:numel(y),'UniformOutput',false));
+            lateral = states(5,:).*flow(5,:)+dc^2*states(6,:).*flow(6,:);
+            rate = reshape((states(4,:).*flow(4,:)+lateral)./energy(:).',size(energy));
+            testCase.verifyLessThanOrEqual(max(rate.*slope+energy,[],'all'),1e-10);
+            testCase.verifyLessThanOrEqual(max(lateral+roll.decay*y(:).'.^2),1e-10);
+        end
+
+        function coneFlankAndFiniteEndRecoverClosestApproach(testCase)
+            % For one direction the travel segment has a flank tangent
+            % at (3,0), while a point beyond the cap sees the endpoint.
+            p = [3+4i;12+5i;-4;0];
+            alpha = terminalSafeSet.coneNormals(p,[0 0],5);
+            margin = max(real(p*exp(-1i*alpha))-5*max(0,cos(alpha)),[],2);
+            testCase.verifyEqual(margin,[4;hypot(7,5);4;0],'AbsTol',1e-10);
+        end
+
+        function separatingNowDoesNotCertifyAgainstLaterSlowdown(testCase)
+            [block,cfg] = fixture(testCase.design,0);
+            block.samples.relativePosition = [25;0];
+            % A lead vehicle 5 m/s faster currently may slow arbitrarily.
+            testCase.verifyError(@() collisionAvoidanceController(block,[],[],cfg,[]), ...
+                'ellipsoidPcbf:noCertificate');
+            block.ellipsoidPrior.s = 0;
+            testCase.verifyError(@() collisionAvoidanceController(block,[],[],cfg,[]), ...
+                'ellipsoidPcbf:noCertificate');
+            block.samples.relativePosition = [10;20];
+            [~,~,info] = collisionAvoidanceController(block,[],[],cfg,[]);
+            term = info.certificate.terminal;
+            testCase.verifyGreaterThanOrEqual(term.gap,cfg.outputFeedback.clearanceMeters);
+            angles = term.course(1)+[-1 1]*term.course(2);
+            testCase.verifyGreaterThanOrEqual(min(term.faces*[cos(angles);sin(angles)]),0);
+        end
+
         function neutralFieldUsesFialaDownToPositiveSpeeds(testCase)
             cfg = collisionAvoidanceControllerConfig();
             x = [0;0;.1;.5;.002;-.001];
@@ -114,22 +172,52 @@ classdef tubePcbfTest < matlab.unittest.TestCase
             eta = .12;
             k = .01;
             c = 4;
-            bound = terminalSafeSet.diskBounds([k c eta],[-6;-10;15;-20]);
-            vertices = [bound(3) bound(3) -bound(4) -bound(4); ...
-                bound(1) -bound(2) bound(1) -bound(2)];
+            basis = [0 1;0 -1;1 0;-1 0];
+            [faces,bound] = terminalSafeSet.coneChords([k c eta],basis,[-6;-10;15;-20]);
+            pairs = [1 3;1 5;2 4;2 6;3 4;5 6];
+            vertices = cell2mat(arrayfun(@(j) faces(pairs(j,:),:)\bound(pairs(j,:)), ...
+                1:6,'UniformOutput',false));
             angles = linspace(-eta,eta,101).';
             normals = [cos(angles) sin(angles)];
             distance = normals*vertices-k/2*(sum(vertices.^2,1)-c^2);
             testCase.verifyGreaterThanOrEqual(min(distance,[],'all'),c-1e-12);
-            testCase.verifyEmpty(terminalSafeSet.diskBounds([k c pi/2],zeros(4,1)));
+            testCase.verifyGreaterThanOrEqual(min(faces*vertices-bound,[],'all'),-1e-12);
+            testCase.verifyEqual(vecnorm(faces,2,2),ones(6,1),'AbsTol',1e-14);
+        end
+
+        function nearStraightChordsConvergeToBothCourseNormals(testCase)
+            eta = .08;
+            basis = [0 1;0 -1;1 0;-1 0];
+            [faces,bound] = terminalSafeSet.coneChords([1e-12 3 eta],basis,[-9;-25;15;-20]);
+            normals = [cos(eta) sin(eta);cos(eta) -sin(eta)];
+            testCase.verifyEqual(faces(3:4,:),normals,'AbsTol',2e-10);
+            testCase.verifyEqual(bound(3:4),[3;3],'AbsTol',2e-10);
+        end
+
+        function eitherExteriorTurnCoversAFullRevolution(testCase)
+            base = testCase.design.designInputs;
+            base.curvatureMax = .001;
+            base.targetAccelerationMax = .1;
+            [block,cfg] = fixture(nrmmContinuousDesign(base),0);
+            block.ellipsoidPrior.a = .0005i*15^2;
+            [~,~,left] = collisionAvoidanceController(block,[],[],cfg,[]);
+            block.ellipsoidPrior.a = -.0005i*15^2;
+            block.samples.relativePosition(2) = -25;
+            [~,~,right] = collisionAvoidanceController(block,[],[],cfg,[]);
+            a = left.certificate;
+            b = right.certificate;
+            testCase.verifyEqual([a.terminal.kind b.terminal.kind],["exterior" "exterior"]);
+            testCase.verifyEqual([a.terminal.side b.terminal.side],[1 -1]);
+            testCase.verifyGreaterThanOrEqual(annularGap(a,cfg),a.terminal.gap);
+            testCase.verifyGreaterThanOrEqual(annularGap(b,cfg),b.terminal.gap);
         end
 
         function turnSignsAndVanishingCurvatureUseDifferentRegions(testCase)
             [block,cfg] = fixture(testCase.design,0);
             roll = terminalSafeSet.rollingBounds(block.ellipsoidPrior.contract.terminalDomain,zeros(4,1),cfg);
             t = struct('course',0,'courseRadius',.1,'curvature',[0 .02]);
-            make = @(tube) terminalSafeSet.orbitRegions(tube,1,[-.04 .04], ...
-                [2;1;.3;-.1],.1,[0;25],roll);
+            make = @(tube) terminalSafeSet.collisionCone(tube,1,[-.04 .04], ...
+                [2;1;.3;-.1],.1,[0;25],roll,10);
             line = make(t);
             testCase.verifyEqual(line{1}.kind,"line");
             testCase.verifySize(line{1}.faces,[2 2]);
@@ -552,13 +640,15 @@ classdef tubePcbfTest < matlab.unittest.TestCase
             base.targetAccelerationMax = .1;
             observer = nrmmContinuousDesign(base);
             [block,cfg] = fixture(observer,3);
+            block.samples.relativePosition(2) = 10;
             testCase.verifyError(@() collisionAvoidanceController(block,[],[],cfg,[]), ...
                 'ellipsoidPcbf:noCertificate');
-            block.samples.relativePosition(2) = 35;
+            block.samples.relativePosition(2) = 25;
             [~,~,info] = collisionAvoidanceController(block,[],[],cfg,[]);
             steps = info.certificate.tube.steps;
             testCase.verifyEqual(info.certificate.terminal.kind,"disk");
-            testCase.verifySize(info.certificate.terminal.faces,[4 2]);
+            testCase.verifySize(info.certificate.terminal.faces,[6 2]);
+            testCase.verifyGreaterThanOrEqual(annularGap(info.certificate,cfg),info.certificate.terminal.gap);
             testCase.verifyTrue(info.certificate.terminal.valid);
             testCase.verifyFalse(isfield(steps,'link'));
             testCase.verifyTrue(all(isfinite(steps(3).yawSlope)));
@@ -936,4 +1026,30 @@ function block = following(block,input)
     block.samples.position = [1;0];
     block.samples.relativePosition = [.25;25];
     block.samples.yawRate = .00005;
+end
+
+function gap = annularGap(plan,cfg)
+    % Independent sweep. Compare the radial intervals of both full
+    % rectangles over a revolution at each sampled curvature and pose.
+    % Use nominal anchor, ego position and speed with the full yaw cone.
+    term = plan.terminal;
+    final = plan.nominal(:,end);
+    entry = term.target-final(1:2);
+    angles = term.course(1)+[-1 0 1]*term.course(2);
+    lengths = linspace(0,term.roll.travelSeconds*final(4),65);
+    yaw = linspace(term.roll.yaw(1),term.roll.yaw(2),5);
+    [k,a,l,b,h] = ndgrid(linspace(term.curvature(1),term.curvature(2),8),angles,lengths,yaw,yaw);
+    center = complex(entry(1),entry(2))+1i*exp(1i*a)./k;
+    ego = (center-l.*exp(1i*b)).*exp(-1i*h);
+    target = 1i*exp(1i*asin(cfg.target.rearAxleDistance*k))./k;
+    [lo,hi] = radii(ego,cfg.vehicle.length,cfg.vehicle.width);
+    [inner,outer] = radii(target,cfg.target.defaultLength,cfg.target.defaultWidth);
+    gap = min(max(lo-outer,inner-hi),[],'all')-term.roll.lateral/term.roll.decay;
+end
+
+function [lo,hi] = radii(center,lengthMeters,widthMeters)
+    x = abs(real(center));
+    y = abs(imag(center));
+    lo = hypot(max(0,x-lengthMeters/2),max(0,y-widthMeters/2));
+    hi = hypot(x+lengthMeters/2,y+widthMeters/2);
 end

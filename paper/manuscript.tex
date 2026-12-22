@@ -43,8 +43,9 @@ a convex prediction radius. Its curvature can reduce
 the allowance for motion between samples. We combine
 the effects of shared inertial errors in each constraint.
 Two endpoint tests in a common direction certify the
-whole hold. A bound on remaining approach extends
-the certificate beyond handoff. We minimize one
+whole hold. At handoff a collision cone bounds the
+entire coast against a target that can vary its speed
+along a line or a circle. We minimize one
 clearance concession that decreases linearly to zero at
 a fixed deadline. Its optimal value satisfies a robust
 predictive barrier inequality. A verified policy supplies
@@ -244,6 +245,8 @@ One backward recursion collects the effects of each
 inertial error before taking support.
 \item We prove that the policy keeps the vehicle and
 sensors within their validity domains until handoff.
+A collision cone in displacement coordinates then
+certifies neutral coasting with affine entry tests.
 A single scalar relaxation of the endpoint rows defines
 a predictive barrier on the information state. Shifting
 the policy contracts its required relaxation, preserving
@@ -749,7 +752,7 @@ node $i$, the backward recursion vanishes beyond $i$.
 Thus its bound uses only disturbances from completed
 holds and the gyro sample at $i$.
 
-\subsection{One Projection for Holds and Handoff}
+\subsection{Directional Clearance Bounds}
 For a unit direction $n$ at node $j$ define the affine row
 \begin{equation}\label{eq:endpointBound}
 \begin{aligned}
@@ -899,31 +902,94 @@ operating and containment rows of the form
 \end{equation}
 Here $f$ captures direct dependence on initial velocity.
 
-\subsection{Handoff as One More Projection}
-Fix a continuation law, its first command, a unit normal
-$n_N$ and a polyhedral entry set at $T=t_N$. The law
-must be admissible from every state in this set for all
-allowed future motions. Require a finite $C_f\ge0$ such
-that for every such entry and future,
-\begin{equation}\label{eq:approach}
- \ip{n_N}{p(T)-p(T+s)}\le C_f,\qquad s\ge0 .
-\end{equation}
-This is a condition on the continuation model.
-Reaching the entry set is a separate hard constraint.
-Without this certificate the filter offers no new
-policy. Appendix~\ref{app:terminal} gives one example.
+\subsection{A Collision Cone at Handoff}\label{sec:cone}
+For disks of combined radius $R>0$, the relative
+velocity $v_r$ avoids the open collision cone
+\cite{ChakravarthyGhose1998,ThontepuEtAl2023} iff
+$|p+sv_r|\ge R$ for all $s\ge0$. The closest point
+on this ray gives a unit normal with $\ip n p\ge R$
+and $\ip n{v_r}\ge0$, even at $v_r=0$. To allow
+coasting and turns, we separate all remaining
+displacements, allowing independent progress.
 
-Let $H_N$ bound the sum of the supports throughout
-continuation. The sum of the maximum corner radii
-$R_E+R_C$ suffices. Set $B_N=H_N+C_f$.
-At entry, \eqref{eq:endpointBound}, \eqref{eq:distance}
-and \eqref{eq:approach} imply
-\begin{equation}\label{eq:terminalTime}
- g(t_k+T+s)\ge\mathcal L_N(n_N)-B_N,\qquad s\ge0 .
+At $T=t_N$ switch to zero input. For each future
+ego body point $e$ relative to the ego origin at $T$,
+Appendix~\ref{app:terminal} gives
+$\ip n e\le H(n)+\gamma(n)v_x(T)$.
+Let $P_A$ point from that origin to the target
+origin at $A=t_j\le T$. Vectors $x=P_A-e$ and
+$x_C$ from future ego and target points to this
+anchor give separation $|x-x_C|$.
+
+\paragraph{Straight target}
+Take $A=T$. For fixed course $u$ and sideslip,
+positive speed and $\ip n u\ge0$ imply
+$\ip n{x_C}\le h_C(-n,\psi_C)$. Thus one face
+$\ip n x\ge b_n$ suffices with
+$b_n=d+\max_{\psi_C}h_C(-n,\psi_C)$ and $n$ in
+the dual cone of all possible courses. By
+\eqref{eq:identity} and \eqref{eq:velocityDisk}
+these courses lie in the directions subtended by
+the disk of center $\hat v_0+\dot L_T\hat X_0$
+and radius $R_v+E_v(T)$ if it excludes zero.
+
+\paragraph{Turning target}
+From $A$ onward assume constant signed curvature
+$\kappa_C$ and sideslip $\beta_C$ at any positive
+speed. Bound both and the unit course $u$ at $A$.
+Fix a side $\sigma=\pm1$, $a=\sigma\ii u$ and
+$\lambda_c=\sigma\kappa_C$. Define
+\begin{equation}\label{eq:radial}
+ F_\mu(x)=\frac{|a+\mu x|-1}{\mu}\quad(\mu\ne0),\qquad
+ F_0(x)=\ip a x .
 \end{equation}
-Thus the clearance tests use the supplied footprint
-bounds $H_i$ and approach bound $C_f$ without a choice
-of motion class in the filter.
+This signed distance is 1-Lipschitz in $x$ and
+nondecreasing in $\mu$ by convexity of $|a+\mu x|$
+and the secant through zero. For any target body
+point $b$ in body axes, put $b_0=u e^{-\ii\beta_C}b$.
+Rotation by $\varphi$ about $a/\lambda_c$ gives
+$a+\lambda_c x_C=e^{\ii\varphi}(a-\lambda_c b_0)$.
+Hence $F_{\lambda_c}(x_C)=F_{\lambda_c}(-b_0)$,
+also at zero curvature by orthogonality.
+With $K=\inf\lambda_c$ and $U=\max(0,\sup\lambda_c)$,
+it suffices to require for every allowed $a$
+\begin{equation}\label{eq:radialTest}
+ F_K(x)\ge c_*,\quad
+ c_*=d+\max\{0,\sup_{b,\beta_C}F_U(-b_0)\}.
+\end{equation}
+Indeed $|x-x_C|\ge F_{\lambda_c}(x)-F_{\lambda_c}(x_C)
+\ge d$. The supremum is independent of $u$ and needs
+only four corners since $F_U$ is convex. A finite
+jerk bound alone implies neither continuation model.
+
+\paragraph{Affine entry test}
+Freeze one family of unit faces from
+Appendix~\ref{app:terminal}. Use affine nominal
+terms and covered errors for $v_x(T)\le\bar v_x+
+\Delta v_x$ and $P_A=\bar P_A+\Delta P_A$.
+The entry speed limit suffices. By \eqref{eq:increments}
+\[
+\begin{aligned}
+ \bar P_A&=L_A\hat X_0-z_N^b-(T-A)\hat v_0,\\
+ \Delta P_A&=\varepsilon_A-\xi_N^b-(T-A)\delta v,
+ \qquad |\varepsilon_A|\le E(A).
+\end{aligned}
+\]
+Combine shared errors before taking support via
+\eqref{eq:margin}. For each face with $\gamma=\gamma(n)$ require
+\begin{equation}\label{eq:approach}
+\begin{aligned}
+ s_n={}&\ip n{\bar P_A}-b_n-H(n)-\gamma\bar v_x\\
+       &-\sup\{\gamma\Delta v_x-\ip n{\Delta P_A}\}\ge0 .
+\end{aligned}
+\end{equation}
+The region contains the ball about each $x$ of
+radius $\min_n s_n$. Hence
+\begin{equation}\label{eq:terminalTime}
+ g(t_k+T+s)\ge d+\min_n s_n,\qquad s\ge0 .
+\end{equation}
+The same faces remain valid without new measurements
+by \eqref{eq:terminalSet} in Appendix~\ref{app:terminal}.
 
 \subsection{A Single Clearance Concession}
 At admission set $m_0=N$. Decrement $m_{k+1}=[m_k-1]_+$
@@ -941,7 +1007,7 @@ $\mathcal J_M=\{(i,j):0\le i<M,\ j=i,i+1\}$.
 The chord in \eqref{eq:holdClearance} need only meet
 this bound at both ends. At a shared node the two
 rows can have different normals but the same weight.
-Require $\mathcal L_N(n_N)-B_N\ge d$ at handoff.
+Keep every row of \eqref{eq:approach} hard at handoff.
 
 Let $\mathcal I$ contain the current observer states,
 their bounds, the preceding command, the frozen data
@@ -1023,8 +1089,9 @@ On its stated domain the ego vehicle obeys
 ranges and has unique solutions up to domain exit.
 The target obeys the prescribed motion and heading
 bounds, including the future motion model at any
-allowed handoff. On the declared entry set the
-continuation is admissible and satisfies \eqref{eq:approach}.
+allowed handoff. The target intervals cover motion from
+the chosen anchor. Neutral input is admissible and
+the displacement bounds hold on the entry set.
 Measurements within the sensing domain are available
 when required. Node samples precede command changes.
 Selections are made in time, commands are held as
@@ -1142,7 +1209,11 @@ a future node need not survive a replacement.
 \paragraph{Implementation scope}
 MATLAB uses the same barrier with a scheduled
 observer, an arc forecast, feedback from sensor
-readouts and swept terminal regions. Forecast transport
+readouts and the collision cone of Section~\ref{sec:cone}.
+Its body velocity coordinates give an affine speed
+row. The arc replaces the jerk disk in $\bar P_A$
+and $\Delta P_A$ with a shared observer projection
+and a kernel remainder. Forecast transport
 replaces only the direct target projection, keeping the
 velocity tangent and feedback response. Physical corner
 acceleration bounds control interpolation. Applying
@@ -1200,81 +1271,119 @@ gives $j_C=(-\kappa_C^2V_C^3+3\ii\kappa_C V_CA_C)
 \end{equation}
 These limits apply on the stated model interval only.
 
-\section{A Departing Neutral Continuation}\label{app:terminal}
-We give one sufficient condition for \eqref{eq:approach}
-with $C_f=0$. Use the original frozen axes and a neutral
-command admissible on the terminal domain.
-
-\paragraph{Ego motion}
+\section{Neutral Travel and Cone Faces}\label{app:terminal}
+\paragraph{Invariant entry bounds}
 Under zero input set $d_c=\sqrt{I_z/m}$,
 $z=(v_y,d_c r)^\top$, $y=\|z\|_2$,
 $E^2=v_x^2+y^2$ and $\alpha=\arctan(y/v_x)$.
-Certify entry in $v_x>0$, $y\le k v_x$, $E\le V_+$
-with $k>0$. Let $b_f=(1,l_f/d_c)^\top$ and
-$b_r=(1,-l_r/d_c)^\top$. On this cone
-$|b_i^\top z|/v_x\le k\|b_i\|_2$. The neutral Fiala
-force magnitude is concave in the absolute slip
-tangent and vanishes at zero. Uniform lower secant
-slopes $s_i$ on these intervals give
+Certify entry with $v_x>0$, $y\le k v_x$,
+$E\le V_+$ and $y\le Y$. Choose $k,V_+,Y$ so these
+bounds imply the operating limits. Let
+$b_f=(1,l_f/d_c)^\top$ and $b_r=(1,-l_r/d_c)^\top$.
+On this cone $|b_i^\top z|/v_x\le k\|b_i\|_2$.
+Concavity of the neutral Fiala force magnitude in
+absolute slip tangent gives uniform lower secants
+$s_i$ over these intervals and tire uncertainties.
+Define
 \[
 \begin{aligned}
- H&=-\sum_i F_{y,i} b_i^\top z/m\ge a y^2/v_x,\\
- a&=\lambda_{\min}\!\left(\sum_i s_i b_i b_i^\top/m\right).
+ B&=\sum_i s_i b_i b_i^\top/m,\qquad z^\top J z=v_y r,\\
+ H_y&=-\sum_i F_{y,i} b_i^\top z/m\ge z^\top Bz/v_x .
 \end{aligned}
 \]
-Require $0\le D_x=F_d(v_x)/m\le\ell v_x$ on $(0,V_+]$
-and $\lambda=a/V_+-V_+/(2d_c)>0$ with $\lambda\ge\ell$.
-By \eqref{eq:egoDynamics},
+For symmetric $J$, require $0\le D_x=F_d(v_x)/m\le
+\ell_D v_x$ on $(0,V_+]$ and
 \[
- \dot v_x=v_y r-D_x,\quad E\dot E=-v_x D_x-H,\quad
- y\dot y=-v_xv_y r-H .
+ \lambda=\min_{t\in\{0,V_+^2\}}
+ \lambda_{\min}(B+tJ)/V_+>0,\qquad \lambda\ge\ell_D .
 \]
-Thus $E$ cannot grow. For $y>0$, $|v_y r|\le y^2/(2d_c)$
-implies $\dot y\le-\lambda y$ and
+The matrix bound holds between both endpoints by
+affinity. By \eqref{eq:egoDynamics},
 \[
-\begin{aligned}
- \dot\alpha&=-\frac{v_y r}{y}
-              -\frac{v_xH-y^2D_x}{yE^2}\\
- &\le \left(\frac1{2d_c}-\frac{a-\ell V_+}{V_+^2}\right)y
- =-\frac{\lambda-\ell}{V_+}y .
-\end{aligned}
+ \dot v_x=v_y r-D_x,\quad E\dot E=-v_x D_x-H_y,\quad
+ y\dot y=-v_xv_y r-H_y .
 \]
-The cone therefore persists. The axis $y=0$ is
-invariant and $\dot v_x\ge-(\ell+k^2V_+/(2d_c))v_x$
-excludes a finite exit through zero.
+Thus $E$ cannot grow. Applying the bound at $v_x^2$
+and $E^2$ gives $\dot y\le-\lambda y$ and, for $y>0$,
+\[
+ \dot\alpha=-\frac{v_y r}{y}
+             -\frac{v_xH_y-y^2D_x}{yE^2}
+ \le-\frac{(\lambda V_+-D_x)y}{E^2}\le0 .
+\]
+The cone persists. The axis $y=0$ is invariant and
+$\dot v_x\ge-(\ell_D+k^2V_+/(2d_c))v_x$ excludes
+a finite exit through zero.
 
-Bound sideslip and remaining yaw by one angle,
-\begin{equation}\label{eq:courseAngle}
- \mathcal A_E=\alpha+
- \frac{[1/d_c-(\lambda-\ell)/V_+]_+}{\lambda}\,y .
+\paragraph{Truncated motion cone}
+Let $l=\sqrt{1+k^2}$. Choose a nonincreasing
+lower bound $\nu(E)\ge0$ on $D_x/v_x$ for
+$E/l\le v_x\le E$. MATLAB takes the running minimum
+of interval bounds over 32 energy bins.
+Since $H_y\ge\lambda y^2$, $\dot E\le-\nu(E)E$.
+For finite $W(V_+)$ the remaining travel bound
+$W(E)$ satisfies $\dot W\le-E$ almost everywhere.
+Convexity gives the chord bound
+\begin{equation}\label{eq:travel}
+ W(E)=\int_0^E\frac{du}{\nu(u)}\le\tau v_x,\qquad
+ \tau=l W(V_+)/V_+ .
 \end{equation}
-The two derivative bounds give
-$\dot{\mathcal A}_E\le-y/d_c\le-|r|$ almost everywhere.
-For every $t\ge T$ the course differs from $\theta(T)$
-by at most $\alpha(t)+\int_T^t|r(u)|\,du\le\mathcal A_E(T)$.
-Thus the ego reference point never advances along
-$n_N$ if every state in the entry set satisfies
-\[
- |\arg(-\bar n_N e^{\ii\theta(T)})|+\mathcal A_E(T)\le\pi/2 ,
-\]
-using the principal argument. All other operating
-limits must also hold on this cone.
+Enlarge the entry yaw interval at both ends by
+$Y/(d_c\lambda)$ to get $\Theta$. The interval
+$\theta\pm y/(d_c\lambda)$ stays inside $\Theta$
+since $|r|\le y/d_c$ and $\dot y\le-\lambda y$.
+Forward displacement thus lies in the convex hull
+of zero and $W(E(T))e^{\ii\theta}$ for $\theta\in\Theta$.
 
-\paragraph{Target motion}
-Suppose the target continues along its terminal course
-without reversal. In frozen axes its velocity satisfies
-$w^f(T+s)=\chi(s)w^f(T)$ with $\chi(s)\ge0$. This is an
-independent condition on the future motion. By
-\eqref{eq:identity}, $w^f(T)=v_0+\dot p(T)+c(T)$, so
-\eqref{eq:velocityDisk} gives the entry test
+\paragraph{Terminal safe set}
+Keep the anchor and faces fixed. For each $n$ set
 \[
- \ip{n_N}{\hat v_0+\dot L_T\hat X_0}\ge R_v+E_v(T).
+ h_n=\max_{\theta\in\Theta}h_E(n,\theta),\qquad
+ \chi_n=\big[\max_{\theta\in\Theta}\ip n{e^{\ii\theta}}\big]_+ .
 \]
-It ensures $\ip{n_N}{w^f(T)}\ge0$ for every possible
-entry. The target projection cannot decrease and the
-ego projection cannot increase. Integration proves
-\eqref{eq:approach}. A finite-horizon jerk bound alone
-gives no such conclusion.
+If $W(V_+)$ is infinite use only $\chi_n=0$, omit
+the travel term and set $\gamma(n)=0$. Let $P_A(t)$
+point from the current ego origin to the fixed anchor.
+Within the invariant bounds above, take the set
+$\mathcal X_f$ defined by all the inequalities
+\begin{equation}\label{eq:terminalSet}
+ S_n=\ip n{P_A(t)}-b_n-h_n-y/\lambda-\chi_n W(E)\ge0 .
+\end{equation}
+At entry $S_n(T)\ge s_n$ in \eqref{eq:approach}
+with $H(n)=h_n+Y/\lambda$ and, for finite travel,
+$\gamma(n)=\tau\chi_n$.
+Thereafter $\dot P_A=-e^{\ii\theta}v$ gives
+\[
+ \dot S_n\ge-\chi_n v_x-|v_y|+y+\chi_n E\ge0 .
+\]
+Thus neutral input preserves $\mathcal X_f$ and
+every certified face reserve. The original entry
+box need only hold at transfer.
+
+\paragraph{Faces for turns}
+For $K>0$, projecting $a+Kx$ onto one unit $n$
+gives the sufficient face
+$b_n=c_*+(1-\min_a\ip n a)/K$.
+For this exterior test and the forward ray, MATLAB
+ranks candidate normals from the apex, flanks and
+ends of the ego motion cone by \eqref{eq:approach}
+at the guide, using turn centers for circles.
+
+For $K\le0$ let $a$ vary within half-angle $\eta<\pi/2$
+of $a_0$. Write $x=a_0(u_1+\ii u_2)$. At $K=0$
+use both endpoint normals with $b_n=c_*$. At
+$K=-k_c<0$ require $1-k_c c_*>\sin\eta$.
+Squaring \eqref{eq:radialTest} gives the lens
+\[
+ (k_c|u_2|+\sin\eta)^2+(k_c u_1-\cos\eta)^2
+ \le (1-k_c c_*)^2 .
+\]
+Indeed it forces $u_1>0$, so the worst course occurs
+at one endpoint. Intersect the boundary with $u_2=0$
+and one transverse cut on either side. Their six
+points span an inscribed hexagon by convexity.
+MATLAB chooses the cuts from the projected guide
+sweep and checks all six unit faces jointly. No
+time grid or division by relative speed is needed.
 
 \section{Observer Initialization}\label{app:ego}
 Given componentwise bounds $|e(a)|\le\mathbf r$, set
@@ -1382,7 +1491,7 @@ a contradiction. At the final node impose
 inside the continuation entry set. Verify this inclusion
 over the velocity disk, using \eqref{eq:frozenPlant} to
 recover body velocity. Target entry restrictions must
-also hold for the target set, as in Appendix~\ref{app:terminal}.
+also hold for the target set in Section~\ref{sec:cone}.
 
 \paragraph{Sensing limits}
 For example, let $L_i^a=\bar a_C+\bar a_E$ and use

@@ -24,16 +24,19 @@ that reaches \(d\) by \(Nh\) seconds even under repeated replanning.
   rotation bound. Mixed forecasts require the physical chord bound.
 - Section V minimizes one initial concession over verified policies.
   The two endpoint inequalities of each hold use different weights.
-  The terminal continuation and all rows on or after the deadline
-  must meet the full target. A zero reserve permits an immediate
+  The terminal collision cone covers all future relative displacements.
+  Its rows and all rows on or after the deadline must meet the full
+  target. A zero reserve permits an immediate
   projection QP without the admission LP.
 - Section VI proves containment, terminal entry and recursive feasibility.
   With \(m>0\) holds to the deadline, a shift scales the required
   concession by at most \((m-1)/m\). Only the number of remaining
   planned holds can reset to \(N\) on replacement.
 - Appendix A illustrates footprint and finite-horizon motion bounds.
-  Appendix B gives one neutral continuation with zero remaining
-  approach. Appendix C covers initialization. Appendices D and E
+  Appendix B integrates dissipation to bound neutral travel, proves
+  that every face reserve is nondecreasing under zero input and
+  constructs the separating faces for turns. Appendix C covers
+  initialization. Appendices D and E
   give the held dynamics, domain checks and interpolation bounds.
 
 ## Scope
@@ -51,9 +54,12 @@ jerk. Zero nominal jerk minimizes the worst instantaneous forcing
 for a fixed estimate and the symmetric disturbance set. It does not
 guarantee zero error when true jerk is nonzero.
 
-The clearance rows require certified footprint bounds \(H_i\) and a
-uniform approach bound \(C_f\) on the continuation entry set. A finite
-jerk limit alone cannot supply the latter. A missing certificate rules
+The terminal proof uses a zero-input coast and a target that keeps
+curvature and sideslip from its anchor, with arbitrary positive speed.
+A finite jerk limit alone cannot supply this assumption. A straight
+target gives a forward ray. For turns, a signed distance monotone in
+curvature covers both turn signs and the zero-curvature limit. Its
+affine inner regions are sufficient. A missing certificate rules
 out a new policy. A previously verified suffix remains available.
 Executing the last hold starts the continuation and ends online
 optimization. Its score is zero.
@@ -65,10 +71,10 @@ upper bound on the optimal value. Continuity of that optimum across
 changing feasible branches is unproved.
 
 The MATLAB controller uses a scheduled observer, a target arc, a physical
-corner interpolation bound and swept terminal regions. The manuscript
-derives a sufficient construction with a jerk disk and a directional
-continuation. Verification of numerical enclosures, execution time and
-model validity remains separate from the shift argument.
+corner interpolation bound and the terminal faces in Appendix B. The
+manuscript derives the finite-horizon observer bounds with a jerk disk.
+Verification of numerical enclosures, execution time and model validity
+remains separate from the shift argument.
 
 ## Build
 

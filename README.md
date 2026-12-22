@@ -171,29 +171,41 @@ requires an explicit reserve. The guarantee assumes valid model and sensor
 bounds, timely execution and a safe continuation. Numerical rounding and
 physical coasting envelopes require independent checks.
 
-## Terminal clearance under neutral rolling
+## Terminal collision cone
 
 Supply a 4 by 2 interval matrix in `prior.contract.terminalDomain`.
 Rows give yaw relative to the frozen frame (rad), longitudinal and
 lateral velocity (m/s), and yaw rate (rad/s). Each row contains its
 lower and upper limits. The longitudinal lower limit must be positive.
-Remove the former `directionalHandoff` field and start a new admission.
 
-The controller derives an invariant rolling cone from the modified Fiala
-forces, fractional tire parameter bounds and configured road load.
-Faces with positive forward projection require a positive lower bound on
-drag divided by mass and forward speed. Pure quadratic drag cannot supply
-that bound. An overly wide entry box can rule out a certificate even when
-the nominal terminal state has ample clearance.
+The filter tests all remaining motion under zero input. A target
+pulling away at handoff can slow down later. The collision cone
+therefore covers displacements at independent rates of progress.
+The target keeps its curvature and sideslip from the selected anchor
+and can vary its positive speed. This is an additional assumption
+beyond the finite prediction horizon.
 
-The target keeps its curvature and sideslip after transfer and may vary
-its positive speed. A strictly straight family uses a forward ray at
-transfer. For turns the controller compares the initial and final anchors
-at the guide, or uses `prior.contract.terminalAnchor` to select a node
-from 0 through `steps`. It fixes one complete region before solving.
-Each face combines the anchor and terminal position errors with the
-terminal speed error before taking support. The transition to zero,
-entry box and every face remain hard constraints.
+The ego cone follows from the modified Fiala tire and road load bounds.
+Its heading interval includes all remaining yaw. Multiplying
+`terminal.roll.travelSeconds` by the entry longitudinal speed in m/s
+bounds the total forward travel in meters. The factor integrates
+dissipation across speed intervals. If it is infinite, only directions
+with no forward projection can certify clearance.
+
+| `terminal.kind` | Geometry checked for every ego body point |
+|---|---|
+| `ray` | One separating normal covers every forward target course. |
+| `exterior` | A supporting line keeps the coast outside the largest turn disk. |
+| `line` | Both extreme course normals must separate the vehicles. |
+| `disk` | Six chords keep the coast inside the common safe part of the turn disks. |
+
+A straight family uses the last node. For turns the guide compares the
+initial and final anchors, or `prior.contract.terminalAnchor` selects a
+node from 0 through `steps`. The controller fixes one side and anchor
+before solving. It combines anchor, terminal position and speed errors
+before taking support on each face. The transition to zero, entry box
+and every face remain hard constraints. Failure to find a separating
+region rules out the trial even if the instantaneous velocities look safe.
 
 In `state.storedPlan.terminal`, `anchor` and `anchorTime` (s) refer to the
 original policy, including after a shift. `slack` holds the face reserves
@@ -237,20 +249,22 @@ execution deadline, continuous coverage or the size of the feasible domain.
 
 ## Scalar PCBF replay
 
-Across 19 synthetic encounters, 8 admitted a policy and 11 returned
-`noCertificate` in each run. The 8 admitted cases account for 104 holds
-per run. Each test uses the floor prescribed by that encounter.
+Each run admitted 12 of 19 synthetic encounters and checked 148 holds.
+The preceding construction (`9e4e72f`) admitted 8 and checked 104.
+The four additional cases have parallel straight motion and 20 m
+initial lateral offset. Three close crossings and four inward turns
+returned `noCertificate`. Each test retains its prescribed floor.
 
 | Extra reserve (m) | Replanning | Holds with a fresh plan | Smallest sampled gap (m) |
 |---:|:---|---:|---:|
-| 0 | Disabled | 8 | 0.16465 |
-| 0 | Enabled | 37 | 0.16156 |
-| 0.10 | Disabled | 8 | 0.18595 |
-| 0.10 | Enabled | 30 | 0.18595 |
+| 0 | Disabled | 12 | 0.16465 |
+| 0 | Enabled | 42 | 0.16156 |
+| 0.10 | Disabled | 12 | 0.18595 |
+| 0.10 | Enabled | 35 | 0.18595 |
 
 Fresh counts include admission. With the extra reserve, three cases used
 a positive concession and certified the full target after 4, 7 and 7
-holds in both modes. In the two replanning runs, 20 and 2 executed
+holds in both modes. In the two replanning runs, 26 and 8 executed
 endpoints respectively used the transported forecast. All sampled gaps
 met the active affine lower bound. These checks include fixed sensor
 bounds, a positive-speed model and long solver budgets. A rejected trial
