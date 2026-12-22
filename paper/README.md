@@ -21,34 +21,37 @@ as the physical state evolves.
   The physical chord combines the best endpoint projections. The
   forecast-specific chords retain their own curvature corrections.
   Test the upper envelope at its endpoints and interior breakpoints.
-- Section V lets a single convex QP select the number of holds before
-  the planned coast. Each candidate has its own operating, terminal
-  and clearance rows. A largest weight selects a plan with minimum
-  command deviation per metre of certified clearance. When all finite
-  costs are positive, their optimal weights are proportional to
-  \(1/J_k^\star(m)\). If any plan passes the request unchanged, every
-  positive weight selects such a plan. Some tied lengths may then have
-  zero weight. Apply only the selected plan's first input.
-- Section VI proves recursive feasibility. Keep the selected plan's
-  remaining holds and its original absolute handoff node among the
-  next candidates. After a one-hold plan, enter the certified coast.
-  This guarantees strict separation even if the handoff keeps moving.
-  For optional finite-time handoff, store the admitted length \(m_0\)
-  and the decoded clearance \(B^0\). One linear constraint per length
-  requires \(N=k+m<2m_0\) and clearance at least
-  \(\beta(N)=m_0 B^0/(2m_0-N)\). Shifting keeps \(N\) fixed and can
-  only improve the retained certificate. Handoff occurs by step
-  \(2m_0-1\), with clearance at least \(\beta(\min\{m_0,2\})>B^0/2\)
-  throughout. The constraint can reject an otherwise safe request.
+- Section V selects a horizon and one feedback plan in a single
+  convex QP per active sample. At admission it minimizes command
+  deviation per metre of strictly positive certified clearance.
+  The decoded plan fixes \(b_{\rm keep}=m_0 B^0/(2m_0-\min\{m_0,2\})\)
+  using the chosen length \(m_0\) and clearance \(B^0\). Its predicted
+  cost initializes the budget.
+  Subsequent samples minimize the current weighted command correction
+  within both limits. A largest weight selects an optimal length even
+  if several lengths pass the request at zero cost. Apply one plan only.
+- Section VI proves that shifting preserves the clearance bound and
+  removes at least one hold plus its realized intervention from the
+  predicted cost. The budget charges the largest component correction
+  as a fraction of its actuator range. The same actuator margins bound
+  corrections for any future requests clipped to those ranges.
+  For admission length \(m_0\), handoff index \(K_{\rm f}\) and
+  realized fractions \(\ell_k\), this gives
+  \(K_{\rm f}+\sum_{k=1}^{K_{\rm f}-1}\ell_k\le 2m_0-1\).
+  Include the first correction when comparing with the initial
+  budget. The half-range lower bound on each future worst-case
+  intervention gives \(K_{\rm f}\le\max\{1,2m_0-2\}\). Clearance
+  remains above half the initial certificate.
 - Appendices A through F give the geometric bounds, terminal faces,
   initialization, tube construction, held dynamics and interpolation.
 
 ## Separate MATLAB experiment
 
-The MATLAB script uses one fixed handoff node. Its remaining length
-decreases by one per sample, which gives the singleton case of the
-manuscript QP. The runs below cover that special case only. They do
-not evaluate horizon selection or the optional handoff condition.
+The MATLAB script uses one fixed handoff node and minimizes command
+correction per metre of clearance at each sample. It tests the
+retained certificates with a shrinking horizon. The variable-horizon
+selection, subsequent minimum-intervention objective and cumulative
+budget in Sections V and VI are outside this experiment.
 
 Use MATLAB with Control System Toolbox and Optimization Toolbox from the
 repository root. Put YALMIP and SeDuMi on the MATLAB path or under

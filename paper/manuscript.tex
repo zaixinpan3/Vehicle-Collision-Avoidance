@@ -42,16 +42,17 @@ in feedback. We combine whole-interval clearance bounds
 for rotating rectangles and use a displacement collision
 cone for the subsequent coast. The smallest certified
 clearance over the holds and coast is the barrier.
-The filter chooses a planned handoff time at each
-sample. One convex quadratic program assigns a weight to
-each candidate horizon. A largest weight identifies
-a plan with minimum command deviation per metre of
-certified clearance. We execute that plan's first input.
-Retaining its remaining certificates guarantees recursive
-feasibility and strict separation. One optional linear
-constraint per horizon guarantees handoff in fewer
-than twice the initial number of holds and preserves
-more than half the initial certified clearance.
+One convex quadratic program selects a horizon and a
+feedback plan at each active sample. Admission requires
+strict separation. Thereafter the filter minimizes
+the current command correction subject to a budget
+for active holds and normalized intervention. The
+same input bounds that protect the actuators cover
+all future requests in their ranges. Shifting a plan
+preserves its clearance bound and removes at least the
+realized stage cost. These inequalities give recursive
+feasibility, uniform separation and a joint bound on
+time to handoff and cumulative intervention.
 \end{abstract}
 
 \begin{IEEEkeywords}
@@ -140,7 +141,12 @@ decrease \cite{QuartulloEtAl2025}. In our setting
 the next observation changes the feasible sets.
 We retain the shifted plan at its original absolute
 times and compare its horizon with other admissible
-lengths in the same optimization.
+lengths in the same optimization. Huang et al.~\cite[eq.~(11)]{HuangWangMargellosGoulart2025} bound the
+next optimal slack cost by removing the first slack.
+Here each active hold costs one unit plus a normalized
+command correction. We bound future corrections before
+the requests are known and charge the realized correction
+against a scalar budget.
 
 Three steps give this result. First, project a relative
 observer and a bounded readout into the same inertial
@@ -267,8 +273,13 @@ For a candidate of length $m$ write
 \]
 The design bounds the lookahead by $\bar T$.
 The planned handoff time $T$ may change at the
-next sample. Maintain feasibility and guarantee
-\eqref{eq:goal}. Write $[x]_+=\max\{0,x\}$.
+next sample. The current request $u_k^p$ is clipped
+to the actuator box $[u_-,u_+]$ with positive widths
+before filtering. Subsequent requests may vary
+arbitrarily in that box. Maintain feasibility and
+\eqref{eq:goal}, and bound the number of active holds
+and cumulative intervention before neutral coasting.
+Write $[x]_+=\max\{0,x\}$.
 
 \section{Observer Gains for Forecast Accuracy}\label{sec:estimator}
 \subsection{Eliminating the Gain}
@@ -998,7 +1009,8 @@ at a listed knot. Define
 The initial tube and input bounds make each polyhedron
 bounded. Take an empty maximum as $-\infty$.
 A plan is certified if $\pi\in\Pi_{k,m}$ and
-$B_{k,m}(\pi)>0$. The certified domain is $\{V_k>0\}$.
+$B_{k,m}(\pi)>0$. Thus $V_k>0$ tests for a certified
+plan before imposing any intervention budget.
 
 \paragraph{Necessary tests for a length}
 Summing the slew limits through the neutral command
@@ -1019,88 +1031,153 @@ excludes every length containing that hold with
 the same rows. Passing these tests alone does
 not certify a plan.
 
-\subsection{One Quadratic Program for All Candidate Lengths}
-For a positive diagonal $D_u$ and requested input
-$u_k^p$, write the weighted intervention as
-\[
- \Delta_m(\pi)=\mathsf L_m\pi+\mathsf f_m
- =D_u\big(\bar u_k+K_k(\check x_k-z_k)-u_k^p\big).
-\]
+\subsection{Intervention Before Handoff}
+Let $u_c=(u_++u_-)/2$ and $r_u=(u_+-u_-)/2$.
+For the first command $u_k(\pi)$ in \eqref{eq:policy}
+define the fractional intervention
+\begin{equation}\label{eq:effort}
+ \ell_k(\pi)=\max_a\frac{|u_{k,a}(\pi)-u_{k,a}^p|}{2r_{u,a}} .
+\end{equation}
+One unit spans an actuator range. For $k<i<N$ use
+the input margins in \eqref{eq:inputRows} to set
+\begin{equation}\label{eq:futureEffort}
+ \bar\ell_i(\pi)=\max_a
+ \frac{|\bar u_{i,a}-u_{c,a}|+m_{i,a}^u+r_{u,a}}{2r_{u,a}} .
+\end{equation}
+The numerator is the largest distance between the
+feedback and request intervals' endpoints. This
+bound is exact over the two boxes, which can
+overestimate reachable pairs. Along this plan
+$\ell_i\le\bar\ell_i$ and $1/2\le\bar\ell_i\le1$.
+
+Charge one unit for each active hold and define
+\begin{equation}\label{eq:recovery}
+ \boxed{\mathcal R_{k,m}(\pi)=m+\ell_k(\pi)
+                  +\sum_{i=k+1}^{N-1}\bar\ell_i(\pi).}
+\end{equation}
+Minimizing this cost can override a feasible request.
+For $x^+=x+u$, $|u|\le1$, $x_0=1$, clearance $x$,
+terminal condition $x\ge2$ and zero feedback error,
+a request of zero gives cost $1.5$ for $(1)$ and
+$3$ for $(0,1)$. Only the latter passes the request.
+
+\subsection{Admission and Filtering}
+For a positive diagonal $D_u$ write the affine
+correction as
+$\Delta_m(\pi)=D_u(u_k(\pi)-u_k^p)=L^u_m\pi+f^u_m$.
+Each length has a polyhedron $\Theta_{k,m}$ and an
+affine residual $\widehat\Delta_m(\vartheta)$.
+
+\paragraph{Admission}
 A smallest intervention under strict separation
 need not exist, as in $\min_{0<u\le1}u^2$.
-We minimize intervention per metre of certified
-clearance. Define the squared cost for each length by
-\begin{equation}\label{eq:horizonCost}
- J_k^\star(m)=\min_{\substack{\pi\in\Pi_{k,m}\\ B_{k,m}(\pi)>0}}
- \frac{\|\Delta_m(\pi)\|_2^2}{B_{k,m}(\pi)^2},
+At $k=0$ minimize the norm of the correction per
+metre of certified clearance. Use the common scaling
+of numerator and denominator \cite{Schaible1974}.
+For $\vartheta=(\tilde\pi,\zeta)$ define $\Theta_{0,m}$ by
+\begin{equation}\label{eq:admissionLift}
+ \mathsf A_m\tilde\pi\le\mathsf b_m\zeta,\quad
+ \mathsf G_m\tilde\pi+\mathsf c_m\zeta\ge\mathbf1,\quad
+ \zeta\ge0 .
 \end{equation}
-with value $+\infty$ for infeasibility. The filter
-passes a request unchanged whenever any certified
-plan realizes it. Otherwise the ratio can favor
-more separation at the expense of more intervention.
+Take $\widehat\Delta_m=L^u_m\tilde\pi+f^u_m\zeta$.
+If $\zeta=0$, the input
+bounds force all scaled commands to zero and the
+bounded initial tube forces the scaled initial state
+to zero, contradicting the clearance rows. Thus
+$\pi=\tilde\pi/\zeta$ is certified. Conversely each certified
+plan lifts with $\tilde\pi=\zeta\pi$ for
+$\zeta\ge1/B_{0,m}(\pi)$. The smallest scale gives
+the required ratio, including at zero intervention.
 
-A common scaling of numerator and denominator
-\cite{Schaible1974} allows each length to carry a
-nonnegative share $w_m$ of the normalization.
-With $\zeta_m$ in inverse metres, solve
+Let $(m_0,\pi_0)$ be the selected plan and compute
+$B^0=B_{0,m_0}(\pi_0)$ from the decoded plan since a
+zero residual need not fix $\zeta$. Initialize
+\begin{equation}\label{eq:budgetInit}
+ b_{\rm keep}=\frac{m_0B^0}{2m_0-\min\{m_0,2\}},\qquad
+ \bar R_0=\mathcal R_{0,m_0}(\pi_0).
+\end{equation}
+We evaluate the floor $m_0 B^0/(2m_0-N)$ at the
+earliest possible node $\min\{m_0,2\}$ since $k+m\ge2$
+after admission. Any fixed $0<b_{\rm keep}\le B^0$
+preserves feasibility and the cost bound.
+
+\paragraph{Subsequent active samples}
+For $k\ge1$ minimize the current weighted intervention
+subject to
+\begin{equation}\label{eq:budgetFilter}
+ \pi\in\Pi_{k,m},\quad B_{k,m}(\pi)\ge b_{\rm keep},\quad
+ \mathcal R_{k,m}(\pi)\le\bar R_k .
+\end{equation}
+Use $\vartheta=(\pi,e_k,\ldots,e_{N-1})$ and
+$\widehat\Delta_m=\Delta_m(\pi)$. For $\Theta_{k,m}$ keep the
+first two constraints of \eqref{eq:budgetFilter} and
+write the third as follows for each component $a$,
+with $k<i<N$ in the second line.
+\begin{equation}\label{eq:budgetRows}
+ \begin{aligned}
+ \pm(u_{k,a}(\pi)-u_{k,a}^p)&\le2r_{u,a}e_k,\\
+ \pm(\bar u_{i,a}-u_{c,a})+m_{i,a}^u+r_{u,a}
+    &\le2r_{u,a}e_i,\\
+ m+\sum_{i=k}^{N-1}e_i&\le\bar R_k .
+ \end{aligned}
+\end{equation}
+The smallest $e_i$ give \eqref{eq:recovery} exactly.
+Each future charge is at least $1/2$, so discard
+any length with $3m-1>2\bar R_k$.
+
+\subsection{One Quadratic Program for All Candidate Lengths}
+Write $\Theta_{k,m}=\{\vartheta:\mathsf H_m\vartheta
+\le\mathsf h_m\}$ and $\widehat\Delta_m(\vartheta)=\mathsf L_m\vartheta
++\mathsf f_m$. Define
+\begin{equation}\label{eq:horizonCost}
+ J_k^\star(m)=\min_{\vartheta\in\Theta_{k,m}}
+               \|\widehat\Delta_m(\vartheta)\|_2^2 ,
+\end{equation}
+with value $+\infty$ for infeasibility. A single QP
+compares all lengths at each active sample,
 \begin{equation}\label{eq:filter}
  \boxed{\begin{aligned}
- \min_{y,\zeta,w}\quad&
- \sum_{m\in\mathcal H_k}
- \|\mathsf L_m y_m+\mathsf f_m\zeta_m\|_2^2\\
- \mathrm{s.t.}\quad&
- \mathsf A_m y_m\le\mathsf b_m\zeta_m,\\
- &\mathsf G_m y_m+\mathsf c_m\zeta_m\ge w_m\mathbf 1,\\
- &\zeta_m,w_m\ge0,\qquad \sum_{m\in\mathcal H_k}w_m=1 .
+ \min_{y,w}\quad&\sum_{m\in\mathcal H_k}
+   \|\mathsf L_m y_m+\mathsf f_m w_m\|_2^2\\
+ \mathrm{s.t.}\quad&\mathsf H_m y_m\le\mathsf h_m w_m,\quad w_m\ge0,\\
+ &\sum_{m\in\mathcal H_k}w_m=1 .
  \end{aligned}}
 \end{equation}
-The block inequalities hold for every $m\in\mathcal H_k$.
-The weights are dimensionless. Only their sum couples
-the blocks. With six states and two inputs the QP has
-$\sum_{m\in\mathcal H_k}(8+2m)$ variables. A singleton
-allows elimination of its weight.
+Only the last row couples lengths. With six states
+and two inputs each block has $8+2m$ variables at
+admission and $7+3m$ thereafter.
 
 \begin{lemma}[Exact horizon selection]\label{lem:positive}
-The QP is feasible iff $V_k>0$ and then attains a
-minimum $Q^\star$. Let $\mathcal F_k$ be the set of
-lengths with finite cost in
-\eqref{eq:horizonCost}. Every optimizer assigns zero
-weight outside $\mathcal F_k$ and satisfies
+Let $\mathcal F_k$ be the lengths with finite cost in
+\eqref{eq:horizonCost}. The QP is feasible iff
+$\mathcal F_k\ne\varnothing$ and then attains a minimum
+$Q^\star$. At admission feasibility is equivalent
+to $V_0>0$.
+Every optimizer assigns zero weight outside
+$\mathcal F_k$ and satisfies
 \begin{equation}\label{eq:weightProduct}
  w_m^\star J_k^\star(m)=Q^\star,\qquad m\in\mathcal F_k .
 \end{equation}
-Select a length of maximum weight and its optimal plan by
+Recover an optimal length and its solution by
 \begin{equation}\label{eq:decode}
  \boxed{\begin{aligned}
  m_k&\in\arg\max_{m\in\mathcal H_k} w_m^\star
        \subseteq\arg\min_{m\in\mathcal H_k} J_k^\star(m),\\
- \pi_k&=y_{m_k}^\star/\zeta_{m_k}^\star .
+ \vartheta_k&=y_{m_k}^\star/w_{m_k}^\star .
  \end{aligned}}
 \end{equation}
 \end{lemma}
 \begin{proof}
-Fix $m$ and first set $w_m=1$. If $\zeta_m=0$,
-the input bounds force the scaled inputs to zero.
-The initial tube gives $-H_e y_m^z\le0$ for the
-scaled initial state $y_m^z$. Boundedness of
-$\mathcal E$ forces $y_m^z=0$, contradicting the
-clearance rows. Thus $\zeta_m>0$ and division
-gives $\pi=y_m/\zeta_m\in\Pi_{k,m}$ with
-$B_{k,m}(\pi)\ge1/\zeta_m>0$. Conversely, every
-certified plan lifts with $\zeta_m=1/B_{k,m}(\pi)$
-and $y_m=\zeta_m\pi$. This smallest scale minimizes
-the squared residual for that plan. The residual
-image of the feasible polyhedron is polyhedral,
-hence closed, and contains a least-norm point
-when nonempty. Its squared norm is $J_k^\star(m)$.
-
-For $w_m>0$, dividing $(y_m,\zeta_m)$ by $w_m$
-recovers the unit block, so the minimum contribution
-at weight $w_m$ is $w_m^2 J_k^\star(m)$. At zero weight the zero block
-attains zero cost even for an infeasible length.
-Thus the QP is feasible iff $\mathcal F_k\ne\varnothing$,
-equivalently $V_k>0$. At a joint optimum each block
-of positive weight attains its minimum.
+The affine image of each nonempty polyhedron
+$\Theta_{k,m}$ is closed and has a least-norm point.
+For $w_m>0$, dividing by $w_m$ gives
+$\vartheta=y_m/w_m\in\Theta_{k,m}$. The minimum
+contribution at this weight is $w_m^2 J_k^\star(m)$.
+At zero weight the zero block attains zero cost
+even for an infeasible length. This proves the
+feasibility claim. Each positive block must attain
+its minimum at a joint optimum.
 
 It remains to minimize $F(w)=\sum_{m\in\mathcal F_k}
 J_k^\star(m)w_m^2$ on the compact simplex over
@@ -1136,22 +1213,30 @@ The difference between any two weights changes by at
 most $\|w-w^\star\|_1$. Thus a lead over the runner-up
 greater than $\sqrt{Q/\underline Q-1}$ certifies the
 unique optimal length. The decoded plan may still be
-suboptimal. A certified plan with zero intervention
+suboptimal. A feasible plan with zero intervention
 proves optimality directly.
 
 \paragraph{Execution and retention}
-Apply only the first corrected input of the selected
-plan. Averaging different plans has no certificate.
-Record $T_k=t_{k+m_k}$, the applied input and the
-predicted nominal successor. Let $\mathcal T$ delete
-the first hold and $B_{k,m}^{>k}$ omit its rows while
-keeping every terminal face. If $m_k>1$, include
-$m_k-1$ in $\mathcal H_{k+1}$ with the selected
-plan's remaining data and certificates. Other lengths
-may be shorter or longer, up to $\bar N$. If $m_k=1$,
-enter the certified coast at $t_{k+1}$ and stop
-optimizing. Length zero denotes this continuation
-only, with $B_{k+1,0}=V_{k+1}=s_f$.
+Decode $\pi_k$ from $\vartheta_k$ and apply only its
+first corrected input. Averaging plans has no certificate.
+With $\ell_k=\ell_k(\pi_k)$ update
+\begin{equation}\label{eq:budgetUpdate}
+ \boxed{\bar R_{k+1}=\bar R_k-1-\ell_k .}
+\end{equation}
+Charge the realized correction even if the epigraph
+bound is larger. Store $\bar R_{k+1}$, $b_{\rm keep}$, the applied
+input and predicted nominal successor in $\mathcal I_{k+1}$.
+Let $\mathcal T$ delete the first hold and
+$B_{k,m}^{>k}$ omit its rows while keeping every
+terminal face. If $m_k>1$, include $m_k-1$ in
+$\mathcal H_{k+1}$ with its remaining data and
+certificates. Other lengths may be shorter or longer.
+
+Length zero denotes a certified coast with
+$\mathcal R_{k,0}=0$. After admission, handoff requires
+the slew limit to zero input, robust terminal entry
+and $s_f\ge b_{\rm keep}$. It is mandatory at the end
+of a one-hold plan and ends optimization.
 
 \section{Recursive Feasibility and Continuous Clearance}\label{sec:proofs}
 Use positive reserves on local state faces and robust
@@ -1179,26 +1264,30 @@ hold. Require a covered relative observer and readout
 through admission, and ego coverage if that refinement
 is used. Require a common frame and an RPI tube
 satisfying \eqref{eq:inclusion} on all included holds.
-For the selected certified plan $(m,\pi)$, retain
-the remaining model data, local constraints,
-normals, footprint bounds and terminal certificate
-as specified above. For every covered successor,
+Apply \eqref{eq:filter} with \eqref{eq:budgetInit}
+and \eqref{eq:budgetUpdate}. Retain the remaining models,
+gains, margins, constraints, normals, footprint bounds
+and terminal certificate. For $(m,\pi)=(m_k,\pi_k)$
+and every covered successor, the same shift satisfies
 \begin{equation}\label{eq:replacement}
  \boxed{\begin{aligned}
- V_{k+1}&\ge B_{k+1,m-1}(\mathcal T\pi)\\
- &\ge B_{k,m}^{>k}(\pi)\ge B_{k,m}(\pi)>0 .
+ B_{k+1,m-1}(\mathcal T\pi)
+   &\ge B_{k,m}(\pi)\ge b_{\rm keep},\\
+ \mathcal R_{k+1,m-1}(\mathcal T\pi)
+   &\le \mathcal R_{k,m}(\pi)-1-\ell_k\\
+   &\le \bar R_{k+1}.
  \end{aligned}}
 \end{equation}
-After admission the QP remains feasible whenever a
-decision is required. The closed loop respects the
-input and operating limits and remains in the sensing
-domain while the filter is active. In particular,
+For $m=1$ put $B_{k+1,0}=s_f$. At a continuing
+decision $V_{k+1}\ge B_{k+1,m-1}(\mathcal T\pi)$.
+After admission the QP remains feasible at every
+active decision. The closed loop respects the input
+and operating limits and stays in the sensing domain
+while the filter is active. In particular,
 \begin{equation}\label{eq:actualGap}
- \boxed{g(t)\ge B_{k,m_k}(\pi_k)>0,\qquad t\in I_k .}
+ \boxed{g(t)\ge B_{k,m_k}(\pi_k)\ge b_{\rm keep}>0,\quad t\in I_k .}
 \end{equation}
-If $m_k=1$, the same bound holds for all $t\ge t_k$.
-Thus \eqref{eq:goal} holds even if the filter runs
-indefinitely.
+After handoff $g(t)\ge b_{\rm keep}$ for all future time.
 \end{theorem}
 \begin{proof}
 \emph{From a readout to the next tube.}
@@ -1240,108 +1329,99 @@ For the same shifted nominal trajectory, every remaining
 $C_{i,k+1}(\lambda)\ge C_{i,k}(\lambda)$ pointwise.
 Consequently the old lower bound holds even at new
 breakpoints. Each terminal face clearance can only
-increase as well. Dropping the first hold proves
-\eqref{eq:replacement}, including the last step where
-only the terminal faces remain.
+increase as well. Dropping the first hold gives
+$B_{k+1,m-1}(\mathcal T\pi)\ge B_{k,m}^{>k}(\pi)
+\ge B_{k,m}(\pi)$, including the case $m=1$.
+
+\emph{Intervention on the same shift.}
+For $m>1$ the first correction of the shifted plan
+uses the new readout. By \eqref{eq:margin} its input
+lies in the box used in \eqref{eq:futureEffort}, so
+\[
+ \ell_{k+1}(\mathcal T\pi)\le\bar\ell_{k+1}(\pi)
+\]
+for every new request. For $k+2\le i<N$ both
+$\bar u_i$ and $m_i^u$ are retained, hence
+$\bar\ell_i(\mathcal T\pi)=\bar\ell_i(\pi)$.
+Removing the first charge in \eqref{eq:recovery}
+proves the cost inequality. For $m=1$ the remaining
+sum is zero.
 
 \emph{Induction.}
-If $m>1$, give the shifted length weight one,
-lift the remaining plan with its reciprocal clearance
-and set all other blocks to zero. This is a feasible
-point of \eqref{eq:filter}. The next selected plan
-is certified by Lemma~\ref{lem:positive}. Apply
-Lemma~\ref{lem:interval} on each executed hold and
-\eqref{eq:terminalTime} after any handoff. Since $h>0$,
-these intervals cover every finite time.
+At admission \eqref{eq:budgetInit} gives both bounds.
+At later decisions they follow from \eqref{eq:budgetFilter}.
+By \eqref{eq:budgetUpdate} the shifted plan satisfies
+both restrictions at the next active node. Give it
+weight one, take its smallest epigraph values and
+set every other block to zero. This is feasible in
+\eqref{eq:filter}. Lemma~\ref{lem:positive} certifies
+the next selection. Lemma~\ref{lem:interval} covers
+each executed hold and \eqref{eq:terminalTime} covers
+the coast.
 \end{proof}
 
-\begin{remark}[Scope]\label{rem:scope}
-Inequality \eqref{eq:replacement} compares the same
-remaining maneuver across observations. The new
-optimizer may select a different maneuver with less
-clearance. The fixed tube bounds feedback error
-independently of length. Target forecast uncertainty
-can still grow. The safety proof needs a certified
-selection. After an interrupted solve one may use
-any complete plan checked against the original rows,
-including the shifted point when available.
-\end{remark}
-
-\subsection{Optional Finite-Time Handoff}
-A bounded lookahead alone cannot guarantee handoff.
-To see this, consider the scalar gap $\dot x=u$ with
-unit holds, $|u|\le1$, $x(0)=1$ and terminal condition
-$x=1$ followed by $u=0$. Offer lengths one and two.
-At $x\in(0,1]$ the request $-x/2$ passes unchanged
-only with the two-hold plan $(-x/2,1-x/2)$. This
-plan certifies $x/2>0$, yet replanning gives
-$x_k=2^{-k}$ and postpones handoff indefinitely.
-
-Solve \eqref{eq:filter} at admission and record the
-selected length $m_0$ and clearance $B^0=B_{0,m_0}(\pi_0)>0$.
-Use the decoded plan to compute $B^0$ since at zero
-intervention $\zeta_m$ can exceed $w_m/B_{k,m}(\pi)$.
-
-A shift preserves the absolute handoff node $N=k+m$.
-To require more clearance for later handoff, bound
-the reciprocal clearance from above by the line
-through $(m_0,1/B^0)$ and $(2m_0,0)$. This gives
-$N<2m_0$ and
-\begin{equation}\label{eq:handoffClearance}
- B_{k,m}(\pi)\ge\beta(N),\qquad
- \beta(N)=\frac{m_0 B^0}{2m_0-N}.
+\subsection{Handoff Time and Cumulative Intervention}
+\begin{proposition}[Active control bound]\label{prop:handoff}
+Under Theorem~\ref{thm:shift} the handoff index $K_{\rm f}$
+and realized interventions satisfy
+\begin{equation}\label{eq:totalEffort}
+ \boxed{\begin{aligned}
+ K_{\rm f}+\sum_{k=0}^{K_{\rm f}-1}\ell_k&\le\bar R_0,\\
+ K_{\rm f}+\sum_{k=1}^{K_{\rm f}-1}\ell_k&\le 2m_0-1 .
+ \end{aligned}}
 \end{equation}
-The admitted plan satisfies $\beta(m_0)=B^0$.
-At $k\ge1$ add one row per length to \eqref{eq:filter},
-\begin{equation}\label{eq:handoffRow}
- \boxed{m_0 B^0\zeta_m\le (2m_0-k-m)w_m .}
-\end{equation}
-
-\begin{proposition}[Handoff and uniform separation]\label{prop:handoff}
-Under Theorem~\ref{thm:shift}, \eqref{eq:handoffRow}
-preserves recursive feasibility and exact horizon
-selection among plans satisfying $N<2m_0$ and
-\eqref{eq:handoffClearance}. The actual handoff
-index $K_{\rm f}$ and clearance satisfy
+In fact $K_{\rm f}\le\max\{1,2m_0-2\}$. With
+\eqref{eq:budgetInit} the clearance satisfies
 \begin{equation}\label{eq:uniformGap}
- \begin{aligned}
- K_{\rm f}&\le 2m_0-1,\\
- \inf_{t\ge0}g(t)&\ge\beta(\min\{m_0,2\})>B^0/2 .
- \end{aligned}
+ \inf_{t\ge0}g(t)\ge b_{\rm keep}>B^0/2 .
 \end{equation}
 \end{proposition}
 \begin{proof}
-For $w_m>0$ the smallest feasible scale for a certified
-plan in \eqref{eq:filter} is $w_m/B_{k,m}(\pi)>0$.
-Thus \eqref{eq:handoffRow} excludes $N\ge2m_0$ from
-positive weight. For earlier nodes a lift exists
-exactly when \eqref{eq:handoffClearance} holds.
-This bounds each affine clearance row from below.
-The zero block remains feasible. Lemma~\ref{lem:positive}
-therefore applies with $\Pi_{k,m}$, $V_k$ and
-$J_k^\star(m)$ restricted accordingly.
-
-For $m>1$ the shifted plan ends at the same node
-$(k+1)+(m-1)=N$. By \eqref{eq:replacement},
+By \eqref{eq:replacement} the budget stays nonnegative
+and drops by at least one per hold. Recursive feasibility
+therefore forces finite handoff. Sum \eqref{eq:budgetUpdate}
+for the first bound. For the second use
 \[
- B_{k+1,m-1}(\mathcal T\pi)\ge B_{k,m}(\pi)\ge\beta(N).
+ \bar R_0-\ell_0=m_0+\sum_{i=1}^{m_0-1}\bar\ell_i(\pi_0)
+ \le 2m_0-1 .
 \]
-Thus the remaining plan stays feasible. Since
-$k+m_k\le2m_0-1$, a decision at $k=2m_0-2$, if
-reached, must select one hold and then hand off.
-
-At admission $N=m_0$ and thereafter $N\ge2$.
-Since $\beta$ increases and
-$\beta(1)=m_0 B^0/(2m_0-1)>B^0/2$,
-\eqref{eq:actualGap} gives \eqref{eq:uniformGap}
-on all executed holds and the final coast.
+If $m_0=1$ handoff follows the first hold.
+Otherwise $\bar R_k\le2m_0-1-k$ for $k\ge1$.
+At $k=2m_0-3$ at most two units remain. Every
+$m\ge2$ costs at least $5/2$ by \eqref{eq:futureEffort},
+so at most one hold remains. Equation
+\eqref{eq:actualGap} and the coast give \eqref{eq:uniformGap}.
 \end{proof}
 
-For $m_0=3$, two-hold plans at $k=1,2$ with the same
-clearance $3B^0/2$ both meet \eqref{eq:handoffClearance},
-although the planned handoff moves from node three
-to four. The optional row can still exclude a request
-that satisfies \eqref{eq:goal} alone.
+\paragraph{Tightness for the scalar example}
+Allow lengths one through $m_0\ge2$. Request one
+at admission and zero thereafter. Admitting $m_0$
+unit inputs gives $x_1=2$ and
+$\bar R_1=2m_0-2$. Among tied optima choose $(0,0)$
+while $\bar R_k\ge5/2$, then $(0)$. All requests pass,
+each hold costs one and $K_{\rm f}=2m_0-2$.
+
+\begin{remark}[Scope]\label{rem:scope}
+Let $\mathcal R_k^\star$ denote the minimum of \eqref{eq:recovery}
+under the first two constraints in \eqref{eq:budgetFilter},
+with value zero at handoff and $+\infty$ for infeasibility.
+Executing and retaining its minimizer would give
+$\mathcal R_{k+1}^\star\le\mathcal R_k^\star-1-\ell_k$.
+The filter only needs $\mathcal R_k^\star\le\bar R_k$.
+It decreases the budget without computing this minimum.
+We claim neither continuity of $\mathcal R_k^\star$ nor
+recovery from $V_0\le0$. Charges cover clipped requests
+up to handoff.
+
+The clearance comparison concerns the retained plan.
+A new selection can have less clearance or reject a
+request satisfying \eqref{eq:goal} alone. The fixed
+tube bounds feedback error independently of length,
+although target uncertainty can grow. After an
+interrupted solve, any complete plan verified against
+the current constraints, including the budget after
+admission, suffices for both guarantees.
+\end{remark}
 
 \appendices
 \section{Directional Bounds for a Hold}\label{app:motion}
