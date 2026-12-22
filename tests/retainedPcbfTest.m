@@ -140,24 +140,29 @@ classdef retainedPcbfTest < matlab.unittest.TestCase
             testCase.verifyLessThanOrEqual(max(h.qpResidual),1e-9);
             testCase.verifyLessThanOrEqual(max(h.tubeRatio),1);
             testCase.verifyGreaterThanOrEqual(min(h.sampleGap-h.certificate),-1e-9);
-            old = h.nextBound(h.node<8);
-            updated = h.shiftScore(h.node>1);
-            testCase.verifyLessThanOrEqual(updated,old+1e-10);
-            testCase.verifyTrue(any(updated<old-1e-5));
-            testCase.verifyLessThanOrEqual(h.score(h.node>1),old+1e-9);
-            testCase.verifyEqual(max(h.nextBound(h.node==8)),0);
+            old = h.tailClearance(h.node<8);
+            updated = h.shiftClearance(h.node>1);
+            testCase.verifyGreaterThanOrEqual(updated,old-1e-10);
+            testCase.verifyTrue(any(updated>old+1e-5));
+            testCase.verifyGreaterThan(h.clearance,0);
+            testCase.verifyGreaterThanOrEqual(h.tailClearance,h.clearance);
+            testCase.verifyGreaterThanOrEqual(h.certificate,h.clearance-1e-10);
         end
 
-        function ablationReportsAdmissionAndPositiveConcessions(testCase)
+        function ablationAdmitsSmallPositiveGaps(testCase)
             a = testCase.summary;
             testCase.verifyEqual(height(a),40);
             testCase.verifyLessThan(max(a.egoOnly(a.ego & ~a.disturbed)),0);
             testCase.verifyGreaterThan(min(a.egoOnly(a.ego & a.disturbed)),0);
             testCase.verifyEqual(a.holds(a.ego),a.holds(~a.ego));
-            testCase.verifyEqual(nnz(a.holds>0),24);
-            testCase.verifyEqual(height(testCase.holds),192);
-            testCase.verifyEqual(nnz(a.score>0),8);
-            testCase.verifyLessThanOrEqual(max(a.score),.2);
+            testCase.verifyEqual(nnz(a.holds>0),32);
+            testCase.verifyEqual(height(testCase.holds),256);
+            testCase.verifyGreaterThan(testCase.holds.qpFlag,0);
+            testCase.verifyTrue(all(testCase.holds.status=="numericallyFeasible"));
+            small = a.clearance(a.trial=="crossNear");
+            testCase.verifyGreaterThan(small,0);
+            testCase.verifyLessThan(small,.01);
+            testCase.verifyTrue(all(isnan(a.clearance(a.holds==0))));
         end
 
         function interruptedQpKeepsVerifiedPolicy(testCase)
@@ -178,7 +183,7 @@ classdef retainedPcbfTest < matlab.unittest.TestCase
             testCase.verifyEqual(next.plan.nominal,first.plan.nominal(:,2:end),'AbsTol',1e-10);
             testCase.verifyEqual(next.plan.controls,first.plan.controls(:,2:end),'AbsTol',1e-10);
             testCase.verifyLessThanOrEqual(next.info.residual,c.resolution);
-            testCase.verifyLessThanOrEqual(next.plan.score,first.plan.nextBound+c.resolution);
+            testCase.verifyGreaterThanOrEqual(next.plan.clearance,first.plan.tailClearance-c.resolution);
         end
 
         function weakerForecastCannotErasePriorCertificates(testCase)
@@ -202,19 +207,37 @@ classdef retainedPcbfTest < matlab.unittest.TestCase
             testCase.verifyEqual(next.state.terminal,first.state.terminal);
             testCase.verifyEqual(next.state.pair(2:end,:),first.state.pair(2:end,:));
             testCase.verifyEqual(next.state.knots{2},first.state.knots{2},'AbsTol',1e-12);
-            testCase.verifyLessThanOrEqual(next.info.shiftScore,first.plan.nextBound+c.resolution);
+            testCase.verifyGreaterThanOrEqual(next.info.shiftClearance,first.plan.tailClearance-c.resolution);
         end
 
-        function zeroReserveNeedsOnlyOneQp(testCase)
+        function safeRequestPassesOneQpAndContactIsRejected(testCase)
             c = retainedPcbfConfig();
-            c.target = c.floor;
             request = struct('design',c,'index',1,'held',testCase.tube.input,'previousState',[], ...
                 'readout',[0;0;0;10;0;0],'observer',[-6;-15;0;1e-7], ...
                 'normals',-ones(c.steps+1,1),'proposal',testCase.tube.input);
             out = solvePredictiveControl("retained",request);
             testCase.verifyTrue(out.admitted);
             testCase.verifyFalse(isfield(out.info,'lpFlag'));
-            testCase.verifyEqual(out.plan.score,0);
+            testCase.verifyGreaterThan(out.plan.clearance,0);
+            testCase.verifyEqual(out.command,request.proposal,'AbsTol',1e-8);
+            % In this aligned example every gap shifts by cos(epsYaw)
+            % times the change in rear range. Keep less than the tolerance
+            % used for the operating rows, in metres.
+            step = (out.plan.clearance-c.resolution/10)/cos(c.readout(3));
+            request.observer(1) = request.observer(1)+step;
+            tiny = solvePredictiveControl("retained",request);
+            testCase.assertTrue(tiny.admitted);
+            testCase.verifyGreaterThan(tiny.plan.clearance,0);
+            testCase.verifyLessThan(tiny.plan.clearance,c.resolution);
+            % The two aligned, centered rectangles just touch at admission.
+            request.observer(1) = -(c.cfg.vehicle.length+c.cfg.target.defaultLength)/2;
+            contact = solvePredictiveControl("retained",request);
+            testCase.verifyFalse(contact.admitted);
+            testCase.verifyEmpty(contact.command);
+            request.observer(1) = request.observer(1)+.01;
+            overlap = solvePredictiveControl("retained",request);
+            testCase.verifyFalse(overlap.admitted);
+            testCase.verifyEmpty(overlap.command);
         end
     end
 end

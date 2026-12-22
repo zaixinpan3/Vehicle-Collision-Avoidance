@@ -22,13 +22,13 @@ function [summary,holds,design] = verifyRetainedPcbf(readoutScale)
     cases = {
         "lead30",30,10,1,1
         "rearNear",-4.88,-5,-1,-1
-        "rearRecover",-4.98,-5,-1,-1
+        "rearMiddle",-4.98,-5,-1,-1
         "rearClear",-6,-5,-1,-1
         "parallelNear",10+2.2i,10,side,side
         "parallelFar",10+8i,10,side,side
         "parallelRight",10-8i,10,conj(side),conj(side)
         "crossNear",-2+3.5i,-.1+.5i,cross,-1
-        "crossRecover",-2+3.7i,-.1+.5i,cross,-1
+        "crossMiddle",-2+3.7i,-.1+.5i,cross,-1
         "crossClear",-2+4i,-.1+.5i,cross,-1};
     summary = table;
     holds = table;
@@ -87,7 +87,7 @@ function [summary,log] = simulate(c,tube,disturbed,name,position,velocity,normal
     prior = [];
     previous = tube.input;
     directions = [normal(:).*ones(c.steps,1);terminal];
-    initialScore = NaN;
+    initialClearance = NaN;
     log = table;
     for k=1:c.steps
         time = (k-1)*h;
@@ -118,19 +118,21 @@ function [summary,log] = simulate(c,tube,disturbed,name,position,velocity,normal
             'observer',observer,'readout',readout,'proposal',proposal,'previousState',prior);
         out = solvePredictiveControl("retained",request);
         if ~out.admitted
-            assert(k==1 && out.info.lpFlag==-2,'Unexpected failure of the admission LP.')
+            assert(k==1,'A strictly feasible shift was lost.')
             break
         end
         u = out.command;
         plan = out.plan;
         if k==1
-            initialScore = plan.score;
+            initialClearance = plan.clearance;
         else
-            assert(out.info.shiftScore<=prior.bound+c.resolution && plan.score<=prior.bound+c.resolution)
+            assert(out.info.shiftClearance>=log.tailClearance(end)-c.resolution)
         end
+        applied = plan.controls(:,1)+tube.gain*(readout-plan.nominal(:,1));
+        assert(norm(u-applied,inf)<=c.resolution)
         assert(all(abs(u-previous)<=h*c.slew+c.resolution))
         assert(all(abs(u-tube.input)<=c.inputWidth+c.resolution))
-        assert(plan.nextBound<=plan.score && plan.terminalGap>=c.target-c.resolution)
+        assert(plan.clearance>0 && plan.tailClearance>=plan.clearance && plan.terminalGap>=plan.tailClearance)
         assert(all(tube.faces*(truth-plan.nominal(:,1))<=tube.room+c.resolution))
         % Integrate plant, continuous observers, gyro and a single IMU
         % moment on the same RK4 stages. Only the latter two form the readout.
@@ -157,26 +159,25 @@ function [summary,log] = simulate(c,tube,disturbed,name,position,velocity,normal
         tubeRatio = max(tube.faces*error./tube.room);
         tau = (0:stepCount)/stepCount;
         certificate = interp1(plan.lambda,plan.certificate,tau);
-        schedule = c.target-plan.score*(c.steps-k+1-tau)/c.steps;
-        assert(tubeRatio<=1+1e-7 && all(gap>=certificate-c.resolution) && ...
-            all(certificate>=schedule-c.resolution) && min(schedule)>=c.floor-c.resolution)
-        log = [log;table(name,disturbed,c.useEgo,k,plan.score,plan.nextBound,out.info.shiftScore, ...
+        assert(tubeRatio<=1+1e-7 && all(gap>0) && all(gap>=certificate-c.resolution) && ...
+            min(certificate)>=plan.clearance-c.resolution)
+        log = [log;table(name,disturbed,c.useEgo,k,plan.clearance,plan.tailClearance,out.info.shiftClearance, ...
             out.info.shiftResidual,out.info.residual,tubeRatio,min(gap),min(certificate), ...
-            forecast.position-forecast.direct,norm(u-proposal),numel(plan.lambda),out.info.status, ...
-            'VariableNames',{'trial','disturbed','ego','node','score','nextBound','shiftScore', ...
+            forecast.position-forecast.direct,norm(u-proposal),numel(plan.lambda),out.info.status,out.info.qpFlag, ...
+            'VariableNames',{'trial','disturbed','ego','node','clearance','tailClearance','shiftClearance', ...
             'shiftResidual','qpResidual','tubeRatio','sampleGap','certificate', ...
-            'egoGain','correction','knots','status'})]; %#ok<AGROW>
+            'egoGain','correction','knots','status','qpFlag'})]; %#ok<AGROW>
         prior = out.state;
         previous = u;
     end
     if ~isempty(log)
         coast = solvePredictiveControl("retained",struct('previousState',prior, ...
             'index',c.steps+1,'held',previous));
-        assert(all(abs(previous)<=h*c.slew+c.resolution) && prior.bound==0 && ...
+        assert(all(abs(previous)<=h*c.slew+c.resolution) && coast.info.clearance>0 && ...
             coast.info.status=="neutral" && all(coast.command==0))
     end
-    summary = table(name,disturbed,c.useEgo,direct,egoOnly,initialScore,height(log),radii(1),radii(2), ...
-        'VariableNames',{'trial','disturbed','ego','direct','egoOnly','score','holds', ...
+    summary = table(name,disturbed,c.useEgo,direct,egoOnly,initialClearance,height(log),radii(1),radii(2), ...
+        'VariableNames',{'trial','disturbed','ego','direct','egoOnly','clearance','holds', ...
             'currentRadius','handoffRadius'});
 end
 

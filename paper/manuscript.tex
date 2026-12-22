@@ -40,11 +40,12 @@ ego observer can sharpen the projections. A fixed
 tracking tube accounts for the use of measurements
 in feedback. We combine whole-interval clearance bounds
 for rotating rectangles and use a displacement collision
-cone for the subsequent coast. A single quadratic program
-filters the requested command at each sample. With a
-fixed handoff time, deleting the executed hold preserves
-feasibility and cannot increase the normalized clearance
-concession. A numerical experiment with a nonlinear
+cone for the subsequent coast. The smallest certified
+clearance over the holds and coast is the barrier.
+A change of scale enforces strict separation in a single
+quadratic program without prescribing a minimum distance.
+Deleting the executed hold preserves feasibility up to
+a fixed handoff time. A numerical experiment with a nonlinear
 bicycle tests the shifted solution at every update.
 \end{abstract}
 
@@ -135,9 +136,10 @@ measurement errors to design a fixed tube. Its initial
 faces retain the predicted nominal successor as a
 feasible choice. Third, retain affine bounds over
 whole holds to protect against intersample contact
-\cite{BreedenGargPanagou2021}. A single absolute-time
-weight then turns pointwise improvement into a
-predictive barrier inequality.
+\cite{BreedenGargPanagou2021}. The minimum over all
+remaining holds and the subsequent coast gives a
+clearance bound in metres. A single quadratic program
+filters the command on the positive side of this barrier.
 
 \section{Vehicle Dynamics and Measurements}\label{sec:systemDesign}
 \subsection{Ego Vehicle Dynamics}
@@ -227,10 +229,10 @@ Let $t_0=0$ denote admission to the safety filter.
 Before handoff apply a constant input on each hold
 $[t_k,t_{k+1})$, where $t_k=kh$ and $h>0$. Let $g(t)$ be the signed distance
 between the rectangles, positive for separation and zero
-at contact. Overlap gives $g(t)<0$. For prescribed
-clearance $g_{\min}$ in metres the objective is
+at contact. Overlap gives $g(t)<0$. Our sole collision
+avoidance requirement is
 \begin{equation}\label{eq:goal}
- g(t)\ge g_{\min}>0\qquad\text{for all }t\ge0 .
+ \boxed{g(t)>0\qquad\text{for all }t\ge0 .}
 \end{equation}
 A measurement at $t_k$ gives only partial information
 about the current footprints. Even exact separation at
@@ -242,10 +244,8 @@ Using the measurement history, bound ego velocity and
 relative motion. Admit a feedback policy with $N\ge1$
 holds and a certified continuation. Maintain an
 executable policy and guarantee \eqref{eq:goal}.
-Fix the handoff time $T=Nh$. For a target
-$d\ge g_{\min}$, guarantee $g(t)\ge d$ for all $t\ge T$.
-The special case $d=g_{\min}$
-imposes only \eqref{eq:goal}. Write $[x]_+=\max\{0,x\}$.
+The same requirement applies before and after the
+fixed handoff time $T=Nh$. Write $[x]_+=\max\{0,x\}$.
 
 \section{Observer Gains for Forecast Accuracy}\label{sec:estimator}
 \subsection{Eliminating the Gain}
@@ -816,14 +816,14 @@ at the midpoint.
 \subsection{Actuator and Operating Limits}
 At sample $k$ let $\bar u_{k-1}$ be the command actually
 applied on the preceding hold. Set $\bar u_N=0$ for
-coasting. For $k\le i<N$ let $d_i^u$ collect the
+coasting. For $k\le i<N$ let $m_i^u$ collect the
 supports $\mathcal M_i(0,b)$ over coordinate rows $b$
-of the input. Put $d_{k-1}^u=d_N^u=0$. Impose
+of the input. Put $m_{k-1}^u=m_N^u=0$. Impose
 componentwise for $k\le i\le N$,
 \begin{equation}\label{eq:inputRows}
 \begin{aligned}
- \bar u_i\pm d_i^u&\in[u_-,u_+],\\
- |\bar u_i-\bar u_{i-1}|+d_i^u+d_{i-1}^u&\le h\dot u_+ .
+ \bar u_i\pm m_i^u&\in[u_-,u_+],\\
+ |\bar u_i-\bar u_{i-1}|+m_i^u+m_{i-1}^u&\le h\dot u_+ .
 \end{aligned}
 \end{equation}
 These tightenings include the transition to neutral.
@@ -836,10 +836,10 @@ faces and the sensing tests.
 
 \subsection{A Collision Cone at Handoff}\label{sec:cone}
 For disks of combined radius $R>0$, the relative
-velocity $v_r$ avoids the open collision cone
+velocity $v_r$ avoids contact and overlap
 \cite{ChakravarthyGhose1998,ThontepuEtAl2023} iff
-$|p+sv_r|\ge R$ for all $s\ge0$. The closest point
-on this ray gives a unit normal with $\ip n p\ge R$
+$|p+sv_r|>R$ for all $s\ge0$. The closest point
+on this ray gives a unit normal with $\ip n p>R$
 and $\ip n{v_r}\ge0$, even at $v_r=0$. To allow
 coasting and turns, we separate all remaining
 displacements, allowing independent progress.
@@ -857,8 +857,8 @@ anchor give separation $|x-x_C|$.
 Take $A=T$. For fixed course $u$ and sideslip,
 positive speed and $\ip n u\ge0$ imply
 $\ip n{x_C}\le h_C(-n,\psi_C)$. Thus one face
-$\ip n x\ge b_n$ suffices with
-$b_n=d+\max_{\psi_C}h_C(-n,\psi_C)$ and $n$ in
+$\ip n x>b_n$ suffices with
+$b_n=\max_{\psi_C}h_C(-n,\psi_C)$ and $n$ in
 the dual cone of all possible courses. For a straight
 target from admission, use the current velocity disk.
 If only the continuation is straight, use the forecast
@@ -887,13 +887,20 @@ $a+\lambda_c x_C=e^{\ii\varphi}(a-\lambda_c b_0)$.
 Hence $F_{\lambda_c}(x_C)=F_{\lambda_c}(-b_0)$,
 also at zero curvature by orthogonality.
 With $K=\inf\lambda_c$ and $U=\max(0,\sup\lambda_c)$,
-it suffices to require for every allowed $a$
+define the region common to all allowed $a$ by
 \begin{equation}\label{eq:radialTest}
  F_K(x)\ge c_*,\quad
- c_*=d+\max\{0,\sup_{b,\beta_C}F_U(-b_0)\}.
+ c_*=\max\{0,\sup_{b,\beta_C}F_U(-b_0)\}.
 \end{equation}
-Indeed $|x-x_C|\ge F_{\lambda_c}(x)-F_{\lambda_c}(x_C)
-\ge d$. The supremum is independent of $u$ and needs
+For the actual $a$ every target point satisfies
+\[
+ F_K(x_C)\le F_{\lambda_c}(x_C)
+ =F_{\lambda_c}(-b_0)\le F_U(-b_0)\le c_* .
+\]
+Thus $x_C$ cannot lie in the interior of the region.
+At equality the level surface is regular since
+$1+Kc_*>0$ under Appendix~\ref{app:terminal}.
+The supremum is independent of $u$ and needs
 only four corners since $F_U$ is convex. A finite
 jerk bound alone implies neither continuation model.
 
@@ -907,70 +914,111 @@ For example, with guide heading $\phi$, yaw deviation
 at most $\Delta\le\pi$ and speed at most $V_+$, use
 $a_v x_N=\ip{e^{\ii\phi}}{c(T)}$ and
 $b_v=2V_+\sin(\Delta/2)$. For $\gamma=\gamma(n)$ and
-$f_n=a_n+\gamma a_v$, require
+$f_n=a_n+\gamma a_v$, define the face clearance
 \begin{equation}\label{eq:approach}
 \begin{aligned}
  s_n={}&Y_k^A(n)-b_n-H(n)-\gamma b_v\\
-       &-f_n z_N-\sigma_{\mathcal E}(f_n^\top)\ge0 .
+       &-f_n z_N-\sigma_{\mathcal E}(f_n^\top).
 \end{aligned}
 \end{equation}
-This takes support after combining position and speed.
-The region contains the ball about each $x$ of
-radius $\min_n s_n$. Hence
+Taking support after combining position and speed
+gives $\ip n x-b_n\ge s_n$ for every future ego
+point. The unit faces define an inner approximation
+of the region above. If $s_f=\min_n s_n>0$, the
+open ball of radius $s_f$ about each $x$ lies in its
+interior and contains no $x_C$. For either model,
 \begin{equation}\label{eq:terminalTime}
- g(T+s)\ge d+\min_n s_n,\qquad s\ge0 .
+ g(T+s)\ge s_f>0,\qquad s\ge0 .
 \end{equation}
 The same faces remain valid without new measurements
 by \eqref{eq:terminalSet} in Appendix~\ref{app:terminal}.
 
-\subsection{One Absolute-Time Barrier}
-Use one weight from admission to handoff,
-\begin{equation}\label{eq:weight}
- \phi(t)=[1-t/T]_+,\qquad t_{i,\lambda}=t_i+\lambda h.
-\end{equation}
+\subsection{The Minimum Certified Clearance}
 Let $\mathcal I_k$ collect the index, readout, preceding
 command, predicted nominal successor when available,
-retained bounds and fixed design data.
-For $\pi=(z_k,\ldots,z_N,\bar u_k,\ldots,\bar u_{N-1})$
-impose \eqref{eq:policy}, \eqref{eq:initialTube},
+retained projections and fixed design data. Eliminate
+the nominal dynamics in \eqref{eq:policy}, leaving
+$\pi=(z_k,\bar u_k,\ldots,\bar u_{N-1})$. Write
+$\Pi_k=\{\pi:\mathsf{A}_k\pi\le \mathsf{b}_k\}$ for \eqref{eq:initialTube},
 \eqref{eq:inputRows}, \eqref{eq:stateRows}, sensing
-and terminal entry including \eqref{eq:approach}.
-Let $\mathcal J_k=\{(i,\lambda):k\le i<N,\
-\lambda\in\Lambda_{i,k}\}$. Impose $C_{i,k}\ge d$
-where $\phi=0$. On this hard feasible set define
-\begin{equation}\label{eq:score}
- B_k(\pi)=\max_{\substack{(i,\lambda)\in\mathcal J_k\\
-                           t_{i,\lambda}<T}}
-           \frac{[d-C_{i,k}(\lambda)]_+}{\phi(t_{i,\lambda})}.
-\end{equation}
-Take zero for an empty maximum and on the terminal
-set, and $+\infty$ for infeasibility. The normalized
-predictive barrier is $V_k(\mathcal I_k)=\inf_\pi B_k(\pi)$.
-Its sublevel $B_k(\pi)\le\bar B_k$ adds only affine rows,
+and the terminal operating limits. Stack the remaining
+affine rows in metres,
 \begin{equation}\label{eq:clearanceRows}
- \boxed{C_{i,k}(\lambda)\ge d-\bar B_k\phi(t_{i,\lambda}),
-                  \quad (i,\lambda)\in\mathcal J_k .}
+ \mathsf{G}_k\pi+\mathsf{c}_k=\operatorname{col}\big(
+ \{C_{i,k}(\lambda)\}_{k\le i<N,\,\lambda\in\Lambda_{i,k}},
+ \{s_n\}_n\big).
 \end{equation}
+Each piecewise affine hold bound attains its
+minimum at a listed knot. Thus the plan and the information
+state have the respective clearance values
+\begin{equation}\label{eq:clearanceBarrier}
+ \boxed{\begin{aligned}
+ B_k(\pi)&=\min_j(\mathsf{G}_k\pi+\mathsf{c}_k)_j,\\
+ V_k(\mathcal I_k)&=\max_{\pi\in\Pi_k} B_k(\pi).
+ \end{aligned}}
+\end{equation}
+The initial tube and input bounds make $\Pi_k$
+bounded. Take $V_k=-\infty$ if it is empty.
+A plan is certified exactly when $\pi\in\Pi_k$ and
+$B_k(\pi)>0$. Its execution guarantees at least
+$B_k(\pi)$ metres of separation through the coast.
+The next QP tests membership in $\{V_k>0\}$
+without evaluating the maximum.
 
-\subsection{One Online Quadratic Program}
-Admit with any verified $\bar B_0\le d-g_{\min}$.
-One admission LP can minimize $\bar B_0$. If $d=g_{\min}$
-test zero directly. At each $k<N$ solve
+\subsection{Strict Separation in One Quadratic Program}
+Write the weighted deviation of the applied command
+from the request $u_k^p$ as
+\[
+ \mathsf{L}_k\pi+\mathsf{f}_k=D_u\big(\bar u_k+K_k(\check x_k-z_k)-u_k^p\big)
+\]
+with positive diagonal $D_u$. Minimizing its norm
+over a strict inequality can fail to give a command.
+For example, $\min_{0<u\le1}u^2$ has no minimizer.
+We minimize the deviation per metre of certified
+clearance, $\|\mathsf{L}_k\pi+\mathsf{f}_k\|_2/B_k(\pi)$, over certified
+plans. If a certified plan realizes the request,
+the minimum is zero and the filter passes it unchanged. Otherwise a larger clearance can justify
+a larger deviation.
+
+Use a scale $\zeta$ in inverse metres and set $y=\zeta\pi$.
+At each $k<N$, including admission, solve
 \begin{equation}\label{eq:filter}
- \min_{\pi:\,B_k(\pi)\le\bar B_k}
- \|D_u(\bar u_k+K_k(\check x_k-z_k)-u_k^p)\|_2^2
+ \boxed{\begin{aligned}
+ \min_{y,\zeta}\quad &\|\mathsf{L}_k y+\mathsf{f}_k\zeta\|_2^2\\
+ \mathrm{s.t.}\quad &\mathsf{A}_k y\le \mathsf{b}_k\zeta,\quad \zeta\ge0,\\
+ &\mathsf{G}_k y+\mathsf{c}_k\zeta\ge\mathbf 1 .
+ \end{aligned}}
 \end{equation}
-for a requested command $u_k^p$ and positive diagonal
-$D_u$. Apply the corrected input from the selected
-$\pi_k$. Condensing leaves $6+2(N-k)$ variables.
-Let $\mathcal T$ delete the first hold. Before taking
-the next observation, retain $z_{k+1}^-=z_{k+1}$,
-the applied input and the bound
-\begin{equation}\label{eq:threshold}
- \bar B_{k+1}=B_k^{>k}(\pi_k),
-\end{equation}
-where $B_k^{>k}$ uses only $i>k$ in \eqref{eq:score}.
-The clock and surviving denominators never change.
+The ones are dimensionless. Replacing them by any
+common positive constant simply rescales $(y,\zeta)$.
+
+\begin{lemma}[Exact positivity test]\label{lem:positive}
+The QP is feasible iff $V_k>0$. When feasible it
+attains a minimum and each minimizer gives a
+minimum-ratio plan $\pi=y/\zeta$.
+\end{lemma}
+\begin{proof}
+If $\zeta=0$, the input bounds force all scaled
+inputs to zero and \eqref{eq:initialTube} forces the
+scaled initial state to zero since $\mathcal E$ is
+bounded. This contradicts the clearance rows.
+Thus $\zeta>0$ and division gives $\pi\in\Pi_k$
+and $B_k(\pi)\ge1/\zeta>0$. Conversely, each certified
+plan lifts with $\zeta=1/B_k(\pi)$. This is the
+smallest feasible scale for that plan and minimizes
+its scaled cost, giving the squared ratio. Finally,
+the image of the feasible polyhedron under
+$(y,\zeta)\mapsto \mathsf{L}_k y+\mathsf{f}_k\zeta$ is polyhedral and
+closed, so it contains a point of least norm.
+\end{proof}
+
+Apply the first corrected input of $\pi_k$ and
+retain the predicted $z_{k+1}$, the applied command
+and the projection records. Let $\mathcal T$ delete
+the first hold and let $B_k^{>k}$ omit its rows
+in \eqref{eq:clearanceBarrier}, keeping the terminal
+faces. At $T$ use the last certified $s_f$ for
+$B_N$ and $V_N$ and coast without further solves.
 
 \section{Recursive Feasibility and Continuous Clearance}\label{sec:proofs}
 Use positive reserves on local state faces and robust
@@ -998,19 +1046,18 @@ through admission, and ego coverage if that refinement
 is used. Fix common axes, an RPI tube satisfying
 \eqref{eq:inclusion}, and certified local regions,
 normals, footprint bounds and terminal faces at admission.
-For every finite-score $\pi$ and every covered update
+For each certified $\pi$ and every covered update
 after applying its first command,
 \begin{equation}\label{eq:replacement}
- \boxed{V_{k+1}\le B_{k+1}(\mathcal T\pi)
-       \le B_k^{>k}(\pi)\le B_k(\pi).}
+ \boxed{V_{k+1}\ge B_{k+1}(\mathcal T\pi)
+       \ge B_k^{>k}(\pi)\ge B_k(\pi)>0 .}
 \end{equation}
-After admission the QP remains feasible, maintains
-the sensing domain until $T$ and respects all operating
-and input limits. For every $k<N$ and $t\ge t_k$,
+After admission the QP remains feasible up to handoff.
+The closed loop stays in the sensing domain until
+$T$, respects the operating and input limits and satisfies
 \begin{equation}\label{eq:actualGap}
- g(t)\ge d-B_k(\pi_k)\phi(t)\ge g_{\min}>0 .
+ \inf_{t\ge0} g(t)\ \ge\ \min_{0\le k<N} B_k(\pi_k)>0 .
 \end{equation}
-In particular $g(t)\ge d$ for $t\ge T$.
 \end{theorem}
 \begin{proof}
 \emph{From a readout to the next tube.}
@@ -1033,8 +1080,8 @@ that sample. Equation~\eqref{eq:inclusion} yields
 $x_{k+1}-z_{k+1}\in\mathcal E$. The same argument
 applies along the planned trajectory, so
 Lemma~\ref{lem:interval} covers every hold. At $N$
-the hard rows ensure entry and allow the neutral
-command, giving \eqref{eq:terminalTime}.
+the operating limits allow the neutral command
+and $s_f\ge B_k(\pi)>0$ gives \eqref{eq:terminalTime}.
 
 \emph{Feasibility of the shifted point.}
 For $k+1<N$ put $z_{k+1}^-=z_{k+1}$ from this
@@ -1043,60 +1090,51 @@ the shifted point for every next readout. The nominal
 dynamics, local faces and input margins retain their
 absolute indices. In the first slew row,
 \[
- |\bar u_{k+1}-u_k|+d_{k+1}^u
- \le|\bar u_{k+1}-\bar u_k|+d_k^u+d_{k+1}^u,
+ |\bar u_{k+1}-u_k|+m_{k+1}^u
+ \le|\bar u_{k+1}-\bar u_k|+m_k^u+m_{k+1}^u,
 \]
 so replacing the preceding nominal input by the actual
 input preserves feasibility. Sensing and terminal projections retain their maxima.
 For the same shifted nominal trajectory, every remaining
 $C_{i,k+1}(\lambda)\ge C_{i,k}(\lambda)$ pointwise.
-The previous rows held over the entire interval, hence
-also at any new breakpoints. The absolute-time right
-side is unchanged. Removing the first hold proves
-\eqref{eq:replacement}, with zero successor score at
-$T$ by \eqref{eq:terminalTime}.
+Consequently the old lower bound holds even at new
+breakpoints. Each terminal face clearance can only
+increase as well. Dropping the first hold proves
+\eqref{eq:replacement}, including the last step where
+only the terminal faces remain.
 
 \emph{Induction.}
-Taking $\pi=\pi_k$ gives a feasible point of the next
-QP by \eqref{eq:threshold}. The initial tube and
-bounded inputs make every finite sublevel compact
-by nominal recursion. Hence the QP attains a minimum.
-Since $B_{k+1}(\pi_{k+1})\le\bar B_{k+1}\le B_k(\pi_k)$,
-no later plan weakens the scheduled bound at any fixed
-future time. Apply Lemma~\ref{lem:interval} to the
-executed holds and \eqref{eq:terminalTime} thereafter
-to obtain \eqref{eq:actualGap}.
+The shifted plan is certified at the next update.
+By Lemma~\ref{lem:positive} it supplies a feasible
+point of the next QP. In fact one may reuse the same
+scale. Apply Lemma~\ref{lem:interval} on each executed
+hold and \eqref{eq:terminalTime} on the final coast.
+There are only $N$ selected plans, each with positive
+clearance, giving \eqref{eq:actualGap}.
 \end{proof}
 
-The equivalent current concession in metres is
-$\mathcal S_k(\pi)=\phi(t_k)B_k(\pi)$ for $k<N$.
-Indeed $\phi(t_k+s)/\phi(t_k)=[1-s/(T-t_k)]_+$.
-With $\mathcal S_N=0$, \eqref{eq:replacement} gives
-\[
- \mathcal S_{k+1}(\pi_{k+1})\le
- \frac{N-k-1}{N-k}\mathcal S_k(\pi_k).
-\]
-The same bound holds for $\phi(t_k)V_k$ under
-minimizing selections in \eqref{eq:score}.
-
 \begin{remark}[Scope]\label{rem:scope}
+The bound in \eqref{eq:actualGap} is determined by the
+executed sequence. A new optimizer may trade some
+clearance for less intervention. Inequality
+\eqref{eq:replacement} compares the same remaining
+maneuver across observations. Its proof needs only
+a certified selection. If a solve stops early, check
+the original rows of a candidate or the shifted point
+before use. At admission a full certified plan is
+required. A failed certificate does not imply a collision.
 Only the feedback tube is independent of horizon
-length. Forecast uncertainty and the number of chord
-breakpoints can grow. Admission may fail if the
-metric, readout, entry or clearance tests are too
-restrictive. The filter protects the scheduled
-clearance. It need not minimize the concession again
-after admission. The proof needs only a verified
-feasible selection. If the QP stops early, one can
-use the admission point or the shifted point after
-checking the current rows. We make no claim of
-asymptotic stability in the physical state space.
+length. Forecast uncertainty and the number of knots
+can grow. No state convergence is asserted.
 \end{remark}
 
 \section{Numerical Example}\label{sec:experiment}
 The MATLAB script \texttt{verifyRetainedPcbf} solves
-\eqref{eq:filter} over eight $50$ ms holds, with
-$g_{\min}=0.10$ m and $d=0.30$ m. We use the nonlinear
+\eqref{eq:filter} over eight $50$ ms holds. After
+recovering the plan we check strict positivity of
+every clearance in metres separately from the
+$10^{-8}$ tolerance on the other rows in SI units.
+We use the nonlinear
 bicycle with fixed tire parameters, $4.8$ by $1.9$ m
 rectangles, and a straight trim at $10$ m/s. Targets
 move along straight lines with zero sideslip. The
@@ -1105,6 +1143,10 @@ speed. The ten encounters comprise a lead vehicle
 $30$ m ahead, three departing vehicles behind, three
 parallel offsets and three crossings. The script gives
 the positions, velocities and prescribed normals.
+We scale steering by its $35^\circ$ limit and leave
+the force ratio unscaled. For conditioning, the QP
+uses the applied first input as a coordinate, recovering
+$\bar u_k$ by \eqref{eq:policy}.
 
 \paragraph{Measurements}
 Use $J_m=0.01$ m/s$^3$.
@@ -1194,8 +1236,8 @@ across all encounters.
 \[
 \begin{array}{c|rr|c}
  &\text{Ego only (m)}&\text{Direct (m)}&\text{Admitted per mode}\\\hline
- 1&-30.2990&29.9996&6/10\\
- 2&29.3976&29.9997&6/10
+ 1&-30.2990&29.9996&8/10\\
+ 2&29.3976&29.9997&8/10
 \end{array}
 \]
 The direct projection preserves range in both runs.
@@ -1204,15 +1246,20 @@ more room if the target slows down. Adding the ego
 refinement or doubling the readout allowances
 changes no admission.
 
-All 192 holds returned feasible policies at the
-original allowances. The peak face ratio was $0.8315$
-and
-all 168 shifted points met the updated rows within
-$10^{-8}$ in SI units. In a crossing in the second run,
-new data lowered the first shifted score from $0.08062$
-to $0.08043$ m. The selected score reached zero at
-decision five. With 32 Runge--Kutta substeps per hold
-the minimum sampled gap was $0.180$ m. The narrow
+At the original allowances all 256 solves returned
+plans that passed the numerical checks. The peak tube face
+ratio was $0.8330$. All 224 shifted plans met the
+updated constraints. In one disturbed crossing the
+first tail clearance increased from $0.22945$ to
+$0.22962$ m on receipt of the next measurement.
+Reoptimization selected a different plan with
+$0.22942$ m of certified clearance. Across all runs
+at these allowances the smallest plan certificate
+was $4.59$ mm. The smallest sampled rectangle gap
+was $22.03$ mm using 32 Runge--Kutta substeps per
+hold. With doubled allowances all 256 solves again
+passed the checks. The smallest certificate was then
+$4.13$ mm. The narrow
 operating region and small synthetic errors limit
 these results. They do not establish traffic admission
 rates or certify roundoff, integration or real-time execution.
@@ -1326,7 +1373,7 @@ point from the current ego origin to the fixed anchor.
 Within the invariant bounds above, take the set
 $\mathcal X_f$ defined by all the inequalities
 \begin{equation}\label{eq:terminalSet}
- S_n=\ip n{P_A(t)}-b_n-h_n-y/\lambda-\chi_n W(E)\ge0 .
+ S_n=\ip n{P_A(t)}-b_n-h_n-y/\lambda-\chi_n W(E)>0 .
 \end{equation}
 At entry $S_n(T)\ge s_n$ in \eqref{eq:approach}
 with $H(n)=h_n+Y/\lambda$ and, for finite travel,
@@ -1336,7 +1383,7 @@ Thereafter $\dot P_A=-e^{\ii\theta}v$ gives
  \dot S_n\ge-\chi_n v_x-|v_y|+y+\chi_n E\ge0 .
 \]
 Thus neutral input preserves $\mathcal X_f$ and
-every certified face reserve. The original entry
+every certified face clearance. The original entry
 box need only hold at transfer.
 
 \paragraph{Faces for turns}

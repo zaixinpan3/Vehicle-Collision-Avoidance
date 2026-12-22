@@ -32,7 +32,10 @@ The [experiment](scripts/verifyRetainedPcbf.m) selects the relative and
 ego observer gains by bounding forecast error with Lyapunov inequalities.
 The relative observer runs with a bounded inertial readout and an optional
 ego refinement. It calls `solvePredictiveControl("retained",request)` once
-per sample. The raw sensor API below has its own estimator and solver.
+per sample. Its sole collision criterion is strictly positive rectangle
+clearance on the holds and the entire coast. One QP minimizes weighted
+command deviation per metre of certified clearance. The raw sensor API
+below has its own estimator and solver.
 Keep each interface's state with the controller that produced it.
 
 ## Raw sensor controller and PCBF admission

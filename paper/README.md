@@ -21,12 +21,14 @@ as the physical state evolves.
   The physical chord combines the best endpoint projections. The
   forecast-specific chords retain their own curvature corrections.
   Test the upper envelope at its endpoints and interior breakpoints.
-- Sections V and VI use one absolute-time weight \(\phi(t)=[1-t/T]_+\).
-  A positive clearance reserve permits an admission LP. Each online QP
-  filters the actual feedback-corrected input. Dropping the first hold
-  leaves the times of all surviving rows unchanged. The remaining score
-  cannot increase, and the displacement collision cone enforces the hard
-  clearance target from \(T\) onward.
+- Sections V and VI require strictly positive rectangle clearance
+  throughout each hold and the coast. The minimum of the affine knot
+  and terminal face bounds is the plan certificate in metres. Scaling
+  the variables by the reciprocal of a positive certificate turns the
+  open constraints into one QP with a dimensionless right side. The QP
+  minimizes weighted input deviation per metre of certified clearance.
+  It passes a request unchanged if a certified plan realizes it. Dropping
+  the first hold leaves a positive certificate for the shifted point.
 - Section VII tests the architecture on a nonlinear bicycle model.
   Appendices A through F give the geometric bounds, terminal faces,
   initialization, tube construction, held dynamics and interpolation.
@@ -48,7 +50,7 @@ disp(tube.observer.ego.gain)
 disp(tube.observer.relative.designRadius)
 disp(1000*mean(trials{~trials.ego,{'currentRadius','handoffRadius'}}))
 disp(trials(trials.trial=="lead30",:))
-disp(holds(holds.trial=="crossRecover" & holds.disturbed & ~holds.ego,:))
+disp(holds(holds.trial=="crossMiddle" & holds.disturbed & ~holds.ego,:))
 disp([tube.correction wideTube.correction])
 results = runtests('tests/retainedPcbfTest.m');
 assertSuccess(results)
@@ -83,17 +85,27 @@ assertSuccess(results)
   `"retained"` with a one-based index, the observer snapshot and readout,
   previous command, requested command and previous state. Supply the
   design and unit normals at admission. The next call uses those frozen
-  settings. After the eighth hold only the neutral command remains.
-- In `holds` compare `nextBound` with the following row's `shiftScore`
-  within a trial. These are the same plan's scores before and after the
-  new observation. The selected score can differ. A `retained` status
-  identifies a verified feasible point used after an unsuccessful QP.
-  Inspect `nnz(holds.status=="retained")` when comparing solver runs.
+  settings. The QP uses the first applied input as a coordinate and
+  recovers the corresponding nominal input by the feedback law.
+  After the eighth hold only the neutral command remains.
+- In `holds` compare `tailClearance` with the following row's
+  `shiftClearance` within a trial. Both describe the same remaining
+  plan in metres. The new data may raise its lower bound. The selected
+  plan's `clearance` can be smaller and must remain strictly positive.
+  On the last hold `tailClearance` covers the entire neutral coast.
+- `qpFlag` records the solver exit flag. If a solution is unavailable,
+  `verifiedSeed` at admission and `retained` at later nodes identify a
+  complete plan checked against the current rows. The tolerance on
+  operating constraints never relaxes the sign check on clearance.
 
 ## Scope
 
-Six of ten encounters pass admission in each mode. The ego refinement
-changes no admission in these runs. At a 30 m lead, the direct projection
+Eight of ten encounters pass admission in each mode. At the original
+allowances the minimum plan certificate was 4.59 mm across 256 holds.
+The minimum sampled gap was 22.03 mm. All 224 shifts remained feasible.
+With doubled allowances all 256 solves again returned verified plans.
+The smallest certificate was 4.13 mm. The ego refinement changes no
+admission in these runs. At a 30 m lead, the direct projection
 restores the initial range but cannot establish enough room for an entire
 neutral coast if the target slows down. The fixed tube consumes 51.2% of
 the steering deviation at the stated readout bounds and 87.1% when doubled.
