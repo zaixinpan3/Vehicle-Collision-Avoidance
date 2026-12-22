@@ -23,11 +23,12 @@ as the physical state evolves.
   Test the upper envelope at its endpoints and interior breakpoints.
 - Section V lets a single convex QP select the number of holds before
   the planned coast. Each candidate has its own operating, terminal
-  and clearance rows. With a common positive weight penalty the
-  optimal weights are proportional to \(1/(J_k^\star(m)+\eta)\).
-  A largest weight selects the plan with the smallest command
-  deviation per metre of certified clearance. Only the selected plan supplies
-  the applied input. No controls are averaged across lengths.
+  and clearance rows. A largest weight selects a plan with minimum
+  command deviation per metre of certified clearance. When all finite
+  costs are positive, their optimal weights are proportional to
+  \(1/J_k^\star(m)\). If any plan passes the request unchanged, every
+  positive weight selects such a plan. Some tied lengths may then have
+  zero weight. Apply only the selected plan's first input.
 - Section VI proves recursive feasibility. Keep the selected plan's
   remaining holds and its original absolute handoff node among the
   next candidates. After a one-hold plan, enter the certified coast.

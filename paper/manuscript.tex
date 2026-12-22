@@ -1041,14 +1041,12 @@ more separation at the expense of more intervention.
 A common scaling of numerator and denominator
 \cite{Schaible1974} allows each length to carry a
 nonnegative share $w_m$ of the normalization.
-Use $\zeta_m$ in inverse metres and a common
-$\eta>0$ in the units of \eqref{eq:horizonCost}.
-At each decision solve
+With $\zeta_m$ in inverse metres, solve
 \begin{equation}\label{eq:filter}
  \boxed{\begin{aligned}
  \min_{y,\zeta,w}\quad&
- \sum_{m\in\mathcal H_k}\big(
- \|\mathsf L_m y_m+\mathsf f_m\zeta_m\|_2^2+\eta w_m^2\big)\\
+ \sum_{m\in\mathcal H_k}
+ \|\mathsf L_m y_m+\mathsf f_m\zeta_m\|_2^2\\
  \mathrm{s.t.}\quad&
  \mathsf A_m y_m\le\mathsf b_m\zeta_m,\\
  &\mathsf G_m y_m+\mathsf c_m\zeta_m\ge w_m\mathbf 1,\\
@@ -1063,19 +1061,18 @@ allows elimination of its weight.
 
 \begin{lemma}[Exact horizon selection]\label{lem:positive}
 The QP is feasible iff $V_k>0$ and then attains a
-minimum. In the feasible case let $\mathcal F_k$ contain
-exactly the lengths with finite cost in \eqref{eq:horizonCost}. Every optimum
-has zero weights outside $\mathcal F_k$ and
-\begin{equation}\label{eq:inverseWeights}
- w_m^\star=\frac{(J_k^\star(m)+\eta)^{-1}}
- {\sum_{j\in\mathcal F_k}(J_k^\star(j)+\eta)^{-1}},
- \qquad m\in\mathcal F_k .
+minimum $Q^\star$. Let $\mathcal F_k$ be the set of
+lengths with finite cost in
+\eqref{eq:horizonCost}. Every optimizer assigns zero
+weight outside $\mathcal F_k$ and satisfies
+\begin{equation}\label{eq:weightProduct}
+ w_m^\star J_k^\star(m)=Q^\star,\qquad m\in\mathcal F_k .
 \end{equation}
-Thus an optimal length and plan are obtained by
+Select a length of maximum weight and its optimal plan by
 \begin{equation}\label{eq:decode}
  \boxed{\begin{aligned}
  m_k&\in\arg\max_{m\in\mathcal H_k} w_m^\star
-       =\arg\min_{m\in\mathcal H_k} J_k^\star(m),\\
+       \subseteq\arg\min_{m\in\mathcal H_k} J_k^\star(m),\\
  \pi_k&=y_{m_k}^\star/\zeta_{m_k}^\star .
  \end{aligned}}
 \end{equation}
@@ -1097,39 +1094,49 @@ hence closed, and contains a least-norm point
 when nonempty. Its squared norm is $J_k^\star(m)$.
 
 For $w_m>0$, dividing $(y_m,\zeta_m)$ by $w_m$
-recovers the unit block. Its optimal contribution
-is therefore $w_m^2(J_k^\star(m)+\eta)$. At zero
-weight the zero block attains zero cost even for
-an infeasible length. This proves the feasibility
-claim. Sum over $\mathcal F_k$ and put
-$q_m=J_k^\star(m)+\eta$, $Q^\star=(\sum_m q_m^{-1})^{-1}$.
-Completing the square on $\sum_m w_m=1$ gives
-\begin{equation}\label{eq:weightGap}
- \sum_m q_m w_m^2
- =Q^\star+\sum_m q_m(w_m-Q^\star/q_m)^2 .
-\end{equation}
-The joint minimum is $Q^\star$ and requires $w_m=Q^\star/q_m$
-and optimality of every positive block. This proves
-\eqref{eq:inverseWeights} and \eqref{eq:decode}.
+recovers the unit block, so the minimum contribution
+at weight $w_m$ is $w_m^2 J_k^\star(m)$. At zero weight the zero block
+attains zero cost even for an infeasible length.
+Thus the QP is feasible iff $\mathcal F_k\ne\varnothing$,
+equivalently $V_k>0$. At a joint optimum each block
+of positive weight attains its minimum.
+
+It remains to minimize $F(w)=\sum_{m\in\mathcal F_k}
+J_k^\star(m)w_m^2$ on the compact simplex over
+$\mathcal F_k$. At a minimizer $w^\star$, the derivative
+toward each vertex is nonnegative, giving
+$J_k^\star(m)w_m^\star\ge F(w^\star)=Q^\star$.
+Multiplying by $w_m^\star$ and summing gives equality,
+so equality holds at every positive weight.
+A zero weight in $\mathcal F_k$ forces $Q^\star=0$,
+proving \eqref{eq:weightProduct} there as well.
+
+If $Q^\star>0$, the optimal weights on $\mathcal F_k$
+are proportional to the reciprocal costs. If $Q^\star=0$,
+every positive weight selects a plan that passes
+the request unchanged.
+Some tied zero-cost lengths may receive zero weight.
+In either case the largest weight is positive, proving
+\eqref{eq:decode}.
 \end{proof}
 
-\paragraph{Ties and accuracy}
-Any common $\eta>0$ preserves the entire cost ordering.
-For a feasible point with certified objective gap at
-most $\varepsilon$, \eqref{eq:weightGap} gives
-$\|w-w^\star\|_2\le\sqrt{\varepsilon/\eta}$.
-The difference of two coordinate rows has norm
-$\sqrt2$. Hence the largest weight identifies the
-unique optimal length if it exceeds the runner-up by
-more than $\sqrt{2\varepsilon/\eta}$. This test requires
-a valid gap bound, for instance from verified primal
-and dual feasible points. It certifies only the length.
-
-For exact solves $\eta=0$ also suffices to select one
-minimizer. The proof still applies when all finite
-costs are positive. Otherwise the optimum is
-zero and every positive weight selects a zero-cost
-length, although some ties may receive zero weight.
+\paragraph{Checking the selected length}
+Let $Q$ be the value of a feasible point with weights $w$.
+Given a verified lower bound $0<\underline Q\le Q^\star$,
+use \eqref{eq:weightProduct} and $\sum_m w_m=\sum_m w_m^\star=1$ to obtain
+\begin{equation}\label{eq:weightGap}
+ \frac{Q}{\underline Q}-1\ge
+ \frac{F(w)}{Q^\star}-1=
+ \sum_{m\in\mathcal F_k}\frac{(w_m-w_m^\star)^2}{w_m^\star}
+ \ge\|w-w^\star\|_1^2 ,
+\end{equation}
+where the last inequality follows from Cauchy--Schwarz.
+The difference between any two weights changes by at
+most $\|w-w^\star\|_1$. Thus a lead over the runner-up
+greater than $\sqrt{Q/\underline Q-1}$ certifies the
+unique optimal length. The decoded plan may still be
+suboptimal. A certified plan with zero intervention
+proves optimality directly.
 
 \paragraph{Execution and retention}
 Apply only the first corrected input of the selected
@@ -1254,10 +1261,9 @@ optimizer may select a different maneuver with less
 clearance. The fixed tube bounds feedback error
 independently of length. Target forecast uncertainty
 can still grow. The safety proof needs a certified
-selection. Optimality requires solving the QP.
-After an interrupted solve one may use a complete
-plan checked against the original rows, including
-the shifted point when available.
+selection. After an interrupted solve one may use
+any complete plan checked against the original rows,
+including the shifted point when available.
 \end{remark}
 
 \subsection{Optional Finite-Time Handoff}
