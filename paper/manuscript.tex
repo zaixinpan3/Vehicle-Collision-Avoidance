@@ -26,26 +26,26 @@
 \maketitle
 
 \begin{abstract}
-Can a vehicle use new measurements to improve a
-collision avoidance maneuver without losing its safety
-guarantee? We retain certified lower bounds on clearance
-at common times and directions. This lets an autonomous
-controller use successive error ellipsoids even when they
-are not nested. A relative-motion observer and a bounded
-ego readout give inertial target projections. An offline
-Lyapunov design bounds forecast error, and a fixed tracking
-tube accounts for measurements in feedback. We certify
-separation of rotating rectangles throughout each hold
-and use a displacement collision cone for subsequent
-zero-input motion. The predictive barrier is the largest
-clearance certified over all holds and the continuation.
-One linear program selects both a handoff time and a
-feedback plan. Its positive domain includes every initial
-information state certified by the candidate plans.
-After one hold, the remaining plan certifies the same
-clearance with one fewer hold. Keeping the last allowed
-handoff node fixed gives uniform strict separation and
-finite-time entry into the invariant set for zero input.
+How much of a clearance certificate must an
+autonomous vehicle remember when its state estimates
+change? For each remaining control interval we keep
+one affine lower bound. Its slope matches the selected
+ego trajectory's projected chord, so it preserves the
+minimum clearance certified on that interval. Combining
+it with a new bound requires at most three clearance
+tests per interval. A relative-motion observer and an
+ego readout give the target projections. We show why
+one position row at the longest lead suffices to design
+the observer for horizons of at least two holds. A fixed
+tracking tube accounts for feedback errors. One linear
+program selects a maneuver and a time to switch to
+zero input. It maximizes the clearance certified for
+rotating rectangles over both the active maneuver and the
+subsequent coast. The remaining plan loses no certified
+clearance as new observations arrive, even for nonnested
+error ellipsoids. Fixing the last allowed handoff node
+gives uniform strict separation and finite-time entry
+into the invariant set for zero input.
 \end{abstract}
 
 \begin{IEEEkeywords}
@@ -134,8 +134,10 @@ decrease \cite{QuartulloEtAl2025}. Huang et al.~\cite[eq.~(11)]{HuangWangMargell
 remove the first slack from a cumulative cost when
 shifting a solution. Here the same operation removes
 one interval from a minimum over clearances. The
-remaining plan reaches the same terminal node
-with one fewer hold and at least the same clearance.
+remaining plan reaches the same terminal node with
+one fewer hold. To preserve its guarantee we need
+only the minimum on each remaining interval. One
+line per interval carries this information forward.
 
 Three steps give this result. First, project a relative
 observer and a bounded readout into the same inertial
@@ -341,7 +343,7 @@ For history length $t_w=-a$ put
  v_\infty=\frac{\chi\epsilon^2+b_d^\top\Pi b_d}{\alpha},
  \qquad v_a=\mathbf r^\top |S|\mathbf r .
 \]
-Given a finite set of real rows $\mathcal R$, maximize
+For real forecast rows $\mathcal R$, maximize
 $\mu$ subject to \eqref{eq:chainLmi} and
 \begin{equation}\label{eq:forecastDesign}
 \begin{aligned}
@@ -355,20 +357,62 @@ auxiliary variables.
 For the chain with $\xi=0$, \eqref{eq:storageIdentity}
 gives $\frac{d}{dt}(e^*Se)\le-\alpha(e^*Se-v_\infty)$.
 Thus $e^*Se\le1$ from admission onward. For $\mu>0$,
-$|Re|\le1/\sqrt\mu$ on $\mathcal R$ and hence on its
-convex hull. Search a finite set of rates offline
-and keep the smallest verified radius. Online,
+the row constraint is equivalent to $R S^{-1}R^\top
+\le1/\mu$ and gives $|Re|\le1/\sqrt\mu$.
+Search a finite set of rates offline and keep the
+smallest verified radius. Online,
 \eqref{eq:observerDissipation} also uses the innovation.
 
-For $L_u=(1,u,u^2/2)$ and $0\le u\le\bar T$, take
+\begin{lemma}[Forecasts at the longest lead]\label{lem:forecast}
+For $n=2,3$, \eqref{eq:chainLmi} forces every entry
+of $P$ to be positive. Let $L_u=(1,u,u^2/2)$.
+For the order-three chain the constraints in
+\eqref{eq:forecastDesign} for $L_u$ and $h\dot L_u$
+over $0\le u\le\bar T$ reduce exactly to
+\begin{equation}\label{eq:forecastRows}
+ \mathcal R_o=
+ \begin{cases}
+ \{L_{\bar T}\},&\bar N\ge2,\\
+ \{L_{\bar T},h\dot L_{\bar T}\},&\bar N=1 .
+ \end{cases}
+\end{equation}
+For the order-two chain $(1,\bar T)$ alone covers
+$(1,u)$ and $(0,h)$ throughout the same interval.
+\end{lemma}
+\begin{proof}
+With $F=N_n-PH^\top H$, \eqref{eq:chainLmi} gives
 \[
- \mathcal R_o=\{L_0,(1,\bar T/2,0),L_{\bar T},h\dot L_0,h\dot L_{\bar T}\}.
+ F^\top W+WF\preceq-\alpha W-H^\top H\prec0 .
 \]
-The first three rows combine to $L_u$ with weights
-$(1-x)^2,2x(1-x),x^2$ for $x=u/\bar T$. The last two
-interpolate $h\dot L_u$. Thus five rows bound the
-position and the velocity scaled by one hold, in
-metres, over the entire horizon.
+The Hurwitz polynomial $\det(sI-F)=s^n+
+\sum_{j=1}^n P_{j1}s^{n-j}$ has positive coefficients,
+so the first column is positive. For $n=3$, the last
+diagonal entry of the leading block also gives
+$2W_{23}\le-\alpha W_{33}<0$. Block inversion yields
+\[
+ P_{23}-\frac{P_{21}P_{13}}{P_{11}}
+ =\frac{-W_{23}}{W_{22}W_{33}-W_{23}^2}>0 .
+\]
+Symmetry and positive definiteness settle the other entries.
+
+Since $S^{-1}=P/\chi$, $RS^{-1}R^\top$ is increasing
+componentwise for $R\ge0$. Each row is largest at
+$\bar T$. For $\bar T\ge2h$,
+\[
+ h\dot L_{\bar T}=(0,h,h\bar T)\le
+ (1,\bar T,\bar T^2/2)=L_{\bar T}.
+\]
+Also $(0,h)\le(1,\bar T)$ for $\bar T\ge h$.
+The retained rows belong to the original families,
+so the feasible designs and optimal $\mu$ are unchanged.
+\end{proof}
+In particular $(1,\bar T/2,0)$ is redundant. For
+$\bar N\ge2$ the only forecast LMI is
+$S\succeq\mu L_{\bar T}^\top L_{\bar T}$ for a common
+radius in metres. For one hold neither row dominates
+uniformly in $h$. At fixed $S$, the ratio of squared
+radii for $h\dot L_h$ and $L_h$ tends to zero as
+$h\downarrow0$ and to four as $h\to\infty$.
 
 \subsection{Target Vehicle Observer}\label{sec:targetObserver}
 Use \eqref{eq:metricGain} with $n=3$ and subscript $o$.
@@ -453,7 +497,7 @@ $\epsilon=\epsilon_p$, $\sigma>0$ and
 \end{aligned}
 \end{equation}
 For translation use the steady constraint
-$v_\infty\le1$ with $\mathcal R_E=\{(1,0),(1,\bar T),(0,h)\}$
+$v_\infty\le1$ with $\mathcal R_E=\{(1,\bar T)\}$
 and nominal disturbance scales. Coverage uses the
 actual $U$ in \eqref{eq:egoLevel}. The objective
 alone gives no uniform heading accuracy.
@@ -731,8 +775,9 @@ an extension. Put $a_n x=\ip n b$. For $j\ge k$ define
 \end{aligned}
 \end{equation}
 Similarly $\mathcal L_j^v(n)$ bounds $\ip n{\dot p(t_j)}$
-from below using $c$ instead of $b$. Only the best
-projection for each absolute node and direction is needed.
+from below using $c$ instead of $b$. Keep these
+maxima for the sensing rows and terminal anchors.
+We treat clearance within a hold separately.
 
 For a rectangle $j\in\{E,C\}$ with half-length $l_j^B$,
 half-width $w_j^B$ and center offset $o_j$ in body
@@ -753,8 +798,8 @@ Section~\ref{sec:proofs} proves residence in the region.
 Appendix~\ref{app:motion} gives one construction.
 
 \begin{lemma}[Curvature of the prediction radius]\label{lem:radius}
-For a metric with $(P_o)_{j3}\ge0$ define
-$\kappa_o=\min_j (P_o)_{j3}/\sqrt{(P_o)_{jj}}$.
+By Lemma~\ref{lem:forecast},
+$\kappa_o=\min_j (P_o)_{j3}/\sqrt{(P_o)_{jj}}>0$.
 For $u\ge0$,
 \begin{equation}\label{eq:curvature}
  E_l''(u)\ge \sqrt{\tau_o(t_l)}\,\kappa_o+J_m u .
@@ -769,98 +814,153 @@ For $v=P_o^{1/2}L_u^\top$, convexity of the norm gives
 Indeed $L_u$ is nonnegative and the triangle inequality
 gives $\|v\|_2\le\sum_j(L_u)_j\sqrt{(P_o)_{jj}}$.
 Scale by $\sqrt{\tau_o(t_l)}$ and differentiate
-the cubic. The sign check is made offline.
+the cubic.
 \end{proof}
 
 
-\subsection{Retaining Whole-Hold Certificates}
+\subsection{One Stored Line per Remaining Hold}
 Write $[a,b]_\lambda=(1-\lambda)a+\lambda b$ for
-$0\le\lambda\le1$. Let $A_i$ bound $-\ip{n_i}{\dot c}$
-on the local region. Suppress $n_i$ in projections.
-Applying Lemma~\ref{lem:chord} to $\ip{n_i}{p(t)}$
-gives the physical chord
-\begin{equation}\label{eq:physical}
-\begin{aligned}
- D^p_{i,k}(\lambda)&=[Y_{i,k}^-,Y_{i+1,k}^-]_\lambda
-       -H_i-\tfrac{h^2}8[\bar a_C+A_i]_+ .
-\end{aligned}
-\end{equation}
-The endpoints can come from different forecasts
-because the curvature bound applies to one physical
-trajectory. This certificate alone takes two rows.
+$0\le\lambda\le1$. Fix the absolute hold $I_i$,
+its normal $n_i$, local region, footprint bound
+and tube. Suppress $n_i$ in projections. For any
+candidate plan $\pi$ write its ego chord as
+$\mathcal Z_i^\pi=[Z_i,Z_{i+1}]_\lambda$.
+Only this chord depends on the candidate.
 
-\paragraph{Optional curvature refinement}
-For $l\in\mathcal O_{i+1,k}$ take $a_{il}^+=-m_l(n_i,-\hat a_{C,l})$.
-If available, also take the minimum with
-$\ip{n_i}{z_{q,l}\hat a_{C,l}}+
- |\hat a_{C,l}|\sqrt{\tau_E(t_l)/\sigma}$.
-Both upper-bound $\ip{n_i}{q_l\hat a_{C,l}}$. Put
+\paragraph{One line from the current observation}
+Let $A_i$ bound $-\ip{n_i}{\dot c}$ in the region
+and put $a_{ik}^+=-m_k(n_i,-\hat a_{C,k})$.
+The optional ego observer gives a second upper
+bound on $\ip{n_i}{q_k\hat a_{C,k}}$,
+\[
+ \ip{n_i}{z_{q,k}\hat a_{C,k}}+
+ |\hat a_{C,k}|\sqrt{\tau_E(t_k)/\sigma}.
+\]
+Use the smaller bound for $a_{ik}^+$ when available.
+From the forecast at $t_k$ define
 \begin{equation}\label{eq:holdCost}
 \begin{aligned}
- M_{il}&=[a_{il}^++A_i-\sqrt{\tau_o(t_l)}\,\kappa_o-J_m(t_i-t_l)]_+,\\
- D_{il}(\lambda)&=[Y_l^-(t_i),Y_l^-(t_{i+1})]_\lambda
-                    -H_i-\tfrac{h^2}8 M_{il}.
+ \delta_{ik}&=a_{ik}^+-\sqrt{\tau_o(t_k)}\,\kappa_o-J_m(t_i-t_k),\\
+ M_{ik}&=[A_i+\min\{\bar a_C,\delta_{ik}\}]_+,\\
+ D^{\rm new}_{i,k}(\lambda)
+   &=[Y_k^-(t_i),Y_k^-(t_{i+1})]_\lambda-H_i-\tfrac{h^2}8 M_{ik}.
 \end{aligned}
 \end{equation}
 
 \begin{lemma}[Continuous clearance]\label{lem:interval}
-On each covered hold take the pointwise maximum
-\begin{equation}\label{eq:holdClearance}
-\begin{aligned}
- D_{i,k}^{\max}&=\max\{D^p_{i,k},\max_{l\in\mathcal O_{i+1,k}}D_{il}\},\\
- C_{i,k}(\lambda)&=D_{i,k}^{\max}(\lambda)
-                       -[Z_i,Z_{i+1}]_\lambda .
-\end{aligned}
-\end{equation}
-Then $g(t_i+\lambda h)\ge C_{i,k}(\lambda)$ throughout
-the hold. The envelope $D_{i,k}^{\max}$ is independent
-of the decisions and can only increase with new data.
+For any motion in the stated region with
+$x_j-z_j\in\mathcal E$ at both endpoints,
+\[
+ g(t_i+\lambda h)\ge D^{\rm new}_{i,k}(\lambda)
+                                  -\mathcal Z_i^\pi(\lambda).
+\]
 \end{lemma}
 \begin{proof}
-For the physical chord use \eqref{eq:distance},
-\eqref{eq:endpointBound} and
-$\ip{n_i}{\ddot p}\le\bar a_C+A_i$. For the refinement
-fix the true ego state at $t_l$ and set
-$f(t)=\ip{n_i}{Y_l^0(t)-b(t)}-E_l(u)$.
-Then $g\ge f-H_i$ by \eqref{eq:identity}.
-At either endpoint $f(t_j)\ge Y_l^-(t_j)-Z_j$
-under both constructions in \eqref{eq:targetDisk}.
-Lemma~\ref{lem:radius} gives $f''\le M_{il}$ almost
-everywhere. Interpolate $f$ by Lemma~\ref{lem:chord}.
-This avoids differentiating any maximum. Each old
-line stays valid and both physical endpoints can
-only improve.
+Both $\ip{n_i}{p(t)}$ and
+$f(t)=\ip{n_i}{Y_k^0(t)-b(t)}-E_k(t-t_k)$
+are lower bounds on $g(t)+H_i$ by \eqref{eq:distance}
+and \eqref{eq:identity}. At each endpoint $t_j$,
+both are at least $Y_k^-(t_j)-Z_j$ by
+\eqref{eq:targetDisk}. Their second derivatives are
+bounded above by $A_i+\bar a_C$ and $A_i+\delta_{ik}$,
+respectively, using Lemma~\ref{lem:radius} for $f$.
+Apply Lemma~\ref{lem:chord} separately. The common
+endpoint bounds allow the smaller interpolation loss.
 \end{proof}
-Against an affine requirement it suffices to test
-the endpoints and interior breakpoints of the envelope,
-denoted by $\Lambda_{i,k}$. Retain the active lines and
-the two best physical endpoints. Joining endpoints
-from different refined lines with their smaller loss
-would be unsound. The maximum of $\lambda$ and
-$1-\lambda$ equals one at both ends but only $1/2$
-at the midpoint.
+
+\paragraph{Preserving the selected minimum}
+Let $L_i^-$ be the line saved for this hold, omitted
+if absent. Define
+\begin{equation}\label{eq:holdClearance}
+\begin{aligned}
+ D_{i,k}&=\max\{L_i^-,D^{\rm new}_{i,k}\},\\
+ C_{i,k}(\lambda;\pi)&=D_{i,k}(\lambda)-\mathcal Z_i^\pi(\lambda),\\
+ b_{i,k}(\pi)&=\min_{\lambda\in\Lambda_{i,k}} C_{i,k}(\lambda;\pi).
+\end{aligned}
+\end{equation}
+Use the two endpoints and any isolated interior
+crossing as $\Lambda_{i,k}$. These knots are known
+before optimization. The difference is affine between
+knots, so at most three rows give the exact minimum.
+
+At admission there is only one forecast. After
+selecting $\pi_k$, store on each remaining hold
+the two endpoint values of
+\begin{equation}\label{eq:savedLine}
+ \boxed{L_i^+(\lambda)=b_{i,k}(\pi_k)+\mathcal Z_i^{\pi_k}(\lambda).}
+\end{equation}
+This is the highest line parallel to the selected
+chord that lies below $D_{i,k}$. Indeed, the minimum
+in \eqref{eq:holdClearance} gives $L_i^+\le D_{i,k}$
+with equality at a minimizing knot. Thus
+$L_i^+-\mathcal Z_i^\pi$ bounds clearance for
+\emph{every} compatible candidate $\pi$ with the
+same hold data. By induction from Lemma~\ref{lem:interval},
+using $L_i^+$ as the next $L_i^-$ preserves validity.
+Let $\mathcal T$ drop the first hold. The shifted
+plan keeps the same chord. Hence on every remaining
+hold $L_i^+-\mathcal Z_i^{\pi_k}\equiv b_{i,k}(\pi_k)$ and
+\begin{equation}\label{eq:holdShift}
+ b_{i,k+1}(\mathcal T\pi_k)\ge b_{i,k}(\pi_k).
+\end{equation}
+
+The loss for another candidate depends on its slope.
+Write $\Delta Z=\mathcal Z_i^\pi-\mathcal Z_i^{\pi_k}$
+and $b=b_{i,k}(\pi_k)$. Then
+\[
+ b-\max\Delta Z\le b_{i,k}(\pi)\le b-\min\Delta Z .
+\]
+The saved line gives the lower bound. Evaluate at
+a contact point of $L_i^+$ and $D_{i,k}$ for the
+upper bound. The loss is therefore at most
+$|\Delta Z(1)-\Delta Z(0)|$, zero for parallel chords.
+For $D=\max\{\lambda,1-\lambda\}$ and a zero chord
+we save $1/2$. For the new chord $\lambda-1/4$
+the envelope certifies $1/4$ while the line alone
+gives $-1/4$.
 
 \section{Autonomous Collision Avoidance}\label{sec:control}
 \subsection{Actuator and Operating Limits}
-At sample $k$ let $\bar u_{k-1}$ be the command actually
-applied on the preceding hold. Set $\bar u_N=0$ for
-coasting. For $k\le i<N$ let $m_i^u$ collect the
-supports $\mathcal M_i(0,b)$ over coordinate rows $b$
-of the input. Put $m_{k-1}^u=m_N^u=0$. Impose
-componentwise for $k\le i\le N$,
+When $k<N$ the readout is known, so the command
+about to be applied is the affine expression
+\begin{equation}\label{eq:firstCommand}
+ u_k^c=\bar u_k+K_k(\check x_k-z_k).
+\end{equation}
+Let $m_i^u$ collect $\mathcal M_i(0,b)$ over input
+coordinate rows $b$. Use the following centers and
+componentwise radii for the commands,
+\[
+ (v_i^u,r_i^u)=
+ \begin{cases}
+ (u_{k-1},0),&i=k-1,\\
+ (u_k^c,0),&i=k<N,\\
+ (\bar u_i,m_i^u),&k<i<N,\\
+ (0,0),&i=N .
+ \end{cases}
+\]
+For $k\le i\le N$ impose componentwise
 \begin{equation}\label{eq:inputRows}
 \begin{aligned}
- \bar u_i\pm m_i^u&\in[u_-,u_+],\\
- |\bar u_i-\bar u_{i-1}|+m_i^u+m_{i-1}^u&\le h\dot u_+ .
+ v_i^u\pm r_i^u&\in[u_-,u_+],\\
+ |v_i^u-v_{i-1}^u|+r_i^u+r_{i-1}^u&\le h\dot u_+ .
 \end{aligned}
 \end{equation}
-These tightenings include the transition to neutral.
-For each local face $a x_i+b u_i\le c$ use
+At $k=N$ this tests the direct transition to zero.
+For $k<N$, \eqref{eq:margin} gives
+$|u_k^c-\bar u_k|\le m_k^u$ on covered data.
+Replacing that box by its known member can only
+relax the input and both adjacent slew tests.
+The nominal recursion and tube are unchanged.
+Use $u_k^c$ directly in any other input-only row
+at $k<N$.
+
+For a local face $a x_i+b u_i\le c$ involving the
+uncertain state, retain the joint bound
 \begin{equation}\label{eq:stateRows}
- a z_i+b\bar u_i+\mathcal M_i(a,b)\le c .
+ a z_i+b\bar u_i+\mathcal M_i(a,b)\le c ,
 \end{equation}
-Appendix~\ref{app:heldDynamics} supplies the intersample
-faces and the sensing tests.
+with $\bar u_N=0$. Appendix~\ref{app:heldDynamics}
+supplies the intersample faces and sensing tests.
 
 \subsection{A Collision Cone at Handoff}\label{sec:cone}
 For disks of combined radius $R>0$, the relative
@@ -964,6 +1064,30 @@ interior and contains no $x_C$. For either model,
 The same faces remain valid without new measurements
 by \eqref{eq:terminalSet} in Appendix~\ref{app:terminal}.
 
+\paragraph{Immediate coast with a straight target}
+For $A=T=t_k$, the common translation cancels exactly,
+$P_A=Y(t_k)-b(t_k)=q_k\rho_k$. Since
+$v_x=\Real(\bar q_k c_k)$,
+\[
+ \ip n{P_A}-\gamma v_x
+ =\Real\!\left[q_k(\bar n\rho_k-\gamma\bar c_k)\right].
+\]
+Use the same heading in both terms. The arc minimum
+in \eqref{eq:readoutProjection}, $|n|=1$ and
+$\gamma\ge0$ give an alternative face clearance
+\begin{equation}\label{eq:immediate}
+\begin{aligned}
+ s_n^{\rm now}
+   ={}&m_k(1,\bar n\rho_{m,k}-\gamma\overline{\check c_k})\\
+      &-\epsilon_\rho-\gamma\epsilon_c-b_n-H(n).
+\end{aligned}
+\end{equation}
+Here $\rho_{m,k}=\rho_m(t_k)$. Indeed the two vector
+errors cost at most $\epsilon_\rho+\gamma\epsilon_c$.
+Thus $\ip n x-b_n\ge s_n^{\rm now}$ throughout the
+coast. The face needs no absolute position margin
+or affine speed majorant. The same course, entry and travel bounds apply.
+
 \subsection{Clearance at a Candidate Handoff}
 Let $\mathcal I_k$ collect the index, readout, last
 command, predicted nominal successor when available,
@@ -980,15 +1104,22 @@ Suppress $k$ on the affine maps. Stack all clearance
 bounds in metres,
 \begin{equation}\label{eq:clearanceRows}
  \mathsf G_m\pi+\mathsf c_m=\operatorname{col}\big(
- \{C_{i,k}(\lambda)\}_{k\le i<N,\,\lambda\in\Lambda_{i,k}},
+ \{C_{i,k}(\lambda;\pi)\}_{k\le i<N,\,\lambda\in\Lambda_{i,k}},
  \{s_n\}_n\big).
 \end{equation}
-For $m=0$ only the terminal clearances remain.
+At length zero only the terminal clearances remain.
 The decision is $z_k$. The initial tube, robust entry
 conditions and slew limit from $u_{k-1}$ to zero still
-apply. Exclude lengths lacking a terminal model and
-faces. Retain the input and initial tube rows in every
-block, including infeasible ones.
+apply. Alongside \eqref{eq:approach}, when
+\eqref{eq:immediate} applies include a second block
+$0'$ with the same $\Pi_{k,0}$, $\mathsf G_{0'}=0$
+and $\mathsf c_{0'}=s_f=s_n^{\rm now}$ for the single
+straight-target face. This preserves every feasible
+coast and may certify additional ones.
+Let $\mathcal H_{k,j}$ index the available blocks
+of length at most $j$ with a continuation model and
+faces. We use the block index $m$ also for its
+length, with $0'$ interpreted as zero in time indices.
 
 \subsection{Clearance as a Predictive Barrier}
 Each piecewise affine hold bound takes its minimum
@@ -997,13 +1128,14 @@ define the plan certificate and its best value in metres,
 \begin{equation}\label{eq:clearanceBarrier}
  \boxed{\begin{aligned}
  B_{k,m}(\pi)&=\min_l(\mathsf G_m\pi+\mathsf c_m)_l,\\
- V^{[j]}(\mathcal I_k)&=\max_{0\le m\le j}
+ V^{[j]}(\mathcal I_k)&=\max_{m\in\mathcal H_{k,j}}
               \ \max_{\pi\in\Pi_{k,m}}B_{k,m}(\pi).
  \end{aligned}}
 \end{equation}
-Use the same data for a length whenever it occurs
-under different limits $j$. The initial tube and
-input bounds make each nonempty polyhedron compact.
+Keep block data fixed across limits $j$. The
+initial tube bounds $z_k$, so \eqref{eq:firstCommand}
+and the input box bound $\bar u_k$ as well.
+Every nonempty $\Pi_{k,m}$ is therefore compact.
 Take an empty maximum as $-\infty$. The certified sets
 \begin{equation}\label{eq:layers}
  \mathcal D_j=\{\mathcal I:V^{[j]}(\mathcal I)>0\},
@@ -1042,24 +1174,28 @@ the same rows. Passing these tests alone does
 not certify a plan.
 
 \subsection{One Linear Program for All Handoff Times}
-At a fixed length, maximize $b$ subject to
+In a fixed block, maximize $b$ subject to
 $\pi\in\Pi_{k,m}$ and
 $\mathsf G_m\pi+\mathsf c_m\ge b\mathbf1$.
-To compare all lengths $0\le m\le j$ in one linear
-program (LP), scale the plan and clearance for each
-length by a nonnegative weight $\alpha_m$,
+In one linear program (LP) over all blocks
+$m\in\mathcal H_{k,j}$, scale the plan and clearance
+of each block by a nonnegative weight $\alpha_m$,
 \begin{equation}\label{eq:clearanceLP}
  \boxed{\begin{aligned}
  \max_{\alpha,\tilde\pi,\tilde b}\quad&
-                    \sum_{m=0}^{j}\tilde b_m\\
+                    \sum_m\tilde b_m\\
  \mathrm{s.t.}\quad&
  \mathsf A_m\tilde\pi_m\le\mathsf b_m\alpha_m,\\
  &\mathsf G_m\tilde\pi_m+\mathsf c_m\alpha_m
                             \ge\tilde b_m\mathbf1,\\
- &\alpha_m\ge0,\qquad \sum_{m=0}^{j}\alpha_m=1 .
+ &\alpha_m\ge0,\qquad \sum_m\alpha_m=1 .
  \end{aligned}}
 \end{equation}
-Omit unavailable lengths from the sums and constraints.
+For $m>0$ the scaled command is still linear,
+\[
+ \widetilde u_k^c=\widetilde{\bar u}_k+
+ K_k(\alpha_m\check x_k-\tilde z_k).
+\]
 The $\tilde b_m$ are signed. Test strict positivity
 only after solving.
 
@@ -1075,10 +1211,12 @@ recovers an optimal length and plan,
 \begin{proof}
 For $\alpha_m>0$, division gives a feasible plan
 with $\tilde b_m\le\alpha_m B_{k,m}(\pi)$.
-For $\alpha_m=0$, the input box forces zero scaled
-inputs and \eqref{eq:initialTube} gives $H_e\tilde z\ge0$.
-Since $\mathcal E$ is bounded, $\tilde z=0$ and
-$\tilde b_m\le0$, even for infeasible lengths.
+For $\alpha_m=0$, \eqref{eq:initialTube} gives
+$H_e\tilde z_k\ge0$. Boundedness of $\mathcal E$
+forces $\tilde z_k=0$. The scaled input boxes then
+force $\widetilde u_k^c=\widetilde{\bar u}_k=0$ if
+$m>0$ and zero scaled future inputs. Hence
+$\tilde b_m\le0$, even for infeasible blocks.
 Thus the LP needs at least one feasible plan and
 its objective cannot exceed the largest decoded
 clearance. Unit weight on a maximizing plan and zeros
@@ -1090,7 +1228,7 @@ positive weight to select a maximizer.
 Write $V_k=V^{[j_k]}(\mathcal I_k)$ and start with
 $j_0=\bar N$. Admit iff $V_0>0$. Choose one maximizing
 block, for instance one with largest $\alpha_m$.
-For $m=0$ start the certified coast immediately.
+For either block of length zero start coasting immediately.
 Otherwise execute only the first feedback command
 in \eqref{eq:policy}. Blending plans need not be safe.
 
@@ -1101,17 +1239,17 @@ holds. For finite-time handoff fix the last allowed node,
 \end{equation}
 Earlier and later handoffs within this range remain eligible.
 
-Let $\mathcal T$ drop the first hold and write
-$B_{k,m}^{>k}$ for the minimum after removing its
-rows and keeping all terminal faces. For $m>0$
+Write $B_{k,m}^{>k}$ for the minimum after removing
+the first hold and keeping all terminal faces. For $m>0$
 retain the applied input, predicted nominal successor and
 the remaining plan at its original absolute nodes.
 A one-hold plan hands off at the next sample with
 $B_{k+1,0}(\mathcal T\pi)=s_f$. If $m>1$, include $m-1$
 at the next decision. Keep the remaining models,
-gains, margins, local constraints, normals, footprint
-bounds and terminal faces. Retain each certified
-projection when incorporating a new observation.
+gains, local constraints, normals, footprint bounds
+and terminal faces. Store \eqref{eq:savedLine} for
+each remaining hold and the separate sensing and
+terminal projections.
 
 \section{Recursive Feasibility and Continuous Clearance}\label{sec:proofs}
 Use positive reserves on local state faces and robust
@@ -1164,9 +1302,9 @@ gives $V_{k+1}\ge V_k$ until handoff and
 Use Theorem~\ref{thm:target} and, when enabled,
 Proposition~\ref{prop:ego}.
 At any covered node \eqref{eq:initialTube} implies
-$\xi_k\in\mathcal E$. For $m=0$ the verified entry
-and \eqref{eq:terminalTime} already give $g(t)\ge s_f$
-for the entire coast. For an active
+$\xi_k\in\mathcal E$. For $m=0$, either \eqref{eq:approach}
+or \eqref{eq:immediate} with verified entry gives
+\eqref{eq:terminalTime} for the entire coast. For an active
 hold the readout uses only past motion and the current
 sample. Equations~\eqref{eq:margin}
 and \eqref{eq:inputRows} bound the command and its change.
@@ -1190,20 +1328,21 @@ and $s_f\ge B_{k,m}(\pi)>0$ gives \eqref{eq:terminalTime}.
 For $m>1$ put $z_{k+1}^-=z_{k+1}$ from this
 trajectory. Equation~\eqref{eq:initialTube} holds at
 the shifted point for every next readout. The nominal
-dynamics, local faces and input margins retain their
-absolute indices. In the first slew row,
+dynamics and mixed state constraints retain their
+absolute indices. The preceding command is exactly
+$u_k^c$. The new first command satisfies
 \[
- |\bar u_{k+1}-u_k|+m_{k+1}^u
- \le|\bar u_{k+1}-\bar u_k|+m_k^u+m_{k+1}^u,
+ |u_{k+1}^c-\bar u_{k+1}|\le m_{k+1}^u
 \]
-so replacing the preceding nominal input by the actual
-input preserves feasibility. Sensing and terminal projections retain their maxima.
-For the same shifted nominal trajectory, every remaining
-$C_{i,k+1}(\lambda)\ge C_{i,k}(\lambda)$ pointwise.
-Consequently the old lower bound holds even at new
-breakpoints. Each terminal face clearance can only
-increase as well. The shifted plan has $m-1\le j-1$
-holds. For $m=1$ only the certified coast remains.
+by \eqref{eq:margin}. It lies in the box used at
+$t_k$ for hold $k+1$. All other boxes stay fixed,
+so \eqref{eq:inputRows} still holds, including the
+slew to zero. The retained sensing and terminal
+projections can only improve. On each remaining hold
+\eqref{eq:holdShift} preserves the selected minimum
+even if the envelope decreases elsewhere. The shifted
+length is $m-1\le j-1$. For $m=1$ the verified slew
+and terminal certificate already allow coasting.
 Dropping the executed rows proves \eqref{eq:replacement}.
 
 \emph{Induction.}
@@ -1384,8 +1523,9 @@ $\mathcal X_f$ defined by all the inequalities
 \begin{equation}\label{eq:terminalSet}
  S_n=\ip n{P_A(t)}-b_n-h_n-y/\lambda-\chi_n W(E)>0 .
 \end{equation}
-At entry $S_n(T)\ge s_n$ in \eqref{eq:approach}
-with $H(n)=h_n+Y/\lambda$ and, for finite travel,
+At entry $S_n(T)$ dominates the selected face bound
+in \eqref{eq:approach} or \eqref{eq:immediate}, with
+$H(n)=h_n+Y/\lambda$ and, for finite travel,
 $\gamma(n)=\tau\chi_n$.
 Thereafter $\dot P_A=-e^{\ii\theta}v$ gives
 \[

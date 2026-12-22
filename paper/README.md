@@ -1,10 +1,11 @@
 # State Estimation and Predictive Control Barrier Functions for Vehicle Collision Avoidance
 
 The [manuscript](manuscript.tex) asks how a new observation can improve a
-clearance guarantee without invalidating a feasible maneuver. For the same
-absolute time, axes and direction, keep the larger of two certified lower
-bounds. Successive estimation ellipsoids can change shape or move apart
-as the physical state evolves.
+clearance guarantee without invalidating a feasible maneuver. Each
+remaining hold keeps one affine lower bound. Its slope matches the
+selected ego chord, so subtracting that chord recovers the certified
+minimum everywhere on the hold. Another plan can lose some of the
+precision of the full envelope.
 
 ## Reading guide
 
@@ -13,19 +14,28 @@ as the physical state evolves.
   Completing the square gives the injection gain from the metric. An
   offline LMI chooses the metric and separate disturbance weights to
   bound future position and velocity scaled by one control interval.
+  The inverse metrics are entrywise positive. The longest position
+  row suffices for both chains, except that a one-hold target design
+  also keeps its scaled velocity row.
   A bounded position, heading and velocity readout preserves the radar
   bearing during straight driving even without acceleration excitation.
 - Section IV constructs a fixed tracking tube. The predicted nominal
   successor and current readout each bound every initial face. Taking
   their minimum permits recentering while retaining the shifted point.
-  The physical chord combines the best endpoint projections. The
-  forecast-specific chords retain their own curvature corrections.
-  Test the upper envelope at its endpoints and interior breakpoints.
+  For clearance, the two interpolation bounds from the current forecast
+  share endpoints. Keep the smaller loss and compare the resulting line
+  with the saved line. Test both endpoints and at most one crossing.
+  Sensing and terminal constraints retain their own projection maxima.
 - Section V defines the autonomous controller. With at most \(j\)
   active holds, \(V^{[j]}\) is the largest signed clearance certified
   over all holds and the entire zero-input continuation. One LP selects
   a length and feedback plan. Decode one positive-weight block. Execute
-  its first command or start the coast for length zero.
+  its first command or start the coast for length zero. Input and slew
+  limits use the known first command and boxes for future commands.
+  For immediate coasting with a straight target, a second zero-length
+  block cancels the common position and uses one heading for relative
+  position and longitudinal speed. Both blocks require the same entry
+  and slew checks.
 - Section VI proves that a retained plan needs one fewer active hold
   without losing certified clearance. The positive domains
   \(\mathcal D_j=\{V^{[j]}>0\}\) are nested. The largest captures all
@@ -42,7 +52,9 @@ as the physical state evolves.
 The existing MATLAB script tests the observer, fixed tube and retained
 clearance certificates with a fixed handoff node. Its input-tracking
 QP is a separate experiment. These runs do not evaluate the autonomous
-LP, horizon choice or recovery result in Sections V and VI.
+LP or its recovery guarantee. The script retains the earlier forecast
+row lists and full chord envelope. It does not test the one-line update
+or the additional immediate-coast certificate.
 
 Use MATLAB with Control System Toolbox and Optimization Toolbox from the
 repository root. Put YALMIP and SeDuMi on the MATLAB path or under
