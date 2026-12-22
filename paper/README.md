@@ -21,37 +21,28 @@ as the physical state evolves.
   The physical chord combines the best endpoint projections. The
   forecast-specific chords retain their own curvature corrections.
   Test the upper envelope at its endpoints and interior breakpoints.
-- Section V selects a horizon and one feedback plan in a single
-  convex QP per active sample. At admission it minimizes command
-  deviation per metre of strictly positive certified clearance.
-  The decoded plan fixes \(b_{\rm keep}=m_0 B^0/(2m_0-\min\{m_0,2\})\)
-  using the chosen length \(m_0\) and clearance \(B^0\). Its predicted
-  cost initializes the budget.
-  Subsequent samples minimize the current weighted command correction
-  within both limits. A largest weight selects an optimal length even
-  if several lengths pass the request at zero cost. Apply one plan only.
-- Section VI proves that shifting preserves the clearance bound and
-  removes at least one hold plus its realized intervention from the
-  predicted cost. The budget charges the largest component correction
-  as a fraction of its actuator range. The same actuator margins bound
-  corrections for any future requests clipped to those ranges.
-  For admission length \(m_0\), handoff index \(K_{\rm f}\) and
-  realized fractions \(\ell_k\), this gives
-  \(K_{\rm f}+\sum_{k=1}^{K_{\rm f}-1}\ell_k\le 2m_0-1\).
-  Include the first correction when comparing with the initial
-  budget. The half-range lower bound on each future worst-case
-  intervention gives \(K_{\rm f}\le\max\{1,2m_0-2\}\). Clearance
-  remains above half the initial certificate.
+- Section V defines the autonomous controller. With at most \(j\)
+  active holds, \(V^{[j]}\) is the largest signed clearance certified
+  over all holds and the entire zero-input continuation. One LP selects
+  a length and feedback plan. Decode one positive-weight block. Execute
+  its first command or start the coast for length zero.
+- Section VI proves that a retained plan needs one fewer active hold
+  without losing certified clearance. The positive domains
+  \(\mathcal D_j=\{V^{[j]}>0\}\) are nested. The largest captures all
+  feasible initial information states for the prescribed certificates.
+  Using \(j_k=\bar N-k\) retains the full initial range of lengths and
+  guarantees entry into the invariant zero-input set by step \(\bar N\).
+  The initial optimal clearance is a uniform lower bound. A rolling
+  limit alone guarantees no handoff deadline.
 - Appendices A through F give the geometric bounds, terminal faces,
   initialization, tube construction, held dynamics and interpolation.
 
 ## Separate MATLAB experiment
 
-The MATLAB script uses one fixed handoff node and minimizes command
-correction per metre of clearance at each sample. It tests the
-retained certificates with a shrinking horizon. The variable-horizon
-selection, subsequent minimum-intervention objective and cumulative
-budget in Sections V and VI are outside this experiment.
+The existing MATLAB script tests the observer, fixed tube and retained
+clearance certificates with a fixed handoff node. Its input-tracking
+QP is a separate experiment. These runs do not evaluate the autonomous
+LP, horizon choice or recovery result in Sections V and VI.
 
 Use MATLAB with Control System Toolbox and Optimization Toolbox from the
 repository root. Put YALMIP and SeDuMi on the MATLAB path or under
