@@ -32,11 +32,17 @@ We study how an autonomous vehicle can update a maneuver
 while retaining a feasible route to safety.
 We derive deterministic error ellipsoids for ego and
 relative motion from radar, GNSS and inertial measurements.
-The controller retains two kinds of information. A fixed
+A single target track leaves body heading undetermined.
+For a point ahead of a forward-rolling rear axle with
+bounded lateral slip, two scalar equations propagate
+a heading arc from a velocity disk. Forward travel can
+shrink the arc even on a turn. A fixed
 tracking tube carries the predicted nominal state to the
 next decision. At each future node we retain the strongest
 certified lower projection of target position along each
-required direction. The two endpoints of a control interval
+required direction. Over each hold we retain the smallest
+certified upper bound on target footprint support.
+The two endpoints of a control interval
 may use different observations. A common projection direction
 and a physical acceleration bound certify clearance between
 them for rotating vehicle footprints. These bounds preserve
@@ -51,7 +57,7 @@ finite-time entry into an invariant set for zero input.
 
 \begin{IEEEkeywords}
 Vehicle collision avoidance, predictive control barrier functions,
-invariant ellipsoids, vehicle state estimation, output feedback.
+invariant ellipsoids, heading estimation, output feedback.
 \end{IEEEkeywords}
 
 \section{Introduction}
@@ -111,6 +117,13 @@ position and IMU readings. A finite window of these
 data bounds the joint position, velocity and heading
 errors used in feedback.
 
+In a turn, a point ahead of the rear axle moves laterally
+as the body rotates. Aligning a rectangular footprint
+with the track tangent can therefore misplace its corners.
+We use this lateral motion and a bound on rear slip to
+enclose body heading without measuring target yaw rate
+or steering.
+
 \paragraph{Feasibility under feedback}
 Model predictive control (MPC) can use reachable-set
 tightening, terminal safety and consistency of successive
@@ -146,9 +159,13 @@ We make three contributions.
 \item One dissipation inequality certifies a relative-motion
 observer and an ego Riccati observer. A window observability
 bound supplies fixed error margins for feedback.
+Projecting both observers onto target velocity gives
+a heading observer with a deterministic angular error
+bound under a rear-axle slip constraint.
 \item We retain the predicted nominal successor in the
 initial tube constraints and the best target projections
-at fixed future nodes. Together these preserve the
+at fixed future nodes, together with upper bounds on
+the swept target footprint. These preserve the
 shifted plan under nonnested observations.
 \item We construct an output-feedback predictive barrier
 from continuous-time clearance bounds. We prove
@@ -242,6 +259,39 @@ $|a_m|\le\bar a_E+\epsilon_a$ follows on this domain.
 Appendices~\ref{app:motion} and~\ref{app:interpolation}
 give examples of a jerk limit and a reconstruction bound.
 
+\paragraph{Target heading}
+Write $V=\dot p_C$. At fixed $p_C$, replacing $\psi_C$ by
+any smooth angle history leaves \eqref{eq:chain} and every
+measurement unchanged. Even on a curved track, course
+$\arg V$ gives only the tangent where $V\ne0$.
+
+\begin{assumption}[Target geometry and rolling]\label{ass:rolling}
+On each interval using this model, radar tracks a fixed
+body point $p_C$ on the target centerline, a distance
+$\ell>0$ ahead of the rear-axle midpoint $p_R=p_C-\ell q_C$.
+The heading is locally absolutely continuous. Write
+$U=\Real(\bar q_C V)$ and
+$d_R=\Imag(\bar q_C\dot p_R)$. For known
+$0\le\phi<\pi/2$ and $d_0\ge0$, require
+\begin{equation}\label{eq:rearCone}
+ U\ge0,\qquad |d_R|\le U\tan\phi+d_0 .
+\end{equation}
+\end{assumption}
+This bounds rear lateral velocity. It allows lateral
+velocity at $p_C$ in a turn even for $\phi=d_0=0$.
+Use the same reference point for the sensor model and the
+footprint offset. If the actual lever arm differs by at
+most $e_\ell$ and $|\dot\psi_C|\le\Omega_C$, enlarge $d_0$
+by $e_\ell\Omega_C$ for the nominal arm. These bounds
+require independent justification. Changes of radar
+reflection point must be covered by the tracking error
+model or even the translation certificate may fail.
+
+Allow all headings wherever Assumption~\ref{ass:rolling}
+is unverified, including possible reversing or unbounded
+skidding. After such a gap restart from the full circle
+unless an independent heading bound is available.
+
 Let $t_0=0$ denote admission to the controller.
 Before handoff apply a constant input on each hold
 $[t_k,t_{k+1})$, where $t_k=kh$ and $h>0$. Let $g(t)$ be the signed distance
@@ -257,9 +307,9 @@ both ends of a hold would leave open the possibility of
 contact between them (Appendix~\ref{app:interpolation}).
 
 \paragraph{Problem}
-Use the measurement history to estimate ego pose, velocity
-and relative motion and to choose steering and longitudinal
-commands. Determine which initial information states
+Use the measurement history to estimate ego pose, velocity,
+relative motion and the set of possible target headings.
+Choose steering and longitudinal commands. Determine which initial information states
 admit a certified maneuver satisfying \eqref{eq:goal}.
 The maneuver has $m$ active holds followed by zero input.
 At sample $k$ its handoff node and time are
@@ -359,7 +409,7 @@ It suffices to
 impose both rows at $\bar T$, and only $L_{\bar T}$ if
 $\bar N\ge2$ (Appendix~\ref{app:ego}).
 
-\subsection{Target Vehicle Observer}\label{sec:targetObserver}
+\subsection{Target Translation in Ego Axes}\label{sec:targetObserver}
 Use subscript $o$ for the design in Section~\ref{sec:synthesis}.
 For $\hat X=(\hat\rho,\hat s,\hat a_C)^\top$ and
 $\nu=\rho_m-\hat\rho$, run
@@ -375,7 +425,7 @@ the prior of Appendix~\ref{app:ego}. In
  s_d=\min\{\|b(\hat X)\|_{Q_o}^2,\|b(\bar X_{\max})\|_{Q_o}^2\}.
 \end{equation}
 
-\begin{theorem}[Target coverage and stability]\label{thm:target}
+\begin{theorem}[Translation coverage and stability]\label{thm:target}
 On any interval from $a$ within \eqref{eq:motionBounds},
 Assumption~\ref{ass:sensors} and $V_o(a)\le\tau_o(a)$ imply
 \begin{equation}\label{eq:targetCover}
@@ -508,13 +558,187 @@ its third entry. The position and velocity block still
 evolves independently, but the heading radius can grow
 despite \eqref{eq:egoLevel}.
 
+\subsection{Target Body Heading From a Velocity Disk}\label{sec:targetHeading}
+\paragraph{Velocity in inertial axes}
+At $t_l$ let $0\le u=t-t_l\le\bar T$. Define
+$\dot L_u=(0,1,u)$ and $\dot R_l(u)=(0,1,\dot L_u\hat X_l)$.
+A dot on a forecast row denotes differentiation in $u$
+at fixed data. At every lead,
+\begin{equation}\label{eq:velocityDisk}
+\begin{aligned}
+ \widehat V_l(u)&=\dot R_l(u)\hat\xi_E(t_l),\\
+ \varepsilon_l^V(u)&=\mathfrak r_l(\dot R_l(u))
+       +\sqrt{\dot L_uP_l\dot L_u^*}+J_m u^2/2,\\
+ |V(t)-\widehat V_l(u)|&\le\varepsilon_l^V(u).
+\end{aligned}
+\end{equation}
+Indeed $V(t_l)=c_l+q_l s_l$ and $\dot V(t_l)=q_l a_{C,l}$.
+Taylor's formula gives
+\[
+\begin{aligned}
+ V(t)-\widehat V_l(u)&=\dot R_l(u)e_E(t_l)
+ +q_l\dot L_u(X_l-\hat X_l)+r_v,\\
+ |r_v|&\le J_m u^2/2 .
+\end{aligned}
+\]
+Apply \eqref{eq:egoRead} and \eqref{eq:rowRadius}. The
+single ego row preserves the coupling of $c$ and $q$.
+No independence is assumed. The present disk has center
+$\hat c_l+\hat q_l\hat s_l$. This construction avoids
+differentiating radar fixes or dividing by target speed.
+
+\paragraph{Initialization and correction}
+Start with the whole circle $\mathbb S^1$ or a covered
+prior. Under Assumption~\ref{ass:rolling}, each velocity
+disk $|V-Z|\le R$ from \eqref{eq:velocityDisk} permits
+intersection with
+\begin{equation}\label{eq:headingGate}
+ \mathcal G(Z,R)=\{\psi:\Real(e^{-\ii\psi}Z)\ge-R\}
+ \quad(\bmod\ 2\pi).
+\end{equation}
+This is exactly the set for which the disk contains some
+velocity with $U\ge0$. If $|Z|>R$ the arc is centered on
+$\arg Z$ with half-width $\arccos(-R/|Z|)$. Otherwise it
+is the whole circle. Keep all components, including those
+across the angle cut. An empty intersection signals
+inconsistent premises. A smooth invertible phase flow
+alone cannot shrink the full circle.
+
+\paragraph{Two scalar states per arc}
+On a lift of one component let $\psi_\pm=\gamma\pm\Delta$,
+$0\le\Delta<\pi$. Put $\ell_\phi=\ell\cos\phi$ and
+$\eta=R+d_0\cos\phi$. For $\sigma\in\{-1,1\}$ integrate
+\begin{equation}\label{eq:yawEndpoints}
+ \ell_\phi\dot\psi_\sigma=
+ \Imag(e^{-\ii(\psi_\sigma-\sigma\phi)}Z)+\sigma\eta .
+\end{equation}
+Equivalently, with $A+\ii B=e^{-\ii\gamma}Z$,
+\begin{equation}\label{eq:yawCenter}
+ \boxed{\begin{aligned}
+ \ell_\phi\dot\gamma&=B\cos(\Delta-\phi),\\
+ \ell_\phi\dot\Delta&=-A\sin(\Delta-\phi)+\eta .
+ \end{aligned}}
+\end{equation}
+For a single proper arc, $\hat q_C=e^{\ii\gamma}$ has
+circular error at most $\Delta$. Keep each lifted branch
+until its lower endpoint exceeds its upper endpoint or
+its span reaches $2\pi$. Discard the former and use the
+whole circle in the latter case.
+
+\begin{theorem}[Heading coverage and contraction]\label{thm:yaw}
+Let Assumption~\ref{ass:rolling} hold with covered initial
+headings and measurable, locally bounded disk data $Z,R$
+satisfying $|V-Z|\le R$ almost everywhere during propagation
+and at every correction. Equations~\eqref{eq:headingGate}--\eqref{eq:yawCenter}
+preserve coverage. On a proper arc flowing without
+corrections and with $\eta=0$ throughout $[s,t]$,
+\begin{equation}\label{eq:yawDistance}
+ \tan\frac{\Delta(t)-\phi}{2}=
+ \tan\frac{\Delta(s)-\phi}{2}
+ \exp\!\left(-\int_s^t\frac{A(v)}{\ell_\phi}\,dv\right).
+\end{equation}
+If $A\ge A_*>0$, $\eta\le\eta_*<A_*$ and
+$\Delta(s)\le\phi+\pi/2$, then $\Delta$ remains in that
+range and, for a persistent flow,
+\[
+ \limsup_{t\to\infty}\Delta(t)\le
+ \phi+\arcsin(\eta_*/A_*).
+\]
+\end{theorem}
+\begin{proof}
+Differentiation of $p_R=p_C-\ell q_C$ gives
+\begin{equation}\label{eq:yawKinematics}
+ \ell\dot\psi_C=\Imag(e^{-\ii\psi_C}V)-d_R .
+\end{equation}
+After multiplication by $\cos\phi$, \eqref{eq:rearCone}
+bounds the right side above and below by
+$\Imag(e^{-\ii(\psi_C\mp\phi)}V)\pm d_0\cos\phi$,
+respectively. Replacing $V$ by $Z$ costs at most $R$
+in either projection. Thus the true derivative is between
+the two fields of \eqref{eq:yawEndpoints} evaluated at
+$\psi_C$. Scalar comparison on the lift applies since both
+fields are Lipschitz in angle with locally integrable
+Lipschitz bounds. The branch containing the truth stays
+covered. The gate contains the true angle by $U\ge0$.
+Adding and subtracting the endpoint equations gives
+\eqref{eq:yawCenter}.
+
+With $\eta=0$, differentiation of
+$\tan((\Delta-\phi)/2)$ gives a scalar linear equation,
+proving \eqref{eq:yawDistance}. For $\Delta\ge\phi$ in
+the stated range,
+$\ell_\phi\dot\Delta\le-A_*\sin(\Delta-\phi)+\eta_*$.
+The right side is uniformly negative on every closed
+subinterval above the stated limit, including at the
+upper boundary. At zero, $A\sin\phi+\eta\ge0$. Scalar
+comparison gives invariance and the limit bound.
+\end{proof}
+
+\paragraph{What the width measures}
+The integral in \eqref{eq:yawDistance} measures signed
+travel along the estimated axis in units of $\ell_\phi$.
+In general $\dot\Delta<0$ exactly when
+$A\sin(\Delta-\phi)>\eta$. Coverage requires no speed
+floor. At rest with $Z=0$ and $R=d_0=0$ the arc is fixed.
+For $V=V_0>0$ and $d_0=0$, constant headings $\pm\phi$
+give the same straight track, so even exact positions
+cannot guarantee a radius below $\phi$. With $\phi=0$, every
+initial $|\psi_C(s)|<\pi/2$ produces the same track under
+$\tan(\psi_C(t)/2)=e^{-V_0(t-s)/\ell}\tan(\psi_C(s)/2)$.
+The initial heading need not be uniquely identifiable
+for its current uncertainty to decay.
+
+The nonzero disk term can also be sharp for an observer
+given only velocity disks. Let $Z=Z_0>0$ and $R$ be
+constant, $d_0=0$, $\alpha=\arcsin(R/Z_0)$ and
+$\alpha+\phi<\pi/2$. The two velocities and headings
+\[
+ V_\pm=Z_0\cos\alpha\,e^{\pm\ii\alpha},\qquad
+ \psi_\pm^{\rm true}=\pm(\alpha+\phi)
+\]
+satisfy $|V_\pm-Z_0|=R$ and saturate the slip cone.
+Both paths fit the same disk history. No single arc
+covering both can have half-width below $\alpha+\phi$.
+This is the equilibrium of \eqref{eq:yawCenter} for
+$\gamma=0$. The two paths need not fit the same additional
+position data.
+
+\paragraph{Causal observation and prediction}
+For a cell $[v,v+d]$ inside a forecast issued at $t_l$,
+use $u_m=v+d/2-t_l$ and
+\begin{equation}\label{eq:cellDisk}
+ Z=\widehat V_l(u_m),\qquad
+ R=\varepsilon_l^V(u_m)+\bar a_C d/2 .
+\end{equation}
+The acceleration bound covers motion from the predicted
+midpoint to either end. Advance the live set to $t_{k+1}$
+using only data through $t_k$, then apply the new gate
+at arrival. For planning, advance a copy over the lookahead
+without future fixes. Appendix~\ref{app:motion} gives the
+exact endpoint update and swept set for each cell.
+
+\begin{remark}[Acquiring heading at rest]
+One tracked point cannot initialize heading at rest.
+If an additional sensor resolves two simultaneous labeled
+body points separated by a known body vector $b_*\ne0$,
+let $y_*$ be their measured difference in ego axes, with
+$|y_*-\bar q q_C b_*|\le e_*<|b_*|$. At the sample,
+intersect with the arc about $\hat\theta_k+\arg(y_*/b_*)$
+of radius $\epsilon_\theta+\arcsin(e_*/|b_*|)$,
+using the ego bound of \eqref{eq:egoEstimate} and the
+tangent angle to the error disk. This optional correction
+requires no motion. A single fix alone imposes no future
+yaw bound without a motion model.
+\end{remark}
+
 \section{Output Feedback and Continuous Clearance}\label{sec:errors}
 All lengths use the same feedback law, inertial
 frame and tracking tube. At $t_k$ its nominal trajectory
 runs from $k$ to $N=k+m$. Index each hold by absolute
-time. Assign its model, region, gain, normal and footprint
-bound before solving. A retained hold keeps these data
-when its relative index changes. Any extension must
+time. Assign its model, region, gain, normal and ego
+footprint bound before solving. A retained hold keeps
+these data when its relative index changes. Its target
+footprint bound may tighten by \eqref{eq:headingSupport}. Any extension must
 certify the additional holds with the same tube.
 Keep the entry conditions, direction and continuation
 bounds of each retained handoff at its absolute node.
@@ -663,16 +887,12 @@ $\ip n{Y(t)}$ is
 \end{equation}
 
 \paragraph{Velocity and position}
-For velocity differentiate the forecast rows with respect
-to lead $u$, holding the estimates at $t_l$ fixed. With
-$\dot R_l(u)=(0,1,\dot L_u\hat X_l)$ the same projection gives
-\begin{equation}\label{eq:velocityDisk}
-\begin{aligned}
- \widehat V_l&=\dot R_l(u)\hat\xi_E(t_l),\\
- E_l^v(u)&=\sqrt{\dot L_uP_l\dot L_u^*}+J_m u^2/2,\\
- V_l^-(t,n)&=\ip n{\widehat V_l}-\mathfrak r_l(\dot R_l(u))-E_l^v(u).
-\end{aligned}
-\end{equation}
+The velocity row in \eqref{eq:velocityDisk} is the lead
+derivative of the position row in \eqref{eq:jointRow}.
+Its lower projection is
+\[
+ V_l^-(t,n)=\ip n{\widehat V_l(u)}-\varepsilon_l^V(u).
+\]
 At every required future node retain a lower bound in
 each prescribed direction. For $k\le j\le k+\bar N$
 and $a_n x=\ip n b$, update
@@ -707,19 +927,37 @@ In inertial axes the signed distance is
  g(t)=\max_{|n|=1}\{\ip n{p(t)}
  -h_E(n,\theta(t))-h_C(-n,\psi_C(t))\}.
 \end{equation}
-For $I_i=[t_i,t_{i+1}]$ fix $n_i$ and supply a certified
-upper bound $H_i$ on the sum of the two supports along
-this normal over the local ego region and allowed target
-poses. This is a geometric bound on the specified sets.
-Section~\ref{sec:proofs} proves residence in the region.
-Appendix~\ref{app:motion} gives one construction.
+For $I_i=[t_i,t_{i+1}]$ fix a normal $n_i$ and an
+upper bound $H_i^E$ on $h_E(n_i,\theta)$ throughout
+the local ego region. Section~\ref{sec:proofs} proves
+residence in this region. Let $\mathcal Q_{i|k}$ cover
+the target headings over the \emph{entire} hold using
+Section~\ref{sec:targetHeading} and \eqref{eq:swept}.
+Use $\mathbb S^1$ if the additional model is unavailable.
+With $\mathcal Z_C$ the four body corners including the
+offset, set $R_C^B=\max_{z\in\mathcal Z_C}|z|$. For each
+absolute hold and direction retain
+\begin{equation}\label{eq:headingSupport}
+\begin{aligned}
+ C_{i|k}&=\max_{\psi\in\mathcal Q_{i|k}}h_C(-n_i,\psi),\\
+ C_{i,k}&=\min\{C_{i,k-1},C_{i|k}\},\\
+ H_{i,k}&=H_i^E+C_{i,k}.
+\end{aligned}
+\end{equation}
+Initialize missing history by $R_C^B$. Both terms in the
+minimum bound the same support throughout $I_i$, even
+when computed from different data. Retention requires
+the original assumptions to remain valid. A later full
+circle cannot restore an invalidated certificate. Only
+the clearance constants change. Sensing tests still use
+the reference point.
 
 Let $A_i$ bound $-\ip{n_i}{\dot c}$ throughout the
 region and fix $M_i=[A_i+\bar a_C]_+$. For a plan $\pi$
 with nominal states $z_i,z_{i+1}$ define
 \begin{equation}\label{eq:holdClearance}
  \boxed{b_{i,k}(\pi)=\min_{j\in\{i,i+1\}}\mathcal L_j(n_i)
-                 -H_i-\tfrac18 h^2 M_i .}
+                 -H_{i,k}-\tfrac18 h^2 M_i .}
 \end{equation}
 The two endpoints can use different observations.
 
@@ -727,8 +965,8 @@ The two endpoints can use different observations.
 For motion in the stated region with $x_j-z_j\in\mathcal E$
 at both endpoints, $g(t)\ge b_{i,k}(\pi)$ on $I_i$.
 Let $\mathcal T\pi$ drop the first hold and keep the
-nominal trajectory, tube, normal, $M_i$ and $H_i$ at
-their absolute nodes.
+nominal trajectory, tube, normal, $M_i$ and $H_i^E$ at
+their absolute nodes. Retain $C_{i,k}$ in the next update.
 For every retained hold $i>k$,
 \begin{equation}\label{eq:holdShift}
  b_{i,k+1}(\mathcal T\pi)\ge b_{i,k}(\pi).
@@ -742,9 +980,12 @@ For $\lambda=(t-t_i)/h$, Lemma~\ref{lem:chord} gives
  f(t)\ge (1-\lambda)\mathcal L_i(n_i)
  +\lambda\mathcal L_{i+1}(n_i)-\tfrac18 h^2 M_i .
 \]
-Now use $g\ge f-H_i$ from \eqref{eq:distance}.
-On shifting, only the two target bounds can change in
-\eqref{eq:holdClearance}. Both are nondecreasing.
+By Theorem~\ref{thm:yaw} when used, or by the full-circle
+bound, \eqref{eq:headingSupport} applies throughout the
+hold. Use $g\ge f-H_{i,k}$ from \eqref{eq:distance}.
+On shifting both endpoint lower bounds are nondecreasing
+and $H_{i,k+1}\le H_{i,k}$. This proves \eqref{eq:holdShift}
+without differentiating a rotating footprint.
 \end{proof}
 
 \begin{remark}[Comparison with affine compression]
@@ -830,7 +1071,7 @@ the original entry tests are imposed only at $T$.
 \subsection{Clearance as a Predictive Barrier}
 Let $\mathcal I_k$ contain the observer and measurement
 data, preceding input, predicted nominal successor,
-retained projections and fixed model data.
+retained projections, heading sets, footprint bounds and fixed model data.
 For each available length $m$, eliminate \eqref{eq:policy}
 to obtain $\pi=(z_k,\bar u_k,\ldots,\bar u_{N-1})$.
 Write $\Pi_{k,m}=\{\pi:\mathsf A_m\pi\le\mathsf b_m\}$
@@ -907,8 +1148,11 @@ terminal inclusion as in Appendix~\ref{app:heldDynamics}.
 On its stated domain the ego vehicle obeys
 \eqref{eq:egoDynamics} with parameters in the prescribed
 ranges and has unique solutions up to domain exit.
-The target motion and heading bounds apply on their
-stated intervals. The continuation model at each
+Target motion bounds hold on their stated intervals.
+Assumption~\ref{ass:rolling} holds throughout every
+interval where the heading refinement is used. Otherwise
+we use the full circle. All heading priors cover the truth.
+The continuation model at each
 candidate terminal node covers every target motion
 consistent with the available information.
 Measurements within the sensing domain are available
@@ -958,7 +1202,10 @@ and velocity tests \eqref{eq:sensingRows} ensure
 \eqref{eq:motionBounds} through the next sample.
 Theorem~\ref{thm:target}, Proposition~\ref{prop:ego}
 and the window hypothesis give continued observer
-coverage and $\eta_{k+1}\in\mathcal N$. Repeating
+coverage and $\eta_{k+1}\in\mathcal N$. The velocity
+disk and Theorem~\ref{thm:yaw} preserve every applicable
+heading bound. No future measurement enters the forecast
+used to certify the current hold. Repeating
 this argument for the future feedback boxes verifies
 every planned hold and robust entry at $N$.
 
@@ -1101,13 +1348,83 @@ Appendix~\ref{app:terminal}. Both tire secant slopes exceed
 $40000$, giving $\lambda>10$ and $C_f<0.005$.
 The limiting terminal state lies strictly inside the
 entry bounds, so a fixed inner box suffices.
-With $n_i=n_f=1$, $H_i=H_f=5$ and $M_i=1.1$,
+With $n_i=n_f=1$, all headings allowed,
+$H_{i,k}=H_f=5$ as fixed upper bounds and $M_i=1.1$,
 both holds and the coast certify over $4$ metres.
 The result concerns a family of small errors. It does
 not estimate the admission rate in traffic.
 
 \appendices
 \section{Directional Bounds for a Hold}\label{app:motion}
+\paragraph{Exact propagation on a cell}
+The ideal rolling equation has a classical projective
+representation \cite[Sec.~2]{BorLeviPerlineTabachnikov2020}.
+For the two uncertain endpoints set
+$z_\sigma=e^{\ii(\psi_\sigma-\sigma\phi)}$.
+Equation~\eqref{eq:yawEndpoints} yields
+\[
+ 2\ell_\phi\dot z_\sigma
+ =Z+2\ii\sigma\eta z_\sigma-\bar Zz_\sigma^2 .
+\]
+Hence for elapsed time $d$ with \eqref{eq:cellDisk},
+\begin{equation}\label{eq:projectiveStep}
+\begin{aligned}
+ B_\sigma&=\begin{bmatrix}
+  \ii\sigma\eta & Z\\ \bar Z & -\ii\sigma\eta
+ \end{bmatrix},\qquad
+ B_\sigma^2=(|Z|^2-\eta^2)I,\\
+ y&=\exp\!\left(\frac{d B_\sigma}{2\ell_\phi}\right)
+       \begin{bmatrix}z_\sigma(0)\\1\end{bmatrix},
+ \qquad z_\sigma(d)=y_1/y_2 .
+\end{aligned}
+\end{equation}
+The quotient rule verifies the equation. The flow preserves
+$|y_1|^2-|y_2|^2=0$ and is invertible, so $y_2\ne0$.
+Subdivide until $d(|Z|+\eta)<\pi\ell_\phi$ to recover
+each lifted increment by its principal argument.
+Intersect with the cell gate at entry and exit. Every
+autonomous scalar endpoint is monotone in time by
+uniqueness, so the interval
+\begin{equation}\label{eq:swept}
+ [\min\{\psi_-(0),\psi_-(d)\},
+  \max\{\psi_+(0),\psi_+(d)\}]
+\end{equation}
+covers every intermediate heading of the branch. Use the
+endpoints before the exit correction. Take the union over
+components and cells for the whole hold, wrapping each
+interval on the circle. A span of at least $2\pi$ gives
+the whole circle. The formula is exact in real arithmetic.
+Numerical certification requires outward enclosures of
+the propagated angles and supports.
+
+\paragraph{A turning track}
+Consider $V=e^{\ii\omega t}(U+\ii\ell\omega)$ with
+$U=10$~m/s, $\ell=1.5$~m, $\omega=0.4$~rad/s,
+$\psi_C=\omega t$ and $d_R=0$. Course exceeds heading
+by $\arctan(\ell\omega/U)=3.43^\circ$. For an isolated
+test of the heading observer use synthetic disks centered
+on the exact velocities with radius $0.10$~m/s at nodes
+and midpoints. Set $\phi=1^\circ$, $d_0=0$. Start with the
+whole circle, apply each node gate, and propagate on
+$0.02$~s cells, inflating midpoint radii by
+$|\omega V|\,(0.01\,\mathrm{s})$ as in \eqref{eq:cellDisk}.
+The initial half-width $90.57^\circ$ falls to $5.85^\circ$
+at $0.5$~s, $1.95^\circ$ at $1$~s and $1.80^\circ$ at
+$2$~s. The final absolute heading error is $0.005^\circ$.
+The disks are synthetic and do not establish sensor accuracy.
+
+To test \eqref{eq:headingSupport}, issue a forecast at
+$t=1$~s with center $V(1)+u\dot V(1)$ and radius
+$0.10+0.05u+|\omega^2 V|u^2/2$ in SI units. Predict
+five cells without new observations. For a centered
+$4.6$~m by $1.8$~m target and fixed normal
+$n=\ii e^{\ii(1.05\,\mathrm{s})\omega}$, the swept
+support bounds in this direction are approximately
+$1.0230024$~m with the arc and $2.4698178$~m for all
+headings. To the nearest millimetre these are $1.023$~m
+and $2.470$~m. Rounding up for a clearance constraint
+gives $1.024$~m and $2.470$~m, respectively.
+
 \paragraph{Rectangular footprints}
 For a heading in $[\psi_0-d,\psi_0+d]$, each nonzero
 body corner $z$ has maximum projection along $n$ equal to
@@ -1119,7 +1436,9 @@ angular distance from $n$ by at most $d$ and reaches
 that limit or alignment. Take the largest of the four
 values, using zero for a zero corner. Apply this rule
 along $n_i$ for the verified ego yaw interval and along
-$-n_i$ for the target. Their sum gives $H_i$.
+$-n_i$ for every component of the swept target set.
+Maximize across components before \eqref{eq:headingSupport}.
+For a full circle the maximum is $R_C^B$.
 
 \paragraph{A jerk bound}
 For constant tangential acceleration $A_C$ and curvature
@@ -1193,6 +1512,26 @@ speed the directions of a velocity disk from
 courses at $T$. The subsequent course and speed limits
 are separate motion assumptions.
 
+A finite forecast of heading alone does not restrict
+the infinite coast. For the target contribution to $H_f$
+one may always use $R_C^B$. For a sharper bound, require
+Assumption~\ref{ass:rolling} with $d_0=0$ throughout
+the coast. Let the fixed course $\chi_C=\arg u_C$ satisfy
+$|\psi_C(T)-\chi_C|\le\pi/2$ on a common lift.
+Writing $\zeta=\psi_C-\chi_C$ gives
+\[
+ -V_C\sin(\zeta+\phi)\le\ell_\phi\dot\zeta
+ \le -V_C\sin(\zeta-\phi).
+\]
+Thus $[\min\{\zeta(T),-\phi\},\max\{\zeta(T),\phi\}]$
+is invariant by scalar comparison, including at rest.
+If $[a,b]$ and $[c,d]$ cover entry heading and course
+on that lift, the interval
+$[\min\{a,c-\phi\},\max\{b,d+\phi\}]$ covers all future
+headings. Take the union over compatible lifts or use
+the full circle. Keep the chosen $H_f$ at the retained
+handoff node.
+
 Use Appendix~\ref{app:motion} to bound both footprint
 supports by their sum $H_f$ over $\Theta$ and the
 allowed target headings. Then
@@ -1232,7 +1571,7 @@ $|v(a)|\le V_{E,0}$, \eqref{eq:motionBounds} and $|q|=1$ give
  \mathbf r_E=(\epsilon_p,V_{E,0},1)^\top,\qquad
  \mathbf r_o=(\epsilon_\rho,U_s,\bar a_C)^\top .
 \end{equation}
-\paragraph{What excites the heading}
+\paragraph{What excites the ego heading}
 Backward integration of the three rows of $F_E$ gives
 \begin{equation}\label{eq:egoHistory}
 \begin{aligned}

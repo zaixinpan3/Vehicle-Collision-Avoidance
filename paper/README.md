@@ -11,13 +11,18 @@ from different measurements.
 - Sections II and III derive deterministic error ellipsoids from a
   relative-motion observer and a three-state Riccati ego observer.
   A window observability bound and a phasor error radius below one
-  provide uniform feedback margins.
+  provide uniform feedback margins. Projecting both ellipsoids gives
+  a target velocity disk. For a fixed point ahead of a forward-rolling
+  rear axle with bounded lateral slip, two scalar states per arc
+  enclose body heading. Otherwise allow every heading.
 - Section IV uses a common robust positively invariant tracking tube.
   At the initial node take the smaller of two upper bounds on each
   state projection. At future nodes keep the largest certified lower
   projection of target motion for each required time and direction.
-  Two endpoint tests along one normal cover a hold after deducting
-  the footprint support and the acceleration allowance \(h^2 M_i/8\).
+  For each hold and direction keep the smallest valid upper bound
+  on target footprint support over the entire hold. Two endpoint
+  tests along one normal cover the hold after deducting both footprint
+  supports and the acceleration allowance \(h^2 M_i/8\).
 - Section V maximizes minimum certified clearance. Each length \(m\)
   contributes \(2m+1\) clearance rows, including one bound on the
   zero-input continuation. A zero-length plan uses the same entry and
@@ -33,13 +38,17 @@ from different measurements.
   zero-input continuation, observer design and initialization, the
   tracking tube, held dynamics and interpolation. The continuation
   example requires a lower bound on target speed projected along the
-  terminal direction. Bounded jerk alone does not provide it.
+  terminal direction. Bounded jerk alone does not provide it. The
+  turning example in Appendix A uses synthetic velocity disks. A
+  finite heading forecast cannot by itself tighten the infinite
+  coast bound in Appendix B.
 
 ## Separate MATLAB experiment
 
 The script uses earlier observers, a fixed handoff node, a chord
 envelope and an input-tracking QP. The results below do not test the
-Riccati observer, the two-endpoint clearance rule or the autonomous LP.
+Riccati observer, target heading arcs, the two-endpoint clearance rule
+or the autonomous LP.
 
 Use MATLAB with Control System Toolbox and Optimization Toolbox from the
 repository root. Put YALMIP and SeDuMi on the MATLAB path or under
