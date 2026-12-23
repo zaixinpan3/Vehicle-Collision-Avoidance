@@ -10,18 +10,19 @@ with a corner, Section IV-E gives the exact loss for a different plan.
 ## Reading guide
 
 - Sections II and III derive the covariant relative-motion chain and
-  one dissipation identity for the relative and optional ego observers.
-  Completing the square gives the injection gain from the metric. An
-  offline LMI chooses the metric and separate disturbance weights to
-  bound future position and velocity scaled by one control interval.
-  The inverse metrics are entrywise positive. The longest position
-  row suffices for both chains, except that a one-hold target design
-  also keeps its scaled velocity row.
-  A bounded position, heading and velocity readout preserves the radar
-  bearing during straight driving even without acceleration excitation.
+  one dissipation identity for both observers. An offline LMI shapes
+  the relative observer. The longest position row suffices for horizons
+  of at least two holds. A one-hold design also uses scaled velocity.
+  For the ego vehicle, GNSS position and IMU readings give an exact
+  linear time-varying model of position, inertial velocity and heading.
+  A three-state Riccati observer propagates their joint error ellipsoid.
+  Its scalar level is bounded for any admissible history. Appendix C
+  uses a window observability condition to bound the matrix for feedback.
+  The heading phasor error must be smaller than one for the angle bound.
 - Section IV constructs a fixed tracking tube. The predicted nominal
-  successor and current readout each bound every initial face. Taking
+  successor and current estimate each bound every initial face. Taking
   their minimum permits recentering while retaining the shifted point.
+  Each target forecast projects the joint ego error onto a single row.
   For clearance, the two interpolation bounds from the current forecast
   share endpoints. Keep the smaller loss and compare the resulting line
   with the saved line. Test both endpoints and at most one crossing.
@@ -37,7 +38,8 @@ with a corner, Section IV-E gives the exact loss for a different plan.
   limits use the known first command and boxes for future commands.
   For immediate coasting with a straight target, a second zero-length
   block cancels the common position and uses one heading for relative
-  position and longitudinal speed. Both blocks require the same entry
+  position and longitudinal speed. A Schur complement retains the
+  velocity and heading correlation. Both blocks require the same entry
   and slew checks.
 - Section VI proves that a retained plan needs one fewer active hold
   without losing certified clearance. The positive domains
@@ -48,16 +50,17 @@ with a corner, Section IV-E gives the exact loss for a different plan.
   The initial optimal clearance is a uniform lower bound. A rolling
   limit alone guarantees no handoff deadline.
 - Appendices A through F give the geometric bounds, terminal faces,
-  initialization, tube construction, held dynamics and interpolation.
+  initialization and Riccati bounds, tube construction, held dynamics
+  and interpolation.
 
 ## Separate MATLAB experiment
 
-The existing MATLAB script tests the observer, fixed tube and retained
+The existing MATLAB script tests earlier observers, a fixed tube and retained
 clearance certificates with a fixed handoff node. Its input-tracking
 QP is a separate experiment. These runs do not evaluate the autonomous
-LP or its recovery guarantee. The script retains the earlier forecast
-row lists and full chord envelope. It does not test the one-line update
-or the additional immediate-coast certificate.
+LP, its recovery guarantee or the Riccati ego observer. The script
+retains the earlier forecast row lists and full chord envelope. It does
+not test the one-line update or the additional immediate-coast certificate.
 
 Use MATLAB with Control System Toolbox and Optimization Toolbox from the
 repository root. Put YALMIP and SeDuMi on the MATLAB path or under
