@@ -1,10 +1,10 @@
 # State Estimation and Predictive Control Barrier Functions for Vehicle Collision Avoidance
 
-The [manuscript](manuscript.tex) asks how a vehicle can replan safely
-when successive observer ellipsoids need not be nested. The controller
-retains a feasible nominal successor and directional bounds at fixed
-future nodes. The best projections at the two ends of a hold can come
-from different measurements.
+The [manuscript](manuscript.tex) optimizes the steering and force
+commands together with the number of active holds \(N\). The sample
+period \(h\) stays fixed. The controller first minimizes one signed
+scalar in metres, then takes the shortest plan that attains that
+value. A negative value certifies a uniform positive gap.
 
 ## Reading guide
 
@@ -23,17 +23,18 @@ from different measurements.
   on target footprint support over the entire hold. Two endpoint
   tests along one normal cover the hold after deducting both footprint
   supports and the acceleration allowance \(h^2 M_i/8\).
-- Section V maximizes minimum certified clearance. Each length \(m\)
-  contributes \(2m+1\) clearance rows, including one bound on the
-  zero-input continuation. A zero-length plan uses the same entry and
-  slew checks. Decode one maximizing plan from the linear program.
-- Section VI shows that the remaining plan preserves its guarantee
-  even if the new observation alone would weaken a forecast. A positive
-  initial value gives uniform strict separation under the stated
-  hypotheses. Fixing the last handoff node also guarantees finite-time
-  entry into the zero-input safe set. A two-hold vehicle case proves
-  that sufficiently small errors can admit a plan when one hold cannot
-  reach zero input under the actuator slew constraint.
+- Section V uses \(N\) active holds followed by an admissible
+  continuation at node \(J=k+N\). Each fixed length gives a linear
+  program under the stated polyhedral assumptions. Compare their
+  optima, including immediate handoff with its entry and slew tests.
+  A relaxed prefix can rule out all longer plans.
+- Section VI shifts an \(N\)-hold plan to \(N-1\) holds at the same
+  absolute handoff node. The shift preserves a negative bound and
+  reduces a positive shortfall by a fraction \(1/N\). The next
+  optimization can postpone handoff only by improving on that
+  shifted value. There is no fixed handoff deadline. A nonnegative
+  value gives no guarantee against contact. An optional one-hold
+  replacement outside the strict certificate has no recursive guarantee.
 - Appendices A through F give footprint and motion bounds, a sufficient
   zero-input continuation, observer design and initialization, the
   tracking tube, held dynamics and interpolation. The continuation
@@ -41,14 +42,32 @@ from different measurements.
   terminal direction. Bounded jerk alone does not provide it. The
   turning example in Appendix A uses synthetic velocity disks. A
   finite heading forecast cannot by itself tighten the infinite
-  coast bound in Appendix B.
+  coast bound in Appendix B. Appendix D includes a two-hold
+  output-feedback construction with small sensor errors.
+
+## Reproduce the horizon comparison
+
+Section VI isolates the planner using exact forecasts. In SI units,
+use \(h=1\), \(N=0,1,2,3\), and initial (bumper gap, closing speed)
+pairs \((10,4)\), \((25,8)\) and \((4.1,4)\). Full braking maximizes
+all gaps in these examples. Compute \(G_i=G_0-i d_0+i^2\) and
+\(d_i=d_0-2i\). Discard lengths with \(10+d_N\notin[5,14]\) or
+negative terminal bound \(s_f=G_N-2[d_N]_+\).
+
+Start each remaining length at \(\xi=-s_f\). For every \(j<N\), set
+\(c=0.25-\min(G_j,G_{j+1})\) and replace \(\xi\) by
+\(\max\{\xi,c,Nc/(N-j)\}\). The smallest pairs \((\xi,N)\) are
+\((-5.75,2)\), \((-6,3)\) and \((0.30,2)\). After one hold the
+second case selects \((-8.75,3)\), delaying handoff by one second.
+The last case illustrates how a conservative interval bound can
+fail to certify a positive gap despite actual separation.
 
 ## Separate MATLAB experiment
 
 The script uses earlier observers, a fixed handoff node, a chord
 envelope and an input-tracking QP. The results below do not test the
 Riccati observer, target heading arcs, the two-endpoint clearance rule
-or the autonomous LP.
+or the variable-horizon barrier.
 
 Use MATLAB with Control System Toolbox and Optimization Toolbox from the
 repository root. Put YALMIP and SeDuMi on the MATLAB path or under
