@@ -2,10 +2,10 @@
 
 The [manuscript](manuscript.tex) asks how a new observation can improve a
 clearance guarantee without invalidating a feasible maneuver. Each
-remaining hold keeps one affine lower bound. Its slope matches the
-selected ego chord, so subtracting that chord recovers the certified
-minimum everywhere on the hold. Another plan can lose some of the
-precision of the full envelope.
+remaining hold stores the two endpoints of the pointwise greatest
+affine lower bound that preserves the selected plan's minimum
+clearance. An affine envelope survives unchanged. For an envelope
+with a corner, Section IV-E gives the exact loss for a different plan.
 
 ## Reading guide
 
@@ -25,6 +25,9 @@ precision of the full envelope.
   For clearance, the two interpolation bounds from the current forecast
   share endpoints. Keep the smaller loss and compare the resulting line
   with the saved line. Test both endpoints and at most one crossing.
+  After selecting a plan, clip its projected ego chord slope to the
+  range of slopes active inside the hold. Draw the line through the
+  envelope at any minimizing knot. No additional optimization is needed.
   Sensing and terminal constraints retain their own projection maxima.
 - Section V defines the autonomous controller. With at most \(j\)
   active holds, \(V^{[j]}\) is the largest signed clearance certified

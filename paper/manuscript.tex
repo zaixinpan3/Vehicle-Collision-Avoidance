@@ -26,13 +26,11 @@
 \maketitle
 
 \begin{abstract}
-How much of a clearance certificate must an
-autonomous vehicle remember when its state estimates
-change? For each remaining control interval we keep
-one affine lower bound. Its slope matches the selected
-ego trajectory's projected chord, so it preserves the
-minimum clearance certified on that interval. Combining
-it with a new bound requires at most three clearance
+An autonomous vehicle can retain an interval clearance
+certificate using two numbers. We derive the pointwise
+greatest affine lower bound on the forecast envelope
+that preserves the selected plan's minimum clearance.
+Combining it with a new forecast takes at most three clearance
 tests per interval. A relative-motion observer and an
 ego readout give the target projections. We show why
 one position row at the longest lead suffices to design
@@ -135,9 +133,9 @@ remove the first slack from a cumulative cost when
 shifting a solution. Here the same operation removes
 one interval from a minimum over clearances. The
 remaining plan reaches the same terminal node with
-one fewer hold. To preserve its guarantee we need
-only the minimum on each remaining interval. One
-line per interval carries this information forward.
+one fewer hold. Theorem~\ref{thm:compression} gives
+the pointwise greatest line below each interval's
+envelope that preserves the selected plan's minimum.
 
 Three steps give this result. First, project a relative
 observer and a bounded readout into the same inertial
@@ -818,7 +816,7 @@ the cubic.
 \end{proof}
 
 
-\subsection{One Stored Line per Remaining Hold}
+\subsection{Optimal Affine Compression of Clearance Certificates}\label{sec:compression}
 Write $[a,b]_\lambda=(1-\lambda)a+\lambda b$ for
 $0\le\lambda\le1$. Fix the absolute hold $I_i$,
 its normal $n_i$, local region, footprint bound
@@ -868,7 +866,7 @@ Apply Lemma~\ref{lem:chord} separately. The common
 endpoint bounds allow the smaller interpolation loss.
 \end{proof}
 
-\paragraph{Preserving the selected minimum}
+\paragraph{Clearance envelope}
 Let $L_i^-$ be the line saved for this hold, omitted
 if absent. Define
 \begin{equation}\label{eq:holdClearance}
@@ -883,41 +881,64 @@ crossing as $\Lambda_{i,k}$. These knots are known
 before optimization. The difference is affine between
 knots, so at most three rows give the exact minimum.
 
-At admission there is only one forecast. After
-selecting $\pi_k$, store on each remaining hold
-the two endpoint values of
+For the selected plan $\pi_k$ write $D=D_{i,k}$,
+$Z_*=\mathcal Z_i^{\pi_k}$ and $b_*=b_{i,k}(\pi_k)$.
+Take any minimizing knot $\lambda_*$ in
+\eqref{eq:holdClearance}. Let $s=Z_*(1)-Z_*(0)$.
+The convex function $D$ has slopes $d_-=D'_+(0)$
+and $d_+=D'_-(1)$ just inside the two endpoints.
+
+\begin{theorem}[Optimal affine compression]\label{thm:compression}
+Among affine $L\le D$ with $\min(L-Z_*)\ge b_*$,
+the pointwise greatest is
 \begin{equation}\label{eq:savedLine}
- \boxed{L_i^+(\lambda)=b_{i,k}(\pi_k)+\mathcal Z_i^{\pi_k}(\lambda).}
+ \boxed{\begin{aligned}
+ s^*&=\min\{d_+,\max\{d_-,s\}\},\\
+ L_i^+(\lambda)&=D(\lambda_*)+s^*(\lambda-\lambda_*).
+ \end{aligned}}
 \end{equation}
-This is the highest line parallel to the selected
-chord that lies below $D_{i,k}$. Indeed, the minimum
-in \eqref{eq:holdClearance} gives $L_i^+\le D_{i,k}$
-with equality at a minimizing knot. Thus
-$L_i^+-\mathcal Z_i^\pi$ bounds clearance for
-\emph{every} compatible candidate $\pi$ with the
-same hold data. By induction from Lemma~\ref{lem:interval},
-using $L_i^+$ as the next $L_i^-$ preserves validity.
-Let $\mathcal T$ drop the first hold. The shifted
-plan keeps the same chord. Hence on every remaining
-hold $L_i^+-\mathcal Z_i^{\pi_k}\equiv b_{i,k}(\pi_k)$ and
+\end{theorem}
+\begin{proof}
+The bounds $Z_*+b_*\le L\le D$ coincide at every
+minimizer of $D-Z_*$. If $s\le d_-$, contact at $0$
+and convexity give exactly the slopes $[s,d_-]$.
+The largest slope gives the highest line. If
+$s\ge d_+$, contact at $1$ gives $[d_+,s]$ and
+the smallest slope gives the highest line. Otherwise
+$L-Z_*-b_*$ is affine, nonnegative and zero at an
+interior point, hence identically zero.
+\end{proof}
+
+Store only the endpoints of \eqref{eq:savedLine}.
+If $D$ is affine, $d_-=d_+$ gives $L_i^+=D$.
+For $D=3+0.1\lambda$ and $Z_*=2+0.4\lambda$, both
+$D$ and $Z_*+0.7$ preserve $b_*=0.7$. For the chord
+$2.8+0.05\lambda$ they certify $0.2$ and $-0.1$,
+respectively.
+
+Since $L_i^+\le D$, induction from Lemma~\ref{lem:interval}
+preserves validity for all compatible plans. Dropping
+the first hold by $\mathcal T$ leaves $Z_*$ unchanged.
+The next envelope includes $L_i^+$, so
 \begin{equation}\label{eq:holdShift}
- b_{i,k+1}(\mathcal T\pi_k)\ge b_{i,k}(\pi_k).
+ b_{i,k+1}(\mathcal T\pi_k)
+ \ge\min_\lambda(L_i^+-Z_*)=b_{i,k}(\pi_k).
 \end{equation}
 
-The loss for another candidate depends on its slope.
-Write $\Delta Z=\mathcal Z_i^\pi-\mathcal Z_i^{\pi_k}$
-and $b=b_{i,k}(\pi_k)$. Then
-\[
- b-\max\Delta Z\le b_{i,k}(\pi)\le b-\min\Delta Z .
-\]
-The saved line gives the lower bound. Evaluate at
-a contact point of $L_i^+$ and $D_{i,k}$ for the
-upper bound. The loss is therefore at most
-$|\Delta Z(1)-\Delta Z(0)|$, zero for parallel chords.
-For $D=\max\{\lambda,1-\lambda\}$ and a zero chord
-we save $1/2$. For the new chord $\lambda-1/4$
-the envelope certifies $1/4$ while the line alone
-gives $-1/4$.
+\paragraph{Loss for another maneuver}
+If $D$ has a corner at $\lambda_\times$, every line
+in \eqref{eq:savedLine} passes through it. For
+$Z=\mathcal Z_i^\pi$ with slope $t$ clipped to $t^*$,
+\begin{equation}\label{eq:lineLoss}
+\begin{aligned}
+ &b_{i,k}(\pi)-\min_\lambda(L_i^+-Z)\\
+ &\qquad=\lambda_\times[s^*-t^*]_++(1-\lambda_\times)[t^*-s^*]_+ .
+\end{aligned}
+\end{equation}
+Subtract $Z$ from the lines for $Z_*$ and $Z$.
+Both minima occur at $0$ if $s^*>t^*$ and at $1$
+if $s^*<t^*$. Equal clipped slopes give identical
+lines. Thus the loss is at most $|s^*-t^*|\le |s-t|$.
 
 \section{Autonomous Collision Avoidance}\label{sec:control}
 \subsection{Actuator and Operating Limits}
@@ -1247,9 +1268,9 @@ A one-hold plan hands off at the next sample with
 $B_{k+1,0}(\mathcal T\pi)=s_f$. If $m>1$, include $m-1$
 at the next decision. Keep the remaining models,
 gains, local constraints, normals, footprint bounds
-and terminal faces. Store \eqref{eq:savedLine} for
-each remaining hold and the separate sensing and
-terminal projections.
+and terminal faces. Store the two endpoint values
+of \eqref{eq:savedLine} for each remaining hold.
+Keep the sensing and terminal projections separately.
 
 \section{Recursive Feasibility and Continuous Clearance}\label{sec:proofs}
 Use positive reserves on local state faces and robust
@@ -1339,8 +1360,9 @@ $t_k$ for hold $k+1$. All other boxes stay fixed,
 so \eqref{eq:inputRows} still holds, including the
 slew to zero. The retained sensing and terminal
 projections can only improve. On each remaining hold
-\eqref{eq:holdShift} preserves the selected minimum
-even if the envelope decreases elsewhere. The shifted
+Theorem~\ref{thm:compression} preserves the selected
+minimum. By \eqref{eq:holdShift}, adding the new forecast
+cannot lower it. The shifted
 length is $m-1\le j-1$. For $m=1$ the verified slew
 and terminal certificate already allow coasting.
 Dropping the executed rows proves \eqref{eq:replacement}.
