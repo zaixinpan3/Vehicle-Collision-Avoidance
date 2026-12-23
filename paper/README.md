@@ -1,66 +1,45 @@
 # State Estimation and Predictive Control Barrier Functions for Vehicle Collision Avoidance
 
-The [manuscript](manuscript.tex) asks how a new observation can improve a
-clearance guarantee without invalidating a feasible maneuver. Each
-remaining hold stores the two endpoints of the pointwise greatest
-affine lower bound that preserves the selected plan's minimum
-clearance. An affine envelope survives unchanged. For an envelope
-with a corner, Section IV-E gives the exact loss for a different plan.
+The [manuscript](manuscript.tex) asks how a vehicle can replan safely
+when successive observer ellipsoids need not be nested. The controller
+retains a feasible nominal successor and directional bounds at fixed
+future nodes. The best projections at the two ends of a hold can come
+from different measurements.
 
 ## Reading guide
 
-- Sections II and III derive the covariant relative-motion chain and
-  one dissipation identity for both observers. An offline LMI shapes
-  the relative observer. The longest position row suffices for horizons
-  of at least two holds. A one-hold design also uses scaled velocity.
-  For the ego vehicle, GNSS position and IMU readings give an exact
-  linear time-varying model of position, inertial velocity and heading.
-  A three-state Riccati observer propagates their joint error ellipsoid.
-  Its scalar level is bounded for any admissible history. Appendix C
-  uses a window observability condition to bound the matrix for feedback.
-  The heading phasor error must be smaller than one for the angle bound.
-- Section IV constructs a fixed tracking tube. The predicted nominal
-  successor and current estimate each bound every initial face. Taking
-  their minimum permits recentering while retaining the shifted point.
-  Each target forecast projects the joint ego error onto a single row.
-  For clearance, the two interpolation bounds from the current forecast
-  share endpoints. Keep the smaller loss and compare the resulting line
-  with the saved line. Test both endpoints and at most one crossing.
-  After selecting a plan, clip its projected ego chord slope to the
-  range of slopes active inside the hold. Draw the line through the
-  envelope at any minimizing knot. No additional optimization is needed.
-  Sensing and terminal constraints retain their own projection maxima.
-- Section V defines the autonomous controller. With at most \(j\)
-  active holds, \(V^{[j]}\) is the largest signed clearance certified
-  over all holds and the entire zero-input continuation. One LP selects
-  a length and feedback plan. Decode one positive-weight block. Execute
-  its first command or start the coast for length zero. Input and slew
-  limits use the known first command and boxes for future commands.
-  For immediate coasting with a straight target, a second zero-length
-  block cancels the common position and uses one heading for relative
-  position and longitudinal speed. A Schur complement retains the
-  velocity and heading correlation. Both blocks require the same entry
-  and slew checks.
-- Section VI proves that a retained plan needs one fewer active hold
-  without losing certified clearance. The positive domains
-  \(\mathcal D_j=\{V^{[j]}>0\}\) are nested. The largest captures all
-  feasible initial information states for the prescribed certificates.
-  Using \(j_k=\bar N-k\) retains the full initial range of lengths and
-  guarantees entry into the invariant zero-input set by step \(\bar N\).
-  The initial optimal clearance is a uniform lower bound. A rolling
-  limit alone guarantees no handoff deadline.
-- Appendices A through F give the geometric bounds, terminal faces,
-  initialization and Riccati bounds, tube construction, held dynamics
-  and interpolation.
+- Sections II and III derive deterministic error ellipsoids from a
+  relative-motion observer and a three-state Riccati ego observer.
+  A window observability bound and a phasor error radius below one
+  provide uniform feedback margins.
+- Section IV uses a common robust positively invariant tracking tube.
+  At the initial node take the smaller of two upper bounds on each
+  state projection. At future nodes keep the largest certified lower
+  projection of target motion for each required time and direction.
+  Two endpoint tests along one normal cover a hold after deducting
+  the footprint support and the acceleration allowance \(h^2 M_i/8\).
+- Section V maximizes minimum certified clearance. Each length \(m\)
+  contributes \(2m+1\) clearance rows, including one bound on the
+  zero-input continuation. A zero-length plan uses the same entry and
+  slew checks. Decode one maximizing plan from the linear program.
+- Section VI shows that the remaining plan preserves its guarantee
+  even if the new observation alone would weaken a forecast. A positive
+  initial value gives uniform strict separation under the stated
+  hypotheses. Fixing the last handoff node also guarantees finite-time
+  entry into the zero-input safe set. A two-hold vehicle case proves
+  that sufficiently small errors can admit a plan when one hold cannot
+  reach zero input under the actuator slew constraint.
+- Appendices A through F give footprint and motion bounds, a sufficient
+  zero-input continuation, observer design and initialization, the
+  tracking tube, held dynamics and interpolation. The continuation
+  example requires a lower bound on target speed projected along the
+  terminal direction. Bounded jerk alone does not provide it.
 
 ## Separate MATLAB experiment
 
-The existing MATLAB script tests earlier observers, a fixed tube and retained
-clearance certificates with a fixed handoff node. Its input-tracking
-QP is a separate experiment. These runs do not evaluate the autonomous
-LP, its recovery guarantee or the Riccati ego observer. The script
-retains the earlier forecast row lists and full chord envelope. It does
-not test the one-line update or the additional immediate-coast certificate.
+The script uses earlier observers, a fixed handoff node, a chord
+envelope and an input-tracking QP. The results below do not test the
+Riccati observer, the two-endpoint clearance rule or the autonomous LP.
 
 Use MATLAB with Control System Toolbox and Optimization Toolbox from the
 repository root. Put YALMIP and SeDuMi on the MATLAB path or under
@@ -139,8 +118,7 @@ the steering deviation at the stated readout bounds and 87.1% when doubled.
 The example uses known tire parameters, a narrow operating box, very
 small synthetic measurement errors and prescribed separating normals.
 It assumes straight target motion with zero sideslip and arbitrary
-positive subsequent speed. The paper also derives a turning continuation.
-A jerk bound alone cannot justify either continuation. Sampled clearance
+positive subsequent speed. Sampled clearance
 checks and floating-point solves do not establish real-time capability,
 formal numerical guarantees or admission frequency in traffic.
 
