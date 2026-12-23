@@ -1,73 +1,66 @@
 # State Estimation and Predictive Control Barrier Functions for Vehicle Collision Avoidance
 
-The [manuscript](manuscript.tex) optimizes the steering and force
-commands together with the number of active holds \(N\). The sample
-period \(h\) stays fixed. The controller first minimizes one signed
-scalar in metres, then takes the shortest plan that attains that
-value. A negative value certifies a uniform positive gap.
+The [manuscript](manuscript.tex) fixes both the prediction length \(N\ge1\)
+and the control period \(h\). At each decision solve one linear program
+for a new feedback policy and compare its value with the stored policy.
+Keep the stored policy on ties. A negative value certifies a uniform
+positive gap in metres under the stated assumptions.
 
 ## Reading guide
 
-- Sections II and III derive deterministic error ellipsoids from a
-  relative-motion observer and a three-state Riccati ego observer.
-  A window observability bound and a phasor error radius below one
-  provide uniform feedback margins. Projecting both ellipsoids gives
-  a target velocity disk. For a fixed point ahead of a forward-rolling
-  rear axle with bounded lateral slip, two scalar states per arc
-  enclose body heading. Otherwise allow every heading.
-- Section IV uses a common robust positively invariant tracking tube.
-  At the initial node take the smaller of two upper bounds on each
-  state projection. At future nodes keep the largest certified lower
-  projection of target motion for each required time and direction.
-  For each hold and direction keep the smallest valid upper bound
-  on target footprint support over the entire hold. Two endpoint
-  tests along one normal cover the hold after deducting both footprint
-  supports and the acceleration allowance \(h^2 M_i/8\).
-- Section V uses \(N\) active holds followed by an admissible
-  continuation at node \(J=k+N\). Each fixed length gives a linear
-  program under the stated polyhedral assumptions. Compare their
-  optima, including immediate handoff with its entry and slew tests.
-  A relaxed prefix can rule out all longer plans.
-- Section VI shifts an \(N\)-hold plan to \(N-1\) holds at the same
-  absolute handoff node. The shift preserves a negative bound and
-  reduces a positive shortfall by a fraction \(1/N\). The next
-  optimization can postpone handoff only by improving on that
-  shifted value. There is no fixed handoff deadline. A nonnegative
-  value gives no guarantee against contact. An optional one-hold
-  replacement outside the strict certificate has no recursive guarantee.
-- Appendices A through F give footprint and motion bounds, a sufficient
-  zero-input continuation, observer design and initialization, the
-  tracking tube, held dynamics and interpolation. The continuation
-  example requires a lower bound on target speed projected along the
-  terminal direction. Bounded jerk alone does not provide it. The
-  turning example in Appendix A uses synthetic velocity disks. A
-  finite heading forecast cannot by itself tighten the infinite
-  coast bound in Appendix B. Appendix D includes a two-hold
-  output-feedback construction with small sensor errors.
+- Sections II and III derive deterministic error ellipsoids for relative
+  motion and the ego vehicle. The same forecast polynomial bounds target
+  position and velocity. With a known tracked point ahead of the rear
+  axle, forward rolling and bounded slip, the velocity disk yields a
+  heading arc. Otherwise allow all headings.
+- Section IV propagates the tracking tube. Each hold uses two endpoint
+  projections on a common normal, a bound on both swept footprints and
+  an acceleration allowance \(h^2M_i/8\). The endpoints may use different
+  observations. The tube gain construction is in Appendix D.
+- Section V collects the negatives of the \(N\) hold bounds and the
+  continuation bound in \(c_0,\ldots,c_N\). The stored policy keeps its
+  nominal states, feedback laws, continuation and certificates. Shift
+  the numbers to \(c_1,\ldots,c_N,c_N\). The continuation covers the
+  added interval and all later times. Its start time stays fixed.
+- Section VI proves recursive feasibility for the controller including
+  the stored policy. A new LP can be infeasible. If \(h_0<0\), the gap
+  stays at least \(-h_0\). A positive shortfall decreases by at least
+  a fraction \(1/N\) per feedback step, but contact remains possible.
 
-## Reproduce the horizon comparison
+The guarantee requires the observer, tube and continuation conditions
+throughout the intervals where they are used. Appendix B gives a
+sufficient zero-input continuation under a lower bound on the target
+speed projected along the terminal direction. A finite jerk forecast
+alone cannot supply that bound.
 
-Section VI isolates the planner using exact forecasts. In SI units,
-use \(h=1\), \(N=0,1,2,3\), and initial (bumper gap, closing speed)
-pairs \((10,4)\), \((25,8)\) and \((4.1,4)\). Full braking maximizes
-all gaps in these examples. Compute \(G_i=G_0-i d_0+i^2\) and
-\(d_i=d_0-2i\). Discard lengths with \(10+d_N\notin[5,14]\) or
-negative terminal bound \(s_f=G_N-2[d_N]_+\).
+## Reproduce the two-step example
 
-Start each remaining length at \(\xi=-s_f\). For every \(j<N\), set
-\(c=0.25-\min(G_j,G_{j+1})\) and replace \(\xi\) by
-\(\max\{\xi,c,Nc/(N-j)\}\). The smallest pairs \((\xi,N)\) are
-\((-5.75,2)\), \((-6,3)\) and \((0.30,2)\). After one hold the
-second case selects \((-8.75,3)\), delaying handoff by one second.
-The last case illustrates how a conservative interval bound can
-fail to certify a positive gap despite actual separation.
+Use \(N=2\), \(h=1\) s, exact states and target speed 10 m/s. In SI units
+let \(G\) be bumper gap, \(d\) closing speed and \(a\in[-2,0]\) ego
+acceleration. Start at \(d=4\). Update \(G^+=G-d-a/2\), \(d^+=d+a\).
+Require \(d_2\le0\) for a constant-speed continuation. This forces
+\(a_0=a_1=-2\) and gives gaps \(G,G-3,G-4\). Subtract 0.25 m from the
+smaller gap on each hold. The coast needs no such deduction.
+
+The signed rows are \((3.25-G,4.25-G,4-G)\). For \(c_2\le0\), evaluate
+\(\max\{c_0,c_1,2c_1,c_2\}\) before and after each shift.
+
+| Initial gap (m) | Initial value (m) | After one shift (m) | After two shifts (m) |
+|---:|---:|---:|---:|
+| 4.1 | 0.30 | 0.15 | -0.10 |
+| 10 | -5.75 | -5.75 | -6.00 |
+
+The first case has a true minimum gap of 0.10 m. At the next decision,
+a new LP still gives 0.30 m. Its second hold starts with at most 0.10 m
+of gap and uses the 0.25 m deduction with weight \(1/2\). The stored
+policy already covers that interval by its coast bound, giving 0.15 m.
 
 ## Separate MATLAB experiment
 
 The script uses earlier observers, a fixed handoff node, a chord
 envelope and an input-tracking QP. The results below do not test the
 Riccati observer, target heading arcs, the two-endpoint clearance rule
-or the variable-horizon barrier.
+or the fixed-horizon barrier in Section V.
 
 Use MATLAB with Control System Toolbox and Optimization Toolbox from the
 repository root. Put YALMIP and SeDuMi on the MATLAB path or under
