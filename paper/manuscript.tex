@@ -26,25 +26,27 @@
 \maketitle
 
 \begin{abstract}
-A new observation can reduce current uncertainty yet
+A new observation can narrow a state estimate and still
 weaken a forecast of future clearance. We construct a
-robust output-feedback predictive control barrier function
-that remains feasible under such updates. Two observers
-bound ego and relative motion from radar, GNSS and inertial
-data. A velocity disk also bounds target heading under a
-rear-axle slip condition. We use these bounds to certify
-clearance between samples and retain each feedback policy
-with its certificates. At a fixed horizon of $N$ intervals,
-one nonnegative slack relaxes the stage constraints with
-linearly decreasing weights. Appending a terminal controller
-contracts the optimal slack by a factor of at most $1-1/N$.
-The terminal step uses only admissibility, zero
-shortfall and robust invariance. With a positive clearance margin the
-zero set guarantees strict separation in continuous time.
-We give conditions for continuity of the value and a
-modification that preserves continuity when a new plan
-loses feasibility. A vehicle example illustrates the
-terminal assumption and the effect of nonnested estimates.
+predictive control barrier function that retains a feasible
+feedback policy under such updates. A relative observer
+bounds target motion. A forward Riccati equation bounds
+ego velocity. Subtracting motion at the initial ego velocity
+cancels that velocity from the relative position forecast
+and allows feedback from inertial increments. A backward
+Riccati recursion assigns each maneuver its own tracking
+metrics and gains. An energy identity separates tracking
+and readout errors and yields one scalar radius per step.
+Projecting the last transition directly tightens clearance
+bounds without changing the feedback law. Two endpoint
+inequalities per hold cover rotating footprints between
+samples. One linear program minimizes a weighted slack
+over $N$ holds. Comparing its value with the retained
+policy preserves feasibility under nonnested estimates.
+An invariant terminal law gives a decrease factor of at
+most $1-1/N$. We give conditions for continuity and
+compute the certified region for a two-step maneuver
+with braking and steering.
 \end{abstract}
 
 \begin{IEEEkeywords}
@@ -105,9 +107,8 @@ an ellipsoid whose projections can be retained. We
 choose the relative metric to bound forecast errors.
 Acceleration can help estimate heading \cite{Hua2010}.
 For the ego vehicle we use a Riccati observer with GNSS
-position and IMU readings. A finite window of these
-data bounds the joint position, velocity and heading
-errors used in feedback.
+position and IMU readings. Its joint error ellipsoid
+bounds the initial velocity used for prediction.
 
 In a turn, a point ahead of the rear axle moves laterally
 as the body rotates. Aligning a rectangular footprint
@@ -120,42 +121,61 @@ or steering.
 Model predictive control (MPC) can use reachable-set
 tightening, terminal safety and consistency of successive
 predictions \cite{BatkovicGuptaZanonFalcone2023}.
-Output-feedback MPC links estimation and tracking
-bounds \cite{KohlerMullerAllgower2021}. Predictive control
+Predictive control
 barrier functions (PCBFs) separate safety optimization
 from input filtering \cite{WabersichZeilinger2023}
 or minimize stage relaxations
-\cite{HuangWangMargellosGoulart2025}. In particular,
-Didier and Zeilinger \cite[Assumption~3 and Algorithm~2]{DidierZeilinger2026}
-already use a shifted feasible solution to bound the
-slack cost in a performance optimization. They measure
-the state and append a terminal input. Here both the
-initial tube and the feedback law use partial observations.
-We prove that the shifted point remains feasible when
-these observations change the constraints.
+\cite{HuangWangMargellosGoulart2025}.
+
+Bounded-error observers \cite{Schweppe1968,PolyakTopunov2008}
+supply dynamic error ellipsoids. K\"ohler et al.~\cite[Prop.~2]{KohlerMullerAllgower2021}
+couple observer and tracking bounds in output-feedback
+MPC. We subtract the displacement at constant initial
+velocity. Both ego displacement and velocity increments
+then start at zero and the IMU measures their changes.
+The ego observer integrates a Riccati equation forward
+up to the decision. For each new maneuver we solve a
+second Riccati equation backward from its last node.
+The first bounds the starting velocity. The second
+sets the gains for feedback from the IMU increments.
+We keep these gains and their error bounds with the
+maneuver for as long as it remains in use.
+A new observer ellipsoid can improve knowledge of the
+current state yet weaken a particular future projection.
+Discarding the previous certificate can then invalidate
+the proof for a feasible maneuver.
+Rotating vehicle footprints can also attain their minimum separation
+between control updates \cite{BreedenGargPanagou2021}. Our principle is to retain each
+certified maneuver with its bounds. A new observation may
+improve the available guarantee while the previously
+feasible continuation remains available.
 
 A shifted trajectory can back up a new decision
 \cite{WabersichZeilinger2021}. Huang et al.~\cite[eq.~(8)]{HuangWangMargellosGoulart2025}
 use an invariant terminal set and a local controller.
 Wabersich and Zeilinger \cite[Assumption~1]{WabersichZeilinger2023}
 assume a terminal barrier function. Didier and Zeilinger
-\cite[Assumption~4]{DidierZeilinger2026} impose terminal
-conditions under robust constraint tightening. We ask
-which guarantees survive a shift when both the controller
-and the forecasts depend on partial observations.
+\cite[Assumption~4]{DidierZeilinger2026} use a shifted
+policy under robust constraint tightening and full
+state measurement. We ask
+how to preserve a feasible continuation when observations
+change the uncertainty used to certify a maneuver.
 A second question concerns continuity. A new plan may
 cease to be feasible while an earlier plan remains valid.
 
 We make three contributions.
 \begin{enumerate}
-\item We derive deterministic error bounds for two observers
-and project them onto target position and velocity.
-The velocity disk drives a heading observer under bounded slip.
-\item A tracking tube and directional bounds certify each
-hold for every compatible observation history. Keeping the
-certified feedback laws makes these predictions compatible
-with a shift even for nonnested observer ellipsoids.
-\item One scalar slack gives geometric decrease and a robustly
+\item Two observers bound relative motion and ego velocity.
+In axes fixed at the current ego pose, a velocity disk
+also restricts target heading through a rear slip bound.
+\item A finite sequence of tracking metrics separates
+readout error from tracking error in a joint state and
+input norm. Direct projection of the last transition
+sharpens the scalar radius bound. Two endpoint
+inequalities then certify each hold in continuous time.
+\item Retaining feedback laws with their original IMU
+integrals preserves feasibility under nonnested estimates.
+One scalar slack gives geometric decrease and a robustly
 invariant zero set. We separate the terminal assumption
 from its vehicle realization and derive a continuity test
 at changes of feasibility.
@@ -433,10 +453,10 @@ Since $|X|\le\bar X_{\max}$, integration gives ISS and the
 zero-input estimate.
 \end{proof}
 
-At $t_k$ put $P_k=\tau_o(t_k)P_o$. For any complex row $L$,
+At $t_k$ put $\Sigma_k=\tau_o(t_k)P_o$. For any complex row $L$,
 weighted Cauchy--Schwarz gives the projection
 \begin{equation}\label{eq:rowRadius}
- |L(X_k-\hat X_k)|\le\sqrt{L P_k L^*}.
+ |L(X_k-\hat X_k)|\le\sqrt{L \Sigma_k L^*}.
 \end{equation}
 
 \subsection{Riccati Observer for the Ego Vehicle}\label{sec:egoObserver}
@@ -502,70 +522,52 @@ $\lambda=\alpha_E$, $Q=Q_d^{-1}$. Since $|q|=1$,
 Apply Lemma~\ref{lem:iss} and weighted Cauchy--Schwarz.
 \end{proof}
 
-\paragraph{Uniform bounds for feedback}
-Coverage holds for any IMU history in the sensing domain.
-To use a fixed tube we also bound the shape $P_E$.
-Let $\Phi_E(s,t)$ map the homogeneous state of $F_E$
-from $t$ to $s$. For a window of length $T_e>0$ set
-\[
- \mathcal G_t=\int_{t-T_e}^t
- \Phi_E(s,t)^* H^*H\Phi_E(s,t)\,ds .
-\]
-Suppose $a\le-T_e$ and, on the active interval from
-admission, the measured signals satisfy
-\begin{equation}\label{eq:egoPE}
- \mathcal G_t\succeq\underline{\mathcal G}\succ0 .
-\end{equation}
-Writing $a_+=\bar a_E+\epsilon_a$, define
-\[
- \Lambda=\int_0^{T_e}(T_e-u)e^{-\alpha_E u}
- \left(q_a u^2+q_r a_+^2 u^4/4\right)\,du .
-\]
-Appendix~\ref{app:ego} proves the bounds
-\begin{equation}\label{eq:egoUniform}
+\paragraph{What the controller needs}
+At $t_k$ choose a body velocity $\check v_k$ using the
+available data. Since $|q_k|=1$, we have
+$|v_k-\check v_k|=|c_k-q_k\check v_k|$. Applying
+\eqref{eq:egoRead} to this single difference gives
+\begin{equation}\label{eq:bodyDisk}
 \begin{aligned}
- P_E(t)&\preceq(1+\Lambda)\mathcal G_t^{-1}
-       \preceq\bar P_E:=(1+\Lambda)\underline{\mathcal G}^{-1},\\
- \tau_E(t)&\le\bar\tau_E:=
- \tau_\infty+e^{\alpha_E a}[\tau_E(a)-\tau_\infty]_+ .
+ |v_k-\check v_k|&\le d_{v,k},\\
+ d_{v,k}&=|\hat c_k-\hat q_k\check v_k|
+             +\mathfrak r_k((0,1,-\check v_k)).
 \end{aligned}
 \end{equation}
-A bound on every window gives ISS in state coordinates.
-For the controller, \eqref{eq:egoPE} at sample times suffices.
+This projection retains the velocity--heading cross
+term in $P_E$. The choice $\check v_k=\hat c_k/\hat q_k$
+cancels the first term when $\hat q_k\ne0$. Any center
+is valid, including zero if the quotient is ill-conditioned.
+An independent certified body velocity disk also suffices.
 
-If $a_m=0$ throughout a window, $H\Phi_E(s,t)$ loses
-its third entry. The position and velocity block still
-evolves independently, but the heading radius can grow
-despite \eqref{eq:egoLevel}.
+Appendix~\ref{app:ego} gives an excitation condition for
+uniform ISS in ego state coordinates. Each new plan uses
+only the current disk. If its radius is large, the plan
+may fail the hard constraints. No excitation condition
+on future IMU readings enters an accepted plan.
 
-\subsection{Target Position, Velocity and Heading}\label{sec:targetHeading}
-\paragraph{One forecast for position and velocity}
-Set $O=p_m(0)$ and $Y=p_C-O$. At $t_l\ge0$ define
-for $0\le u\le\bar T$
-\[
- R_l(u)=(1,u,L_u\hat X_l),\quad
- \widehat Y_l(u)=R_l(u)\hat\xi_E(t_l)-O .
-\]
-Differentiate in $u$ at fixed data to get
-$\widehat V_l=\dot{\widehat Y}_l$. For $d=0,1$ and $t=t_l+u$,
+\subsection{Target Velocity and Heading}\label{sec:targetHeading}
+\paragraph{A fixed frame for each prediction}
+Freeze the axes at the ego pose at $t_k$. In this frame
+the target velocity is $V_F=\bar q_k\dot p_C$ and its
+heading is $\psi_C^F=\psi_C-\psi_E(t_k)$. The common
+rotation is a choice of coordinates. Its numerical
+value in global axes is unnecessary. For $0\le u\le\bar T$,
 \begin{equation}\label{eq:velocityDisk}
 \begin{aligned}
- \lvert Y^{(d)}(t)-\widehat Y_l^{(d)}(u)\rvert&\le\varepsilon_{l,d}(u),\\
- \varepsilon_{l,d}(u)&=\mathfrak r_l(R_l^{(d)})
-   +\sqrt{L_u^{(d)}P_l(L_u^{(d)})^*}\\
- &\quad +J_m u^{3-d}/(3-d)! .
+ |V_F(t_k+u)-\widehat V_k(u)|&\le R_k(u),\\
+ \widehat V_k(u)&=\check v_k+\dot L_u\hat X_k,\\
+ R_k(u)&=d_{v,k}+\sqrt{\dot L_u\Sigma_k\dot L_u^*}
+                         +J_m u^2/2 .
 \end{aligned}
 \end{equation}
-Indeed, $Y(t_l)=p_{E,l}-O+q_l\rho_l$,
-$\dot Y(t_l)=c_l+q_l s_l$ and $\ddot Y(t_l)=q_l a_{C,l}$.
-Taylor expansion of position and velocity separately gives
-\[
- Y^{(d)}(t)-\widehat Y_l^{(d)}(u)
- =R_l^{(d)}e_E(t_l)+q_l L_u^{(d)}(X_l-\hat X_l)+r_d ,
-\]
-where $|r_d|\le J_m u^{3-d}/(3-d)!$. Equations
-\eqref{eq:egoRead} and \eqref{eq:rowRadius} give the result
-without assuming independence or differentiating radar fixes.
+Indeed $V_F(t_k)=v_k+s_k$ and $\dot V_F(t_k)=a_{C,k}$.
+Integrate the jerk bound and apply
+\eqref{eq:rowRadius} and \eqref{eq:bodyDisk}. In the
+heading equations below $V$ and $\psi_C$ denote velocity
+and heading in any one fixed frame, in particular
+$V_F$ and $\psi_C^F$ for this prediction.
+
 \paragraph{Initialization and correction}
 Start with the whole circle $\mathbb S^1$ or a covered
 prior. Under Assumption~\ref{ass:rolling}, each velocity
@@ -683,143 +685,252 @@ $\gamma=0$. The two paths need not fit the same additional
 position data.
 
 \paragraph{Causal observation and prediction}
-For a cell $[v,v+d]$ inside a forecast issued at $t_l$,
-use $u_m=v+d/2-t_l$ and
+For a cell $[v,v+d]$ in the prediction issued at $t_k$,
+use $u_m=v+d/2-t_k$ and
 \begin{equation}\label{eq:cellDisk}
- Z=\widehat V_l(u_m),\qquad
- R=\varepsilon_{l,1}(u_m)+\bar a_C d/2 .
+ Z=\widehat V_k(u_m),\qquad R=R_k(u_m)+\bar a_C d/2 .
 \end{equation}
-The acceleration bound covers motion from the predicted
-midpoint to either end. Advance the live set to $t_{k+1}$
-using only data through $t_k$, then apply the new gate
-at arrival. For planning, advance a copy over the lookahead
-without future fixes. Appendix~\ref{app:motion} gives the
-exact endpoint update and swept set for each cell.
+The acceleration bound covers the cell from its midpoint.
+Advance a copy of the current heading set over the horizon
+without future readings. Appendix~\ref{app:motion} gives
+the swept set on each cell.
+
+To update the live set, let $\mathcal Q^-$ cover the
+headings at $t_{k+1}$ in the old frame. In the new axes use
+\begin{equation}\label{eq:headingTransport}
+ \left(\mathcal Q^--\int_{t_k}^{t_{k+1}}r_m(t)\,dt\right)
+             \oplus[-h\epsilon_r,h\epsilon_r]
+\end{equation}
+modulo $2\pi$ before applying the new gate. The added
+interval bounds the integrated gyro error. If this transport
+cannot be certified, restart with the full circle.
+A stored plan keeps its original frame.
 
 \begin{remark}[Acquiring heading at rest]
 One tracked point cannot initialize heading at rest.
-If an additional sensor resolves two simultaneous labeled
-body points separated by a known body vector $b_*\ne0$,
-let $y_*$ be their measured difference in ego axes, with
-$|y_*-\bar q q_C b_*|\le e_*<|b_*|$. At the sample,
-intersect with the arc about $\hat\theta_k+\arg(y_*/b_*)$
-of radius $\epsilon_\theta+\arcsin(e_*/|b_*|)$,
-using the ego bound of \eqref{eq:egoEstimate} and the
-tangent angle to the error disk. This optional correction
-requires no motion. A single fix alone imposes no future
-yaw bound without a motion model.
+For two labeled points separated by a known body
+vector $b_*\ne0$, suppose their measured difference
+$y_*$ in ego axes satisfies
+$|y_*-\bar q_k q_C(t_k)b_*|\le e_*<|b_*|$.
+The disk tangents give an arc about $\arg(y_*/b_*)$
+of radius $\arcsin(e_*/|b_*|)$ directly in the new
+frame. Intersect at the sample. Propagation still
+requires a motion model.
 \end{remark}
 
-\section{Robust Prediction and Constraint Tightening}\label{sec:errors}
-At each absolute hold $i=k,\ldots,J-1$ prescribe a model,
-region, feedback gain and separation direction. We derive
-hard constraints and a clearance bound valid for all
-measurement histories covered at the planning time.
+\section{Incremental Ego Tracking and Clearance}\label{sec:errors}
+We separate the target forecast from the part of ego
+motion that feedback can control. The observer at $t_k$
+bounds the initial relative motion. Over the plan, the
+IMU measures the ego maneuver relative to uniform motion.
 
-\subsection{Ego State Estimate for Output Feedback}
-In inertial axes write
-\begin{equation}\label{eq:tubeState}
- x=(b,\theta,c,r),\quad b=p_E-O,\quad
- \theta=\psi_E,\quad c=qv .
+\subsection{Displacement Relative to Uniform Motion}
+Keep the axes of \eqref{eq:velocityDisk} fixed. For
+$t=t_k+\tau$ let $p=\bar q_k(p_C-p_E)$,
+$\theta=\psi_E(t)-\psi_E(t_k)$ and define
+\begin{equation}\label{eq:increment}
+ \boxed{b(\tau)=\bar q_k[p_E(t)-p_E(t_k)]-\tau v_k.}
 \end{equation}
-Planar entries represent real pairs. Use
-\eqref{eq:egoUniform} to fix the three radii
-\[
- (\epsilon_b^2,\epsilon_c^2,\epsilon_q^2)^\top
- =\bar\tau_E\operatorname{diag}(\bar P_E).
-\]
-Require $\epsilon_q<1$. At sample $t_i$ use
-\begin{equation}\label{eq:egoEstimate}
- \hat x_i=(\hat p_E(t_i)-O,\ \hat\theta_i,\ \hat c(t_i),\ r_{m,i}),
- \quad \hat\theta_i=\arg\hat q(t_i).
-\end{equation}
-Since $|q-\hat q|\le\epsilon_q$ and $|q|=1$, the disk
-about $q$ excludes zero. Its tangents from zero give
-$\epsilon_\theta=\arcsin\epsilon_q$. Hence
-$\hat x_i=x_i+\eta_i$, where $\eta_i\in\mathcal N$.
-Here $\mathcal N$ is the product of disks and intervals
-with radii $(\epsilon_b,\epsilon_\theta,\epsilon_c,\epsilon_r)$.
-Choose the lifted angle $\hat\theta_i$ nearest a fixed
-guide heading at each node. Require the true heading to
-differ from that guide by strictly less than
-$\pi-\epsilon_\theta$, so the lift is unique. Check this
-limit at admission and on each controlled hold up to its
-endpoint.
-
-\subsection{Tracking Tube}
-For a held command, Appendix~\ref{app:heldDynamics} gives
-\begin{equation}\label{eq:holdModel}
- x_{i+1}=\Phi_i x_i+\Gamma_i u_i+\gamma_i+w_i,
- \qquad w_i\in\mathcal W_i
-\end{equation}
-while the state stays in the prescribed region. The set
-$\mathcal W_i$ covers nonlinear and parameter errors.
-Plan the nominal initial state $z_k$ and commands $\bar u_i$
-using
-\begin{equation}\label{eq:policy}
- \begin{aligned}
- z_{i+1}&=\Phi_i z_i+\Gamma_i\bar u_i+\gamma_i,\\
- u_i&=\bar u_i+K_i(\hat x_i-z_i).
- \end{aligned}
-\end{equation}
-With $e_i=x_i-z_i$ and $F_i=\Phi_i+\Gamma_i K_i$,
-\[
- e_{i+1}=F_i e_i+\Gamma_i K_i\eta_i+w_i .
-\]
-
-A compact symmetric polytope $\mathcal E=\{e:H_e e\le h_e\}$
-is robustly positively invariant if
-\begin{equation}\label{eq:inclusion}
- F_i\mathcal E\oplus\Gamma_i K_i\mathcal N
-                  \oplus\mathcal W_i\subseteq\mathcal E .
-\end{equation}
-The middle term accounts for feedback from estimates
-in the tube condition of \cite[eq.~(6)]{DidierZeilinger2026}.
-Appendix~\ref{app:tube} constructs the gains and tube.
-
-\paragraph{Initial state and margins}
-Let $\sigma_{\mathcal U}(a)=\sup_{u\in\mathcal U}a^\top u$
-and let $s_{\mathcal N}$ collect the supports of $\mathcal N$
-along rows of $H_e$. Require
-\begin{equation}\label{eq:initialTube}
- \min\{H_e\hat x_k+s_{\mathcal N},\,H_e z_k^-+h_e\}
- \le H_e z_k+h_e .
-\end{equation}
-Both terms bound $H_e x_k$ from above by estimation and
-\eqref{eq:inclusion}, respectively. Take their minimum
-row by row, omitting the second when no nominal successor
-$z_k^-$ is available. This ensures $e_k\in\mathcal E$
-\cite[eq.~(11b)]{DidierZeilinger2026}.
-
-For real rows $a,b$ define
-\begin{equation}\label{eq:margin}
- \mathcal M_i(a,b)=
- \sigma_{\mathcal E}((a+bK_i)^\top)
- +\sigma_{\mathcal N}((bK_i)^\top).
-\end{equation}
-This bounds $a e_i+b(u_i-\bar u_i)$ by combining the
-two effects of $e_i$ before taking support
-\cite{GirardLeGuernic2008}. Compute the margins before
-optimization. At terminal entry use $b=0$.
-
-\subsection{Target Projections}
-Let $p=Y-b$ be the relative position in inertial axes.
-For a unit $n$ write $a_n x=\ip n b$. At node $j$,
-\eqref{eq:velocityDisk} and $e_j\in\mathcal E$ give
-$\ip n{p(t_j)}\ge\mathcal L_j(n)$, where
-\begin{equation}\label{eq:endpointBound}
+Thus $b(0)=\dot b(0)=0$ and $\ddot b=e^{\ii\theta}a_E$.
+The target starts with velocity $v_k+s_k$ in these
+axes. Subtracting ego displacement from the target's
+Taylor expansion cancels $\tau v_k$ exactly,
+\begin{equation}\label{eq:relativeForecast}
 \begin{aligned}
- \mathcal L_j(n)&=\max_l\{\ip n{\widehat Y_l(u)}
-                  -\varepsilon_{l,0}(u)\}\\
- &\quad-\ip n{z_j^b}-\sigma_{\mathcal E}(a_n^\top).
+ p(t)&=L_\tau X_k-b(\tau)+r_C(\tau),\\
+ |r_C^{(d)}(\tau)|&\le J_m\tau^{3-d}/(3-d)!,\quad d=0,1 .
 \end{aligned}
 \end{equation}
-Here $u=t_j-t_l$ and $l\le k$ ranges over available
-forecasts valid at $t_j$. To bound $\ip n{\dot p(t_j)}$
-use $\widehat V_l,\varepsilon_{l,1}$ and velocity
-in place of position throughout, giving $\mathcal L_j^v(n)$.
-For each time and direction store only the largest
-certified lower projection.
+The remainder follows by integrating the target jerk.
+The six real coordinates needed for tracking are
+\begin{equation}\label{eq:tubeState}
+ y=(b,\dot b,\theta,r),\qquad
+ v=e^{-\ii\theta}(v_k+\dot b).
+\end{equation}
+The unknown $v_k$ still enters the tire model, speed
+constraints and target heading bound. It requires no
+separate displacement allowance in \eqref{eq:relativeForecast}.
+
+\subsection{A Readout from IMU Increments}
+For each new plan integrate
+\begin{equation}\label{eq:imuReadout}
+ \dot{\check\theta}=r_m,\qquad
+ \ddot{\check b}=e^{\ii\check\theta}a_m
+\end{equation}
+from zero angle, displacement and velocity increments.
+Use $\check y=(\check b,\dot{\check b},\check\theta,r_m)$
+and $\tau_i=t_i-t_k$. Define
+\begin{equation}\label{eq:imuPoly}
+ B(\tau)=\tfrac12\epsilon_a\tau^2+
+                  \tfrac16\bar a_E\epsilon_r\tau^3 .
+\end{equation}
+The error $\eta_i=\check y_i-y_i$ belongs to the product
+$\mathcal N_i$ of two disks and two intervals with radii
+\begin{equation}\label{eq:imuRadii}
+ \big(B(\tau_i),B'(\tau_i),\epsilon_r\tau_i,\epsilon_r\big).
+\end{equation}
+Indeed $|\check\theta-\theta|\le\epsilon_r\tau$ on
+the continuous lift, so
+$|\ddot{\check b}-\ddot b|\le\epsilon_a+\bar a_E\epsilon_r\tau$.
+Integration proves the two disk bounds. These radii
+use elapsed time since the plan was issued. They require
+bounded IMU errors over the active holds and no forecast
+of the ego observer's Riccati matrix.
+
+\subsection{Finite-Horizon Tracking}
+On hold $i$, Appendix~\ref{app:heldDynamics} encloses
+the sampled vehicle dynamics on a prescribed region by
+\begin{equation}\label{eq:holdModel}
+ y_{i+1}=A_i y_i+G_i u_i+g_i+w_i,\qquad
+ w_i\in\mathcal W_i .
+\end{equation}
+The offset uses $\check v_k$. The disturbance covers
+$v_k-\check v_k$ and the nonlinear residual. Use the
+nominal states $z_i$ and apply the feedback law
+\begin{equation}\label{eq:policy}
+\begin{aligned}
+ z_k&=\check y_k=(0,0,0,r_{m,k}),\\
+ z_{i+1}&=A_i z_i+G_i\bar u_i+g_i,\\
+ u_i&=\bar u_i+K_i(\check y_i-z_i).
+\end{aligned}
+\end{equation}
+Only the nominal inputs $\bar u_i$ are planned. The
+first command is exactly $\bar u_k$.
+
+Fix the hold models and choose $P_J,Q_i,R_i\succ0$.
+For $i=J-1,\ldots,k$ use the finite-horizon linear
+quadratic regulator recursion
+\cite[pp.~21--23]{StanfordEE363},
+\begin{equation}\label{eq:gain}
+\begin{aligned}
+ H_i&=R_i+G_i^\top P_{i+1}G_i,\\
+ K_i&=-H_i^{-1}G_i^\top P_{i+1}A_i,\quad F_i=A_i+G_iK_i,\\
+ P_i&=Q_i+F_i^\top P_{i+1}F_i+K_i^\top R_iK_i .
+\end{aligned}
+\end{equation}
+Backward induction gives $P_i\succ0$ and $H_i\succ0$
+even for rank-deficient $G_i$. The terminal weight
+$P_J$ is a design choice independent of terminal safety.
+
+\begin{proposition}[Tracking from measured increments]\label{prop:increment}
+Let $e_i=y_i-z_i$, $\Delta u_i=u_i-\bar u_i=K_i(e_i+\eta_i)$.
+Then
+\begin{equation}\label{eq:orthogonal}
+ \boxed{\begin{aligned}
+ &\|e_{i+1}-w_i\|_{P_{i+1}}^2+\|\Delta u_i\|_{R_i}^2\\
+ &\quad=\|e_i\|_{P_i}^2-\|e_i\|_{Q_i}^2+\|K_i\eta_i\|_{H_i}^2 .
+ \end{aligned}}
+\end{equation}
+Choose $\beta_i,\omega_i$ bounding $\|K_i\eta\|_{H_i}$ and
+$\|w\|_{P_{i+1}}$ on $\mathcal N_i$ and $\mathcal W_i$,
+respectively. With $e_r$ the yaw-rate unit vector, put
+\begin{equation}\label{eq:propagate}
+ \boxed{\begin{aligned}
+ \varrho_i^2&=1-\lambda_{\min}(P_i^{-1/2}Q_iP_i^{-1/2}),\\
+ S_k&=\epsilon_r\|e_r\|_{P_k},\\
+ S_{i+1}&=\sqrt{\varrho_i^2 S_i^2+\beta_i^2}+\omega_i .
+ \end{aligned}}
+\end{equation}
+Then $\|e_i\|_{P_i}\le S_i$ while the model and sensor
+bounds hold. On the first hold we use the sharper update
+\begin{equation}\label{eq:firstRadius}
+ S_{k+1}=\epsilon_r\|A_k e_r\|_{P_{k+1}}+\omega_k .
+\end{equation}
+\end{proposition}
+\begin{proof}
+In the metric $\operatorname{diag}(P_{i+1},R_i)$ the two
+terms on the right of
+\[
+ \begin{bmatrix} e_{i+1}-w_i\\ \Delta u_i\end{bmatrix}
+ =\begin{bmatrix} F_i\\ K_i\end{bmatrix}e_i+
+  \begin{bmatrix} G_i\\ I\end{bmatrix}K_i\eta_i
+\]
+are orthogonal since $G_i^\top P_{i+1}F_i+R_iK_i=0$.
+Their squared norms give \eqref{eq:orthogonal}.
+As $0\prec Q_i\preceq P_i$, we have $0\le\varrho_i<1$
+and $P_i-Q_i\preceq\varrho_i^2 P_i$. Drop the input
+term, add $w_i$ by the triangle inequality and induct.
+Initially $e_k=-n_r(t_k)e_r=-\eta_k$, so $\Delta u_k=0$
+and $e_{k+1}=A_ke_k+w_k$, proving \eqref{eq:firstRadius}.
+\end{proof}
+The metric changes along one finite maneuver. A small
+$\varrho_i$ need not give a small position error. We
+require neither a common metric across plans nor uniform
+incremental exponential stability of the nonlinear vehicle.
+Appendix~\ref{app:tube} details the norm bounds.
+
+\subsection{Projecting the Last Transition}
+For a real row $a$ write $\sigma_{\mathcal A}(a)=
+\sup_{x\in\mathcal A}ax$. The ellipsoid
+$\mathcal E_i=\{e:\|e\|_{P_i}\le S_i\}$ gives the bound
+$S_i\|aP_i^{-1/2}\|_2$. We can project the last transition
+before enclosing its image in this ellipsoid. Define
+\begin{equation}\label{eq:direct}
+\begin{aligned}
+ \mathcal D_{k+1}(a)&=\epsilon_r|aA_ke_r|+\sigma_{\mathcal W_k}(a),\\
+ \mathcal D_{i+1}(a)&=S_i\|aF_i P_i^{-1/2}\|_2
+                +\sigma_{\mathcal N_i}(aG_iK_i)\\
+                &\quad+\sigma_{\mathcal W_i}(a),\qquad k<i<J .
+\end{aligned}
+\end{equation}
+For each $k<j\le J$,
+\begin{equation}\label{eq:dominance}
+ a e_j\le\mathcal D_j(a)\le S_j\|aP_j^{-1/2}\|_2 .
+\end{equation}
+Indeed, for $i>k$, \eqref{eq:direct} is the support of
+\[
+ F_i\mathcal E_i\oplus G_iK_i\mathcal N_i\oplus\mathcal W_i .
+\]
+Proposition~\ref{prop:increment} puts this entire sum
+inside $\mathcal E_{i+1}$. At $k$ the image of the
+yaw-rate segment plus $\mathcal W_k$ lies inside
+$\mathcal E_{k+1}$ by \eqref{eq:firstRadius}. Both
+inclusions hold with the same outer sets used to compute
+the radii. If supports are overestimated numerically,
+take the minimum with the ellipsoid bound.
+
+For a mixed row $a e_i+l\Delta u_i$ use the margin
+\begin{equation}\label{eq:margin}
+\begin{aligned}
+ \mathcal M_k(a,l)&=\epsilon_r|a e_r|,\\
+ \mathcal M_i(a,l)&=\mathcal D_i(a+lK_i)+\sigma_{\mathcal N_i}(lK_i),
+                  \quad k<i<J,\\
+ \mathcal M_J(a,0)&=\mathcal D_J(a).
+\end{aligned}
+\end{equation}
+This collects the two occurrences of $e_i$ before
+projection. For $\mathcal N_i$ sum the four block norms
+times their respective radii in \eqref{eq:imuRadii}.
+Enforce $a y_i+l u_i+m v_k\le c_0$ by
+\begin{equation}\label{eq:stateRows}
+ a z_i+l\bar u_i+m\check v_k+
+ \mathcal M_i(a,l)+d_{v,k}\|m\|_2\le c_0 .
+\end{equation}
+Here planar entries are real pairs. For fixed models
+and gains, \eqref{eq:dominance} can only relax these
+tightened rows relative to ellipsoid projection. All
+margins are computed before optimization.
+
+For $d=0,1$ let $a_{n,d}y=\ip n{b^{(d)}}$ for unit $n$.
+At $t_j$ with $\tau=t_j-t_k$, the projection
+$\ip n{p^{(d)}(t_j)}$ is bounded below by
+\begin{equation}\label{eq:endpointBound}
+\boxed{\begin{aligned}
+ \mathcal L_j^{(d)}(n)
+ &=\ip n{L_\tau^{(d)}\hat X_k}-a_{n,d}z_j\\
+ &\quad-\sqrt{L_\tau^{(d)}\Sigma_k(L_\tau^{(d)})^*}\\
+ &\quad-J_m\tau^{3-d}/(3-d)!-\mathcal M_j(a_{n,d},0).
+\end{aligned}}
+\end{equation}
+The three margins cover relative estimation error,
+target jerk and ego tracking error by \eqref{eq:rowRadius},
+\eqref{eq:relativeForecast} and \eqref{eq:margin}.
+No independence is needed. Write
+$\mathcal L_j=\mathcal L_j^{(0)}$ and
+$\mathcal L_j^v=\mathcal L_j^{(1)}$. In particular
+$\mathcal L_k(n)=\ip n{\hat\rho_k}-\sqrt{(\Sigma_k)_{11}}$
+even when absolute ego heading is unresolved.
+
 \subsection{Continuous Clearance from Two Endpoints}\label{sec:endpoints}
 For a rectangle $j\in\{E,C\}$ with half-length $l_j^B$,
 half-width $w_j^B$ and center offset $o_j$ in body
@@ -827,131 +938,125 @@ axes, put $n_b=e^{-\ii\psi}n$. Its support is
 \[
  h_j(n,\psi)=l_j^B|\Real n_b|+w_j^B|\Imag n_b|+\ip{n_b}{o_j}.
 \]
-In inertial axes the signed distance is
+In the fixed prediction frame the signed distance is
 \begin{equation}\label{eq:distance}
  g(t)=\max_{|n|=1}\{\ip n{p(t)}
- -h_E(n,\theta(t))-h_C(-n,\psi_C(t))\}.
+ -h_E(n,\theta(t))-h_C(-n,\psi_C^F(t))\}.
 \end{equation}
-For $I_i=[t_i,t_{i+1}]$ fix a normal $n_i$ and an
+On $I_i=[t_i,t_{i+1}]$ fix a normal $n_i$ and an
 upper bound $H_i^E$ on $h_E(n_i,\theta)$ throughout
-the local ego region. Lemma~\ref{lem:prefix} proves
-residence in this region. For each valid forecast $l$ on
-$I_i$, let $\mathcal Q_{i|l}$ cover all target headings
-throughout that hold by \eqref{eq:swept}. Use
-$\mathbb S^1$ when rolling is unverified. Then
+the local ego region. Let $\mathcal Q_{i|k}$ cover the
+swept target headings from \eqref{eq:swept} in these
+axes. Use $\mathbb S^1$ when rolling is unverified.
+Appendix~\ref{app:motion} evaluates
 \begin{equation}\label{eq:headingSupport}
- H_{i,k}=H_i^E+\min_{l\le k}\max_{\psi\in\mathcal Q_{i|l}}
-                          h_C(-n_i,\psi)
+ H_{i,k}=H_i^E+\max_{\psi\in\mathcal Q_{i|k}}h_C(-n_i,\psi)
 \end{equation}
-bounds the sum of supports. The minimum uses only valid
-bounds for this hold and direction. Appendix~\ref{app:motion}
-evaluates the maximum over four corners. For a full circle
-it equals $R_C^B$, the largest distance from the tracked
+over four corners. For a full circle the target term
+equals $R_C^B$, the largest distance from the tracked
 point to a corner.
 
-Let $A_i$ bound $-\ip{n_i}{\dot c}$ throughout the
-region and fix $M_i=[A_i+\bar a_C]_+$. For a plan $\pi$
-with nominal states $z_i,z_{i+1}$ define
+Let $A_{n,i}$ bound $-\ip{n_i}{\ddot b}$ on the region
+and put $M_i=[A_{n,i}+\bar a_C]_+$. For a plan $\pi$ set
 \begin{equation}\label{eq:holdClearance}
  \boxed{b_{i,k}(\pi)=\min_{j\in\{i,i+1\}}\mathcal L_j(n_i)
                  -H_{i,k}-\tfrac18 h^2 M_i .}
 \end{equation}
-The two endpoints can use different observations.
 
 \begin{lemma}[Continuous clearance]\label{lem:interval}
-For motion in the stated region with $e_i,e_{i+1}\in\mathcal E$,
-$g(t)\ge b_{i,k}(\pi)$ throughout $I_i$.
+If the region and footprint bounds hold on $I_i$ and
+\eqref{eq:endpointBound} holds at both endpoints, then
+$g(t)\ge b_{i,k}(\pi)$ on $I_i$.
 \end{lemma}
 \begin{proof}
-For $f=\ip{n_i}p$ we have $f''=\ip{n_i}{q a_C-\dot c}\le M_i$
+For $f=\ip{n_i}p$ we have
+$f''=\ip{n_i}{\bar q_k\ddot p_C-\ddot b}\le M_i$
 almost everywhere. By Lemma~\ref{lem:chord}, $f$ lies at
 most $h^2M_i/8$ below its chord. Bound the chord by
 the smaller endpoint projection in \eqref{eq:endpointBound}
 and subtract \eqref{eq:headingSupport} in \eqref{eq:distance}.
 \end{proof}
 
-\subsection{Hard Constraints and Clearance Shortfall}
-Let $\mathcal U_i$ enclose the commands. Use the actual
-previous input and the known first input from \eqref{eq:policy}
-as singletons at $k-1$ and $k$. For $k<i<J$ take
-$\mathcal U_i=\bar u_i+K_i(\mathcal E\oplus\mathcal N)$.
-For $k\le i<J$ impose
+\subsection{Admissibility and Retention}
+Let $\Delta_i^u$ collect $\mathcal M_i(0,l)$ over the
+input component selectors $l$. Then
+$|u_i-\bar u_i|\le\Delta_i^u$. Set
+$\bar u_{k-1}=u_{k-1}$ and $\Delta_{k-1}^u=\Delta_k^u=0$.
+For $k\le i<J$ impose componentwise
 \begin{equation}\label{eq:inputRows}
 \begin{aligned}
- \mathcal U_i&\subseteq[u_-,u_+],\\
- \mathcal U_i\oplus(-\mathcal U_{i-1})
- &\subseteq[-h\dot u_+,h\dot u_+] .
+ u_-+\Delta_i^u&\le\bar u_i\le u_+-\Delta_i^u,\\
+ |\bar u_i-\bar u_{i-1}|+\Delta_i^u+\Delta_{i-1}^u&\le h\dot u_+ .
 \end{aligned}
 \end{equation}
-For each face $a x_i+b u_i\le c$ require
-\begin{equation}\label{eq:stateRows}
- a z_i+b\bar u_i+\mathcal M_i(a,b)\le c .
-\end{equation}
-Appendix~\ref{app:heldDynamics} gives the intersample
-reserves and sensing tests. These rows are hard. The
-only quantity we relax is the clearance requirement.
-For $j=i-k$ an upper bound on its shortfall is
+The region, intersample reserves and sensing limits in
+Appendix~\ref{app:heldDynamics} are also hard constraints.
+Only the clearance margin may be relaxed. For $j=i-k$ set
 \begin{equation}\label{eq:gapRows}
  c_{j|k}(\pi)=d_{\rm s}-b_{i,k}(\pi).
 \end{equation}
 
 \begin{assumption}[Models and execution]\label{ass:coverage}
-The ego dynamics \eqref{eq:egoDynamics} have unique solutions
-up to domain exit for the prescribed parameter ranges.
-Target motion satisfies the bounds on each original
-forecast interval, including Assumption~\ref{ass:rolling}
-where invoked. Heading priors cover the truth.
-Measurements required by a feedback law are available
-in its sensing domain. Sampling precedes command changes
-and execution is timely.
+The ego dynamics have unique solutions up to domain
+exit for the prescribed parameters. The target satisfies
+the bounds over each original forecast interval, including
+Assumption~\ref{ass:rolling} where used. Heading priors
+cover the truth. The IMU readings for \eqref{eq:imuReadout}
+and \eqref{eq:policy} remain available throughout active
+feedback. Samples precede command changes and each
+selected command is held as prescribed.
 \end{assumption}
 
-\begin{lemma}[Conditioning a feedback policy]\label{lem:prefix}
-Let Assumptions~\ref{ass:sensors} and~\ref{ass:coverage}
-hold. Start with covered observers, $a\le-T_e$ and
-$\epsilon_q<1$. Require \eqref{eq:egoPE} at feedback
-samples for every admissible sensing history and
-\eqref{eq:inclusion} on the model regions.
-A policy satisfying \eqref{eq:policy}, \eqref{eq:initialTube}
-and the hard tests above guarantees
+\begin{lemma}[Retention under conditioning]\label{lem:prefix}
+Under Assumptions~\ref{ass:sensors} and~\ref{ass:coverage},
+a policy of the form \eqref{eq:policy} starting with covered
+observer bounds and satisfying the hard tests guarantees
 $g(t)\ge d_{\rm s}-c_{j|k}(\pi)$ on $I_{k+j}$.
-After executing its first hold, its suffix remains
-admissible for every compatible successor, with
+After the first hold its suffix remains admissible for
+every compatible successor and admits bounds satisfying
 \begin{equation}\label{eq:holdShift}
  c_{j|k+1}(\pi_{\rm rem})\le c_{j+1|k}(\pi),
  \qquad 0\le j<N-1 .
 \end{equation}
 \end{lemma}
 \begin{proof}
-The initial tube holds by \eqref{eq:initialTube}.
-Equations \eqref{eq:inputRows}--\eqref{eq:stateRows}
-and the reserves in Appendix~\ref{app:heldDynamics}
-exclude a first exit from the local region. Thus
-\eqref{eq:inclusion} propagates the tube and
-\eqref{eq:sensingRows} preserves the sensing domain.
-Theorem~\ref{thm:target}, Proposition~\ref{prop:ego} and
-\eqref{eq:egoPE} maintain the error bounds. Theorem~\ref{thm:yaw}
-covers any heading refinement. Induction and
-Lemma~\ref{lem:interval} give the clearance claim.
+Theorem~\ref{thm:target} and Proposition~\ref{prop:ego}
+give the initial relative and velocity bounds.
+At a covered node, \eqref{eq:margin}--\eqref{eq:stateRows}
+and \eqref{eq:inputRows} cover the actual feedback command.
+The intersample reserves exclude a first exit from the
+model region. Equation~\eqref{eq:sensingRows} then keeps
+the motion in the sensing domain until the next node.
+Thus \eqref{eq:imuRadii} and Proposition~\ref{prop:increment}
+apply at that node. Induction, Theorem~\ref{thm:yaw}
+when rolling is used, and Lemma~\ref{lem:interval}
+give the clearance bound.
 
-Keep the nominal successor $z_{k+1}^-=z_{k+1}$ and all
-remaining feedback laws at their original times. This
-center passes \eqref{eq:initialTube}. An observed command
-replaces its box by a member, preserving adjacent slew
-tests. Conditioning on the new sample restricts the
-original histories, even if the new ellipsoid extends
-outside the old prediction. Hence the old bounds still
-apply. In \eqref{eq:endpointBound} the maximum can only
-increase and in \eqref{eq:headingSupport} the minimum
-can only decrease at the same time and direction.
-This proves \eqref{eq:holdShift}, with equality allowed
-by simply keeping the old rows.
+Every history consistent with the new observation and
+applied command was covered by the original policy.
+Keep its time origin, IMU integrals, nominal trajectory,
+metrics, gains, radii and projected bounds at their
+original nodes. With this memory the remaining
+laws generate exactly the commands covered on each such
+branch. The applied command belongs to its certified
+interval, so the next slew remains admissible.
+Retaining the original rows gives equality in
+\eqref{eq:holdShift}. Any tighter bound must cover the
+same hold under the same continuation.
 \end{proof}
+
+A fresh candidate starts new integrals at zero. Resetting
+the stored integrals or recomputing the gains backward
+from a later terminal node can change the commands.
+The appended terminal law needs no extension of the
+tracking recursion. Successive
+observer ellipsoids need no inclusion relation.
 
 \section{Predictive Control Barrier Function}\label{sec:control}
 \subsection{Information States and Terminal Condition}
 An information state $Z$ includes the observation and
-input history, estimates and retained certificates.
+input history, estimates, feedback memory and retained
+certificates.
 Let $\mathcal H(Z)$ denote all physical histories compatible
 with these data. A command $u\in\mathcal U_{\rm adm}(Z)$ meets
 all hard requirements over one hold, including any sensing
@@ -963,12 +1068,13 @@ conditioning on the new data. Hence
  \operatorname{prefix}_{t_k}\mathcal H(Z^+)
                   \subseteq\mathcal H(Z),\qquad Z=Z_k .
 \]
-The LP uses finite bounds on these histories. Its
-observer ellipsoids need not be nested. Let $c(Z,u)$ be the supremum
+The linear program (LP) uses finite bounds on these
+histories. Let $c(Z,u)$ be the supremum
 of $d_{\rm s}-g(t)$ over the hold and all compatible motions.
 
-Starting at $Z_{0|k}=Z_k$, a causal policy $\pi$ generates
-branches
+The IMU integrals in \eqref{eq:imuReadout} make
+\eqref{eq:policy} a causal law on this state. Starting at $Z_{0|k}=Z_k$, a policy
+$\pi$ generates branches
 \[
  Z_{j+1|k}\in\mathcal F(Z_{j|k},\pi_j(Z_{j|k})).
 \]
@@ -1017,13 +1123,19 @@ when finite. Define the feasible and safe sets
 \end{equation}
 
 \paragraph{Execution}
-Apply the first law of a minimizer. Condition the suffix
-on the observed successor and store the policy
+Evaluate the first law of a minimizer on the current
+information state and apply its command. Condition the
+remaining laws on the observed successor, retaining
+their original frame, elapsed time and feedback memory.
+Append the terminal law to obtain
 \begin{equation}\label{eq:profileShift}
  \tilde\pi_{k+1}=(\pi_1^*,\ldots,\pi_{N-1}^*,\kappa_f).
 \end{equation}
 Store $(c_{1|k}^*,\ldots,c_{N-1|k}^*,0)$ with it.
 The final zero follows from \eqref{eq:terminalAssumption}.
+For the stored policy evaluate the feedback correction
+using its accumulated IMU readings. A new plan always
+starts with $\bar u_k$.
 The terminal law can repeat indefinitely. Thus a
 certified terminal state with this repeated policy
 belongs to $\mathcal S_{\rm PB}$. Once the law takes
@@ -1032,15 +1144,28 @@ over we keep it at value zero.
 \paragraph{Computation}
 The stored policy's value is
 $V_-=\max_{0\le j<N}[c_{j|k}]_+/w_j$ using its stored rows.
-For new tube policies, fixed hold data and polyhedral
-tests for terminal membership give a linear program (LP).
-Equation~\eqref{eq:holdClearance} gives two affine rows
-per hold. The tube and input bounds make the policy
-parameters compact. A sufficient entry test may restrict
-new policies. A stored policy retains the original proof
-of membership. Choose the lower value, keeping the stored
-policy on ties. At initialization solve the LP alone
-unless the terminal law is already certified.
+Before solving for a new policy, fix the model regions,
+weights, separating directions and polyhedral entry
+tests. Compute \eqref{eq:gain} backward, then the radii
+and \eqref{eq:direct} forward. The
+initial state is fixed by \eqref{eq:policy}. The
+nominal states are affine in the nominal commands and
+all tightening margins are data. For $i=k+j$, the only
+relaxed inequalities are
+\begin{equation}\label{eq:twoRows}
+ \mathcal L_m(n_i)\ge d_{\rm s}+H_{i,k}
+       +h^2 M_i/8-w_j\xi,\quad m=i,i+1 .
+\end{equation}
+Thus one LP in the nominal commands and $\xi$ suffices.
+The nominal command box is compact and all weights
+are positive, so a feasible LP attains its minimum.
+Choose the lower value, keeping the stored policy on
+ties. If a covered initialization is unavailable or the
+LP is infeasible, the stored policy remains eligible
+under its original IMU and model assumptions.
+At the first decision a feasible plan or a certified
+terminal continuation is required. A stored plan keeps
+its original proof of terminal entry.
 
 \section{Recursive Feasibility and Safety Guarantees}\label{sec:proofs}
 \subsection{Shift Under Partial Observations}
@@ -1065,7 +1190,8 @@ For every initial state in $\mathcal D$,
 \begin{proof}
 Fix any compatible successor. Each history after this
 observation extends a history covered at $k$. Therefore the
-suffix remains admissible and reaches $\mathcal Z_f$
+suffix with its original memory remains admissible
+and reaches $\mathcal Z_f$
 on every branch at step $N-1$. By \eqref{eq:terminalAssumption} the
 appended law satisfies the hard requirements, has
 nonpositive shortfall and returns every branch to
@@ -1093,8 +1219,8 @@ including the stored policy. The new LP alone can fail.
 Continuity concerns perturbations of $\mathcal I$ in
 $\mathcal D$, separately from the decrease along a
 trajectory. Use the topology of the finite optimization
-data, including estimates, retained rows and policy
-parameters. Initialization, feedback and terminal
+data, including estimates, IMU integrals, retained rows
+and policy parameters. Initialization, feedback and terminal
 operation have discrete mode labels. Continuity in raw sensor data additionally
 requires continuous preprocessing.
 
@@ -1120,6 +1246,10 @@ terminal operation the value is zero.
 \end{proof}
 
 \paragraph{Checking the hypothesis}
+With positive weights, \eqref{eq:gain} is continuous
+in the hold matrices even where $G_i$ loses rank.
+The radii and projections are continuous for continuous
+error sets and continuous choices of their bounds.
 Continuous inequality rows on a common compact
 parameter set give a closed feasible graph.
 For $\mathcal I_n\to\mathcal I$ in $\mathcal D_{\rm new}$,
@@ -1131,7 +1261,7 @@ realizing the lower limit gives the reverse inequality
 by compactness and closedness.
 
 For the LP there is a direct check. With fixed matrices
-write it as $\min\{e^\top y:Ay\ge b(\mathcal I)\}$,
+write it as $\min\{e^\top q_{\rm LP}:Aq_{\rm LP}\ge b(\mathcal I)\}$,
 where $e$ selects $\xi$. Its feasible right-hand sides
 form a polyhedron by projection. On $\mathcal D_{\rm new}$
 LP duality gives
@@ -1186,25 +1316,27 @@ requires the stated compactness and continuity conditions
 and a continuous initialization value.
 
 \section{Construction of a Terminal Safe Set}\label{sec:terminal}
-Here we verify Assumption~\ref{ass:terminal} for one
-vehicle model. Use $\kappa_f=0$. With
-$d_c=\sqrt{I_z/m}$ and $y=\|(v_y,d_c r)\|_2$, the
+We establish Assumption~\ref{ass:terminal} for one
+vehicle model in the axes of the plan that certifies
+entry. Keep these axes throughout the coast and use
+$\kappa_f=0$. With
+$d_c=\sqrt{I_z/m}$ and $v_\perp=\|(v_y,d_c r)\|_2$, the
 invariant operating bounds in Appendix~\ref{app:terminal}
-give $\dot y\le-\lambda y$ for $\lambda>0$ and
+give $\dot v_\perp\le-\lambda v_\perp$ for $\lambda>0$ and
 $0<v_x\le V_+$. Fix a yaw interval $\Theta$, a unit
 direction $n_f$ and an upper bound $H_f$ on the sum of
 footprint supports over the allowed headings. Require
 the target motion condition in Appendix~\ref{app:terminal}
 throughout the future. It gives
-$\ip{n_f}{\dot p}\ge-y$.
+$\ip{n_f}{\dot p}\ge-v_\perp$.
 
 Let $\mathcal Z_f$ consist of the information states that
 certify these conditions, an admissible switch from the
 previous command to zero and, for every compatible state,
 \begin{equation}\label{eq:coastSet}
  \begin{aligned}
- \left[\theta-y/(d_c\lambda),\theta+y/(d_c\lambda)\right]&\subseteq\Theta,\\
- \ip{n_f}p-H_f-y/\lambda&\ge d_{\rm s}.
+ \left[\theta-v_\perp/(d_c\lambda),\theta+v_\perp/(d_c\lambda)\right]&\subseteq\Theta,\\
+ \ip{n_f}p-H_f-v_\perp/\lambda&\ge d_{\rm s}.
  \end{aligned}
 \end{equation}
 Retain these certificates under prediction and conditioning.
@@ -1219,28 +1351,71 @@ and motion conditions satisfies Assumption~\ref{ass:terminal}.
 \end{proposition}
 \begin{proof}
 The operating bounds persist and the next slew is zero.
-Since $|r|\le y/d_c$, the left endpoint of the yaw interval
+Since $|r|\le v_\perp/d_c$, the left endpoint of the yaw interval
 cannot decrease and the right endpoint cannot increase.
 The derivative of the clearance bound is at least
-$-y-\dot y/\lambda\ge0$. Thus \eqref{eq:distance} gives
+$-v_\perp-\dot v_\perp/\lambda\ge0$. Thus \eqref{eq:distance} gives
 $g\ge d_{\rm s}$ throughout the hold. The same inequalities
 cover every successor, even without new measurements.
 \end{proof}
 
-\paragraph{Entry from the tube}
-Use a polytope inside the operating and yaw bounds with
-$y\le\bar y$. Check its faces on $z_J+\mathcal E$, check
-the slew from every $u\in\mathcal U_{J-1}$ to zero, and impose
+\paragraph{Entry from a candidate}
+Choose an inner polytope in $(y_J,v_k)$ on which
+$v=e^{-\ii\theta}(v_k+\dot b)$ satisfies the operating
+bounds, $v_\perp\le\bar v_\perp$ and the enlarged yaw
+interval lies in $\Theta$. For each face
+$a y_J+m v_k\le c_0$ impose
+\[
+ a z_J+m\check v_k+\mathcal M_J(a,0)+d_{v,k}\|m\|_2\le c_0 .
+\]
+Require $|\bar u_{J-1}|+\Delta_{J-1}^u\le h\dot u_+$ for the
+switch to zero on every branch and impose
 \begin{equation}\label{eq:terminalTime}
- \mathcal L_J(n_f)\ge d_{\rm s}+H_f+\bar y/\lambda .
+ \mathcal L_J(n_f)\ge d_{\rm s}+H_f+\bar v_\perp/\lambda .
 \end{equation}
-These affine tests suffice for entry when the target
-condition is verified. Subsequent invariance uses
-\eqref{eq:coastSet} directly. The bound $\bar y/\lambda$ covers
-remaining approach. Bounded jerk on a finite horizon
+These affine tests suffice under the stated target
+condition. After entry \eqref{eq:coastSet} uses physical
+velocity and the fixed axes. The IMU integrals and the
+tracking law can be retired. The term $\bar v_\perp/\lambda$
+covers remaining approach. Bounded jerk on a finite horizon
 cannot by itself establish the required future motion.
 
-\section{Numerical Validation}\label{sec:example}
+\section{Illustrative Examples}\label{sec:example}
+The first three examples isolate tracking, policy retention
+and target heading. The last compares two projections on
+the same nonlinear vehicle model.
+
+\subsection{One Feedback Law, Different Position Margins}
+Use metres and seconds for a longitudinal double integrator
+with exact initial increments and a one-second hold. Let
+\[
+ A=\begin{bmatrix}1&1\\0&1\end{bmatrix},\quad
+ G=\begin{bmatrix}1/2\\1\end{bmatrix},\quad
+ P_c=\begin{bmatrix}4&c\\c&1\end{bmatrix},\quad 0<c<2 .
+\]
+Take $R_i=0$ as in Appendix~\ref{app:tube} and $P_i=P_c$.
+For every $c$, \eqref{eq:gain} gives $K=(-1,-3/2)$.
+For $F=A+GK$ and $d=(1/2,-1)^\top$, $FG=d$, $Fd=0$
+and $G^\top P_c d=0$. Thus
+\[
+ \varrho_c^2=\|F\|_{P_c}^2
+     =\frac{\|d\|_{P_c}^2}{\|G\|_{P_c}^2}
+     =\frac{2-c}{2+c}<1 .
+\]
+With no model error, $S_{k+1}=0$. Let
+$U=B(1)+3B'(1)/2>0$ be the largest $|K\eta_{k+1}|$
+in the longitudinal readout box. Then $e_{k+2}=GK\eta_{k+1}$,
+so \eqref{eq:direct} gives the exact box maximum $U/2$
+for position. Since $S_{k+2}=\sqrt{2+c}\,U$, the ratio is
+\begin{equation}\label{eq:amplification}
+ \frac{S_{k+2}\sqrt{(P_c^{-1})_{11}}}{U/2}
+ =\frac{2}{\sqrt{2-c}}=\sqrt{1+\varrho_c^{-2}} .
+\end{equation}
+At $c=1$ the ellipsoid doubles the position margin.
+As $c$ approaches two, its margin diverges while the
+gain and the exact box maximum stay fixed. This example
+rules out choosing a metric by its contraction factor alone.
+
 \subsection{Nonnested Observations and the Shift}
 Consider aligned vehicles with exact ego motion,
 $N=2$, $h=1$~s and $d_{\rm s}=0.10$~m. The target
@@ -1266,14 +1441,15 @@ $[4.35-G]_+$. The last row of the stored policy uses
 the terminal law from $t_2$.
 
 At $t_1$ the latest interval alone lowers the forecast
-at $t_2$ by $0.15$~m. Keeping the old projection restores
-the previous bound. The middle columns show the new
-LP at $t_1$ using the latest interval or both intervals.
-The smaller of the latter value and the stored value
-gives $h_1$. All entries are in metres.
+at $t_2$ by $0.15$~m. Here both reports concern one
+constant offset independent of the commands, so their
+intersection is valid even for a new plan. The middle
+columns give the new LP value using the latest interval
+or the intersection. Comparing either with the stored
+value gives the same $h_1$. All entries are in metres.
 \[
 \begin{array}{c|r|rr|rr}
- G&h_0&\text{latest}&\text{retained}&h_1&h_2\\ \hline
+ G&h_0&\text{latest}&\text{both}&h_1&h_2\\ \hline
  4.10&0.50&0.80&0.50&0.25&0\\
  4.20&0.30&0.60&0.30&0.15&0\\
  4.40&0&0.20&0&0&0
@@ -1284,16 +1460,16 @@ sides of $t_2$. The stored policy uses the invariant set
 on the second hold. At $G=4.20$ this distinction attains
 the factor $1/2$ in \eqref{eq:replacement}. At $G=4.40$
 the initial zero value certifies the prescribed margin.
-These examples isolate the effect of prediction updates.
-Appendix~\ref{app:tube} gives a separate example with
-observer errors.
+The gain in this example comes from retaining the
+whole continuation, even when the new LP has access
+to both reports.
 
 \subsection{Heading and Footprint on a Turn}
 Consider $V=e^{\ii\omega t}(U+\ii\ell\omega)$ with
 $U=10$~m/s, $\ell=1.5$~m, $\omega=0.4$~rad/s,
 $\psi_C=\omega t$ and $d_R=0$. Course exceeds heading
 by $\arctan(\ell\omega/U)=3.43^\circ$. For an isolated
-test of the heading observer use synthetic disks centered
+test in one fixed frame use synthetic disks centered
 on the exact velocities with radius $0.10$~m/s at nodes
 and midpoints. Set $\phi=1^\circ$, $d_0=0$. Start with the
 whole circle, apply each node gate, and propagate on
@@ -1315,6 +1491,82 @@ $1.0230024$~m with the arc and $2.4698178$~m for all
 headings. To the nearest millimetre these are $1.023$~m
 and $2.470$~m. Rounding up for a clearance constraint
 gives $1.024$~m and $2.470$~m, respectively.
+
+\subsection{Braking and Steering With Tire Saturation}\label{sec:bicycleExample}
+We compare \eqref{eq:direct} with projecting the ellipsoid
+at every node, keeping the gains and radii fixed. Use
+SI units, $N=2$, $h=0.03$, $d_{\rm s}=0.10$, $k=0$ and
+the symmetric bicycle in Appendix~\ref{app:heldDynamics}.
+At admission $\check v_0=6$, $d_{v,0}=0.01$,
+$r_{m,0}=0$, $\epsilon_r=0.001$ and $\epsilon_a=0.03$.
+The target moves along the real axis at constant speed
+$V_C=6-d$, $0\le d\le0.30$. Use the real axis for
+separation and bound the sum of footprint supports by
+$5$ throughout. Let the relative position lie in a disk of
+radius $0.02$ about $5+G$, $0\le G\le1$.
+These synthetic disks give a forecast lower bound
+$5+G-0.02-(d+0.01)t$ before subtracting ego increments.
+
+The previous command is $(0.20,-0.90)$. On the active
+holds use steering in $[0,0.20]$ and force ratios in
+$[-0.98,-0.80]$ then $[-0.55,-0.35]$. Limit changes
+per hold to $(0.10,0.55)$,
+including the switch to zero. With coordinates ordered as
+in \eqref{eq:tubeState}, set
+\[
+ Q_i=P_2=\operatorname{diag}(100,100,9,1,100,1),\qquad R_i=12I .
+\]
+Appendix~\ref{app:heldDynamics} gives a uniform bound
+on the lateral and yaw contributions at entry. Thus for
+$z_i^x$ and $z_i^v$ the nominal longitudinal increments
+in position and speed, the terminal tests reduce to
+\begin{equation}\label{eq:bicycleEntry}
+\begin{aligned}
+ 6.01+z_2^v+m_v&\le\sqrt{V_C^2-0.60^2-0.59^2},\\
+ G&\ge 2hd+G_*,\\
+ G_*&=0.02+0.01(2h)+z_2^x+m_x\\
+    &\quad+d_{\rm s}+0.94/3.4 .
+\end{aligned}
+\end{equation}
+Here $m_x,m_v$ are the final longitudinal tracking
+margins. Writing $u,v$ for the two nominal force ratios,
+$z_2^x=9.81 h^2(3u+v)/2$ and $z_2^v=9.81 h(u+v)$.
+Both tests favor the smallest admissible ratios.
+With $\Delta_\beta$ the second correction bound, choose
+$(u,v)=(-0.98,-0.55+\Delta_\beta)$.
+Steering angles $(0.18,0.09)$ satisfy the tightened input
+and slew tests with these ratios. The two hold bounds
+with $M_i=9.81$ are weaker than the terminal gap row
+for $d\ge0$. Hence the initial zero set of this LP on
+the stated domain is given by $G\ge G_*+2hd$ and
+$d\le d_{\max}$, where $d_{\max}$ follows from the first
+row of \eqref{eq:bicycleEntry}. Rounded values are
+\[
+\begin{array}{l|rr}
+ &\text{Ellipsoid}&\text{Last transition}\\ \hline
+ \Delta_\beta &0.020991&0.007439\\
+ m_x\ \text{(m)}&0.072534&0.029909\\
+ m_v\ \text{(m/s)}&0.241779&0.113957\\
+ G_*\ \text{(m)}&0.454290&0.411606\\
+ d_{\max}\ \text{(m/s)}&0.131677&0.262094
+\end{array}
+\]
+At $(G,d)=(0.43,0.20)$ only the direct projection
+certifies entry. The initial slack is zero, so the stored
+policy wins any tie at the second sample. We integrated
+\eqref{eq:egoDynamics} and \eqref{eq:imuReadout}
+using fourth-order Runge--Kutta steps of 1~ms. The 32 runs
+combine four axial errors each in starting velocity and
+acceleration with both gyro error signs, all at their
+bounds. The errors were constant and the initial
+separation was at its lower bound. The front
+tire reached lateral capacity in every run. Peak steering
+and force-ratio changes were 0.09033~rad and 0.54215
+rounded up. The smallest sampled longitudinal gap after
+subtracting 5~m exceeded 0.4077~m. These runs check the
+feedback calculation over 60~ms. The continuous guarantee
+uses the analytical enclosures. This example uses synthetic
+actuator limits and a prescribed target course.
 
 \appendices
 \section{Directional Bounds for a Hold}\label{app:motion}
@@ -1387,10 +1639,10 @@ Bound the factors over the prediction interval.
 \section{A Zero-Input Continuation}\label{app:terminal}
 \paragraph{Invariant entry bounds}
 Under zero input set $d_c=\sqrt{I_z/m}$,
-$z=(v_y,d_c r)^\top$, $y=\|z\|_2$,
-$E^2=v_x^2+y^2$ and $\alpha=\arctan(y/v_x)$.
-Certify entry with $v_x>0$, $y\le k v_x$,
-$E\le V_+$ and $y\le\bar y$. Choose $k,V_+,\bar y$ so these
+$z=(v_y,d_c r)^\top$, $v_\perp=\|z\|_2$,
+$E^2=v_x^2+v_\perp^2$ and $\alpha=\arctan(v_\perp/v_x)$.
+Certify entry with $v_x>0$, $v_\perp\le k v_x$,
+$E\le V_+$ and $v_\perp\le\bar v_\perp$. Choose $k,V_+,\bar v_\perp$ so these
 bounds imply the operating limits. Let
 $b_f=(1,l_f/d_c)^\top$ and $b_r=(1,-l_r/d_c)^\top$.
 On this cone $|b_i^\top z|/v_x\le k\|b_i\|_2$.
@@ -1413,17 +1665,19 @@ For symmetric $J$, require $0\le D_x=F_d(v_x)/m\le
 The matrix bound holds between both endpoints by
 affinity. By \eqref{eq:egoDynamics},
 \[
- \dot v_x=v_y r-D_x,\quad E\dot E=-v_x D_x-H_y,\quad
- y\dot y=-v_xv_y r-H_y .
+\begin{aligned}
+ \dot v_x&=v_y r-D_x,\qquad E\dot E=-v_x D_x-H_y,\\
+ v_\perp\dot v_\perp&=-v_xv_y r-H_y .
+\end{aligned}
 \]
 Thus $E$ cannot grow. Applying the bound at $v_x^2$
-and $E^2$ gives $\dot y\le-\lambda y$ and, for $y>0$,
+and $E^2$ gives $\dot v_\perp\le-\lambda v_\perp$ and, for $v_\perp>0$,
 \[
- \dot\alpha=-\frac{v_y r}{y}
-             -\frac{v_xH_y-y^2D_x}{yE^2}
- \le-\frac{(\lambda V_+-D_x)y}{E^2}\le0 .
+ \dot\alpha=-\frac{v_y r}{v_\perp}
+             -\frac{v_xH_y-v_\perp^2D_x}{v_\perp E^2}
+ \le-\frac{(\lambda V_+-D_x)v_\perp}{E^2}\le0 .
 \]
-The cone persists. The axis $y=0$ is invariant and
+The cone persists. The axis $v_\perp=0$ is invariant and
 $\dot v_x\ge-(\ell_D+k^2V_+/(2d_c))v_x$ excludes
 a finite exit through zero.
 
@@ -1438,7 +1692,8 @@ with speed $V_C(t)$ satisfying
 $V_C(t)\ip{n_f}{u_C}\ge\chi V_+$ throughout the coast.
 This must hold for every allowed course and speed.
 For example, if $\chi=0$, any nonnegative speed
-suffices when $\ip{n_f}{u_C}\ge0$. For positive entry
+suffices when $\ip{n_f}{u_C}\ge0$. Use the prediction axes throughout this appendix,
+writing $\psi_C$ for $\psi_C^F$. For positive entry
 speed the directions of a velocity disk from
 \eqref{eq:velocityDisk} excluding zero bound the possible
 courses at $T$. The subsequent course and speed limits
@@ -1467,9 +1722,9 @@ Use Appendix~\ref{app:motion} to bound both footprint
 supports by their sum $H_f$ over $\Theta$ and the
 allowed target headings. Then
 \[
- \ip{n_f}{\dot p}\ge\chi V_+-\chi v_x-|v_y|\ge-y .
+ \ip{n_f}{\dot p}\ge\chi V_+-\chi v_x-|v_y|\ge-v_\perp .
 \]
-Together with $\dot y\le-\lambda y$ this gives the
+Together with $\dot v_\perp\le-\lambda v_\perp$ this gives the
 two monotonicity properties used in
 Proposition~\ref{prop:terminal}.
 
@@ -1502,6 +1757,39 @@ $|v(a)|\le V_{E,0}$, \eqref{eq:motionBounds} and $|q|=1$ give
  \mathbf r_E=(\epsilon_p,V_{E,0},1)^\top,\qquad
  \mathbf r_o=(\epsilon_\rho,U_s,\bar a_C)^\top .
 \end{equation}
+\paragraph{Optional uniform bounds}
+Let $\Phi_E(s,t)$ map the homogeneous state of $F_E$
+from $t$ to $s$. For a window of length $T_e>0$ set
+\[
+ \mathcal G_t=\int_{t-T_e}^t
+ \Phi_E(s,t)^* H^*H\Phi_E(s,t)\,ds .
+\]
+For $t\ge0$ with $t-T_e\ge a$, consider the condition
+\begin{equation}\label{eq:egoPE}
+ \mathcal G_t\succeq\underline{\mathcal G}\succ0 .
+\end{equation}
+Writing $a_+=\bar a_E+\epsilon_a$, define
+\[
+ \Lambda=\int_0^{T_e}(T_e-u)e^{-\alpha_E u}
+ \left(q_a u^2+q_r a_+^2 u^4/4\right)\,du .
+\]
+Then
+\begin{equation}\label{eq:egoUniform}
+\begin{aligned}
+ P_E(t)&\preceq(1+\Lambda)\mathcal G_t^{-1}
+       \preceq\bar P_E:=(1+\Lambda)\underline{\mathcal G}^{-1},\\
+ \tau_E(t)&\le\bar\tau_E:=
+ \tau_\infty+e^{\alpha_E a}[\tau_E(a)-\tau_\infty]_+ .
+\end{aligned}
+\end{equation}
+A uniform bound on every window from $t=0$, with
+$a\le-T_e$, gives ISS in state coordinates.
+
+If $a_m=0$ throughout a window, $H\Phi_E(s,t)$ loses
+its third entry. The position and velocity block still
+evolves independently, but the heading radius can grow
+despite \eqref{eq:egoLevel}.
+
 \paragraph{What excites the ego heading}
 Backward integration of the three rows of $F_E$ gives
 \begin{equation}\label{eq:egoHistory}
@@ -1574,130 +1862,37 @@ proof in dimension two uses the Gramian of $1,-u$
 and only the $q_a u^2$ term in $\Lambda$. It bounds
 this block even when the full Gramian is singular.
 
-\section{Fixed Tracking Tube}\label{app:tube}
-\paragraph{Feedback gain}
-For $P_\delta\succ0$ use the norm
-$\|e\|_\delta^2=e^\top P_\delta e$ and its induced matrix
-norm. For full column rank $\Gamma_i$, minimizing
-$\|\Phi_i e+\Gamma_i u\|_\delta^2$ gives $u=K_i e$ with
-\begin{equation}\label{eq:gain}
- K_i=-(\Gamma_i^\top P_\delta\Gamma_i)^{-1}
-                       \Gamma_i^\top P_\delta\Phi_i .
-\end{equation}
-The normal equation $\Gamma_i^\top P_\delta F_i=0$
-gives the identity
-\begin{equation}\label{eq:orthogonal}
- \|e_{i+1}-w_i\|_\delta^2
-   =\|F_i e_i\|_\delta^2+\|\Gamma_iK_i\eta_i\|_\delta^2 .
-\end{equation}
-For a stabilizable reference pair choose $L$ making
-$A_L=\Phi_*+\Gamma_* L$ Schur and solve
-$P_\delta-A_L^\top P_\delta A_L=Q\succ0$ for prescribed
-$Q$. Certify, over the model domain, uniform constants
-\begin{equation}\label{eq:commonMetric}
- \|F_i\|_\delta\le\varrho<1,\quad
- \|\Gamma_i K_i\eta\|_\delta\le s,\quad
- \|w\|_\delta\le\omega
-\end{equation}
-for $\eta\in\mathcal N$, $w\in\mathcal W_i$, and bounded
-$K_i$. For example, $\|F_i\|_\delta\le
-\|\Phi_i+\Gamma_i L\|_\delta$ by minimization. The latter
-is below one at the reference and can be checked at
-the vertices of an enclosing polytope by convexity.
-Stability of each individual model alone would not
-establish a common contraction.
+\section{Computing the Tracking Bounds}\label{app:tube}
+\paragraph{Joint state and input norm}
+The factor in \eqref{eq:propagate} is the induced norm
+of the map $e\mapsto(F_i e,K_i e)$ from $P_i$ to
+$\operatorname{diag}(P_{i+1},R_i)$. The norm of the state
+map alone can be too small for that recursion. For
+$A_i=G_i=P_{i+1}=Q_i=R_i=1$, we have $K_i=-1/2$,
+$P_i=3/2$ and $H_i=2$. At $e_i=1$, $\eta_i=-1/2$ and
+$w_i=0$ the next squared error is $9/16$, whereas summing
+the state-only term and the readout term gives
+$1/4+1/8=3/8$.
 
-\paragraph{Common metric construction}
-Let $\mathbb B_\delta$ be the unit ball in this metric.
-Choose $\varrho<\beta<1$ and a fixed symmetric polytope
-$\mathcal E=\{e:H_e e\le h_e\}$ such that
-\begin{equation}\label{eq:tubeStep}
-\begin{aligned}
- \beta R\mathbb B_\delta&\subseteq\mathcal E
-                         \subseteq R\mathbb B_\delta,\\
- \sqrt{\varrho^2 R^2+s^2}+\omega&\le\beta R .
-\end{aligned}
-\end{equation}
-Then $\mathcal E$ is RPI for \eqref{eq:orthogonal}
-under every certified model.
-Solving the radius inequality for $R>0$ gives
+\paragraph{Unpenalized control}
+When $G_i$ has full column rank one may take $R_i=0$,
+since $H_i$ remains positive definite. Then
+$G_i^\top P_{i+1}F_i=0$. If a fixed $P\succ0$ gives
+$F_i^\top P F_i\prec P$ with these minimizing gains,
+choosing $P_J=P$ and $Q_i=P-F_i^\top P F_i$ recovers
+$P_i=P$ by induction. The general construction requires
+only positive weights and the prescribed finite models.
+
+\paragraph{Readout contribution}
+Let $E_j$ insert block $j$ of $\eta_i$ into the state
+and $d_j$ be its radius in \eqref{eq:imuRadii}. One valid
+choice by the triangle inequality is
 \[
- R\ge\frac{\beta\omega+
- \sqrt{\varrho^2\omega^2+(\beta^2-\varrho^2)s^2}}
- {\beta^2-\varrho^2}.
+ \beta_i=\sum_{j=1}^4 d_j\|H_i^{1/2}K_i E_j\|_2 .
 \]
-In coordinates
-$P_\delta^{1/2}e$ take the convex hull of $R$ times
-a finite symmetric net of unit directions with covering
-angle at most $\arccos\beta$. Its support in every unit
-direction lies between $\beta R$ and $R$, proving the
-inclusions. If $e_i\in\mathcal E$, \eqref{eq:orthogonal}
-and \eqref{eq:commonMetric} give
-$\|e_{i+1}\|_\delta\le\sqrt{\varrho^2 R^2+s^2}+\omega$.
-The correction $\Delta u_i=u_i-\bar u_i$ lies in
-$K_i(\mathcal E\oplus\mathcal N)$ at every step.
-
-\paragraph{Two holds with observer errors}
-Take SI units, $h=0.1$, $N=2$, $m=I_z=1000$,
-$l_f=l_r=1$, $C_i=50000$, $F_{z,i}=4905$, $\mu_i=1$,
-$F_d=0$ and footprint radii at most $2.5$. Set
-$(D,U_s,\bar a_E,\bar a_C,J_m)=(50,10,1,0.1,0)$.
-At $t_0$ the vehicles travel along the real axis at
-$5$ and $7$, the target $10$ ahead. Its acceleration
-is $0.1$ over history and prediction. Require that it
-continues straight at speed at least $6$ after handoff.
-
-For small $\varepsilon>0$ take sensor bounds
-$\varepsilon^3$, $V_{E,0}=5$ in \eqref{eq:egoInit} and
-$\beta_r=3\varepsilon$ in straight travel from $a=-1$
-to $0$. Each one-second window through $t_2$ retains
-at least $0.8$ seconds of this history. There
-$\mathcal A_t$ in \eqref{eq:egoHistory} is affine plus
-a quadratic of coefficient modulus $3(9.81)\varepsilon/2$
-up to $O(\varepsilon^3)$. The weighted distance of $u^2$
-from affine fits is uniformly positive on such intervals.
-Hence $\bar P_E=O(\varepsilon^{-2})$. Taking
-$P_E(a)=\varepsilon^{-6}I$, $\alpha_E=q_a=q_r=1$
-gives $\bar\tau_E=O(\varepsilon^6)$ and
-$\mathcal N=O(\varepsilon^2)$.
-
-For $\alpha_o=20$, $\chi=10^9$, $\Pi=\chi I$,
-$S=\chi W$ and $40W+N_3^\top W+WN_3=H^\top H$,
-\eqref{eq:chainLmi}--\eqref{eq:forecastDesign} have
-strict slack at zero noise for $\mu=10^4$, hence also
-for small $\varepsilon$. The relative position and scaled velocity radii are
-below $0.01$ since $L_{0.2} S^{-1} L_{0.2}^\top
-=9.932\times10^{-5}$.
-
-For straight travel at $5$ and zero input,
-\eqref{eq:frozenPlant} linearizes to a longitudinal
-double integrator and a lateral system. In coordinates
-$(b_y,\theta,c_y,r)$ the sampled controllability
-determinant is $-25e^{-2}(1-e^{-2})^6/256$ by
-\eqref{eq:zoh}. Set $z_0=\hat x_0$, zero nominal
-steering and $\bar\beta_r=(2\varepsilon,\varepsilon)$.
-Choose a fixed position box and $O(\varepsilon)$ boxes
-about trim in the remaining variables and commands with
-strict slack along the plan. The field is independent of
-position with locally Lipschitz derivative, giving
-$O(\varepsilon^2)$ residuals. Thus \eqref{eq:tubeStep}
-allows an $O(\varepsilon^2)$ tube enclosing $\mathcal N$.
-Refine the hold partition to preserve slack. A ratio
-slew limit of $1.25\varepsilon$ per step admits all
-three changes including feedback of $O(\varepsilon^2)$.
-Allow any fixed positive steering slew.
-
-Relative position and speed at the nodes approach
-$10+2t_j+0.05t_j^2$ and $2+0.1t_j$. Projection losses
-are at most twice the forecast radii plus tube support,
-so \eqref{eq:sensingRows} holds. In Appendix~\ref{app:terminal}
-take $k=0.01$, $V_+=6$, $\bar y=0.05$. Both secants exceed
-$40000$, giving $\lambda>10$ and $\bar y/\lambda<0.005$.
-Choose $\Theta$ with the enlarged entry yaw interval
-in its interior. The limiting entry is interior. With $n_i=n_f=1$,
-$H_{i,k}=H_f=5$ as all-heading bounds and $M_i=1.1$,
-all hold and terminal bounds exceed $4$~m. Thus
-$h_0=0$ for $d_{\rm s}=0.10$~m and small $\varepsilon$.
+Bounding $\omega_i$ uses the next metric $P_{i+1}$.
+Only the readout error since the start of the plan
+enters $\beta_i$.
 
 \section{Uniform Bounds for the Held Vehicle Dynamics}\label{app:heldDynamics}
 \subsection{Combined Braking and Steering}
@@ -1718,69 +1913,83 @@ branch the positive part of the cube has nonnegative
 second derivative in $|\tan\alpha_i|$. Thus the magnitude
 is concave as used in Appendix~\ref{app:terminal}.
 
-\subsection{Held Model in Inertial Axes}
-With $v=e^{-\ii\theta}c$ the physical plant in
-\eqref{eq:tubeState} is
+\subsection{Held Model for Ego Increments}
+For \eqref{eq:tubeState}, the exact equations are
 \begin{equation}\label{eq:frozenPlant}
- \dot b=c,\quad\dot\theta=r,\quad
- \dot c=e^{\ii\theta}a_E(v,r,u),\quad \dot r=f_r(v,r,u).
+\begin{aligned}
+ \ddot b&=e^{\ii\theta}a_E(v,r,u),\qquad \dot\theta=r,\\
+ \dot r&=f_r(v,r,u),\qquad v=e^{-\ii\theta}(v_k+\dot b),
+\end{aligned}
 \end{equation}
-Use $a_E$ and $f_r$ from \eqref{eq:egoDynamics}.
-On a compact polytope of states and held commands
-inside the physical model domain, enclose the field by
+where $a_E,f_r$ follow from \eqref{eq:egoDynamics}.
+Fix a compact region in the variables $(y,u,v_k)$
+covering the chosen operating range. On that region
+enclose the field in real coordinates by
 \begin{equation}\label{eq:affineModel}
- \dot x=A x+B u+f_0+w(t),\qquad |w(t)|\le\mathbf w .
+ \dot y=\mathsf A y+\mathsf G u+\mathsf D v_k
+                    +f_0+d(t),\qquad |d(t)|\le\mathbf d .
 \end{equation}
-Bound the componentwise residual over the region
-and tire parameters, including transitions to
-saturation. Verify $v_x>0$, the slip chart, the heading-lift
-limit of \eqref{eq:egoEstimate}, and all operating limits. Check $|a_E|\le\bar a_E$
-from the forces including the instant after an input
-change. No measurement from the new hold enters
-these checks.
+Use exact kinematics for $b$ and $\theta$. Bound the
+acceleration and yaw acceleration residuals over the
+region and tire uncertainties, including saturation
+transitions. Verify $v_x>0$, the slip chart, operating
+limits and $|a_E|\le\bar a_E$ throughout, including
+immediately after a command change.
 
-With $J(A,t)=\int_0^t e^{As}\,ds$ the maps at
-elapsed time $t\le h$ are
+Suppress the hold index on the continuous coefficients.
+At elapsed time $s\in[0,h]$ let
 \begin{equation}\label{eq:zoh}
- \Phi_i(t)=e^{At},\qquad [\Gamma_i(t),\gamma_i(t)]=J(A,t)[B,f_0].
+\begin{aligned}
+ A_i(s)&=e^{\mathsf A s},\qquad
+ T_i(s)=\int_0^s A_i(v)\,dv,\\
+ [G_i(s),D_i(s)]&=T_i(s)[\mathsf G,\mathsf D],\\
+ g_i(s)&=T_i(s)f_0+D_i(s)\check v_k .
+\end{aligned}
 \end{equation}
-Let $\mathcal W_i(t)$ be the set of integrals of
-$e^{A(t-s)}w(s)$ on $[0,t]$ over the pointwise boxes
-in \eqref{eq:affineModel}. For every real column $p$,
+The integrated residual belongs to a set
+$\mathcal R_i(s)$ with row support
 \begin{equation}\label{eq:heldSupport}
- \sigma_{\mathcal W_i(t)}(p)=
- \int_0^t\mathbf w^\top|e^{A^\top(t-s)}p|\,ds .
+ \sigma_{\mathcal R_i(s)}(a)
+      =\int_0^s |a A_i(v)|\,\mathbf d\,dv .
 \end{equation}
-Choose each disturbance component with the sign of
-its coefficient to attain equality. At $t=h$ this
-gives \eqref{eq:holdModel} with $\mathcal W_i=\mathcal W_i(h)$.
-A componentwise box from these supports bounds
-$\|w_i\|_\delta$ by its maximum over the box vertices.
+This follows by maximizing over each residual sign at
+each time. At $s=h$, omit the argument in \eqref{eq:zoh}.
+Variation of constants gives \eqref{eq:holdModel} with
+\[
+ w_i\in\mathcal W_i:=D_i\{\delta v:|\delta v|\le d_{v,k}\}
+                   \oplus\mathcal R_i(h).
+\]
+For instance, evaluate $d_{v,k}\|aD_i\|_2+
+\sigma_{\mathcal R_i(h)}(a)$ on the coordinate rows
+to enclose $w_i$ in a symmetric box. Its largest
+$P_{i+1}$-norm occurs at a vertex and supplies
+$\omega_i$. Use this box or the support of $\mathcal W_i$
+itself in \eqref{eq:direct}. This bound allows the same unknown
+$v_k$ to contribute on every hold without assuming
+independent disturbances.
 
 \subsection{Validity Throughout the Hold}
-Let $0=\tau_0<\cdots<\tau_{n_\tau}=h$ partition the hold and
-let $\mathbf m$ bound $|\dot x|$ componentwise inside
-the region. For a face $a_c x+b_c u_i\le c_c$, evaluate
-\eqref{eq:zoh} at $\tau_j$. Use the following coefficients
-in \eqref{eq:stateRows},
-\[
+Choose a mesh $0=s_0<\cdots<s_M=h$ and a componentwise
+bound $|\dot y|\le\mathbf m$ on the region. For a region
+face $a_c y+l_c u_i+m_c v_k\le c_c$, evaluate
+\eqref{eq:zoh} at $s_j$, $0\le j<M$. Impose
+\eqref{eq:stateRows} using
+\begin{equation}\label{eq:meshRows}
 \begin{aligned}
- a&=a_c\Phi_i,\qquad b=b_c+a_c\Gamma_i,\\
- c&=c_c-a_c\gamma_i-\sigma_{\mathcal W_i(\tau_j)}(a_c^\top)
-             -(\tau_{j+1}-\tau_j)|a_c|\mathbf m .
+ a&=a_c A_i(s_j),\qquad l=l_c+a_cG_i(s_j),\\
+ m&=m_c+a_cD_i(s_j),\\
+ c_0&=c_c-a_c T_i(s_j) f_0-\sigma_{\mathcal R_i(s_j)}(a_c)\\
+ &\quad-(s_{j+1}-s_j)|a_c|\mathbf m .
 \end{aligned}
-\]
-Impose these rows with a fixed positive reserve on
-state region faces, including at $\tau_0=0$. Pure
-command limits hold throughout by the command rows.
-If a first boundary contact occurred in
-$[\tau_j,\tau_{j+1}]$, the enclosure would hold up to
-that contact. The last term covers motion from $\tau_j$
-to contact, leaving every state face strictly slack,
-a contradiction. For a terminal face $a x_J\le c$, impose
-$a z_J+\sigma_{\mathcal E}(a^\top)\le c$. Verify the
-inner polytope in Section~\ref{sec:terminal} using
-$v=e^{-\ii\theta}c$ over the entire polytope.
+\end{equation}
+The row $m$ combines the two occurrences of $v_k$
+before charging its uncertainty. A positive reserve on
+state faces at every mesh point, including $s_0$, rules
+out a first boundary contact. Indeed, up to such a
+contact the enclosure holds and the last term covers
+the motion from the preceding mesh point. This leaves
+the face strictly slack at contact. The held input
+and $v_k$ are constant on the interval.
 
 \paragraph{Sensing limits}
 For example, let $L_i^a=\bar a_C+\bar a_E$ and use
@@ -1799,8 +2008,65 @@ invariant over the hold, $|\ddot p|\le L_i^a$ follows
 from the physical acceleration bounds. Integrating
 acceleration and then velocity gives
 $|s|=|\dot p|\le U_s$ and $|\rho|=|p|\le D$ up to the
-next node. The tests use forecasts available at the
-decision and the nominal state with its fixed tube.
+next node. Both rows use the endpoint bounds
+in \eqref{eq:endpointBound}.
+
+\paragraph{Enclosure for Section~\ref{sec:bicycleExample}}
+Use SI units with $m=I_z=1000$, $l_f=l_r=\mu_i=1$,
+$C_i=10^5$, zero road load and gravity $g_0=9.81$.
+Each centered rectangle measures $4.6$ by $1.8$.
+Each axle force has magnitude at most $mg_0/2$.
+Thus $|\ddot b|,|\dot r|\le g_0$ in these units.
+For $t\le0.06$, integration gives
+\[
+ \lvert r\rvert\le0.59,\quad \lvert\theta\rvert\le0.018,\quad
+ \lvert v_0+\dot b-6\rvert<0.60 .
+\]
+Hence $v_x\ge6\cos(0.018)-0.01-0.06g_0>5.4$,
+$|v_y|\le6\sin(0.018)+0.01+0.06g_0<0.707$ and
+$v_\perp\le0.94$. These bounds keep the slip angles
+in their chart and exclude domain exit. They also
+give $|s|<2$ and $|\rho|<10$ by integration from
+$|\rho_0|\le6.02$ and $|s_0|\le0.31$.
+
+Let $b_i^*$ be $-0.90,-0.45$ on the two holds, and let
+$\delta_i^+$ be $0.20,0.10$, the latter by slew to zero.
+The largest $|\beta_r-b_i^*|$ is at most $0.10$.
+Use the affine model
+\[
+ (\ddot b_x,\ddot b_y,\dot r)
+       =g_0(\beta_r,b_i^*\delta/2,b_i^*\delta/2)
+\]
+up to componentwise residuals $(d_x,d_y,d_y)$. With
+$B_i=|b_i^*|-0.10$, take
+\[
+\begin{aligned}
+ d_x/g_0&=0.018+\delta_i^+/2,\\
+ d_y/g_0&=0.018+\sqrt{1-B_i^2}
+               +0.05\delta_i^++(\delta_i^+)^3/12 .
+\end{aligned}
+\]
+Rotation into prediction axes costs at most $0.018g_0$.
+Rotating the front force costs at most $g_0\delta_i^+/2$
+in the longitudinal component. In the other components
+bound both lateral forces by their reduced capacities
+and use $|\sin\delta-\delta|\le|\delta|^3/6$ for the
+front longitudinal force. These bounds include saturation. Integrate each
+residual bound with factors $h^2/2$ and $h$ for the two
+orders of integration. Use the resulting six-dimensional
+box for \eqref{eq:direct} and its 64 vertices for
+$\omega_i$.
+
+For Appendix~\ref{app:terminal} take $V_+=V_C$,
+$k=0.18$, $\bar v_\perp=0.94$ and $\Theta=[-0.30,0.30]$.
+At slip tangent $\sqrt2 k$ the neutral tires saturate.
+The secants give $\lambda\ge
+(g_0/(\sqrt2 k)-18)/6>3.4$. The entry cone and yaw
+interval follow from $0.94<5.4 k$ and
+$0.018+0.94/3.4<0.30$. Since $d_c=1$, the speed test in
+\eqref{eq:bicycleEntry} bounds $E^2=|v_0+\dot b|^2+r^2$
+by $V_C^2$. This verifies the remaining entry tests
+independently of future readings.
 
 \section{Interpolation Bounds for Relative Motion}\label{app:interpolation}
 \begin{lemma}[One-sided interpolation]\label{lem:chord}

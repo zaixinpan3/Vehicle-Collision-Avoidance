@@ -8,16 +8,22 @@ in \(\mathcal Z_f\). The terminal test has no slack.
 
 ## Reading guide
 
-- Sections II and III derive error ellipsoids for relative motion and
-  ego motion. Position and velocity follow from the same forecast.
-  Under the stated geometry and rear-slip conditions a velocity disk
-  also bounds target heading. Otherwise all headings are allowed.
-- Section IV bounds the continuous gap \(g(t)\) on each hold from
-  endpoint projections, swept footprints and an acceleration allowance.
-  For a design margin \(d_{\rm s}>0\) and certified gap \(b\), the
-  stage row is \(c=d_{\rm s}-b\). The stored feedback laws and
-  bounds remain valid after conditioning on a new observation.
-  The observer ellipsoids themselves need not be nested.
+- Sections II and III bound relative motion and ego velocity. The ego
+  observer propagates its Riccati matrix forward to the current sample.
+  A velocity disk restricts target heading under a tracked-point geometry
+  and a rear-slip bound. Otherwise all headings are allowed.
+- Section IV fixes axes at the start of a plan and subtracts the ego
+  displacement at constant initial velocity. The initial velocity cancels
+  from the relative position forecast. It still affects the tire model,
+  speed limits and target heading. IMU integration from zero supplies the
+  subsequent displacement, velocity and angle increments.
+- For each fresh maneuver the tracking Riccati recursion runs backward
+  over the prescribed hold models. A joint state and input energy identity
+  gives one forward radius per sample. Direct projection of the last
+  transition bounds each required row before re-enclosing the error in
+  an ellipsoid. The same rule covers position, velocity, input and mixed
+  constraints. Two endpoint projections, swept footprints and an
+  acceleration allowance certify the gap over the whole hold.
 - Section V assumes an admissible terminal policy that meets the stage
   requirement without slack and preserves its information set for every
   successor. The information state includes the previous input, so slew
@@ -29,19 +35,22 @@ in \(\mathcal Z_f\). The terminal test has no slack.
 - Section VII verifies the terminal assumption for zero input using
   the vehicle bounds in Appendix B. This example requires a future
   target motion condition. A finite jerk forecast alone cannot provide it.
-- Section VIII isolates two numerical questions, the effect of nonnested
-  observations on a two-step maneuver and the support of a turning
-  footprint given synthetic velocity disks. Appendix D gives a separate
-  small-error construction.
+- Section VIII gives a fixed-gain counterexample, a nonnested observation
+  example, a turning footprint and a two-hold nonlinear bicycle calculation.
+  Appendix D explains the tracking norms. Appendix E supplies the
+  intersample enclosures and the bicycle parameters.
 
 ## Why the stored policy matters
 
 With fixed hold data and polyhedral entry tests the controller solves
 one LP for a new policy. It compares the result with the stored value
 \(\max_{j<N}[c_{j|k}]_+/(1-j/N)\), favoring the stored policy on ties.
-After a step, discard the first feedback law and row, append the terminal
-law and append zero. The full choice remains feasible even when the
-new LP is infeasible.
+After a step, drop the executed law and row, append the terminal law
+and append zero. The suffix keeps its original axes, elapsed time, IMU
+integrals, nominal states, gains, metrics, radii and projected bounds.
+Starting new integrals or redesigning its gains at a later terminal node
+could change the commands. A fresh plan starts its own integrals. This
+distinction preserves the stored policy even if the new LP is infeasible.
 
 Continuity is a separate question. In feedback operation the stored
 value must be no larger than the new value at points where new policies
@@ -52,14 +61,82 @@ It can shrink the zero set. The continuity result concerns the information
 coordinates in the paper. Continuity of sensor preprocessing requires
 its own justification.
 
-## Reproduce the two-step example
+## Reproduce the tracking and braking examples
+
+From the repository root, run the [calculation](../scripts/verifyRiccatiTracking.m)
+with its [SI settings](../src/config/riccatiTrackingConfig.m). The
+[tests](../tests/riccatiTrackingTest.m) require MATLAB and Optimization Toolbox.
+
+```matlab
+addpath('src/config','src/controller','scripts')
+[region,replay,models] = verifyRiccatiTracking();
+disp(region)
+disp([min(replay{:,:}); max(replay{:,:})])
+results = runtests('tests/riccatiTrackingTest.m');
+assertSuccess(results)
+```
+
+The script uses the gain and metric from
+`predictiveSafetyGeometry.incrementalFeedback`. Its third return value
+measures state contraction alone. The joint identity also charges input
+effort, so the script computes the largest generalized eigenvalue of
+\((P_i-Q_i,P_i)\) for the squared rate. At the first node the measured
+state equals the nominal state and the correction vanishes. At the next
+node the feedback law uses the original IMU integrals.
+
+For the fixed-gain double integrator of Section VIII-A, the ellipsoid
+inflates the exact readout-box margin by \(2/\sqrt{2-c}\). The last
+transition preserves the exact margin for that example. In general
+it gives an upper bound over independent outer sets, even if the
+physical errors are correlated. No common tracking metric is needed.
+The backward recursion does not establish uniform incremental stability
+of the nonlinear bicycle.
+
+Section VIII-D uses two 30 ms holds, an initial ego velocity disk of
+radius 0.01 m/s centered at 6 m/s along the real axis, and a target traveling at \(6-d\)
+m/s along that axis. The initial position disk has radius 0.02 m and
+center \(5+G\) m. The 5 m allowance covers both footprints. With identical
+models, gains, radii and terminal tests, the two projections give the
+following bounds. Values are rounded for display.
+
+| Quantity | Ellipsoid | Last transition |
+|---|---:|---:|
+| Final longitudinal position margin (m) | 0.072534 | 0.029909 |
+| Final longitudinal velocity margin (m/s) | 0.241779 | 0.113957 |
+| Second steering correction bound (rad) | 0.002369 | 0.002195 |
+| Second force-ratio correction bound | 0.020991 | 0.007439 |
+| Gap intercept \(G_*\) (m) | 0.454290 | 0.411606 |
+| Maximum nominal closing speed \(d_{\max}\) (m/s) | 0.131677 | 0.262094 |
+
+On \(0\le G\le1\) m and \(0\le d\le0.30\) m/s, the LP gives zero slack
+exactly for \(G\ge G_*+0.06d\) and \(d\le d_{\max}\). Use the unrounded
+values in `region`. Both terminal rows favor the most negative admissible
+nominal force ratios. The script evaluates this solution analytically.
+The tests check the result with independent LPs at eight speeds.
+
+At \(G=0.43\) m and \(d=0.20\) m/s the direct bound admits the maneuver.
+The 32 RK4 runs (1 ms steps) integrate the full Fiala bicycle and IMU
+increments at the lower initial position bound, combining both gyro
+signs with four axial velocity errors and four axial acceleration errors.
+Front tire saturation occurs in each run. Peak changes, rounded up,
+are 0.09033 rad in steering and 0.54215 in force ratio, including entry
+into the zero command. The minimum sampled projected gap exceeds
+0.4077 m. These finite runs check the calculation. The analytical
+enclosures in the paper cover the continuous holds. The settings are
+synthetic, with zero road load and a fixed target course and speed.
+The experiment has no real-time, road-test or complete sensing claim.
+It does not modify the runtime controller.
+
+## Reproduce the nonnested observation example
 
 Use \(N=2\), \(h=1\) s, \(d_{\rm s}=0.10\) m, target speed 10 m/s, ego
 speed 14 m/s and ego acceleration in \([-2,0]\) m/s². The same target
 position offset lies in \([0,0.40]\) m at the first observation and
 \([-0.15,0.05]\) m at the second. The true offset is zero. The second
-interval is narrower but its lower bound is weaker. Retention keeps
-the best lower projection.
+interval is narrower but its lower bound is weaker. Intersecting the two
+reports recovers the stronger lower bound because
+both refer to the same constant offset. The stored plan also keeps its
+terminal continuation.
 
 In SI units the gap and closing speed obey \(G^+=G-d-a/2\), \(d^+=d+a\).
 Subtract 0.25 m from the smaller endpoint gap of each active hold.
@@ -68,7 +145,7 @@ is necessary on both initial holds. For \(G\ge4.10\), the initial
 value is \(2[4.35-G]_+\) and the shifted value is \([4.35-G]_+\).
 All table entries are in metres.
 
-| Initial gap | Initial value | New LP at 1 s, latest only | New LP at 1 s, retained | Selected at 1 s | Selected at 2 s |
+| Initial gap | Initial value | New LP at 1 s, latest only | New LP at 1 s, intersection | Selected at 1 s | Selected at 2 s |
 |---:|---:|---:|---:|---:|---:|
 | 4.10 | 0.50 | 0.80 | 0.50 | 0.25 | 0 |
 | 4.20 | 0.30 | 0.60 | 0.30 | 0.15 | 0 |
@@ -88,8 +165,8 @@ assertSuccess(results)
 
 The script uses earlier observers, a fixed handoff node, a chord
 envelope and an input-tracking QP. The results below do not test the
-Riccati observer, target heading arcs, the two-endpoint clearance rule
-or the barrier in Section V.
+Riccati observer, target heading arcs, the IMU increment feedback, the tracking
+Riccati recursion or the barrier in Section V.
 
 Use MATLAB with Control System Toolbox and Optimization Toolbox from the
 repository root. Put YALMIP and SeDuMi on the MATLAB path or under
