@@ -2,20 +2,34 @@
 
 These checks accompany the [manuscript](../paper/manuscript.tex).
 Each section states the model and certificate used in its calculation.
-The online controller is independent of the first two checks.
+The online controller is independent of the observer and tracking checks.
 
-## Reproduce the tracking and braking examples
+## Verify the two LMI designs
 
-From the repository root, run the [calculation](./verifyRiccatiTracking.m)
-with its [SI settings](../src/config/riccatiTrackingConfig.m). The
-[tests](../tests/riccatiTrackingTest.m) require MATLAB and Optimization Toolbox.
+Run from the repository root with MATLAB, Optimization Toolbox,
+YALMIP and SeDuMi. Adjust the solver paths if installed elsewhere.
+
+The [ego schedule](./egoLmiSchedule.m) evaluates the closed form using
+the current information matrix, level, IMU error bounds and rate limits.
+The [observer tests](../tests/egoLmiObserverTest.m) check the objective
+against a real representation of the complex semidefinite program. They
+also test missing channels and integrate the error and information flows
+with and without acceleration. The closed form itself needs no solver.
+
+The [tracking calculation](./verifyLmiTracking.m) uses the
+[SI settings](../src/config/lmiTrackingConfig.m) and
+[directional gain design](./designDirectionalGains.m). The
+[tracking tests](../tests/lmiTrackingTest.m) verify the cost decrease
+and the support calculations.
 
 ```matlab
 addpath('src/config','src/controller','scripts')
-[region,replay,models] = verifyRiccatiTracking();
+addpath(genpath('solver/YALMIP'),genpath('solver/sedumi'))
+[region,replay,models,history] = verifyLmiTracking();
+disp(history)
 disp(region)
 disp([min(replay{:,:}); max(replay{:,:})])
-results = runtests('tests/riccatiTrackingTest.m');
+results = runtests({'tests/egoLmiObserverTest.m','tests/lmiTrackingTest.m'});
 assertSuccess(results)
 ```
 
@@ -25,8 +39,14 @@ The target travels at \(6-d\) m/s along that axis. The initial relative
 position lies in a disk of radius 0.02 m centered at \(5+G\) m. The
 combined footprint allowance is 5 m.
 
-The first command has zero correction. A backward Riccati step determines
-the second gain. Each call to `models(i).support(rows)` projects the
+The first command has zero correction. One LMI selects the second gain.
+Its objective uses six terminal state rows, two command rows and a
+quadratic penalty for changing the gain. The three columns of `history`
+give the weighted sum of supports, the penalty for this update and the
+updated hold index (zero at initialization). The script recomputes the
+supports from the resulting gain before checking descent.
+
+Each call to `models(i).support(rows)` projects the
 requested rows through the entire sequence up to the end of hold \(i\).
 The tests check these supports independently by propagating the yaw-rate
 interval, model residual boxes and IMU error sets forward.
@@ -50,12 +70,11 @@ At \(G=0.43\) m and \(d=0.20\) m/s the directional bounds admit the maneuver.
 The 32 RK4 runs (1 ms steps) integrate the full Fiala bicycle and IMU
 increments at the lower initial position bound, combining both gyro
 signs with four axial velocity errors and four axial acceleration errors.
-Front tire saturation occurs in each run. Peak changes, rounded up,
-are 0.09033 rad in steering and 0.54215 in force ratio, including entry
-into the zero command. The minimum sampled projected gap exceeds
-0.4077 m. These finite runs check the calculation. The script also checks the
-assumptions of the continuous enclosures for these holds. The settings are
-synthetic, with zero road load and a fixed target course and speed.
+Front tire saturation occurs in each run. The tests check the sampled
+gap, input corrections, slew limits and final energy speed. The script
+also checks the assumptions of the continuous enclosures for these holds.
+The settings are synthetic, with zero road load and a fixed target
+course and speed.
 The experiment has no real-time, road-test or complete sensing claim.
 It does not modify the runtime controller.
 
@@ -98,8 +117,8 @@ assertSuccess(results)
 
 The script uses earlier observers, a fixed handoff node, a chord
 envelope and an input-tracking QP. The results below do not test the
-Riccati observer, target heading arcs, the IMU increment feedback, the tracking
-Riccati recursion or the fixed-horizon barrier.
+ego observer LMI, target heading arcs, IMU increment feedback,
+directional gain design or fixed-horizon barrier.
 
 Use MATLAB with Control System Toolbox and Optimization Toolbox from the
 repository root. Put YALMIP and SeDuMi on the MATLAB path or under

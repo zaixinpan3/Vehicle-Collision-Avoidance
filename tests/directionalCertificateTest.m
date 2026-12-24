@@ -1,13 +1,5 @@
 classdef directionalCertificateTest < matlab.unittest.TestCase
     % Algebraic checks of the finite-horizon and terminal support bounds.
-    methods (TestClassSetup)
-        function loadFeedback(testCase)
-            root = fileparts(fileparts(mfilename('fullpath')));
-            testCase.applyFixture(matlab.unittest.fixtures.PathFixture( ...
-                fullfile(root,'src','controller')));
-        end
-    end
-
     methods (Test)
         function backwardSupportsMatchForwardImages(testCase)
             original = rng(1234,'twister');
@@ -59,16 +51,16 @@ end
 
 function [bounds,stages] = compareSupports(rows,velocityRows,count)
     % Normalized coordinates. Each stage has a box and a velocity disk.
-    metric = eye(6);
+    % The support identity holds for arbitrary fixed gains.
     stages = cell(1,count);
-    for i = count:-1:1
+    for i = 1:count
         a = eye(6)+randn(6)/5;
         g = randn(6,2);
         g(:,1:mod(i,3)) = 0;
         if i == 1
             gain = zeros(2,6);
         else
-            [gain,metric] = predictiveSafetyGeometry.incrementalFeedback(a,g,metric,eye(6),eye(2));
+            gain = randn(2,6)/10;
         end
         stages{i} = struct('a',a,'f',a+g*gain,'readout',g*gain, ...
             'residual',diag(rand(6,1)/10),'velocity',randn(6,2)/10);

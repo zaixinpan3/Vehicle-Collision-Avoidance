@@ -1,11 +1,11 @@
-function [region,replay,model] = verifyRiccatiTracking()
-%verifyRiccatiTracking Reproduce the finite-horizon tracking example.
+function [region,replay,model,history] = verifyLmiTracking()
+%verifyLmiTracking Reproduce the finite-horizon tracking example.
 % Inputs use radians and force ratios. Gap is measured beyond both supports.
 % The analytical bounds cover the stated example. The RK4 replay is a
 % separate numerical check on finitely many physical trajectories.
-    c = riccatiTrackingConfig();
+    c = lmiTrackingConfig();
     verifyDomain(c);
-    model = trackingBounds(c);
+    [model,history] = trackingBounds(c);
     region = admission(c,model);
     if nargout >= 2
         replay = nonlinearReplay(c,model,region);
@@ -36,7 +36,7 @@ function verifyDomain(c)
     assert(0.35+dv <= 2 && c.support+1+c.positionRadius+2*t <= 10);
 end
 
-function m = trackingBounds(c)
+function [m,history] = trackingBounds(c)
     h = c.h;
     g = c.gravity;
     % State order is bx, by, dbx, dby, angle, yaw rate.
@@ -45,20 +45,10 @@ function m = trackingBounds(c)
     b = zeros(6,3);
     b([1,2,5],:) = h^2/2*eye(3);
     b([3,4,6],:) = h*eye(3);
-    % Start from the yaw-rate interval. Only the second hold needs a gain.
     m = repmat(struct('A',a),1,2);
-    prior = @(rows) c.gyroError*abs(rows(:,6));
     for i = 1:2
         center = c.ratioCenter(i);
-        input = b*[0,g; g*center/2,0; g*center/2,0];
-        if i == 1
-            gain = zeros(2,6);
-        else
-            gain = predictiveSafetyGeometry.incrementalFeedback(a,input,c.Q,c.Q,c.R);
-        end
-        m(i).G = input;
-        m(i).K = gain;
-        m(i).F = a+input*gain;
+        m(i).G = b*[0,g; g*center/2,0; g*center/2,0];
         delta = c.commandMax(1,i);
         ratio = abs(c.commandMax(2,i));
         spread = max(abs([c.commandMin(2,i),c.commandMax(2,i)]-center));
@@ -70,13 +60,38 @@ function m = trackingBounds(c)
         noise = [c.accelError*elapsed^2/2+g*c.gyroError*elapsed^3/6; ...
             c.accelError*elapsed+g*c.gyroError*elapsed^2/2; ...
             c.gyroError*elapsed;c.gyroError];
-        readout = @(rows) [vecnorm(rows(:,1:2),2,2),vecnorm(rows(:,3:4),2,2), ...
+        m(i).noise = noise;
+        m(i).readout = @(rows) [vecnorm(rows(:,1:2),2,2),vecnorm(rows(:,3:4),2,2), ...
             abs(rows(:,5:6))]*noise;
-        % Each handle captures the previous support and the current hold data.
-        closed = m(i).F;
+    end
+    % Column maps for the initial yaw rate, two residual boxes and the
+    % second IMU readout. The disk columns within a block stay together.
+    empty = zeros(6,19);
+    d.initial = empty;
+    d.initial(6,1) = c.gyroError;
+    d.blocks = [1,ones(1,12),2,2,1,1];
+    d.A = {a,a};
+    d.G = {m.G};
+    d.disturbance = {empty,empty};
+    d.disturbance{1}(:,2:7) = diag(m(1).box);
+    d.disturbance{2}(:,8:13) = diag(m(2).box);
+    d.readout = {empty,empty};
+    d.readout{2}(:,14:19) = diag(m(2).noise([1,1,2,2,3,4]));
+    d.stateRows = {zeros(8,6),zeros(8,6),[eye(6);zeros(2,6)]};
+    d.inputRows = {zeros(8,2),[zeros(6,2);eye(2)]};
+    d.weights = c.weights;
+    [gains,history] = designDirectionalGains(d,2,c.movePenalty);
+
+    % Independently pull back any requested row through both holds.
+    prior = @(rows) c.gyroError*abs(rows(:,6));
+    for i = 1:2
+        m(i).K = gains{i};
+        readoutMap = m(i).G*m(i).K;
+        closed = a+readoutMap;
+        m(i).F = closed;
         box = m(i).box;
-        m(i).readout = readout;
-        m(i).support = @(rows) prior(rows*closed)+readout(rows*input*gain)+abs(rows)*box;
+        readout = m(i).readout;
+        m(i).support = @(rows) prior(rows*closed)+readout(rows*readoutMap)+abs(rows)*box;
         prior = m(i).support;
     end
 end

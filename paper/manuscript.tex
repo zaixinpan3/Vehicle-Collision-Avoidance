@@ -29,23 +29,26 @@
 A new observation can narrow a state estimate and still
 weaken a forecast of future clearance. We construct a
 predictive control barrier function that preserves a
-feasible feedback policy under such updates. A relative
-observer bounds target motion and a forward Riccati
-equation bounds ego velocity. Subtracting motion at the
-initial ego velocity cancels this velocity from the
-relative position forecast and permits feedback from
-inertial increments. A backward Riccati recursion assigns
-gains to each maneuver. Propagating constraint directions
-back through the feedback dynamics gives exact supports
-for the product of the prescribed error sets. Two endpoint
+feasible feedback policy under such updates. A common
+dissipation inequality bounds relative motion and ego
+velocity. For the ego observer a two-channel linear
+matrix inequality (LMI) admits a closed-form solution
+that minimizes the instantaneous growth of every squared
+projection radius within the chosen observer family.
+Subtracting motion at the initial ego velocity cancels
+this velocity from the relative position forecast and
+permits feedback from inertial increments. Propagating
+each constraint direction backward gives its exact support
+over a product of error sets. We use these supports to
+design feedback gains by successive LMIs. Two endpoint
 inequalities per hold certify continuous clearance for
-rotating footprints. A linear program minimizes one
-weighted slack over $N$ holds. Retaining the previous
-policy as an alternative preserves feasibility under
-nonnested estimates. An invariant terminal law yields a
-decrease factor of at most $1-1/N$. We give conditions
-for continuity and derive a directional terminal
-condition from the decay of vehicle kinetic energy.
+rotating footprints. With the gains fixed, one linear
+program minimizes a weighted slack over $N$ holds.
+Retaining the preceding policy preserves feasibility
+under nonnested estimates. An invariant terminal law
+yields a decrease factor of at most $1-1/N$. We give
+conditions for continuity and derive a directional
+terminal condition from vehicle energy decay.
 \end{abstract}
 
 \begin{IEEEkeywords}
@@ -105,9 +108,9 @@ observation \cite{Schweppe1968,PolyakTopunov2008} gives
 an ellipsoid whose projections can be retained. We
 choose the relative metric to bound forecast errors.
 Acceleration can help estimate heading \cite{Hua2010}.
-For the ego vehicle we use a Riccati observer with GNSS
-position and IMU readings. Its joint error ellipsoid
-bounds the initial velocity used for prediction.
+An LMI selects how fast the ego observer discounts
+past GNSS positions. Its joint error ellipsoid bounds
+the initial velocity used for prediction.
 
 In a turn, a point ahead of the rear axle moves laterally
 as the body rotates. Aligning a rectangular footprint
@@ -132,13 +135,13 @@ couple observer and tracking bounds in output-feedback
 MPC. We subtract the displacement at constant initial
 velocity. Both ego displacement and velocity increments
 then start at zero and the IMU measures their changes.
-The ego observer integrates a Riccati equation forward
-up to the decision. For each new maneuver we solve a
-second Riccati equation backward from its last node.
-The first bounds the starting velocity. The second
-sets the gains for feedback from the IMU increments.
-We keep these gains and their error bounds with the
-maneuver for as long as it remains in use.
+Two LMI designs use the directions that enter the
+prediction. The first adjusts the ego observer using
+the two IMU error bounds. The second chooses feedback
+gains by reducing a weighted sum of the projected errors
+that tighten the constraints. We keep these gains and
+their error bounds with the maneuver for as long as it
+remains in use.
 A new observer ellipsoid can improve knowledge of the
 current state yet weaken a particular future projection.
 Discarding the previous certificate can then invalidate
@@ -164,12 +167,13 @@ cease to be feasible while an earlier plan remains valid.
 
 We make three contributions.
 \begin{enumerate}
-\item Two observers bound relative motion and ego velocity.
-In axes fixed at the current ego pose, a velocity disk
-also restricts target heading through a rear slip bound.
-\item A single support recursion bounds the effects of
-initial, readout and model errors on each constraint
-over the full maneuver. Two endpoint projections in
+\item A common LMI bounds both observer errors. The ego
+observer adapts its memory in closed form. In axes fixed
+at the current ego pose, a velocity disk also restricts
+target heading through a rear slip bound.
+\item One support recursion supplies the tracking margins
+and the objective for feedback design. Each gain update
+is convex with the other gains fixed. Two endpoint projections in
 one direction certify clearance throughout each hold.
 \item Retaining feedback laws with their original IMU
 integrals preserves feasibility under nonnested estimates.
@@ -457,7 +461,7 @@ weighted Cauchy--Schwarz gives the projection
  |L(X_k-\hat X_k)|\le\sqrt{L \Sigma_k L^*}.
 \end{equation}
 
-\subsection{Riccati Observer for the Ego Vehicle}\label{sec:egoObserver}
+\subsection{An LMI Observer for Ego Motion}\label{sec:egoObserver}
 Inertial velocity $c=qv$ satisfies $\dot c=q a_E$.
 With $\xi_E=(p_E,c,q)^\top$ the measured IMU signals
 give the exact linear time-varying model
@@ -470,56 +474,88 @@ give the exact linear time-varying model
 \end{aligned}
 \end{equation}
 Here $G_E=[e_2,e_3]$ selects the last two coordinates.
-Choose $\alpha_E>0$, $Q_d=\operatorname{diag}(q_a,q_r)\succ0$,
-$P_E(a)\succ0$ and set $F_E=A_E+\alpha_E I/2$.
-With $\hat\xi_E=(\hat p_E,\hat c,\hat q)^\top$ and
-$\nu_E=p_m-H\hat\xi_E$, integrate
-\begin{equation}\label{eq:egoRiccati}
+Normalize the disturbances by their error bounds. Form
+$B_E=G_E\operatorname{diag}(\epsilon_a,\epsilon_r)$
+and remove any zero columns. Then $G_Ed_E=B_E f$ with
+$|f_j|\le1$ since $|q|=1$. The estimated phasor is
+unconstrained.
+
+Choose $\alpha_E>0$, $M_E(a)\succ0$ and bounds
+$0<\omega_-\le\omega_+$. Write $M=M_E$,
+$\hat\xi_E=(\hat p_E,\hat c,\hat q)^\top$ and
+$\nu_E=p_m-H\hat\xi_E$. Propagate
+\begin{equation}\label{eq:egoFlow}
 \boxed{\begin{aligned}
- \dot{\hat\xi}_E&=A_E\hat\xi_E+P_E H^*\nu_E,\\
- \dot P_E&=F_E P_E+P_E F_E^*+G_E Q_d G_E^*\\
-          &\quad-P_E H^* H P_E,\\
- \dot\tau_E&=-\alpha_E\tau_E+s_E-|\nu_E|^2 ,
+ \dot{\hat\xi}_E&=A_E\hat\xi_E+M^{-1}H^*\nu_E,\\
+ \dot M&=H^*H-A_E^*M-MA_E-(\alpha_E+\omega)M,\\
+ \dot\tau_E&=-\alpha_E\tau_E+\epsilon_p^2+
+                       \operatorname{tr}Q-|\nu_E|^2 .
 \end{aligned}}
 \end{equation}
-where $s_E=\epsilon_p^2+\epsilon_a^2/q_a+\epsilon_r^2/q_r$.
-The two weights specify a deterministic disturbance bound.
-Only the true phasor must have unit modulus.
-
-\begin{proposition}[Joint ego error bound]\label{prop:ego}
-Let $e_E=\xi_E-\hat\xi_E$ and $V_E=e_E^*P_E^{-1}e_E$.
-On any interval from $a$ within \eqref{eq:motionBounds},
-$P_E$ remains positive definite. Under
-Assumption~\ref{ass:sensors}, let $V_E(a)\le\tau_E(a)$
-and $\tau_\infty=s_E/\alpha_E$. Then
-\begin{equation}\label{eq:egoLevel}
- V_E(t)\le\tau_E(t)\le\tau_\infty+
- e^{-\alpha_E(t-a)}(\tau_E(a)-\tau_\infty) .
+The additional forgetting rate $\omega$ leaves
+$\mathcal D-\alpha_E M=\omega M$ in \eqref{eq:young}.
+At the current $M,\tau_E$, choose $\omega$ and a real
+diagonal $Q$ by the LMI problem
+\begin{equation}\label{eq:egoLmi}
+ \boxed{\begin{aligned}
+ \min_{\omega,Q}\quad&\omega\tau_E+\operatorname{tr}Q\\
+ \mathrm{s.t.}\quad&\omega_-\le\omega\le\omega_+,\\
+ &\begin{bmatrix}\omega M&MB_E\\B_E^*M&Q\end{bmatrix}
+ \succeq0 .
+ \end{aligned}}
 \end{equation}
-In particular, every complex row $R$ satisfies
+To see why this objective matters, let $\Sigma_E=\tau_E M^{-1}$.
+At a fixed observer state the only terms of $\dot\Sigma_E$
+depending on the decision are
+$(\omega\tau_E+\operatorname{tr}Q)M^{-1}$.
+Thus the same decision minimizes the instantaneous
+derivative of $R\Sigma_E R^*$ for every fixed row $R$.
+This local criterion makes no claim about future radii.
+
+\begin{proposition}[Ego observer and closed-form LMI solution]\label{prop:ego}
+Put $C=B_E^*M B_E$ and $b=\mathbf1^\top|C|\mathbf1$,
+with entrywise absolute values. For $\tau_E>0$,
+\eqref{eq:egoLmi} has the solution
+\begin{equation}\label{eq:egoSchedule}
+ \boxed{\begin{aligned}
+  \omega&=\min\{\omega_+,\max\{\omega_-,\sqrt{b/\tau_E}\}\},\\
+  Q&=\operatorname{diag}(|C|\mathbf1)/\omega .
+ \end{aligned}}
+\end{equation}
+At $\tau_E=0$ use $\omega_+$ if $b>0$. With no active
+disturbance use $\omega_-$ and zero trace throughout.
+Let $e_E=\xi_E-\hat\xi_E$. Under Assumption~\ref{ass:sensors}
+and initial coverage $e_E(a)^*M_E(a)e_E(a)\le\tau_E(a)$,
+the observer on the sensing domain satisfies
+\begin{equation}\label{eq:egoLevel}
+ M_E(t)\succ0,\qquad e_E(t)^*M_E(t)e_E(t)\le\tau_E(t).
+\end{equation}
+In particular, for every complex row $R$,
 \begin{equation}\label{eq:egoRead}
- |R e_E(t_l)|\le
- \mathfrak r_l(R):=\sqrt{\tau_E(t_l)R P_E(t_l)R^*}.
+ \lvert R e_E(t_l)\rvert\le
+ \mathfrak r_l(R):=\sqrt{R\Sigma_E(t_l)R^*}.
 \end{equation}
 \end{proposition}
 \begin{proof}
-Write $P=P_E$, $F_c=F_E-PH^*H$. In
-$\dot P=F_cP+PF_c^*+G_EQ_dG_E^*+PH^*HP$,
-variation of constants preserves positivity. Dropping
-$-PH^*HP$ in \eqref{eq:egoRiccati} gives a linear upper
-bound on finite intervals. For $M=P^{-1}$,
-\[
- \dot M=H^*H-F_E^*M-MF_E-MG_EQ_dG_E^*M .
-\]
-The Schur complement in \eqref{eq:young} vanishes for
-$\lambda=\alpha_E$, $Q=Q_d^{-1}$. Since $|q|=1$,
-\[
- \dot V_E+\alpha_E V_E+|\nu_E|^2
- \le |n_p|^2+|n_a|^2/q_a+|n_r|^2/q_r .
-\]
-Apply Lemma~\ref{lem:iss} and weighted Cauchy--Schwarz.
-\end{proof}
+For $M\succ0$ the Schur complement in \eqref{eq:egoLmi}
+is $\omega Q\succeq C$. Since $C$ has at most two rows,
+choose a vector $z$ with unit-modulus entries so that
+$z^*Cz=b$ by aligning the off-diagonal pair when present.
+Thus $\omega\operatorname{tr}Q=\omega z^*Qz\ge b$.
+The diagonal choice in \eqref{eq:egoSchedule} attains
+equality since $\operatorname{diag}(|C|\mathbf1)-C$
+is diagonally dominant with nonnegative diagonal.
+Minimizing $\omega\tau_E+b/\omega$ on the interval gives
+the stated rate.
 
+Thus the observer needs no numerical LMI solver.
+The information integral in Appendix~\ref{app:ego}
+preserves positivity on every finite interval. Moreover
+$\|f\|_Q^2\le\operatorname{tr}Q$. Lemma~\ref{lem:iss}
+with $G=B_E$, $\lambda=\alpha_E$ and $n=n_p$ gives
+\eqref{eq:egoLevel}. Weighted Cauchy--Schwarz proves
+\eqref{eq:egoRead}.
+\end{proof}
 \paragraph{What the controller needs}
 At $t_k$ choose a body velocity $\check v_k$ using the
 available data. Since $|q_k|=1$, we have
@@ -533,7 +569,7 @@ $|v_k-\check v_k|=|c_k-q_k\check v_k|$. Applying
 \end{aligned}
 \end{equation}
 This projection retains the velocity--heading cross
-term in $P_E$. The choice $\check v_k=\hat c_k/\hat q_k$
+term in $M_E^{-1}$. The choice $\check v_k=\hat c_k/\hat q_k$
 cancels the first term when $\hat q_k\ne0$. Any center
 is valid, including zero if the quotient is ill-conditioned.
 An independent certified body velocity disk also suffices.
@@ -766,9 +802,9 @@ Indeed $|\check\theta-\theta|\le\epsilon_r\tau$ on
 the continuous lift, so
 $|\ddot{\check b}-\ddot b|\le\epsilon_a+\bar a_E\epsilon_r\tau$.
 Integration proves the two disk bounds. These radii
-use elapsed time since the plan was issued. They require
-bounded IMU errors over the active holds and no forecast
-of the ego observer's Riccati matrix.
+use elapsed time since the plan was issued. They use
+only the IMU error and motion bounds on the active holds.
+No future observer gain enters the prediction.
 
 \subsection{Finite-Horizon Tracking}
 On hold $i$, Appendix~\ref{app:heldDynamics} encloses
@@ -792,20 +828,9 @@ Since $\check y_k=z_k$, the first command equals $\bar u_k$
 for every gain. We may therefore set $K_k=0$ at the
 start of each new plan.
 
-Write $F_i=A_i+G_iK_i$. For fixed hold models and
-$P_J,Q_i,R_i\succ0$, choose the remaining gains by
-finite-horizon linear quadratic regulation
-\cite[pp.~21--23]{StanfordEE363}. For $i=J-1,\ldots,k+1$,
-\begin{equation}\label{eq:gain}
-\begin{aligned}
- K_i&=-(R_i+G_i^\top P_{i+1}G_i)^{-1}G_i^\top P_{i+1}A_i,\\
- P_i&=Q_i+F_i^\top P_{i+1}F_i+K_i^\top R_iK_i .
-\end{aligned}
-\end{equation}
-The recursion is empty for $N=1$. Positive definiteness
-of $P_i$ follows by induction, so the inverse exists
-even for rank-deficient $G_i$. The weight $P_J$ is
-independent of terminal safety.
+Let $F_i=A_i+G_iK_i$. We first derive the margins for
+arbitrary prescribed gains. Section~\ref{sec:gainDesign}
+uses these margins to choose the gains before planning.
 
 With $e_i=y_i-z_i$ and $\Delta u_i=u_i-\bar u_i$,
 subtracting \eqref{eq:policy} from \eqref{eq:holdModel} gives
@@ -897,6 +922,75 @@ $\mathcal L_j=\mathcal L_j^{(0)}$ and
 $\mathcal L_j^v=\mathcal L_j^{(1)}$. In particular
 $\mathcal L_k(n)=\ip n{\hat\rho_k}-\sqrt{(\Sigma_k)_{11}}$
 even when absolute ego heading is unresolved.
+
+\subsection{Feedback Design by Directional LMIs}\label{sec:gainDesign}
+Choose a finite list of rows from \eqref{eq:margin} and
+\eqref{eq:endpointBound}, including input rows, and
+positive weights $d_l$ that account for their units.
+For design, enclose the error sources by fixed linear
+images of a finite product of Euclidean unit balls
+$\|\zeta_b\|_2\le1$. A disk uses one ball and a box uses
+one interval per coordinate. Appendix~\ref{app:heldDynamics}
+gives residual supports along the coordinate axes for a
+box enclosure. Use a single block for a shared error.
+
+For a gain sequence $K$, write the error in row $l$ as
+$\sum_b r_{lb}(K)\zeta_b$. The coefficients follow from
+\eqref{eq:errorStep}. Collect all terms multiplying the
+same block before taking support. We seek to reduce
+the weighted sum of these margins
+\[
+ \Psi(K)=\sum_l d_l\sum_b\|r_{lb}(K)\|_2 .
+\]
+The dependence on all gains is generally nonconvex.
+Fix every gain except $K_i$ for one $k<i<J$, and denote
+its replacement by $\widetilde K$. Write $r_{lb}(\widetilde K)$ for the
+resulting coefficients. Set $\delta_K=\operatorname{vec}(\widetilde K-K_i)$
+in fixed scaled coordinates. For $\lambda_K>0$ solve
+\begin{equation}\label{eq:gain}
+ \boxed{\begin{aligned}
+ \min_{\widetilde K,t,s}\quad&\sum_{l,b}d_l t_{lb}+\lambda_K s\\
+ \mathrm{s.t.}\quad&
+ \begin{bmatrix}
+ t_{lb}&r_{lb}(\widetilde K)\\r_{lb}(\widetilde K)^\top&t_{lb}I
+ \end{bmatrix}\succeq0\quad\forall l,b,\\
+ &\begin{bmatrix}s&\delta_K^\top\\\delta_K&I\end{bmatrix}\succeq0 .
+ \end{aligned}}
+\end{equation}
+
+\begin{proposition}[One gain update]\label{prop:gain}
+Problem \eqref{eq:gain} is an LMI problem with a unique
+minimizing gain. The updated sequence $K^+$ satisfies
+\[
+ \Psi(K^+)+\lambda_K\|\delta_K\|_2^2\le\Psi(K).
+\]
+The gain depends continuously on the coefficient data
+for fixed dimensions, positive weights and $\lambda_K>0$.
+\end{proposition}
+\begin{proof}
+The error and readout at node $i$ are independent of
+$\widetilde K$. Hence the correction at $i$ is linear in $\widetilde K$ and
+every later error is affine in $\widetilde K$ by \eqref{eq:errorStep}.
+The LMIs impose $t_{lb}\ge\|r_{lb}(\widetilde K)\|_2$ and
+$s\ge\|\delta_K\|_2^2$ by the Schur complement
+\cite[Sec.~2.1]{BoydElGhaouiFeronBalakrishnan1994},
+with $r_{lb}=0$ when $t_{lb}=0$. Eliminating $t,s$
+leaves a strongly convex coercive function of $\widetilde K$.
+Comparison with $\widetilde K=K_i$ proves the inequality. For
+converging data it also bounds the minimizers locally.
+Every limit point minimizes the limiting objective by
+continuity and hence equals its unique minimizer.
+\end{proof}
+
+Starting with zero gains, apply a fixed finite sequence
+of updates for each prescribed model and row list.
+No rank condition on $G_i$ is needed. For $N=1$ there
+are no updates. The gains can be computed offline. The inequality concerns the
+weighted sum for the design sets. Individual margins
+may increase and global optimality is unnecessary.
+For every new plan evaluate \eqref{eq:direct} with
+the selected gains and the certified error sets for
+that plan. A stored policy keeps its original gains.
 
 \subsection{Continuous Clearance from Two Endpoints}\label{sec:endpoints}
 For a rectangle $j\in\{E,C\}$ with half-length $l_j^B$,
@@ -1113,8 +1207,8 @@ The stored policy's value is
 $V_-=\max_{0\le j<N}[c_{j|k}]_+/w_j$ using its stored rows.
 Before solving for a new policy, fix the model regions,
 weights, separating directions and polyhedral entry
-tests. Compute the gains by \eqref{eq:gain}, then
-evaluate \eqref{eq:direct} for the prescribed rows.
+tests. Select the precomputed gains and evaluate
+\eqref{eq:direct} for the prescribed rows.
 The initial state is fixed by \eqref{eq:policy}. The
 nominal states are affine in the nominal commands and
 all tightening margins are data. For $i=k+j$, the only
@@ -1123,7 +1217,8 @@ relaxed inequalities are
  \mathcal L_m(n_i)\ge d_{\rm s}+H_{i,k}
        +h^2 M_i/8-w_j\xi,\quad m=i,i+1 .
 \end{equation}
-Thus one LP in the nominal commands and $\xi$ suffices.
+With these data fixed, one LP in the nominal commands
+and $\xi$ suffices.
 The nominal command box is compact and all weights
 are positive, so a feasible LP attains its minimum.
 Choose the lower value, keeping the stored policy on
@@ -1215,8 +1310,10 @@ operation has value zero.
 \end{proof}
 
 \paragraph{Checking the hypothesis}
-With positive weights, \eqref{eq:gain} is continuous
-in the hold matrices even where $G_i$ loses rank.
+Fixed gains or a fixed sequence of updates in
+Proposition~\ref{prop:gain} with continuous data give
+continuous gains. Switching between designs requires
+a separate continuity check.
 If the compact error sets vary continuously in Hausdorff
 distance, their supports are jointly continuous in the
 sets and rows. Thus \eqref{eq:direct} preserves continuity
@@ -1549,7 +1646,7 @@ $\bar T\ge2h$.
 Given componentwise bounds $|e(a)|\le\mathbf r$, set
 $\tau(a)=\mathbf r^\top|M(a)|\mathbf r$ with entrywise
 absolute values. Use $M(a)=W_o$ for the target and
-$M(a)=P_E(a)^{-1}$ for the ego vehicle. With valid
+$M(a)=M_E(a)$ for the ego vehicle. With valid
 initial fixes set $\hat X(a)=(\rho_m(a),0,0)^\top$,
 $\hat\xi_E(a)=(p_m(a),0,0)^\top$. A speed bound
 $|v(a)|\le V_{E,0}$, \eqref{eq:motionBounds} and $|q|=1$ give
@@ -1557,44 +1654,34 @@ $|v(a)|\le V_{E,0}$, \eqref{eq:motionBounds} and $|q|=1$ give
  \mathbf r_E=(\epsilon_p,V_{E,0},1)^\top,\qquad
  \mathbf r_o=(\epsilon_\rho,U_s,\bar a_C)^\top .
 \end{equation}
-\paragraph{Optional uniform bounds}
-Let $\Phi_E(s,t)$ map the homogeneous state of $F_E$
-from $t$ to $s$. For a window of length $T_e>0$ set
-\[
- \mathcal G_t=\int_{t-T_e}^t
- \Phi_E(s,t)^* H^*H\Phi_E(s,t)\,ds .
-\]
-For $t\ge0$ with $t-T_e\ge a$, consider the condition
-\begin{equation}\label{eq:egoPE}
- \mathcal G_t\succeq\underline{\mathcal G}\succ0 .
-\end{equation}
-Writing $a_+=\bar a_E+\epsilon_a$, define
-\[
- \Lambda=\int_0^{T_e}(T_e-u)e^{-\alpha_E u}
- \left(q_a u^2+q_r a_+^2 u^4/4\right)\,du .
-\]
-Then
-\begin{equation}\label{eq:egoUniform}
+
+\paragraph{Information and excitation}
+Let $\Phi_E(s,t)$ map the homogeneous state of $A_E$
+from $t$ to $s$ and put
+$w(s,t)=\exp(-\int_s^t(\alpha_E+\omega(v))\,dv)$.
+Variation of constants in \eqref{eq:egoFlow} gives
+\begin{equation}\label{eq:egoInfo}
 \begin{aligned}
- P_E(t)&\preceq(1+\Lambda)\mathcal G_t^{-1}
-       \preceq\bar P_E:=(1+\Lambda)\underline{\mathcal G}^{-1},\\
- \tau_E(t)&\le\bar\tau_E:=
- \tau_\infty+e^{\alpha_E a}[\tau_E(a)-\tau_\infty]_+ .
+ M_E(t)&=w(a,t)\Phi_E(a,t)^*M_E(a)\Phi_E(a,t)\\
+ &\quad+\int_a^t w(s,t)\Phi_E(s,t)^*H^*H\Phi_E(s,t)\,ds .
 \end{aligned}
 \end{equation}
-A uniform bound on every window from $t=0$, with
-$a\le-T_e$, gives ISS in state coordinates.
-
-If $a_m=0$ throughout a window, $H\Phi_E(s,t)$ loses
-its third entry. The position and velocity block still
-evolves independently, but the heading radius can grow
-despite \eqref{eq:egoLevel}.
+The first term is positive definite on each finite
+interval and the integral is positive semidefinite.
+For $t\ge a+T_e$ define the unweighted window Gramian
+\begin{equation}\label{eq:egoPE}
+ \mathcal G_t=\int_{t-T_e}^t
+ \Phi_E(s,t)^* H^*H\Phi_E(s,t)\,ds .
+\end{equation}
+Then $M_E(t)\succeq e^{-(\alpha_E+\omega_+)T_e}\mathcal G_t$.
+A positive lower bound on $\mathcal G_t$ is needed here
+only for a uniform estimate in state coordinates.
 
 \paragraph{What excites the ego heading}
-Backward integration of the three rows of $F_E$ gives
+Backward integration of the three rows of $A_E$ gives
 \begin{equation}\label{eq:egoHistory}
 \begin{aligned}
- H\Phi_E(t-u,t)&=e^{-\alpha_E u/2}(1,-u,\mathcal A_t(u)),\\
+ H\Phi_E(t-u,t)&=(1,-u,\mathcal A_t(u)),\\
  \mathcal A_t(u)&=\int_0^u(u-v)a_m(t-v)
   e^{-\ii\int_{t-v}^t r_m(s)\,ds}\,dv .
 \end{aligned}
@@ -1603,64 +1690,48 @@ The leading block of $\mathcal G_t$ is the fixed
 positive definite Gramian of $1,-u$. The Schur
 complement of this block is
 \[
- \min_{b_0,b_1\in\mathbb C}\int_0^{T_e}e^{-\alpha_E u}
+ \min_{b_0,b_1\in\mathbb C}\int_0^{T_e}
  |\mathcal A_t(u)-b_0-b_1 u|^2\,du .
 \]
-Only the part of the integrated acceleration that
-cannot be absorbed into position and velocity identifies
-heading. Since $|\mathcal A_t(u)|\le a_+u^2/2$, the
-off-diagonal block is bounded. Block inversion therefore
-makes a uniform positive lower bound on this residual
-equivalent to \eqref{eq:egoPE}.
+Only the part of the integrated acceleration that cannot
+be absorbed into position and velocity identifies heading.
+Since $|\mathcal A_t(u)|\le a_+u^2/2$ with
+$a_+=\bar a_E+\epsilon_a$, the cross block is bounded.
+Block inversion makes a uniform lower bound on this
+residual equivalent to $\mathcal G_t\succeq g_* I$ for
+some $g_*>0$. If $a_m=0$ on a window, the third entry
+vanishes. The position and velocity block of the
+Gramian remains positive definite.
 
-\paragraph{Proof of \eqref{eq:egoUniform}}
-Fix $t$ with \eqref{eq:egoPE} and put $l=t-T_e$.
-For any $z\in\mathbb C^3$ take the scalar signal
-$f(s)=H\Phi_E(s,t)\mathcal G_t^{-1}z$ on $[l,t]$.
-Then $\int_l^t |f|^2\,ds=z^*\mathcal G_t^{-1}z$ and
-\[
- y(s)=\int_l^s\Phi_E(r,s)^*H^*f(r)\,dr
-\]
-satisfies $\dot y=-F_E^*y+H^*f$, $y(l)=0$, $y(t)=z$.
-The Riccati equation gives the exact identity
-\[
- \frac{d}{ds}(y^*P_E y)
- =\|G_E^*y\|_{Q_d}^2+|f|^2-|f-HP_Ey|^2 .
-\]
-For $u=s-r$, \eqref{eq:egoHistory} gives
-\[
- \|H\Phi_E(r,s)G_EQ_d^{1/2}\|_2^2
- \le e^{-\alpha_E u}(q_a u^2+q_r a_+^2u^4/4).
-\]
-The integral of this kernel bound over $l\le r\le s\le t$
-is $\Lambda$. Applying Cauchy--Schwarz inside $y(s)$
-and integrating in $s$ thus gives
-\[
- \int_l^t\|G_E^*y\|_{Q_d}^2\,ds
- \le\Lambda\int_l^t |f|^2\,ds .
-\]
-Integrating the identity proves the matrix bound.
-The level bound follows from \eqref{eq:egoLevel} for $t\ge0$.
+\paragraph{Uniform bounds and stability}
+The remaining transition entries are bounded by
+$1+a_+(t-s)$ since yaw contributes only a unit phasor.
+By \eqref{eq:egoHistory} the entire transition is bounded
+by a quadratic polynomial in $t-s$. Exponential weighting
+in \eqref{eq:egoInfo} thus bounds $M_E$ above uniformly.
+Since $\omega\ge\omega_->0$, \eqref{eq:egoSchedule} bounds
+$Q$ and hence $\tau_E$ above. On finite intervals the
+positive prior term in \eqref{eq:egoInfo} bounds
+$M_E^{-1}$. With active channels $b>0$, so the rate
+saturates near zero level and may be extended by
+$\omega_+$ for negative levels. The resulting equations
+are locally Lipschitz in the observer state with locally
+bounded coefficients. The preceding bounds and
+\eqref{eq:egoLevel} allow continuation throughout the
+sensing interval.
 
-\paragraph{Stability in state coordinates}
-With $M=P_E^{-1}$ and $h_s=H\Phi_E(s,t)$, dropping
-the negative quadratic term in $\dot M$ gives
+For $V_E=e_E^*M_E e_E$, the same LMI gives
 \[
- M(t)\preceq\Phi_E(a,t)^*M(a)\Phi_E(a,t)
- +\int_a^t h_s^*h_s\,ds ,
+ \dot V_E+\alpha_E V_E+|\nu_E|^2
+ \le |n_p|^2+\|f\|_Q^2 .
 \]
-The transition entries are bounded by a quadratic
-polynomial in $t-s$ times $e^{-\alpha_E(t-s)/2}$
-by \eqref{eq:egoHistory} and the last two equations
-of the homogeneous system.
-Thus $M$ is uniformly bounded above. Under
-\eqref{eq:egoPE}, $M\succeq\bar P_E^{-1}$, so integrating
-the actual noise inequality in Proposition~\ref{prop:ego}
-gives ISS. When $a_m=0$ over the entire window,
-the leading block evolves independently. The same
-proof in dimension two uses the Gramian of $1,-u$
-and only the $q_a u^2$ term in $\Lambda$. It bounds
-this block even when the full Gramian is singular.
+If $a\le-T_e$ and $\mathcal G_t\succeq g_*I$ for all
+$t\ge0$, the metric is uniformly positive there.
+On the active channels $|f_j|$ equals the corresponding
+IMU error magnitude divided by its fixed positive bound.
+Integration therefore gives ISS in state coordinates
+for the position and IMU errors. The bound \eqref{eq:bodyDisk}
+requires only the current positive definite metric.
 
 \section{Uniform Bounds for the Held Vehicle Dynamics}\label{app:heldDynamics}
 \subsection{Combined Braking and Steering}

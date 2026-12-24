@@ -1,5 +1,5 @@
-function c = riccatiTrackingConfig()
-%riccatiTrackingConfig Synthetic two-hold example in SI units.
+function c = lmiTrackingConfig()
+%lmiTrackingConfig Synthetic two-hold example in SI units.
     cfg = collisionAvoidanceControllerConfig();
     cfg.vehicle.m = 1000;                      % kg
     cfg.vehicle.Iz = 1000;                     % kg m^2
@@ -35,8 +35,10 @@ function c = riccatiTrackingConfig()
     c.cone = 0.18;
     c.lateralBound = 0.94;                    % m/s, includes scaled yaw rate
     c.decay = 3.4;                            % 1/s
-    c.Q = diag([100,100,9,1,100,1]);          % SI coordinates
-    c.R = 12*eye(2);
+    % Inverse scales for [bx,by] (m), [dbx,dby] (m/s), yaw (rad),
+    % yaw rate (rad/s), steering (rad) and dimensionless force ratio.
+    c.weights = [10;0.2;1;0.03;0.1;0.03;0.001;0.04];
+    c.movePenalty = 0.03;                    % squared gain change in SI coordinates
     c.closingSpeed = 0.20;                    % m/s, nonlinear replay
     c.gap = 0.43;                             % m beyond combined supports
     c.substeps = 30;                          % RK4 substeps per hold

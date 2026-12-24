@@ -9,7 +9,11 @@ in \(\mathcal Z_f\). The terminal test has no slack.
 ## Reading guide
 
 - Sections II and III bound relative motion and ego velocity. The ego
-  observer propagates its Riccati matrix forward to the current sample.
+  observer discounts past GNSS fixes at a rate given by a two-channel
+  LMI. Its closed form minimizes the instantaneous growth of every
+  squared projection radius within this family. Coverage at a sample
+  requires an admissible prior and bounded errors. Appendix C gives an
+  excitation condition for a uniform bound in state coordinates.
   A velocity disk restricts target heading under a tracked-point geometry
   and a rear-slip bound. Otherwise all headings are allowed.
 - Section IV fixes axes at the start of a plan and subtracts the ego
@@ -18,14 +22,18 @@ in \(\mathcal Z_f\). The terminal test has no slack.
   speed limits and target heading. IMU integration from zero supplies the
   subsequent displacement, velocity and angle increments.
 - At the start of a fresh plan the measured and nominal states coincide.
-  Set \(K_k=0\) there and compute the other gains by backward Riccati
-  recursion. For each constraint, propagate its row backward and sum
+  Set \(K_k=0\) there. For each constraint, propagate its row backward and sum
   the readout, disturbance and initial yaw-rate supports. The same rule
   covers the first hold, all subsequent holds and mixed state and input
   constraints. Proposition 2 establishes exactness over the Cartesian
   product of the specified error sets. Physical errors may be correlated.
   Appendix D collects the coefficients of the shared initial velocity
   error before taking its disk support.
+- For a prescribed sequence of models and rows, design the other gains
+  offline. Each LMI changes one gain and reduces or preserves the weighted
+  sum of directional margins for the design sets. This guarantee concerns
+  the aggregate cost. Individual margins may grow. Recompute each support
+  with the actual error bounds before accepting a policy.
 - All margins can be evaluated before solving the linear program. One
   direction, two endpoint projections, swept footprints and an acceleration
   bound certify separation throughout each hold.
@@ -74,13 +82,18 @@ The [algebraic tests](../tests/directionalCertificateTest.m) independently
 expand the error sets forward and compare them with the backward support
 recursion. They also check the projected speed inequality. The
 [barrier tests](../tests/fixedHorizonPcbfTest.m) check the shift and the
-boundary condition. The [tracking tests](../tests/riccatiTrackingTest.m)
-check the gain, the supports and the resulting constraints. Run these
-from the repository root with MATLAB and Optimization Toolbox.
+boundary condition. The [ego tests](../tests/egoLmiObserverTest.m)
+compare the closed form against an independent semidefinite program
+and integrate the error dynamics with and without excitation. The
+[tracking tests](../tests/lmiTrackingTest.m) check the gain updates,
+supports and resulting constraints. Run these from the repository root
+with MATLAB and Optimization Toolbox. Put YALMIP and SeDuMi on the
+MATLAB path or under `solver/YALMIP` and `solver/sedumi`.
 
 ```matlab
 results = runtests({'tests/directionalCertificateTest.m', ...
-    'tests/fixedHorizonPcbfTest.m','tests/riccatiTrackingTest.m'});
+    'tests/fixedHorizonPcbfTest.m','tests/egoLmiObserverTest.m', ...
+    'tests/lmiTrackingTest.m'});
 assertSuccess(results)
 ```
 
