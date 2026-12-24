@@ -1,66 +1,95 @@
 # State Estimation and Predictive Control Barrier Functions for Vehicle Collision Avoidance
 
-The [manuscript](manuscript.tex) fixes both the prediction length \(N\ge1\)
-and the control period \(h\). At each decision solve one linear program
-for a new feedback policy and compare its value with the stored policy.
-Keep the stored policy on ties. A negative value certifies a uniform
-positive gap in metres under the stated assumptions.
+The [manuscript](manuscript.tex) studies a fixed-horizon predictive control
+barrier function (PCBF) under partial observation. At each update, minimize
+one nonnegative slack \(\xi\) with stage weights \(1-j/N\). The policy must
+satisfy the hard constraints and place **every** terminal information state
+in \(\mathcal Z_f\). The terminal test has no slack.
 
 ## Reading guide
 
-- Sections II and III derive deterministic error ellipsoids for relative
-  motion and the ego vehicle. The same forecast polynomial bounds target
-  position and velocity. With a known tracked point ahead of the rear
-  axle, forward rolling and bounded slip, the velocity disk yields a
-  heading arc. Otherwise allow all headings.
-- Section IV propagates the tracking tube. Each hold uses two endpoint
-  projections on a common normal, a bound on both swept footprints and
-  an acceleration allowance \(h^2M_i/8\). The endpoints may use different
-  observations. The tube gain construction is in Appendix D.
-- Section V collects the negatives of the \(N\) hold bounds and the
-  continuation bound in \(c_0,\ldots,c_N\). The stored policy keeps its
-  nominal states, feedback laws, continuation and certificates. Shift
-  the numbers to \(c_1,\ldots,c_N,c_N\). The continuation covers the
-  added interval and all later times. Its start time stays fixed.
-- Section VI proves recursive feasibility for the controller including
-  the stored policy. A new LP can be infeasible. If \(h_0<0\), the gap
-  stays at least \(-h_0\). A positive shortfall decreases by at least
-  a fraction \(1/N\) per feedback step, but contact remains possible.
+- Sections II and III derive error ellipsoids for relative motion and
+  ego motion. Position and velocity follow from the same forecast.
+  Under the stated geometry and rear-slip conditions a velocity disk
+  also bounds target heading. Otherwise all headings are allowed.
+- Section IV bounds the continuous gap \(g(t)\) on each hold from
+  endpoint projections, swept footprints and an acceleration allowance.
+  For a design margin \(d_{\rm s}>0\) and certified gap \(b\), the
+  stage row is \(c=d_{\rm s}-b\). The stored feedback laws and
+  bounds remain valid after conditioning on a new observation.
+  The observer ellipsoids themselves need not be nested.
+- Section V assumes an admissible terminal policy that meets the stage
+  requirement without slack and preserves its information set for every
+  successor. The information state includes the previous input, so slew
+  into the terminal law is part of admissibility.
+- Section VI proves recursive feasibility and
+  \(h_{k+1}\le (1-1/N)h_k\). The zero set is robustly invariant.
+  If \(h_0<d_{\rm s}\) the gap is at least \(d_{\rm s}-h_0>0\).
+  Decay from larger initial values alone cannot exclude contact.
+- Section VII verifies the terminal assumption for zero input using
+  the vehicle bounds in Appendix B. This example requires a future
+  target motion condition. A finite jerk forecast alone cannot provide it.
+- Section VIII isolates two numerical questions, the effect of nonnested
+  observations on a two-step maneuver and the support of a turning
+  footprint given synthetic velocity disks. Appendix D gives a separate
+  small-error construction.
 
-The guarantee requires the observer, tube and continuation conditions
-throughout the intervals where they are used. Appendix B gives a
-sufficient zero-input continuation under a lower bound on the target
-speed projected along the terminal direction. A finite jerk forecast
-alone cannot supply that bound.
+## Why the stored policy matters
+
+With fixed hold data and polyhedral entry tests the controller solves
+one LP for a new policy. It compares the result with the stored value
+\(\max_{j<N}[c_{j|k}]_+/(1-j/N)\), favoring the stored policy on ties.
+After a step, discard the first feedback law and row, append the terminal
+law and append zero. The full choice remains feasible even when the
+new LP is infeasible.
+
+Continuity is a separate question. In feedback operation the stored
+value must be no larger than the new value at points where new policies
+can disappear, provided both values are continuous on their domains
+and the new feasible domain is relatively closed. Section VI also gives
+an optional conservative modification when this boundary condition fails.
+It can shrink the zero set. The continuity result concerns the information
+coordinates in the paper. Continuity of sensor preprocessing requires
+its own justification.
 
 ## Reproduce the two-step example
 
-Use \(N=2\), \(h=1\) s, exact states and target speed 10 m/s. In SI units
-let \(G\) be bumper gap, \(d\) closing speed and \(a\in[-2,0]\) ego
-acceleration. Start at \(d=4\). Update \(G^+=G-d-a/2\), \(d^+=d+a\).
-Require \(d_2\le0\) for a constant-speed continuation. This forces
-\(a_0=a_1=-2\) and gives gaps \(G,G-3,G-4\). Subtract 0.25 m from the
-smaller gap on each hold. The coast needs no such deduction.
+Use \(N=2\), \(h=1\) s, \(d_{\rm s}=0.10\) m, target speed 10 m/s, ego
+speed 14 m/s and ego acceleration in \([-2,0]\) m/s². The same target
+position offset lies in \([0,0.40]\) m at the first observation and
+\([-0.15,0.05]\) m at the second. The true offset is zero. The second
+interval is narrower but its lower bound is weaker. Retention keeps
+the best lower projection.
 
-The signed rows are \((3.25-G,4.25-G,4-G)\). For \(c_2\le0\), evaluate
-\(\max\{c_0,c_1,2c_1,c_2\}\) before and after each shift.
+In SI units the gap and closing speed obey \(G^+=G-d-a/2\), \(d^+=d+a\).
+Subtract 0.25 m from the smaller endpoint gap of each active hold.
+Coasting requires \(G_2\ge0.10\) and \(d_2\le0\) at entry. Full braking
+is necessary on both initial holds. For \(G\ge4.10\), the initial
+value is \(2[4.35-G]_+\) and the shifted value is \([4.35-G]_+\).
+All table entries are in metres.
 
-| Initial gap (m) | Initial value (m) | After one shift (m) | After two shifts (m) |
-|---:|---:|---:|---:|
-| 4.1 | 0.30 | 0.15 | -0.10 |
-| 10 | -5.75 | -5.75 | -6.00 |
+| Initial gap | Initial value | New LP at 1 s, latest only | New LP at 1 s, retained | Selected at 1 s | Selected at 2 s |
+|---:|---:|---:|---:|---:|---:|
+| 4.10 | 0.50 | 0.80 | 0.50 | 0.25 | 0 |
+| 4.20 | 0.30 | 0.60 | 0.30 | 0.15 | 0 |
+| 4.40 | 0 | 0.20 | 0 | 0 | 0 |
 
-The first case has a true minimum gap of 0.10 m. At the next decision,
-a new LP still gives 0.30 m. Its second hold starts with at most 0.10 m
-of gap and uses the 0.25 m deduction with weight \(1/2\). The stored
-policy already covers that interval by its coast bound, giving 0.15 m.
+Run the [independent manuscript checks](../tests/fixedHorizonPcbfTest.m)
+from the repository root with MATLAB and Optimization Toolbox. They check
+the table, infeasible terminal entry, \(N=1\), a signed grid of stage
+shortfalls and the continuity counterexample.
+
+```matlab
+results = runtests('tests/fixedHorizonPcbfTest.m');
+assertSuccess(results)
+```
 
 ## Separate MATLAB experiment
 
 The script uses earlier observers, a fixed handoff node, a chord
 envelope and an input-tracking QP. The results below do not test the
 Riccati observer, target heading arcs, the two-endpoint clearance rule
-or the fixed-horizon barrier in Section V.
+or the barrier in Section V.
 
 Use MATLAB with Control System Toolbox and Optimization Toolbox from the
 repository root. Put YALMIP and SeDuMi on the MATLAB path or under
