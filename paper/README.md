@@ -17,20 +17,18 @@ in \(\mathcal Z_f\). The terminal test has no slack.
   from the relative position forecast. It still affects the tire model,
   speed limits and target heading. IMU integration from zero supplies the
   subsequent displacement, velocity and angle increments.
-- A backward Riccati recursion sets the feedback gains for each new
-  maneuver. The first command has zero tracking correction. For later
-  holds, propagate each constraint row backward through the feedback
-  dynamics and add the supports of the readout and model errors.
-  Proposition 2 gives the exact support over the Cartesian product of
-  the specified outer sets. Physical errors can be coupled across time.
-  Appendix E collects all coefficients of the same initial velocity
+- At the start of a fresh plan the measured and nominal states coincide.
+  Set \(K_k=0\) there and compute the other gains by backward Riccati
+  recursion. For each constraint, propagate its row backward and sum
+  the readout, disturbance and initial yaw-rate supports. The same rule
+  covers the first hold, all subsequent holds and mixed state and input
+  constraints. Proposition 2 establishes exactness over the Cartesian
+  product of the specified error sets. Physical errors may be correlated.
+  Appendix D collects the coefficients of the shared initial velocity
   error before taking its disk support.
-- Appendix D compares the full recursion with a projection of the last
-  transition and with a tracking ellipsoid. For the same gains and error
-  sets the full recursion gives the smallest of these three bounds.
-  All margins can be evaluated before the linear program. One direction,
-  two endpoint projections, swept footprints and an acceleration bound
-  certify separation throughout a hold.
+- All margins can be evaluated before solving the linear program. One
+  direction, two endpoint projections, swept footprints and an acceleration
+  bound certify separation throughout each hold.
 - Section V assumes an admissible terminal policy that meets the stage
   requirement without slack and preserves its information set for every
   successor. The information state includes the previous input, so slew
@@ -57,28 +55,32 @@ one LP for a new policy. It compares the result with the stored value
 After a step, drop the executed law and row, append the terminal law
 and append zero. The suffix keeps its original axes, elapsed time, IMU
 integrals, nominal states, gains and projected bounds.
-Starting new integrals or redesigning its gains at a later terminal node
-could change the commands. A fresh plan starts its own integrals. This
-distinction preserves the stored policy even if the new LP is infeasible.
+The convention \(K_k=0\) applies only when a plan is first created. The
+first remaining law of a stored suffix still acts on the original IMU
+integrals with its original gain. This preserves the stored policy even
+if the new LP is infeasible.
 
-Continuity is a separate question. In feedback operation the stored
-value must be no larger than the new value at points where new policies
-can disappear, provided both values are continuous on their domains
-and the new feasible domain is relatively closed. Section VI also gives
-an optional conservative modification when this boundary condition fails.
-It can shrink the zero set. The continuity result concerns the information
-coordinates in the paper. Continuity of sensor preprocessing requires
-its own justification.
+Assume the new optimum \(v\) is continuous on its relatively closed
+feasible domain and the stored value \(V_-\) is continuous. Then the
+original PCBF is continuous in feedback operation exactly when
+\(V_-\le v\) on the relative boundary where fresh plans can disappear.
+Feasibility, decrease and clearance hold independently of this condition.
+Continuity with respect to raw sensor inputs additionally requires
+continuous preprocessing.
 
 ## Verification
 
 The [algebraic tests](../tests/directionalCertificateTest.m) independently
 expand the error sets forward and compare them with the backward support
-recursion. They also check the projected speed inequality. Run them from
-the repository root with MATLAB.
+recursion. They also check the projected speed inequality. The
+[barrier tests](../tests/fixedHorizonPcbfTest.m) check the shift and the
+boundary condition. The [tracking tests](../tests/riccatiTrackingTest.m)
+check the gain, the supports and the resulting constraints. Run these
+from the repository root with MATLAB and Optimization Toolbox.
 
 ```matlab
-results = runtests('tests/directionalCertificateTest.m');
+results = runtests({'tests/directionalCertificateTest.m', ...
+    'tests/fixedHorizonPcbfTest.m','tests/riccatiTrackingTest.m'});
 assertSuccess(results)
 ```
 

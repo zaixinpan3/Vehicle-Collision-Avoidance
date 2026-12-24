@@ -1,11 +1,8 @@
 # PCBF experiment notes
 
-These standalone MATLAB calculations use their own model and certificate
-choices. In particular, the braking calculation projects the last
-transition and uses the full transverse allowance at terminal entry.
-Its numerical results apply to those choices. The [manuscript](../paper/manuscript.tex)
-derives a support recursion over the entire maneuver and a directional
-bound on approach after terminal entry.
+These checks accompany the [manuscript](../paper/manuscript.tex).
+Each section states the model and certificate used in its calculation.
+The online controller is independent of the first two checks.
 
 ## Reproduce the tracking and braking examples
 
@@ -22,45 +19,34 @@ results = runtests('tests/riccatiTrackingTest.m');
 assertSuccess(results)
 ```
 
-The script uses the gain and metric from
-`predictiveSafetyGeometry.incrementalFeedback`. Its third return value
-measures state contraction alone. The joint identity also charges input
-effort, so the script computes the largest generalized eigenvalue of
-\((P_i-Q_i,P_i)\) for the squared rate. At the first node the measured
-state equals the nominal state and the correction vanishes. At the next
-node the feedback law uses the original IMU integrals.
+The script uses two 30 ms holds. The initial ego velocity lies in a
+disk of radius 0.01 m/s centered at 6 m/s along the reference axis.
+The target travels at \(6-d\) m/s along that axis. The initial relative
+position lies in a disk of radius 0.02 m centered at \(5+G\) m. The
+combined footprint allowance is 5 m.
 
-For the fixed-gain double integrator in the tracking tests, the ellipsoid
-inflates the exact readout-box margin by \(2/\sqrt{2-c}\). The last
-transition preserves the exact margin for that example. In general
-it gives an upper bound over independent outer sets, even if the
-physical errors are correlated. No common tracking metric is needed.
-The backward recursion does not establish uniform incremental stability
-of the nonlinear bicycle.
+The first command has zero correction. A backward Riccati step determines
+the second gain. Each call to `models(i).support(rows)` projects the
+requested rows through the entire sequence up to the end of hold \(i\).
+The tests check these supports independently by propagating the yaw-rate
+interval, model residual boxes and IMU error sets forward.
 
-The braking calculation uses two 30 ms holds, an initial ego velocity disk of
-radius 0.01 m/s centered at 6 m/s along the real axis, and a target traveling at \(6-d\)
-m/s along that axis. The initial position disk has radius 0.02 m and
-center \(5+G\) m. The 5 m allowance covers both footprints. With identical
-models, gains, radii and terminal tests, the two projections give the
-following bounds. Values are rounded for display.
+The script returns one row in `region`. For \(0\le d\le0.35\) m/s and
+\(0\le G\le1\) m, the zero-slack conditions are
 
-| Quantity | Ellipsoid | Last transition |
-|---|---:|---:|
-| Final longitudinal position margin (m) | 0.072534 | 0.029909 |
-| Final longitudinal velocity margin (m/s) | 0.241779 | 0.113957 |
-| Second steering correction bound (rad) | 0.002369 | 0.002195 |
-| Second force-ratio correction bound | 0.020991 | 0.007439 |
-| Gap intercept \(G_*\) (m) | 0.454290 | 0.411606 |
-| Maximum nominal closing speed \(d_{\max}\) (m/s) | 0.131677 | 0.262094 |
+\[
+ d\le d_{\max},\qquad
+ G\ge\max_{i=0,1,2}\{g_i+ihd\}.
+\]
 
-On \(0\le G\le1\) m and \(0\le d\le0.30\) m/s, the LP gives zero slack
-exactly for \(G\ge G_*+0.06d\) and \(d\le d_{\max}\). Use the unrounded
-values in `region`. Both terminal rows favor the most negative admissible
-nominal force ratios. The script evaluates this solution analytically.
-The tests check the result with independent LPs at eight speeds.
+Here \(h\) is in seconds. `gapOffsetsM` contains the three \(g_i\)
+in metres and `closingMaxMps` gives \(d_{\max}\) in m/s. The speed
+row ensures \(E(T)\le 6-d\). The projected gap cannot decrease after
+handoff, and the final active row already covers terminal separation.
+The lowest admissible force ratios minimize all longitudinal rows.
+Independent LPs check the resulting admission boundary.
 
-At \(G=0.43\) m and \(d=0.20\) m/s the direct bound admits the maneuver.
+At \(G=0.43\) m and \(d=0.20\) m/s the directional bounds admit the maneuver.
 The 32 RK4 runs (1 ms steps) integrate the full Fiala bicycle and IMU
 increments at the lower initial position bound, combining both gyro
 signs with four axial velocity errors and four axial acceleration errors.
@@ -100,7 +86,8 @@ All table entries are in metres.
 Run the [fixed-horizon tests](../tests/fixedHorizonPcbfTest.m)
 from the repository root with MATLAB and Optimization Toolbox. They check
 the table, infeasible terminal entry, \(N=1\), a signed grid of stage
-shortfalls and the continuity counterexample.
+shortfalls and the feasibility boundary for cheaper, tied and more
+expensive fresh policies.
 
 ```matlab
 results = runtests('tests/fixedHorizonPcbfTest.m');

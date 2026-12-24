@@ -17,52 +17,53 @@ classdef riccatiTrackingTest < matlab.unittest.TestCase
     end
 
     methods (Test)
-        function energyIdentityAtEveryInputRank(testCase)
-            original = rng(20261224,'twister');
-            testCase.addTeardown(@rng,original);
-            residuals = arrayfun(@identityResidual,mod(0:299,3));
-            testCase.verifyLessThan(max(residuals),1e-12);
+        function firstCommandHasNoCorrection(testCase)
+            c = riccatiTrackingConfig();
+            first = testCase.models(1);
+            testCase.verifyEqual(first.K,zeros(2,6));
+            testCase.verifyEqual(first.F,first.A);
+            testCase.verifyEqual(first.support(eye(6)),first.box+ ...
+                c.gyroError*abs(first.A(:,6)),'AbsTol',1e-13);
         end
 
-        function stateNormAloneCanUnderestimateTracking(testCase)
-            % Scalar A = G = Pnext = Q = R = 1, e = 1 and eta = -1/2.
-            [k,p,stateRate] = predictiveSafetyGeometry.incrementalFeedback(1,1,1,1,1);
-            actual = (1+k*(1-0.5))^2;
-            betaSquared = 2*(0.5*k)^2;
-            testCase.verifyGreaterThan(actual,stateRate^2*p+betaSquared);
-            testCase.verifyEqual(actual+(0.5*k)^2,p-1+betaSquared,'AbsTol',1e-13);
+        function gainSolvesBackwardStep(testCase)
+            c = riccatiTrackingConfig();
+            second = testCase.models(2);
+            residual = second.G'*c.Q*second.F+c.R*second.K;
+            testCase.verifyEqual(residual,zeros(2,6),'AbsTol',1e-12);
         end
 
-        function fixedGainFamily(testCase)
-            c = [0.5,1,1.5,1.9];
-            [rate,ratio,exact] = arrayfun(@longitudinalBounds,c);
-            testCase.verifyEqual(rate,sqrt((2-c)./(2+c)),'AbsTol',1e-12);
-            testCase.verifyEqual(ratio,sqrt(1+rate.^(-2)),'AbsTol',1e-12);
-            testCase.verifyEqual(exact,ones(size(c)),'AbsTol',1e-12);
-        end
-
-        function directionalDominance(testCase)
-            original = rng(20261225,'twister');
+        function supportsMatchExplicitErrorMap(testCase)
+            original = rng(1234,'twister');
             testCase.addTeardown(@rng,original);
             rows = [eye(6);randn(1000,6)];
-            excess = arrayfun(@(m) max(m.direct(rows)- ...
-                m.radius*vecnorm(rows/chol(m.next),2,2)),testCase.models);
-            testCase.verifyLessThanOrEqual(excess,[1e-12,1e-12]);
-            testCase.verifyEqual(testCase.region.positionM,[0.0725337095;0.0299089230], ...
-                'AbsTol',1e-9);
-            testCase.verifyEqual(testCase.region.speedMps,[0.2417790316;0.1139565061], ...
-                'AbsTol',1e-9);
+            c = riccatiTrackingConfig();
+            first = testCase.models(1);
+            second = testCase.models(2);
+            % Push forward each independent interval and both IMU disks.
+            h = c.h;
+            gyro = c.gyroError;
+            positionM = c.accelError*h^2/2+c.gravity*gyro*h^3/6;
+            speedMps = c.accelError*h+c.gravity*gyro*h^2/2;
+            firstBox = [gyro*first.A(:,6),diag(first.box)];
+            readout = second.G*second.K;
+            intervals = [second.F*firstBox,gyro*h*readout(:,5), ...
+                gyro*readout(:,6),diag(second.box)];
+            expected = sum(abs(rows*intervals),2) ...
+                +positionM*vecnorm(rows*readout(:,1:2),2,2) ...
+                +speedMps*vecnorm(rows*readout(:,3:4),2,2);
+            testCase.verifyEqual(second.support(rows),expected,'AbsTol',1e-12);
         end
 
         function feasibleRegionMatchesLinearPrograms(testCase)
+            c = riccatiTrackingConfig();
             bounds = testCase.region;
-            grid = [0,0.1,0.13,0.132,0.2,0.26,0.263,0.30];
-            expected = bounds.interceptM+0.06*grid;
+            grid = [0,0.1,0.13,0.2,0.26,0.30,bounds.closingMaxMps+[-1e-4,1e-4]];
+            testCase.assertLessThanOrEqual(max(grid),0.35);
+            expected = max(bounds.gapOffsetsM.'+(0:2)'*c.h*grid,[],1);
             expected(grid > bounds.closingMaxMps) = Inf;
-            gaps = arrayfun(@(d) clearanceLP(bounds(1,:),d),grid);
-            direct = arrayfun(@(d) clearanceLP(bounds(2,:),d),grid);
-            testCase.verifyEqual([gaps;direct],expected,'AbsTol',1e-8);
-            testCase.verifyEqual(bounds.closingMaxMps,[0.131676595;0.262094009],'AbsTol',1e-9);
+            gaps = arrayfun(@(d) clearanceLP(bounds,d),grid);
+            testCase.verifyEqual(gaps,expected,'AbsTol',1e-8);
         end
 
         function nonlinearHoldsWithSaturation(testCase)
@@ -72,38 +73,11 @@ classdef riccatiTrackingTest < matlab.unittest.TestCase
             testCase.verifyLessThanOrEqual(max(data.peakSteerStepRad),0.10);
             testCase.verifyLessThanOrEqual(max(data.peakRatioStep),0.55);
             testCase.verifyEqual(data.frontUtilization,ones(32,1),'AbsTol',1e-12);
-            testCase.verifyLessThan(max(data.peakEnergyFraction),1);
             testCase.verifyLessThan(max(data.finalEnergySpeedMps),5.8);
             testCase.verifyGreaterThan(min(data.peakSteerCorrectionRad),0);
             testCase.verifyGreaterThan(min(data.peakRatioCorrection),0);
         end
     end
-end
-
-function residual = identityResidual(inputRank)
-    a = randn(6);
-    g = randn(6,inputRank)*randn(inputRank,2);
-    next = eye(6)+a'*a;
-    q = diag(1:6);
-    r = [2,0.2;0.2,1];
-    [k,p] = predictiveSafetyGeometry.incrementalFeedback(a,g,next,q,r);
-    e = randn(6,1);
-    eta = randn(6,1);
-    u = k*(e+eta);
-    left = norm(chol(next)*(a*e+g*u))^2+u'*r*u;
-    right = e'*(p-q)*e+norm(chol(r+g'*next*g)*k*eta)^2;
-    residual = abs(left-right)/max(1,abs(right));
-end
-
-function [rho,ratio,exact] = longitudinalBounds(c)
-    a = [1,1;0,1];
-    g = [0.5;1];
-    p = [4,c;c,1];
-    k = -(g'*p*g)\(g'*p*a);
-    rho = norm(chol(p)*(a+g*k)/chol(p));
-    % Box half widths 0.5 m and 1 m/s give a 1 m position margin.
-    exact = abs([1,0]*g*k)*[0.5;1];
-    ratio = norm(chol(p)*g)*abs(k)*[0.5;1]*norm([1,0]/chol(p))/exact;
 end
 
 function gap = clearanceLP(bound,d)
@@ -119,7 +93,7 @@ function gap = clearanceLP(bound,d)
     rows = [change,zeros(6,1);-change,zeros(6,1); ...
         c.gravity*h*[0,1,0,1],0; c.gravity*h^2*[0,1.5,0,0.5],-1];
     rhs = [slack+prior;slack-prior;cap-c.initialSpeed-c.velocityRadius-bound.speedMps; ...
-        -c.positionRadius-2*h*(d+c.velocityRadius)-bound.positionM-c.margin-c.lateralBound/c.decay];
+        -c.positionRadius-2*h*(d+c.velocityRadius)-bound.positionM-c.margin];
     % The two copies of the shared node coincide at zero slack.
     advance = c.gravity*h^2*[0,0,0,0;0,0.5,0,0;0,1.5,0,0.5];
     gapLoss = c.positionRadius+(0:2)'*h*(d+c.velocityRadius) ...

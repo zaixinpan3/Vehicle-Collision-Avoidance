@@ -20,15 +20,16 @@ classdef directionalCertificateTest < matlab.unittest.TestCase
             testCase.verifyGreaterThan(max(bounds.separate-bounds.shared,[],'all'),1e-4);
         end
 
-        function fullSupportDominatesLastTransition(testCase)
+        function singleHoldDependsOnlyOnInitialYawAndDisturbance(testCase)
             original = rng(1235,'twister');
             testCase.addTeardown(@rng,original);
             rows = randn(100,6);
-            bounds = compareSupports(rows,zeros(100,2),6);
-            testCase.verifyEqual(bounds.product(:,1),bounds.last(:,1),'AbsTol',1e-11);
-            testCase.verifyLessThanOrEqual(bounds.product,bounds.last+1e-11);
-            testCase.verifyLessThanOrEqual(bounds.last,bounds.ellipsoid+1e-11);
-            testCase.verifyGreaterThan(max(bounds.last-bounds.product,[],'all'),1e-4);
+            [bounds,stages] = compareSupports(rows,zeros(100,2),1);
+            first = stages{1};
+            expected = abs(rows*first.a(:,6))+sum(abs(rows*first.residual),2) ...
+                +vecnorm(rows*first.velocity,2,2);
+            testCase.verifyEqual(first.readout,zeros(6));
+            testCase.verifyEqual(bounds.product,expected,'AbsTol',1e-11);
         end
 
         function projectedSpeedCoversBothYawSigns(testCase)
@@ -56,7 +57,7 @@ classdef directionalCertificateTest < matlab.unittest.TestCase
     end
 end
 
-function bounds = compareSupports(rows,velocityRows,count)
+function [bounds,stages] = compareSupports(rows,velocityRows,count)
     % Normalized coordinates. Each stage has a box and a velocity disk.
     metric = eye(6);
     stages = cell(1,count);
@@ -64,42 +65,28 @@ function bounds = compareSupports(rows,velocityRows,count)
         a = eye(6)+randn(6)/5;
         g = randn(6,2);
         g(:,1:mod(i,3)) = 0;
-        [gain,p] = predictiveSafetyGeometry.incrementalFeedback(a,g,metric,eye(6),eye(2));
-        h = eye(2)+g'*metric*g;
+        if i == 1
+            gain = zeros(2,6);
+        else
+            [gain,metric] = predictiveSafetyGeometry.incrementalFeedback(a,g,metric,eye(6),eye(2));
+        end
         stages{i} = struct('a',a,'f',a+g*gain,'readout',g*gain, ...
-            'residual',diag(rand(6,1)/10),'velocity',randn(6,2)/10, ...
-            'nextRoot',chol(metric),'root',chol(p), ...
-            'rate',sqrt(max(eig(p-eye(6),p))), ...
-            'beta',sum(vecnorm(chol(h)*gain)));
-        metric = p;
+            'residual',diag(rand(6,1)/10),'velocity',randn(6,2)/10);
     end
 
-    % Lift every free box generator and every disk map independently.
+    % Lift each source forward, starting with the yaw-rate error alone.
+    box = [zeros(5,1);1];
+    disks = zeros(6,0);
     for i = 1:count
         s = stages{i};
-        root = s.nextRoot;
-        omega = sum(vecnorm(root*s.residual))+norm(root*s.velocity,2);
-        if i == 1
-            % Initial readout equals minus the state error on the yaw-rate axis.
-            initial = s.f(:,6)-s.readout(:,6);
-            box = [initial,s.residual];
-            disks = s.velocity;
-            radius = norm(root*initial)+omega;
-            last = abs(rows*initial);
-        else
-            box = [s.f*box,s.readout,s.residual];
-            disks = [s.f*disks,s.velocity];
-            last = radius*vecnorm(rows*s.f/s.root,2,2)+sum(abs(rows*s.readout),2);
-            radius = hypot(s.rate*radius,s.beta)+omega;
-        end
+        box = [s.f*box,s.readout,s.residual];
+        disks = [s.f*disks,s.velocity];
         projected = rows*disks;
         forwardBox = sum(abs(rows*box),2);
         bounds.forward(:,i) = forwardBox+sum(hypot(projected(:,1:2:end), ...
             projected(:,2:2:end)),2);
         merged = sum(reshape(projected,[],2,i),3);
         bounds.joint(:,i) = forwardBox+vecnorm(merged+velocityRows,2,2);
-        bounds.last(:,i) = last+sum(abs(rows*s.residual),2)+vecnorm(rows*s.velocity,2,2);
-        bounds.ellipsoid(:,i) = radius*vecnorm(rows/root,2,2);
         [bounds.product(:,i),bounds.shared(:,i)] = ...
             backwardSupports(stages(1:i),rows,velocityRows);
     end
@@ -114,13 +101,10 @@ function [product,shared] = backwardSupports(stages,rows,velocityRows)
         boxes = boxes+sum(abs(rows*s.residual),2);
         disks = disks+vecnorm(rows*s.velocity,2,2);
         velocityRows = velocityRows+rows*s.velocity;
-        if i > 1
-            boxes = boxes+sum(abs(rows*s.readout),2);
-            rows = rows*s.f;
-        else
-            boxes = boxes+abs(rows*s.a(:,6));
-        end
+        boxes = boxes+sum(abs(rows*s.readout),2);
+        rows = rows*s.f;
     end
+    boxes = boxes+abs(rows(:,6));
     product = boxes+disks;
     shared = boxes+vecnorm(velocityRows,2,2);
 end

@@ -40,13 +40,14 @@ classdef fixedHorizonPcbfTest < matlab.unittest.TestCase
         end
 
         function boundaryOfNewPolicyFeasibility(testCase)
-            % Stored score 1 m, new score 0 m and hard residual x in metres.
-            xM = [-1.5; -1; -0.5; -1e-5; 0; 1e-5; 0.5];
-            rawM = arrayfun(@(x) boundaryValue(x, false), xM);
-            continuousM = arrayfun(@(x) boundaryValue(x, true), xM);
-
-            testCase.verifyEqual(rawM, double(xM > 0), 'AbsTol', 1e-9);
-            testCase.verifyEqual(continuousM, min(1,max(0,1+xM)), 'AbsTol', 1e-9);
+            % The new policy requires x <= 0. The stored policy costs 1 m.
+            xM = [-0.5; -1e-5; 0; 1e-5; 0.5];
+            cheaperNewM = arrayfun(@(x) boundaryValue(x,0),xM);
+            cheaperStoredM = arrayfun(@(x) boundaryValue(x,2),xM);
+            tiedM = arrayfun(@(x) boundaryValue(x,1),xM);
+            testCase.verifyEqual(cheaperNewM,double(xM>0),'AbsTol',1e-9);
+            testCase.verifyEqual(cheaperStoredM,ones(size(xM)),'AbsTol',1e-9);
+            testCase.verifyEqual(tiedM,ones(size(xM)),'AbsTol',1e-9);
         end
     end
 end
@@ -99,16 +100,10 @@ function valueM = storedValue(rowsM)
     valueM = max(max(rowsM,0)./(1-(0:n-1)/n),[],2);
 end
 
-function valueM = boundaryValue(xM, useReserve)
-    % A constant hard row x <= 0 and, optionally, xi >= 1 + x.
-    A = 0;
-    b = -xM;
-    if useReserve
-        A = [A;-1];
-        b = [b;-1-xM];
-    end
-    options = optimoptions('linprog', 'Display', 'none');
-    [~,costM,flag] = linprog(1,A,b,[],[],0,[],options);
+function valueM = boundaryValue(xM,newShortfallM)
+    % One stage, fixed shortfall in metres and a separate hard feasibility row.
+    options = optimoptions('linprog','Display','none');
+    [~,costM,flag] = linprog(1,[0;-1],[-xM;-newShortfallM],[],[],0,[],options);
     if flag == -2
         valueM = 1;
     else
