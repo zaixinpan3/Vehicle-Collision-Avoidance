@@ -4,7 +4,7 @@ These checks accompany the [manuscript](../paper/manuscript.tex).
 Each section states the model and certificate used in its calculation.
 The online controller is independent of the observer and tracking checks.
 
-## Verify the two LMI designs
+## Verify the observer and joint tube
 
 Run from the repository root with MATLAB, Optimization Toolbox,
 YALMIP and SeDuMi. Adjust the solver paths if installed elsewhere.
@@ -15,6 +15,58 @@ The [observer tests](../tests/egoLmiObserverTest.m) check the objective
 against a real representation of the complex semidefinite program. They
 also test missing channels and integrate the error and information flows
 with and without acceleration. The closed form itself needs no solver.
+
+Run the [joint check](./verifyInnovationTube.m) with its
+[parameters](../src/config/innovationTubeConfig.m) from the repository root.
+
+```matlab
+addpath('src/config','src/controller','scripts')
+addpath(genpath('solver/YALMIP'),genpath('solver/sedumi'))
+report = verifyInnovationTube();
+disp(report.checks)
+results = runtests({'tests/egoLmiObserverTest.m','tests/innovationTubeTest.m'});
+assertSuccess(results)
+```
+
+Both holds last 10 ms. The symmetric nonlinear Fiala vehicle initially
+travels at 6 m/s up to a 0.01 m/s error. The target travels straight at
+6.5 m/s. The nominal initial range is 5.10 m. Position and velocity
+errors share the initial relative observer level. The run assumes a
+covered ego velocity disk. The separate ego tests check its observer.
+
+The check synthesizes the two feedback gains together. It recovers
+the shape matrices by the Schur complement with a small positive
+reserve and tests the full LMI for each recovered gain. The maneuver
+solver takes the square root of the joint storage bound as its conic
+variable. The first nominal center is free. It checks the command
+boxes, slew, sensing rows, both clearance endpoints and terminal
+separation. The physical acceleration and yaw acceleration bounds
+cover the operating domain and terminal energy for every allowed
+command over the two holds. The sum of footprint radii is at most 5 m.
+A terminal yaw sector of 0.15 rad on either side permits a 4.93 m
+allowance with arbitrary target heading. The target speed covers
+the maximum entry energy speed.
+
+Two RK4 replays reverse the signs of the velocity, radar and inertial
+errors. Each integrates the nonlinear vehicle, the rotating relative
+observer, IMU increments, the innovation energy and the correction
+response. `identityError` checks the sampled tracking equation.
+The observer, tracking and joint reserves measure slack in their
+respective dissipation inequalities. `shiftReserve` applies at the
+second decision only. It checks the old center against the new
+measurement. The inherited SOCP then reoptimizes without receiving
+the old decisions. The final stage of that prediction uses the
+certified coast. The test exercises the inherited branch alone.
+A fresh frame can only improve its optimum when available.
+
+These are floating-point checks on a short synthetic maneuver.
+They do not establish performance in traffic or validate a complete
+sensing pipeline. The manuscript contains the theoretical conditions.
+
+## Separate directional feedback calculation
+
+This calculation uses IMU increments and directional supports alone.
+It is independent of the joint observer and tracking test above.
 
 The [tracking calculation](./verifyLmiTracking.m) uses the
 [SI settings](../src/config/lmiTrackingConfig.m) and
