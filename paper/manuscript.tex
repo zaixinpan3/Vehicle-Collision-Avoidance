@@ -30,13 +30,15 @@ A radar innovation shifts the estimated target and
 reduces the error allowance of the observer. The same
 innovation energy bounds the tracking correction for
 a nonlinear bicycle model. The two terms cancel in
-a joint dissipation inequality. For each separation
-direction we allocate innovation energy across the
-prediction horizon subject to the budget available at
-each step. Each new observation preserves or improves
-every projection bound in the retained frame.
-One second-order cone per interval enforces a quadratic
-clearance bound for rotating footprints at all times.
+a joint dissipation inequality. We allocate the available
+innovation energy over the prediction horizon to bound
+the relative positions of two rotating vehicles. These
+sets and the swept footprints define a convex cover of
+the information-induced collision body. On each retained
+interval the cover can only shrink as measurements arrive.
+With a convex acceleration bound its negative support
+gives the exact minimum of a quadratic clearance bound.
+One second-order cone per interval enforces this bound.
 The controller minimizes one geometrically weighted
 slack over a fixed horizon of $N$ holds. It may refresh
 the prediction frame at each decision. The inherited
@@ -142,6 +144,17 @@ It must also certify the motion between control updates,
 where rotating footprints can attain their minimum
 separation \cite{BreedenGargPanagou2021}.
 
+Set-based prediction bounds the road area occupied by
+traffic participants \cite{AlthoffMagdici2016}. SpaceEx
+interpolates reachable sets with time-dependent error
+bounds \cite{FrehseEtAl2011SpaceEx}. Guthrie
+\cite[Assumptions~1--2]{Guthrie2022} uses support functions
+and enlarges the convex hull of endpoint bodies to cover
+swept motion. Here we keep both vehicles at the same
+time on a common observation history. We ask how a new
+measurement changes the set of possible relative positions
+over a hold that remains in a feedback plan.
+
 A shifted trajectory can back up a new decision
 \cite{WabersichZeilinger2021}. Huang et al.~\cite[eq.~(8)]{HuangWangMargellosGoulart2025}
 use an invariant terminal set and a local controller.
@@ -149,10 +162,11 @@ Wabersich and Zeilinger \cite[Assumption~1]{WabersichZeilinger2023}
 assume a terminal barrier function. Didier and Zeilinger
 \cite[Assumption~4]{DidierZeilinger2026} use a shifted
 policy under robust constraint tightening and full
-state measurement. A smaller observer ellipsoid can shift
-enough to weaken a clearance bound in one direction. We ask which data suffice to reoptimize
-after
-the observation while keeping the shifted solution feasible.
+state measurement. Even a smaller observer ellipsoid can
+shift enough to weaken a clearance bound in one direction.
+Our construction retains the innovation budgets and
+conditions the remaining predictions on the realized
+feedback signal.
 
 We make three contributions.
 \begin{enumerate}
@@ -164,9 +178,10 @@ constraint then restricts target heading.
 increments gives a feedback signal with an explicit
 innovation input. A finite family of linear matrix
 inequalities (LMIs) certifies joint dissipation.
-We condition every position and velocity projection on
-the current tracking error and observer level. Merging
-adjacent intervals computes each bound in linear time.
+The resulting position sets induce nested collision
+bodies for each retained hold. Their supports give
+continuous clearance constraints. Merging adjacent
+intervals evaluates each projection in linear time.
 \item The controller uses the better of two predictions.
 The inherited frame alone yields a continuous certificate
 under single-frame regularity. We prove recursive
@@ -316,6 +331,54 @@ whose zero set guarantees \eqref{eq:goal} and whose
 value decreases outside that set. Identify the conditions
 for each property. Write $[x]_+=\max\{0,x\}$.
 
+\subsection{Information and Collision Geometry}\label{sec:geometry}
+Let $\mathcal B_E,\mathcal B_C$ be the physical footprints
+in body axes about their reference points. We use
+rectangles, but the set arguments apply to compact convex
+bodies. For a compact set $X$ of possible poses, the
+occupied region is
+\[
+ \mathcal F_{\mathcal B}(X)=
+ \bigcup_{(p,\psi)\in X}(p+e^{\ii\psi}\mathcal B).
+\]
+Every cover contains this union. Its convex hull is
+therefore the unique smallest convex cover. The pose
+information determines the cover for a given body.
+A single track does not identify the body dimensions.
+
+Let $Z$ collect the observation and input history,
+estimates, feedback memory and retained certificates.
+Let $\mathcal H(Z)$ be the compatible physical histories
+and $\mathcal H(Z,\pi)$ their continuations under a causal
+policy $\pi$. On each branch express target minus ego
+position $p$ and both headings $\theta,\psi$ in the ego
+axes frozen at the same frame origin $t_k$. Keep these
+axes on shifting.
+For $I_i=[t_i,t_{i+1}]$ define
+\[
+\begin{aligned}
+ \mathcal U_i(Z,\pi)&=
+ \bigcup_{\substack{\xi\in\mathcal H(Z,\pi)\\t\in I_i}}
+ \big(e^{\ii\theta}\mathcal B_E\oplus(-e^{\ii\psi}\mathcal B_C)-p\big),\\
+ \mathcal D_i(Z,\pi)&=\overline{\operatorname{conv}}\,\mathcal U_i(Z,\pi).
+\end{aligned}
+\]
+Every term in a difference uses the same $(\xi,t)$.
+Contact or overlap on some branch means $0\in\mathcal U_i$.
+Call $\mathcal D_i$ the \emph{information-induced robust
+collision body}. It is the smallest closed convex cover
+of all such differences. For a positive margin $d$,
+$g(t)\ge d$ on all branches and times in $I_i$ iff
+$\operatorname{dist}(0,\mathcal U_i)\ge d$, by the distance
+between two sets \cite{GilbertJohnsonKeerthi1988}.
+Replacing $\mathcal U_i$ by $\mathcal D_i$ requires one
+common separating direction and can lose feasible plans.
+Conditioning on a measurement removes incompatible
+branches of a retained policy. Although the union can
+only shrink at a fixed future hold, arbitrary outer
+bounds need not respect this order. Section~\ref{sec:endpoints}
+constructs one that does.
+
 \section{State Estimation and Uncertainty Bounds}\label{sec:estimator}
 \subsection{A Common Dissipation Inequality}
 For $\dot e=Ae-L\nu+Gd$ with $\nu=Ce+n$ choose a
@@ -446,12 +509,19 @@ Since $|X|\le\bar X_{\max}$, integration gives ISS and the
 zero-input estimate.
 \end{proof}
 
-At $t_k$ put $\Sigma_k=\tau_o(t_k)P_o$. For any complex row $L$,
-weighted Cauchy--Schwarz gives the projection
+At $t_k$ put $\Sigma_k=\tau_o(t_k)P_o$ and
+$\mathcal E_k=\{e:e^*W_oe\le\tau_o(t_k)\}$.
+In real pairs its shape is $\Sigma_k\otimes I_2$.
+Common rotation preserves $\mathcal E_k$. In fact
+every complex row $L$ has the exact disk image
 \begin{equation}\label{eq:rowRadius}
- |L(X_k-\hat X_k)|\le\sqrt{L \Sigma_k L^*}.
+ L\mathcal E_k=\sqrt{L\Sigma_k L^*}\,\mathbb B_2 ,
 \end{equation}
-
+where $\mathbb B_d$ denotes the Euclidean unit ball.
+Cauchy--Schwarz gives inclusion. For $L\ne0$, any $v$
+in the disk lifts to $e=P_oL^*v/(LP_oL^*)$ in the
+ellipsoid. For $L=L_u$ this disk accounts only for
+initial relative estimation error.
 \paragraph{One bound for correction and error}
 Set $\Phi(u)=e^{N_3u}$, $\bar s_d=\|b(\bar X_{\max})\|_{Q_o}^2$,
 $a_o(u)=e^{-\alpha_o u}$ and
@@ -1130,12 +1200,12 @@ The two losses follow from \eqref{eq:rowRadius} and
 $|R_i-e^{\ii\theta_i}|\le\epsilon_i^\theta$.
 Suppress $n,d$ and define
 \[
- \mathcal P_j=\ip n{L_{\tau_j}^{(d)}\hat X_k}-a z_j-D_d\epsilon_j^\theta .
+ \mathcal L^0_j=\ip n{L_{\tau_j}^{(d)}\hat X_k}-a z_j-D_d\epsilon_j^\theta .
 \]
 By \eqref{eq:corrected}, the loss from this nominal projection
 to the live bound is exactly
 \[
- \mathcal P_j-\mathcal O_j=a e_j+\sqrt{P_{o,d}\tau_{o,j}} .
+ \mathcal L^0_j-\mathcal O_j=a e_j+\sqrt{P_{o,d}\tau_{o,j}} .
 \]
 
 Fix $m\le j\le J$. Initialize the row $\mathsf r_j=a$
@@ -1158,7 +1228,7 @@ the observer error at the endpoint. Define
 \end{equation}
 Use the same lower bound at every node,
 \begin{equation}\label{eq:endpointBound}
- \boxed{\mathcal L^{\rm path}_{j|m}=\mathcal P_j-\mathsf r_m e_m
+ \boxed{\mathcal L^{\rm path}_{j|m}=\mathcal L^0_j-\mathsf r_m e_m
  -\sum_{i=m}^{j-1}\mathfrak d_i(\mathsf r_{i+1})-\mathcal B_{m:j}.}
 \end{equation}
 Write $\mathcal L_j(n)$ and $\mathcal L_j^v(n)$ for
@@ -1176,7 +1246,7 @@ or cones to the control problem.
 \begin{proposition}[Conditioning in a retained frame]\label{prop:projection}
 Fix a plan with \eqref{eq:policy} and \eqref{eq:tube}.
 For $m<j\le J$ let
-$\mathcal L^{\rm tube}_j=\mathcal P_j-b^\sharp_{j-1,d}\varrho_j$,
+$\mathcal L^{\rm tube}_j=\mathcal L^0_j-b^\sharp_{j-1,d}\varrho_j$,
 where $b^\sharp_{i,d}\ge0$ satisfies
 \[
  (b^\sharp_{i,d})^2=\frac{\|aF_i\Xi_i^{1/2}\|_2^2}{\lambda}
@@ -1215,7 +1285,7 @@ over this relaxation. Physical disturbances may be correlated.
 After one hold, prepend the realized transition to any
 feasible suffix starting at $(e_{m+1},\tau_{o,m+1})$.
 This gives a feasible path from $m$ by \eqref{eq:budget}.
-Since $\mathcal P_j$ is fixed, the lower bound cannot
+Since $\mathcal L^0_j$ is fixed, the lower bound cannot
 decrease. Iteration ends at $\mathcal L^{\rm path}_{j|j}=\mathcal O_j$.
 
 For the first inequality, the proof of Theorem~\ref{thm:joint}
@@ -1235,30 +1305,87 @@ $(b^\sharp_{i,d})^2\le a\Xi_j a^\top+P_{o,d}/\gamma$
 by \eqref{eq:shape} and $\mathfrak d_i(a)\le\|aE_i\|_2$.
 \end{proof}
 
-\subsection{Continuous Clearance from Two Endpoints}\label{sec:endpoints}
-For a rectangle $j\in\{E,C\}$ with half-length $l_j^B$,
-half-width $w_j^B$ and center offset $o_j$ in body
-axes, put $n_b=e^{-\ii\psi}n$. Its support is
+\paragraph{The position sets behind the rows}
+Let $S_b y=b$ and $p_j^0=L_{\tau_j}\hat X_k-S_bz_j$.
+For position, $a=n^\top S_b$ in real coordinates.
+Let $\mathcal R_{j|m}$ contain exactly the pairs
+$(\tilde e_j,\ell_j)$ allowed in the proof above. The
+position set is
 \[
- h_j(n,\psi)=l_j^B|\Real n_b|+w_j^B|\Imag n_b|+\ip{n_b}{o_j}.
+ \mathcal P_{j|m}=
+ \bigcup_{(v,\ell)\in\mathcal R_{j|m}}
+ \left(p_j^0-S_bv+
+ (\sqrt{P_{o,0}\ell}+D\epsilon_j^\theta)\mathbb B_2\right).
 \]
+The path constraints define a compact convex set.
+Since the disk radius is concave in $\ell$, the union
+is also compact and convex. With $h_K(n)=\sup_{x\in K}\ip n x$, the same
+maximization gives $-h_{\mathcal P_{j|m}}(-n)=\mathcal L_j(n)$.
+Thus the position set preserves the dependence of the
+center correction and the remaining observer level on
+the same innovations.
+
+Errors that can vary freely add their supports. A shared quadratic
+budget gives Firey's $L_2$ sum \cite{Firey1962}. For compact
+convex $K_r$ containing zero, the sums $\sum_r\beta_r x_r$,
+$x_r\in K_r$, have support
+\[
+ \max_{\beta\ge0,\,\|\beta\|_2\le1}\sum_r\beta_r h_{K_r}(n)
+ =\sqrt{\sum_r h_{K_r}(n)^2}.
+\]
+Since $S_bD_oD_o^\top S_b^\top=[G_o(h)]_{11}I_2$, let
+\[
+\begin{aligned}
+ K_1&=\lambda^{-1/2}S_bF_i\Xi_i^{1/2}\mathbb B_6,\qquad
+ K_2=\sigma_i^{-1/2}S_b\widetilde{\mathcal W}_i,\\
+ K_3&=\sqrt{([G_o(h)]_{11}+P_{o,0})/\gamma}\,\mathbb B_2,\quad
+ \mathcal T_i=K_1+_2 K_2+_2 K_3 .
+\end{aligned}
+\]
+Thus $h_{\mathcal T_i}(n)=b^\sharp_{i,0}(n)$ for unit $n$.
+This identity is exact for the shared quadratic budget.
+It need not describe the physical reachable set.
+Set $\mathcal P_j^{\rm tube}=p_j^0+
+\varrho_j\mathcal T_{j-1}\oplus D\epsilon_j^\theta\mathbb B_2$.
+Ordering supports in every direction in
+\eqref{eq:projectionOrder} gives
+\[
+ \boxed{\{p(t_j)\}\subseteq\mathcal P_{j|j}
+ \subseteq\mathcal P_{j|m+1}\subseteq\mathcal P_{j|m}
+ \subseteq\mathcal P_j^{\rm tube}.}
+\]
+Here $j>m$ is the same physical node throughout.
+Only requested directions need to be evaluated.
+
+\subsection{The Collision Body Over a Hold}\label{sec:endpoints}
+For $j\in\{E,C\}$ let $h_j(n,\psi)=h_{e^{\ii\psi}\mathcal B_j}(n)$.
 In the fixed prediction frame the signed distance is
 \begin{equation}\label{eq:distance}
  g(t)=\max_{|n|=1}\{\ip n{p(t)}
  -h_E(n,\theta(t))-h_C(-n,\psi_C^F(t))\}.
 \end{equation}
-On $I_i=[t_i,t_{i+1}]$ fix a normal $n_i$ and an
-upper bound $H_i^E$ on $h_E(n_i,\theta)$ throughout
-the local ego region. Let $\mathcal Q_{i|k}$ cover the
-swept target headings from \eqref{eq:swept} in these
-axes. Use $\mathbb S^1$ when rolling is unverified.
-Appendix~\ref{app:motion} evaluates
+For a body $B$ and compact heading set $Q$, denote the
+convex hull of all rotated copies by
+$\mathcal S(B,Q)=\operatorname{conv}\bigcup_{\psi\in Q}e^{\ii\psi}B$.
+Let $\Theta_i$ and $\mathcal Q_{i|k}$ cover ego and target yaw
+over $I_i$. Use the ego model region and the swept
+arcs in \eqref{eq:swept}, taking $\mathbb S^1$ for the target
+when rolling is unverified. Bound the difference of the
+rotated footprints by
+\[
+ \mathcal B_{i,k}=\mathcal S(\mathcal B_E,\Theta_i)
+           \oplus(-\mathcal S(\mathcal B_C,\mathcal Q_{i|k})).
+\]
+At a fixed unit normal $n_i$ take
 \begin{equation}\label{eq:headingSupport}
- H_{i,k}=H_i^E+\max_{\psi\in\mathcal Q_{i|k}}h_C(-n_i,\psi)
+ \begin{aligned}
+ H_{i,k}&=h_{\mathcal B_{i,k}}(n_i)\\
+ &=\max_{\theta\in\Theta_i}h_E(n_i,\theta)
+   +\max_{\psi\in\mathcal Q_{i|k}}h_C(-n_i,\psi).
+ \end{aligned}
 \end{equation}
-over four corners. For a full circle the target term
-equals $R_C^B$, the largest distance from the tracked
-point to a corner.
+Appendix~\ref{app:motion} evaluates these supports and
+identifies when a heading arc gives a disk.
 
 Let $A_{n,i}$ bound $-\ip{n_i}{\ddot b}$ on the region
 and set $M_i=[A_{n,i}+\bar a_C]_+$. For a plan $\pi$
@@ -1291,6 +1418,86 @@ is affine. The minimum of affine nondecreasing functions
 of $(L_0,L_1)$ is concave and nondecreasing. The scalar
 bound is sharp since $f(t)=Q(s)$ satisfies $f''=M_i$.
 \end{proof}
+
+\begin{proposition}[Geometry of the hold bound]\label{prop:holdBody}
+Let $\mathcal A_i^{\rm rel}$ be compact and convex,
+contain zero and enclose $\ddot p$ on $I_i$ under the
+hypotheses of Proposition~\ref{prop:projection} and
+Lemma~\ref{lem:interval}. At the chosen
+normal take $M_i=h_{\mathcal A_i^{\rm rel}}(n_i)$.
+For $r=0,1$ put $\mathsf P_r=\mathcal P_{i+r|m}$ and let
+$\alpha(s)=h^2s(1-s)/2$. Define
+\[
+\begin{aligned}
+ \mathcal C(s)&=(1-s)\mathsf P_0\oplus s\mathsf P_1
+                      \oplus(-\alpha(s)\mathcal A_i^{\rm rel}),\\
+ \widehat{\mathcal D}_{i|m}&=\mathcal B_{i,k}\oplus
+                   \left(-\bigcup_{0\le s\le1}\mathcal C(s)\right).
+\end{aligned}
+\]
+Then $\widehat{\mathcal D}_{i|m}$ is a compact convex
+cover of $\mathcal D_i(Z_m,\pi)$ with
+\[
+ \boxed{b_{i,k}(\pi)=-h_{\widehat{\mathcal D}_{i|m}}(n_i).}
+\]
+For every retained hold $i>m$ of the shifted plan,
+$\widehat{\mathcal D}_{i|m+1}\subseteq\widehat{\mathcal D}_{i|m}$
+with the same frame, footprint and acceleration bounds.
+\end{proposition}
+\begin{proof}
+At each $s$, $\mathcal C(s)$ is the exact position set
+given only the independent endpoint sets and acceleration
+inclusion. Applying \eqref{eq:chord} in every direction
+gives inclusion. Conversely, for any $p_r\in \mathsf P_r$ and
+$a\in\mathcal A_i^{\rm rel}$, the curve
+$(1-s)p_0+sp_1-\alpha(s)a$ has acceleration $a$ in
+physical time. This proves attainment.
+
+The union itself is convex. For $0\le u\le1$,
+\[
+ (1-u)\mathcal C(s)\oplus u\mathcal C(t)
+ \subseteq\mathcal C((1-u)s+ut)
+\]
+by concavity of $\alpha$ and $0\in\mathcal A_i^{\rm rel}$.
+Compactness follows by continuous parametrization.
+Allow the two headings and position to vary independently
+within their covers. Taking the convex hull then gives
+$\widehat{\mathcal D}_{i|m}$ since convexification commutes
+with Minkowski addition. Its negative support is
+\[
+ \min_{0\le s\le1}\{(1-s)L_0+sL_1-\alpha(s)M_i\}-H_{i,k},
+\]
+which is \eqref{eq:holdClearance}. Inclusion of both
+endpoint sets under conditioning proves the shift.
+\end{proof}
+
+For a compact convex enclosure $\mathcal A_i^E$ of $\ddot b$ take
+$\mathcal A_i^{\rm rel}=\operatorname{conv}(\{0\}\cup
+(\bar a_C\mathbb B_2\oplus(-\mathcal A_i^E)))$. Its support gives
+the stated $M_i$ when $A_{n,i}=h_{\mathcal A_i^E}(-n_i)$.
+With a larger scalar bound, $b_{i,k}$ remains valid and
+can be strictly below the negative support. Replacing
+$\alpha(s)$ by $h^2/8$ throughout bounds the position
+set by $\operatorname{conv}(\mathsf P_0\cup\mathsf P_1)
+\oplus(-h^2\mathcal A_i^{\rm rel}/8)$ and recovers the
+uniform deduction $M_i h^2/8$.
+
+\paragraph{Choosing a common normal}
+For a fixed reference plan let $K=\widehat{\mathcal D}_{i|m}$
+and $x_*=\operatorname{proj}_K(0)$. If $0\notin K$, then
+\[
+ n_*=-x_*/|x_*|,\qquad
+ \max_{|n|=1}(-h_K(n))=-h_K(n_*)=|x_*|.
+\]
+Indeed $\ip{x_*}{x-x_*}\ge0$ for $x\in K$, whereas
+$-h_K(n)\le-\ip n{x_*}\le |x_*|$. Thus for $d>0$,
+$\operatorname{dist}(0,K)\ge d$ iff some common normal
+certifies $d$ for this cover. When $0\in K$, the distance
+is zero and the slack must still use the signed bound.
+Fix normals before optimization and retain them on
+shifting. A smaller body preserves the bound along the
+original normal. Joint optimization over plans and
+normals need not be convex.
 
 \subsection{Hard Constraints and Coverage}
 Let $\Delta_i^u$ collect $\mathcal M_i(0,l)$ over the
@@ -1357,11 +1564,8 @@ ego observer.
 
 \section{Predictive Control Barrier Function}\label{sec:control}
 \subsection{Information States and Terminal Condition}
-An information state $Z$ includes the observation and
-input history, estimates, feedback memory and retained
-certificates.
-Let $\mathcal H(Z)$ denote all physical histories compatible
-with these data. A command $u\in\mathcal U_{\rm adm}(Z)$ meets
+For the information state $Z$ of Section~\ref{sec:geometry},
+a command $u\in\mathcal U_{\rm adm}(Z)$ meets
 all hard requirements over one hold, including any sensing
 the policy needs. Let $\mathcal F(Z,u)$ contain all
 possible successor information states. Each $Z^+$ is
@@ -1526,8 +1730,10 @@ preserving slew. The shifted candidate keeps the nominal
 suffix, gains and directions at their absolute nodes.
 By \eqref{eq:projectionOrder}, all retained endpoint
 projections are nondecreasing. This preserves the sensing
-and terminal rows. Since $H_{i,k}$ and $M_i$ are fixed,
-Lemma~\ref{lem:interval} preserves each hold bound.
+and terminal rows. The collision body in
+Proposition~\ref{prop:holdBody} can only shrink on a
+retained hold. For scalar bounds alone, monotonicity in
+Lemma~\ref{lem:interval} suffices at fixed $H_{i,k}$ and $M_i$.
 The appended hold has zero shortfall bound. For $0\le j<N-1$,
 \[
  c_{j|m+1}(\widetilde\pi)
@@ -1768,7 +1974,39 @@ the whole circle. The formula is exact in real arithmetic.
 Numerical certification requires outward enclosures of
 the propagated angles and supports.
 
+\paragraph{Occupancy at a sample}
+At frame initialization write $\rho=\hat\rho+e$.
+Let $S$ be the compact set of admitted $(e,\psi)$ in ego axes,
+where $\psi$ is the relative target heading. The forbidden
+region for the estimated point is
+\[
+ \mathcal K(S)=\bigcup_{(e,\psi)\in S}
+  \big(\mathcal B_E\oplus(-e^{\ii\psi}\mathcal B_C)-e\big).
+\]
+Contact or overlap within $S$ is possible iff $\hat\rho\in\mathcal K(S)$.
+A positive margin $d$ holds throughout $S$ iff
+$\operatorname{dist}(\hat\rho,\mathcal K(S))\ge d$.
+For $S=r\mathbb B_2\times Q$ with
+$r=\sqrt{\tau_{o,k}P_{o,0}}$ from \eqref{eq:rowRadius},
+\[
+ \operatorname{conv}\mathcal K(S)=
+ \mathcal B_E\oplus(-\mathcal S(\mathcal B_C,Q))\oplus r\mathbb B_2 .
+\]
+The common direction test for this hull is
+\[
+ \max_{|n|=1}\left\{\ip n{\hat\rho}-h_E(n,0)
+      -\max_{\psi\in Q}h_C(-n,\psi)\right\}\ge d+r .
+\]
+A product enclosure discards dependence between position
+and heading. Convexification can further enlarge the region.
+With known heading the target occupancy is the rotated
+rectangle enlarged by the disk, giving corner radius $r$.
+
 \paragraph{Rectangular footprints}
+For half-length $a$, half-width $b$ and center offset $o$,
+the body is $o+[-a,a]\times[-b,b]$. With $n_b=e^{-\ii\psi}n$
+its rotated support is
+$a|\Real n_b|+b|\Imag n_b|+\ip{n_b}o$.
 For a heading in $[\psi_0-d,\psi_0+d]$, each nonzero
 body corner $z$ has maximum projection along $n$ equal to
 \[
@@ -1781,7 +2019,41 @@ values, using zero for a zero corner. Apply this rule
 along $n_i$ for the verified ego yaw interval and along
 $-n_i$ for every component of the swept target set.
 Maximize across components before \eqref{eq:headingSupport}.
-For a full circle the maximum is $R_C^B$.
+For a full circle the target support is $R_C^B=\max_{z\in\mathcal B_C}|z|$.
+
+\paragraph{When heading uncertainty gives a disk}
+Let $R$ be the largest corner radius and $G$ the largest
+cyclic gap between directions of corners at radius $R$
+($2\pi$ for one direction). The rotation hull over a
+single arc of half-width $\Delta$ equals $R\mathbb B_2$
+iff $2\Delta\ge G$. Indeed support $R$ requires alignment
+with a farthest corner. Their swept arcs cover the circle
+exactly at this threshold. If the body contains its
+reference point, the union itself then fills the disk
+by the radial segments to these corners.
+
+For a centered rectangle with $a\ge b>0$ let $d(n)$
+be the smallest angular distance from $n$ to a corner
+direction at the central heading. The support including
+the position disk is $r+R\cos([d(n)-\Delta]_+)$.
+Half the larger gap is $\arctan(a/b)<\pi/2$. From a full
+circle, one gate \eqref{eq:headingGate} leaves a half-width
+of at least $\pi/2$. The target occupancy for the product
+set therefore remains a disk. The footprint regains
+directionality once the half-width falls below the threshold.
+Moving the reference point back by $0<c\le a$ leaves
+two farthest corners at angles $\pm\arctan(b/(a+c))$,
+so the threshold becomes $\pi-\arctan(b/(a+c))$.
+
+In the disk regime with $0\in\mathcal B_C$, write $R=R_C^B$
+and $z=\hat\rho-o_E$ for ego center offset $o_E$.
+With ego half-length $l_E^B$ and half-width $w_E^B$,
+the exact product test becomes
+\[
+ \sqrt{[|\Real z|-l_E^B]_+^2+[|\Imag z|-w_E^B]_+^2}
+ \ge R+r+d
+\]
+by projecting onto the ego rectangle coordinatewise.
 
 \paragraph{A jerk bound}
 For constant tangential acceleration $A_C$ and curvature

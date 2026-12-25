@@ -9,6 +9,11 @@ in \(\mathcal Z_f\). The terminal test has no slack.
 
 ## Reading guide
 
+- Section II-D takes the difference of the two occupied footprints at
+  the same time on the same physical history. The union over histories
+  and times gives the exact test for a positive margin. Its closed
+  convex hull is the information-induced robust collision body. Requiring
+  a common normal for the whole union can exclude safe plans.
 - Sections II and III bound relative motion and ego velocity. The ego
   observer discounts past GNSS fixes at a rate given by a two-channel
   LMI. Its closed form minimizes the instantaneous growth of every
@@ -47,6 +52,12 @@ in \(\mathcal Z_f\). The terminal test has no slack.
   the quadratic interpolation bound between two projections along the
   same direction. The result is sharp for the scalar data and
   nondecreasing in each endpoint, which preserves the shifted plan.
+- Section IV-F constructs a convex cover of the collision body. It
+  preserves the factor \(s(1-s)\) in the acceleration allowance at
+  fractional time \(s\). With the acceleration support in the chosen
+  direction, (61) is the negative support of this cover. Conditioning
+  shrinks the cover for a fixed future interval and the same retained
+  plan. The argument imposes no nesting on consecutive observer ellipsoids.
 - Section V assumes an admissible terminal policy that meets the stage
   requirement without slack and preserves its information set for every
   successor. The information state includes the previous input, so slew
@@ -74,6 +85,20 @@ in \(\mathcal Z_f\). The terminal test has no slack.
   speed floor for the whole coast.
 
 ## Reoptimization and shift
+
+Equation (17) gives the exact planar disk image of the relative error
+ellipsoid. Appendix A combines that disk with a heading set at a sample.
+For an arc, half the largest angular gap between the farthest corners is
+the threshold at which the convex sweep becomes a disk. A single velocity
+gate from a full heading prior leaves a centered rectangle in that regime.
+The position and heading product may discard information.
+
+At a future node the joint tube coefficient is the support of a Firey
+\(L_2\) sum. The path calculation retains the budget at each intermediate
+node and gives a subset of this tube cover. For a fixed reference plan
+whose hold cover excludes zero, the direction from its closest point
+to zero maximizes the certified separation. Freeze that direction before
+the control solve. The SOCP only needs the selected support values.
 
 The decision node is \(m\). A frame initialized at \(k\) fixes the axes,
 initial observer data, velocity disk, model regions, heading forecasts,
@@ -123,7 +148,10 @@ controller optimum can jump when a fresh frame becomes infeasible.
 The [synthesis tests](../tests/jointSynthesisTest.m) compare the direct
 gains with the constrained SDP, exercise both fallback conditions and
 check the frame selection against solving both programs.
-The [hold tests](../tests/pcbfHoldTest.m) compare the
+The [collision body tests](../tests/pcbfCollisionBodyTest.m) check the
+[swept footprint](../scripts/pcbfFootprintSupport.m), the disk threshold,
+the shared energy budget, conditioning and the [hold support](../scripts/pcbfCollisionSupport.m)
+against the scalar formula. The [hold tests](../tests/pcbfHoldTest.m) compare the
 [closed form](../scripts/pcbfHoldClearance.m) with the minimizing time,
 solve the [cone constraints](../scripts/pcbfHoldCone.m) and test the
 fresh-frame screen when the interpolation loss vanishes.
@@ -153,7 +181,7 @@ and `solver/sedumi`.
 ```matlab
 results = runtests({'tests/conditionalPcbfTest.m','tests/pcbfCertificateTest.m', ...
     'tests/innovationTubeTest.m','tests/innovationPathTest.m','tests/pcbfHoldTest.m', ...
-    'tests/jointSynthesisTest.m', ...
+    'tests/pcbfCollisionBodyTest.m','tests/jointSynthesisTest.m', ...
     'tests/egoLmiObserverTest.m','tests/egoBodyVelocityDiskTest.m', ...
     'tests/fixedHorizonPcbfTest.m','tests/directionalCertificateTest.m'});
 assertSuccess(results)

@@ -52,7 +52,8 @@ report = verifyInnovationTube();
 disp(report.checks)
 results = runtests({'tests/egoLmiObserverTest.m','tests/innovationTubeTest.m', ...
     'tests/pcbfCertificateTest.m','tests/conditionalPcbfTest.m', ...
-    'tests/innovationPathTest.m','tests/pcbfHoldTest.m','tests/jointSynthesisTest.m'});
+    'tests/innovationPathTest.m','tests/pcbfHoldTest.m', ...
+    'tests/pcbfCollisionBodyTest.m','tests/jointSynthesisTest.m'});
 assertSuccess(results)
 ```
 
@@ -152,6 +153,32 @@ and a positive current certificate.
 These are floating-point checks on a short synthetic maneuver.
 They do not establish performance in traffic or validate a complete
 sensing pipeline. The manuscript contains the theoretical conditions.
+
+## Check the collision body
+
+The [geometry tests](../tests/pcbfCollisionBodyTest.m) run independently of
+the online controller. All planar vectors use complex coordinates. For a
+unit direction \(n\), the [footprint routine](./pcbfFootprintSupport.m)
+rotates each corner as far toward \(n\) as the heading arc permits and
+returns the largest projection and a point attaining it. The offset in
+metres points from the tracked point to the rectangle center. For multiple
+arcs take the largest support and its associated point. The returned
+critical half-angle in radians applies to one arc.
+
+For the [hold support](./pcbfCollisionSupport.m), subtract the target
+point exposed along \(-n\) from the ego point exposed along \(n\).
+Supply both endpoint points along \(-n\) and the relative acceleration
+point along \(n\). The routine returns the support in metres, the point
+attaining it and the fraction of the hold at which it is attained.
+The tests compare its negative with the [quadratic minimum](./pcbfHoldClearance.m)
+in 2,048 directions. They also check a closest normal analytically and
+use 256 directions to compare the shared quadratic budget with the
+conditioned predictions from the joint design.
+
+These are floating-point checks of the stated set operations. The
+independent endpoint and heading sets may admit combinations that no
+single physical trajectory realizes. A support point of this cover need
+not come from a realizable trajectory.
 
 ## Compare gain synthesis and frame selection
 
