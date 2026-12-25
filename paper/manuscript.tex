@@ -32,10 +32,11 @@ innovation energy bounds the tracking correction for
 a nonlinear bicycle model. The two terms cancel in
 a joint dissipation inequality. We allocate the available
 innovation energy over the prediction horizon to bound
-the relative positions of two rotating vehicles. These
-sets and the swept footprints define a convex cover of
-the information-induced collision body. On each retained
-interval the cover can only shrink as measurements arrive.
+the position of a radar track relative to the ego vehicle.
+A disk about that point covers the target at every
+orientation. Its radius adds to the required separation
+from the rotating ego rectangle. The resulting convex
+collision body can only shrink on each retained interval.
 With a convex acceleration bound its negative support
 gives the exact minimum of a quadratic clearance bound.
 One second-order cone per interval enforces this bound.
@@ -53,7 +54,7 @@ a stationary target ahead.
 
 \begin{IEEEkeywords}
 Vehicle collision avoidance, predictive control barrier functions,
-model predictive control, heading estimation, output feedback.
+model predictive control, bounded-error estimation, output feedback.
 \end{IEEEkeywords}
 
 \section{Introduction}
@@ -77,7 +78,7 @@ coupling can lead to large prediction errors and control commands that demand
 maneuvers beyond the vehicle's physical capabilities. Second, sensors
 such as LiDAR can provide relative-position measurements of surrounding
 vehicles, but a more comprehensive assessment of collision risk benefits
-from additional state information, such as velocity, acceleration, and heading. When only relative positions are
+from additional state information, such as velocity and acceleration. When only relative positions are
 available, estimating these states is complicated by the ego vehicle's
 evasive maneuvers, which also affect the measurements
 \cite{AlaiSharmaAlexanderRajamani2024,SharmaAlaiRajamani2026}.
@@ -112,12 +113,11 @@ An LMI selects how fast the ego observer discounts
 past GNSS positions. Its joint error ellipsoid bounds
 the initial velocity used for prediction.
 
-In a turn, a point ahead of the rear axle moves laterally
-as the body rotates. Aligning a rectangular footprint
-with the track tangent can therefore misplace its corners.
-We use this lateral motion and a bound on rear slip to
-enclose body heading without measuring target yaw rate
-or steering.
+A single point track determines neither the dimensions
+nor the orientation of a vehicle. We bound its extent
+about the measured point. The resulting disk covers
+every orientation and leaves only the ego rectangle
+to rotate in the clearance calculation.
 
 \paragraph{Feasibility under feedback}
 Model predictive control (MPC) can use reachable-set
@@ -141,8 +141,8 @@ observation inequalities with opposite signs.
 The resulting tube must cover the nonlinear tire forces,
 uncertain ego velocity and inertial measurement errors.
 It must also certify the motion between control updates,
-where rotating footprints can attain their minimum
-separation \cite{BreedenGargPanagou2021}.
+where the rotating ego footprint can approach the target
+more closely than at either endpoint \cite{BreedenGargPanagou2021}.
 
 Set-based prediction bounds the road area occupied by
 traffic participants \cite{AlthoffMagdici2016}. SpaceEx
@@ -172,8 +172,8 @@ We make three contributions.
 \begin{enumerate}
 \item A weighted innovation integral bounds both the
 relative observer correction and the remaining error.
-An ego observer bounds the initial velocity. A rolling
-constraint then restricts target heading.
+The ego observer uses the unit heading constraint to
+bound the initial velocity in body axes.
 \item Subtracting a measured correction from the IMU
 increments gives a feedback signal with an explicit
 innovation input. A finite family of linear matrix
@@ -196,15 +196,17 @@ Rotation through $\psi$ multiplies $z$ by $e^{\ii\psi}$.
 For complex quantities, $\bar z$ denotes conjugation,
 $^\top$ transpose and $^*$ conjugate transpose.
 The planar inner product is $\ip{x}{y}=\Real(\bar x y)$.
-The vehicle poses in Fig.~\ref{fig:vehiclePoses}
-are $(p_E,q)$ and $(p_C,q_C)$, where $q=e^{\ii\psi_E}$
-and $q_C=e^{\ii\psi_C}$.
+In Fig.~\ref{fig:vehiclePoses} the ego position and
+heading phasor are $p_E$ and $q=e^{\ii\psi_E}$. The
+target position $p_C$ is the point tracked by radar.
 
 \begin{figure}[!ht]
     \centering
-    \includegraphics[width=0.90\columnwidth]{figures/ego_obstacle_dynamics_v04.pdf}
-    \caption{The two poses in inertial axes. Radar observes the vector
-    from $O_E$ to $O_C$ in ego axes, where its coordinate is $\rho$.}
+    \includegraphics[width=0.90\columnwidth]{figures/ego_target_disk.pdf}
+    \caption{The ego rectangle and target disk in inertial axes.
+    Radar reports $\rho$ in ego axes, so the arrow from $O_E$ to $O_C$
+    is $q\rho=p_C-p_E$. The disk is centered at the tracked point
+    $O_C$, which may be offset from the vehicle center.}
     \label{fig:vehiclePoses}
 \end{figure}
 
@@ -274,52 +276,30 @@ $|a_m|\le\bar a_E+\epsilon_a$ follows on this domain.
 Appendices~\ref{app:motion} and~\ref{app:interpolation}
 derive a jerk limit and a reconstruction bound.
 
-\paragraph{Target heading}
-Write $V=\dot p_C$. At fixed $p_C$, replacing $\psi_C$ by
-any smooth angle history leaves \eqref{eq:chain} and every
-measurement unchanged. Even on a curved track, course
-$\arg V$ gives only the tangent where $V\ne0$.
-
-\begin{assumption}[Target geometry and rolling]\label{ass:rolling}
-On each interval using this model, radar tracks a fixed
-body point $p_C$ on the target centerline, a distance
-$\ell>0$ ahead of the rear-axle midpoint $p_R=p_C-\ell q_C$.
-The heading is locally absolutely continuous. Write
-$U=\Real(\bar q_C V)$ and
-$d_R=\Imag(\bar q_C\dot p_R)$. For known
-$0\le\phi<\pi/2$ and $d_0\ge0$, require
-\begin{equation}\label{eq:rearCone}
- U\ge0,\qquad |d_R|\le U\tan\phi+d_0 .
-\end{equation}
+\begin{assumption}[Target extent]\label{ass:extent}
+The same reference point $p_C$ defines the radar track
+and satisfies the translation bounds. At every relevant
+time, including after handoff, the physical target lies
+in $p_C+R_C\mathbb B_2$ for a known constant $R_C>0$.
+Here $\mathbb B_d$ is the closed Euclidean unit ball.
 \end{assumption}
-This bounds rear lateral velocity. It allows lateral
-velocity at $p_C$ in a turn even for $\phi=d_0=0$.
-Use the same reference point for the sensor model and the
-footprint offset. If the actual lever arm differs by at
-most $e_\ell$ and $|\dot\psi_C|\le\Omega_C$, enlarge $d_0$
-by $e_\ell\Omega_C$ for the nominal arm. These bounds
-require independent justification. Changes of radar
-reflection point must be covered by the tracking error
-model or even the translation certificate may fail.
-
-Allow all headings wherever Assumption~\ref{ass:rolling}
-is unverified, including possible reversing or unbounded
-skidding. After such a gap restart from the full circle
-unless an independent heading bound is available.
+The radius needs independent justification. Changes of
+radar return must fall within the error bound for this
+same track. A larger disk cannot repair a jump that
+violates the motion bounds.
 
 Let $t_0=0$ denote the first decision.
 Apply a constant input on each hold
-$[t_k,t_{k+1})$, where $t_k=kh$ and $h>0$. Let $g(t)$ be the signed distance
-between the rectangles, positive for separation and zero
-at contact. Overlap gives $g(t)<0$. Our sole collision
-avoidance requirement is
+$[t_k,t_{k+1})$, where $t_k=kh$ and $h>0$.
+Let $g(t)$ be the signed distance between the ego
+rectangle and the target disk, positive for separation,
+zero at contact and negative for overlap. We require
 \begin{equation}\label{eq:goal}
  \boxed{g(t)>0\qquad\text{for all }t\ge0 .}
 \end{equation}
-A measurement at $t_k$ gives only partial information
-about the current footprints. Even exact separation at
-both ends of a hold would leave open the possibility of
-contact between them (Appendix~\ref{app:interpolation}).
+By Assumption~\ref{ass:extent}, positive $g$ lower bounds
+physical separation. Separated endpoints alone do not
+exclude contact inside a hold.
 
 \paragraph{Problem}
 Fix the sample period $h$ and an integer $N\ge1$ with
@@ -332,52 +312,54 @@ value decreases outside that set. Identify the conditions
 for each property. Write $[x]_+=\max\{0,x\}$.
 
 \subsection{Information and Collision Geometry}\label{sec:geometry}
-Let $\mathcal B_E,\mathcal B_C$ be the physical footprints
-in body axes about their reference points. We use
-rectangles, but the set arguments apply to compact convex
-bodies. For a compact set $X$ of possible poses, the
-occupied region is
+Let $\mathcal B_E$ be the ego rectangle about $O_E$.
+For a target rectangle $B$ of half-length $a$, half-width
+$b$ and center offset $o$ from $O_C$ in body axes,
+the farthest corner gives the smallest centered radius
 \[
- \mathcal F_{\mathcal B}(X)=
- \bigcup_{(p,\psi)\in X}(p+e^{\ii\psi}\mathcal B).
+ R_C=\max_{z\in B}|z|
+     =\sqrt{(a+|\Real o|)^2+(b+|\Imag o|)^2}.
 \]
-Every cover contains this union. Its convex hull is
-therefore the unique smallest convex cover. The pose
-information determines the cover for a given body.
-A single track does not identify the body dimensions.
+Take a uniform upper bound for uncertain dimensions
+or offsets.
+
+If all orientations are possible independently of
+translation, a farthest corner sweeps the circle. Thus
+the disk with this radius is the smallest convex cover.
+For $0\in B$, the segment to that corner fills the disk
+under rotation. For a centered rectangle with known
+axes, the extra support is $R_C-a$ longitudinally and
+$R_C-b$ laterally.
 
 Let $Z$ collect the observation and input history,
 estimates, feedback memory and retained certificates.
-Let $\mathcal H(Z)$ be the compatible physical histories
-and $\mathcal H(Z,\pi)$ their continuations under a causal
-policy $\pi$. On each branch express target minus ego
-position $p$ and both headings $\theta,\psi$ in the ego
-axes frozen at the same frame origin $t_k$. Keep these
-axes on shifting.
-For $I_i=[t_i,t_{i+1}]$ define
+Write $\mathcal H(Z)$ for compatible physical histories
+and $\mathcal H(Z,\pi)$ for their continuations under a
+causal policy $\pi$. Use the ego axes frozen at $t_k$ on
+each branch and keep them on shifting. Write $p$ for
+target minus ego position and $\theta$ for ego yaw in
+these axes. For $I_i=[t_i,t_{i+1}]$ define
 \[
 \begin{aligned}
  \mathcal U_i(Z,\pi)&=
  \bigcup_{\substack{\xi\in\mathcal H(Z,\pi)\\t\in I_i}}
- \big(e^{\ii\theta}\mathcal B_E\oplus(-e^{\ii\psi}\mathcal B_C)-p\big),\\
- \mathcal D_i(Z,\pi)&=\overline{\operatorname{conv}}\,\mathcal U_i(Z,\pi).
+ \big(e^{\ii\theta_\xi(t)}\mathcal B_E-p_\xi(t)\big),\\
+ \mathcal D_i(Z,\pi)&=
+ \overline{\operatorname{conv}}\,\mathcal U_i(Z,\pi)
+ \oplus R_C\mathbb B_2 .
 \end{aligned}
 \]
-Every term in a difference uses the same $(\xi,t)$.
-Contact or overlap on some branch means $0\in\mathcal U_i$.
-Call $\mathcal D_i$ the \emph{information-induced robust
-collision body}. It is the smallest closed convex cover
-of all such differences. For a positive margin $d$,
-$g(t)\ge d$ on all branches and times in $I_i$ iff
-$\operatorname{dist}(0,\mathcal U_i)\ge d$, by the distance
-between two sets \cite{GilbertJohnsonKeerthi1988}.
-Replacing $\mathcal U_i$ by $\mathcal D_i$ requires one
-common separating direction and can lose feasible plans.
-Conditioning on a measurement removes incompatible
-branches of a retained policy. Although the union can
-only shrink at a fixed future hold, arbitrary outer
-bounds need not respect this order. Section~\ref{sec:endpoints}
-constructs one that does.
+Each difference uses the same history and time.
+By point-to-set distance \cite{GilbertJohnsonKeerthi1988},
+$g(t)\ge d>0$ throughout $I_i$ on every branch iff
+$\operatorname{dist}(0,\mathcal U_i)\ge R_C+d$.
+The \emph{information-induced collision body} $\mathcal D_i$
+is the smallest closed convex cover of all differences
+between ego and disk points. Convexification requires
+a common separating direction and can exclude safe
+plans. Conditioning removes incompatible histories.
+Section~\ref{sec:endpoints} preserves this inclusion in
+a computable outer bound.
 
 \section{State Estimation and Uncertainty Bounds}\label{sec:estimator}
 \subsection{A Common Dissipation Inequality}
@@ -515,9 +497,8 @@ In real pairs its shape is $\Sigma_k\otimes I_2$.
 Common rotation preserves $\mathcal E_k$. In fact
 every complex row $L$ has the exact disk image
 \begin{equation}\label{eq:rowRadius}
- L\mathcal E_k=\sqrt{L\Sigma_k L^*}\,\mathbb B_2 ,
+ L\mathcal E_k=\sqrt{L\Sigma_k L^*}\,\mathbb B_2 .
 \end{equation}
-where $\mathbb B_d$ denotes the Euclidean unit ball.
 Cauchy--Schwarz gives inclusion. For $L\ne0$, any $v$
 in the disk lifts to $e=P_oL^*v/(LP_oL^*)$ in the
 ellipsoid. For $L=L_u$ this disk accounts only for
@@ -738,13 +719,9 @@ covers the disk by the triangle inequality. Each frame
 fixes its certified disk without requiring future
 excitation (Appendix~\ref{app:ego}).
 
-\subsection{Target Velocity and Heading}\label{sec:targetHeading}
-\paragraph{A fixed frame for each prediction}
-Freeze the axes at the ego pose at $t_k$. In this frame
-the target velocity is $V_F=\bar q_k\dot p_C$ and its
-heading is $\psi_C^F=\psi_C-\psi_E(t_k)$. The common
-rotation is a choice of coordinates. Its numerical
-value in global axes is unnecessary. For $0\le u\le\bar T$,
+\paragraph{Target velocity}
+In the ego axes frozen at $t_k$ the target velocity
+$V_F=\bar q_k\dot p_C$ satisfies, for $0\le u\le\bar T$,
 \begin{equation}\label{eq:velocityDisk}
 \begin{aligned}
  |V_F(t_k+u)-\widehat V_k(u)|&\le R_k(u),\\
@@ -755,155 +732,8 @@ value in global axes is unnecessary. For $0\le u\le\bar T$,
 \end{equation}
 Indeed $V_F(t_k)=v_k+s_k$ and $\dot V_F(t_k)=a_{C,k}$.
 Integrate the jerk bound and apply
-\eqref{eq:rowRadius} and \eqref{eq:bodyDisk}. In the
-heading equations below $V$ and $\psi_C$ denote velocity
-and heading in any one fixed frame, in particular
-$V_F$ and $\psi_C^F$ for this prediction.
-
-\paragraph{Initialization and correction}
-Start with the whole circle $\mathbb S^1$ or a covered
-prior. Under Assumption~\ref{ass:rolling}, each velocity
-disk $|V-Z|\le R$ from \eqref{eq:velocityDisk} permits
-intersection with
-\begin{equation}\label{eq:headingGate}
- \mathcal G(Z,R)=\{\psi:\Real(e^{-\ii\psi}Z)\ge-R\}
- \quad(\bmod\ 2\pi).
-\end{equation}
-This is exactly the set for which the disk contains some
-velocity with $U\ge0$. If $|Z|>R$ the arc is centered on
-$\arg Z$ with half-width $\arccos(-R/|Z|)$. Otherwise it
-is the whole circle. Keep all components, including those
-across the angle cut. An empty intersection signals
-inconsistent premises. A smooth invertible phase flow
-alone cannot shrink the full circle.
-
-\paragraph{Two scalar states per arc}
-On a lift of one component let $\psi_\pm=\gamma\pm\Delta$,
-$0\le\Delta<\pi$. Put $\ell_\phi=\ell\cos\phi$ and
-$\eta=R+d_0\cos\phi$. For $\sigma\in\{-1,1\}$ integrate
-\begin{equation}\label{eq:yawEndpoints}
- \ell_\phi\dot\psi_\sigma=
- \Imag(e^{-\ii(\psi_\sigma-\sigma\phi)}Z)+\sigma\eta .
-\end{equation}
-Equivalently, with $A+\ii B=e^{-\ii\gamma}Z$,
-\begin{equation}\label{eq:yawCenter}
- \boxed{\begin{aligned}
- \ell_\phi\dot\gamma&=B\cos(\Delta-\phi),\\
- \ell_\phi\dot\Delta&=-A\sin(\Delta-\phi)+\eta .
- \end{aligned}}
-\end{equation}
-For a single proper arc, $\hat q_C=e^{\ii\gamma}$ has
-circular error at most $\Delta$. Keep each lifted branch
-until its lower endpoint exceeds its upper endpoint or
-its span reaches $2\pi$. Discard the former and use the
-whole circle in the latter case.
-
-\begin{theorem}[Heading coverage and contraction]\label{thm:yaw}
-Let Assumption~\ref{ass:rolling} hold with covered initial
-headings and measurable, locally bounded disk data $Z,R$
-satisfying $|V-Z|\le R$ almost everywhere during propagation
-and at every correction. Equations~\eqref{eq:headingGate}--\eqref{eq:yawCenter}
-preserve coverage. On a proper arc flowing without
-corrections and with $\eta=0$ throughout $[s,t]$,
-\begin{equation}\label{eq:yawDistance}
- \tan\frac{\Delta(t)-\phi}{2}=
- \tan\frac{\Delta(s)-\phi}{2}
- \exp\!\left(-\int_s^t\frac{A(v)}{\ell_\phi}\,dv\right).
-\end{equation}
-If $A\ge A_*>0$, $\eta\le\eta_*<A_*$ and
-$\Delta(s)\le\phi+\pi/2$, then $\Delta$ remains in that
-range and, for a persistent flow,
-\[
- \limsup_{t\to\infty}\Delta(t)\le
- \phi+\arcsin(\eta_*/A_*).
-\]
-\end{theorem}
-\begin{proof}
-Differentiation of $p_R=p_C-\ell q_C$ gives
-\begin{equation}\label{eq:yawKinematics}
- \ell\dot\psi_C=\Imag(e^{-\ii\psi_C}V)-d_R .
-\end{equation}
-After multiplication by $\cos\phi$, \eqref{eq:rearCone}
-bounds the right side above and below by
-$\Imag(e^{-\ii(\psi_C\mp\phi)}V)\pm d_0\cos\phi$,
-respectively. Replacing $V$ by $Z$ costs at most $R$
-in either projection. Thus the true derivative is between
-the two fields of \eqref{eq:yawEndpoints} evaluated at
-$\psi_C$. Scalar comparison on the lift applies since both
-fields are Lipschitz in angle with locally integrable
-Lipschitz bounds. The branch containing the truth stays
-covered. The gate contains the true angle by $U\ge0$.
-Adding and subtracting the endpoint equations gives
-\eqref{eq:yawCenter}.
-
-With $\eta=0$, differentiation of
-$\tan((\Delta-\phi)/2)$ gives a scalar linear equation,
-proving \eqref{eq:yawDistance}. For $\Delta\ge\phi$ in
-the stated range,
-$\ell_\phi\dot\Delta\le-A_*\sin(\Delta-\phi)+\eta_*$.
-The right side is uniformly negative on every closed
-subinterval above the stated limit, including at the
-upper boundary. At zero, $A\sin\phi+\eta\ge0$. Scalar
-comparison gives invariance and the limit bound.
-\end{proof}
-
-\paragraph{What the width measures}
-The integral in \eqref{eq:yawDistance} measures signed
-travel along the estimated axis in units of $\ell_\phi$.
-In general $\dot\Delta<0$ exactly when
-$A\sin(\Delta-\phi)>\eta$. Coverage requires no speed
-floor. At rest with $Z=0$ and $R=d_0=0$ the arc is fixed.
-
-\paragraph{Sharpness for velocity disks}
-The asymptotic bound in Theorem~\ref{thm:yaw} is sharp
-for velocity disks alone. Let $Z=Z_0>0$ and $R$ be
-constant, $d_0=0$, $\alpha=\arcsin(R/Z_0)$ and
-$\alpha+\phi<\pi/2$. The two velocities and headings
-\[
- V_\pm=Z_0\cos\alpha\,e^{\pm\ii\alpha},\qquad
- \psi_\pm^{\rm true}=\pm(\alpha+\phi)
-\]
-satisfy $|V_\pm-Z_0|=R$ and saturate the slip cone.
-Both paths fit the same disk history. No single arc
-covering both can have half-width below $\alpha+\phi$.
-With $\gamma=0$, $A_*=Z_0$ and $\eta_*=R$, this radius
-is an equilibrium of \eqref{eq:yawCenter} and attains
-the bound. Additional position data may distinguish
-the two motions.
-
-\paragraph{Causal observation and prediction}
-For a cell $[v,v+d]$ in the prediction issued at $t_k$,
-use $u_m=v+d/2-t_k$ and
-\begin{equation}\label{eq:cellDisk}
- Z=\widehat V_k(u_m),\qquad R=R_k(u_m)+\bar a_C d/2 .
-\end{equation}
-The acceleration bound covers the cell from its midpoint.
-Advance a copy of the current heading set over the horizon
-without future readings. Appendix~\ref{app:motion} gives
-the swept set on each cell.
-
-To update the live set, let $\mathcal Q^-$ cover the
-headings at $t_{k+1}$ in the old frame. In the new axes use
-\begin{equation}\label{eq:headingTransport}
- \left(\mathcal Q^--\int_{t_k}^{t_{k+1}}r_m(t)\,dt\right)
-             \oplus[-h\epsilon_r,h\epsilon_r]
-\end{equation}
-modulo $2\pi$ before applying the new gate. The added
-interval bounds the integrated gyro error. If this transport
-cannot be certified, restart with the full circle.
-An earlier prediction keeps its original frame.
-
-\begin{remark}[Acquiring heading at rest]
-One tracked point cannot initialize heading at rest.
-For two labeled points separated by a known body
-vector $b_*\ne0$, suppose their measured difference
-$y_*$ in ego axes satisfies
-$|y_*-\bar q_k q_C(t_k)b_*|\le e_*<|b_*|$.
-The disk tangents give an arc about $\arg(y_*/b_*)$
-of radius $\arcsin(e_*/|b_*|)$ directly in the new
-frame. Intersect at the sample. Propagation still
-requires a motion model.
-\end{remark}
+\eqref{eq:rowRadius} and \eqref{eq:bodyDisk}. No global heading estimate
+enters this projection.
 
 \section{An Innovation-Driven Tracking Tube}\label{sec:errors}
 Let $k$ denote the node at which a prediction frame
@@ -936,7 +766,7 @@ The six real coordinates needed for tracking are
  v=e^{-\ii\theta}(v_k+\dot b).
 \end{equation}
 The unknown $v_k$ still enters the tire model, speed
-constraints and target heading bound. It requires no
+constraints and target velocity bound. It requires no
 separate displacement allowance in \eqref{eq:relativeForecast}.
 
 \subsection{A Readout from IMU Increments}
@@ -1358,34 +1188,22 @@ Here $j>m$ is the same physical node throughout.
 Only requested directions need to be evaluated.
 
 \subsection{The Collision Body Over a Hold}\label{sec:endpoints}
-For $j\in\{E,C\}$ let $h_j(n,\psi)=h_{e^{\ii\psi}\mathcal B_j}(n)$.
-In the fixed prediction frame the signed distance is
+Let $h_E(n,\theta)=h_{e^{\ii\theta}\mathcal B_E}(n)$.
+Since the disk has support $R_C$ in every unit direction,
+the signed distance in the prediction frame is
 \begin{equation}\label{eq:distance}
- g(t)=\max_{|n|=1}\{\ip n{p(t)}
- -h_E(n,\theta(t))-h_C(-n,\psi_C^F(t))\}.
+ g(t)=\max_{|n|=1}\{\ip n{p(t)}-h_E(n,\theta(t))\}-R_C .
 \end{equation}
-For a body $B$ and compact heading set $Q$, denote the
-convex hull of all rotated copies by
-$\mathcal S(B,Q)=\operatorname{conv}\bigcup_{\psi\in Q}e^{\ii\psi}B$.
-Let $\Theta_i$ and $\mathcal Q_{i|k}$ cover ego and target yaw
-over $I_i$. Use the ego model region and the swept
-arcs in \eqref{eq:swept}, taking $\mathbb S^1$ for the target
-when rolling is unverified. Bound the difference of the
-rotated footprints by
-\[
- \mathcal B_{i,k}=\mathcal S(\mathcal B_E,\Theta_i)
-           \oplus(-\mathcal S(\mathcal B_C,\mathcal Q_{i|k})).
-\]
+For a compact ego yaw interval $\Theta_i$ covering the
+model region throughout $I_i$, let
+$\mathcal E_i^{\rm sw}=\operatorname{conv}
+\bigcup_{\theta\in\Theta_i} e^{\ii\theta}\mathcal B_E$.
 At a fixed unit normal $n_i$ take
-\begin{equation}\label{eq:headingSupport}
- \begin{aligned}
- H_{i,k}&=h_{\mathcal B_{i,k}}(n_i)\\
- &=\max_{\theta\in\Theta_i}h_E(n_i,\theta)
-   +\max_{\psi\in\mathcal Q_{i|k}}h_C(-n_i,\psi).
- \end{aligned}
+\begin{equation}\label{eq:footprintSupport}
+ \boxed{H_{i,k}=\max_{\theta\in\Theta_i}h_E(n_i,\theta)+R_C .}
 \end{equation}
-Appendix~\ref{app:motion} evaluates these supports and
-identifies when a heading arc gives a disk.
+Only the four ego corners enter the maximization
+(Appendix~\ref{app:motion}).
 
 Let $A_{n,i}$ bound $-\ip{n_i}{\ddot b}$ on the region
 and set $M_i=[A_{n,i}+\bar a_C]_+$. For a plan $\pi$
@@ -1431,8 +1249,9 @@ $\alpha(s)=h^2s(1-s)/2$. Define
 \begin{aligned}
  \mathcal C(s)&=(1-s)\mathsf P_0\oplus s\mathsf P_1
                       \oplus(-\alpha(s)\mathcal A_i^{\rm rel}),\\
- \widehat{\mathcal D}_{i|m}&=\mathcal B_{i,k}\oplus
-                   \left(-\bigcup_{0\le s\le1}\mathcal C(s)\right).
+ \mathcal K_{i|m}&=\mathcal E_i^{\rm sw}\oplus
+                   \left(-\bigcup_{0\le s\le1}\mathcal C(s)\right),\\
+ \widehat{\mathcal D}_{i|m}&=\mathcal K_{i|m}\oplus R_C\mathbb B_2 .
 \end{aligned}
 \]
 Then $\widehat{\mathcal D}_{i|m}$ is a compact convex
@@ -1460,10 +1279,10 @@ The union itself is convex. For $0\le u\le1$,
 \]
 by concavity of $\alpha$ and $0\in\mathcal A_i^{\rm rel}$.
 Compactness follows by continuous parametrization.
-Allow the two headings and position to vary independently
-within their covers. Taking the convex hull then gives
-$\widehat{\mathcal D}_{i|m}$ since convexification commutes
-with Minkowski addition. Its negative support is
+Allowing ego yaw and relative position to vary
+independently gives a convex cover $\mathcal K_{i|m}$
+of $\mathcal U_i$ in Section~\ref{sec:geometry}. Adding
+the disk gives the claimed cover. Its negative support is
 \[
  \min_{0\le s\le1}\{(1-s)L_0+sL_1-\alpha(s)M_i\}-H_{i,k},
 \]
@@ -1483,21 +1302,20 @@ set by $\operatorname{conv}(\mathsf P_0\cup\mathsf P_1)
 uniform deduction $M_i h^2/8$.
 
 \paragraph{Choosing a common normal}
-For a fixed reference plan let $K=\widehat{\mathcal D}_{i|m}$
-and $x_*=\operatorname{proj}_K(0)$. If $0\notin K$, then
+For a fixed reference plan write $K=\mathcal K_{i|m}$.
+The disk subtracts the same $R_C$ from every directional
+clearance, so it leaves the maximizing directions
+unchanged. If $0\notin K$, let $x_*=\operatorname{proj}_K(0)$.
+Then $n_*=-x_*/|x_*|$ attains
 \[
- n_*=-x_*/|x_*|,\qquad
- \max_{|n|=1}(-h_K(n))=-h_K(n_*)=|x_*|.
+ \max_{|n|=1}(-h_{\widehat{\mathcal D}_{i|m}}(n))
+ =|x_*|-R_C .
 \]
 Indeed $\ip{x_*}{x-x_*}\ge0$ for $x\in K$, whereas
-$-h_K(n)\le-\ip n{x_*}\le |x_*|$. Thus for $d>0$,
-$\operatorname{dist}(0,K)\ge d$ iff some common normal
-certifies $d$ for this cover. When $0\in K$, the distance
-is zero and the slack must still use the signed bound.
-Fix normals before optimization and retain them on
-shifting. A smaller body preserves the bound along the
-original normal. Joint optimization over plans and
-normals need not be convex.
+$-h_K(n)\le-\ip n{x_*}\le |x_*|$. The bound stays signed
+even for $|x_*|<R_C$. For $0\in K$ no normal certifies
+a positive gap. Fix normals before solving and retain
+them on shifting to keep the optimization convex.
 
 \subsection{Hard Constraints and Coverage}
 Let $\Delta_i^u$ collect $\mathcal M_i(0,l)$ over the
@@ -1522,9 +1340,9 @@ Only the clearance margin may be relaxed. For $j=i-m$ set
 \begin{assumption}[Models and execution]\label{ass:coverage}
 The ego dynamics have unique solutions up to domain
 exit for the prescribed parameters. The target satisfies
-the bounds over each original forecast interval, including
-Assumption~\ref{ass:rolling} where used. Heading priors
-cover the truth. The relative observer runs continuously. Its
+the translation bounds over each original forecast
+interval and Assumption~\ref{ass:extent} throughout.
+The relative observer runs continuously. Its
 measurements and the integrated yaw in \eqref{eq:corrected}
 remain available throughout active feedback. Samples precede command changes and each
 selected command is held as prescribed.
@@ -1556,10 +1374,10 @@ Lemma~\ref{lem:budget} apply, so Theorem~\ref{thm:joint}
 and \eqref{eq:tube} give the first claim. Apply
 Proposition~\ref{prop:projection} to the prefix from $m$
 through $i+1$. Equation~\eqref{eq:liveProjection} then
-covers the next endpoint. Apply Lemma~\ref{lem:interval}
-using Theorem~\ref{thm:yaw} where applicable. Induction
-reaches $J$ without assuming future excitation of the
-ego observer.
+covers the next endpoint. The ego region and
+Assumption~\ref{ass:extent} validate \eqref{eq:footprintSupport},
+so Lemma~\ref{lem:interval} applies. Induction reaches $J$
+without assuming future excitation of the ego observer.
 \end{proof}
 
 \section{Predictive Control Barrier Function}\label{sec:control}
@@ -1605,8 +1423,9 @@ covers the whole interval, including its endpoints.
 \subsection{One Slack Over a Fixed Horizon}
 At decision $m$, $\mathcal I_m$ comprises $Z_m$ and any
 active inherited frame. A frame fixes the estimates and
-velocity disk at $k$, yaw integral origin, heading forecasts,
-regions, gains, metrics, directions and terminal tests
+ego velocity disk at $k$, yaw integral origin, ego yaw
+intervals, target radius, regions, gains, metrics,
+directions and terminal tests
 through $J=k+N$ before optimization.
 
 Use the fresh frame $k=m$ when available and the
@@ -1791,17 +1610,20 @@ The same appendix gives
 \end{equation}
 Taking $\mu_f=0$ requires only a passive load.
 
-Fix a closed yaw interval $\Theta$, a unit direction
-$n_f$ and a bound $H_f$ on the sum of footprint supports
-throughout the coast. Choose
+For a closed ego yaw interval $\Theta$ and unit normal
+$n_f$ set $H_f=\max_{\theta\in\Theta}h_E(n_f,\theta)+R_C$
+for the entire coast. Choose
 \begin{equation}\label{eq:sector}
  \max_{\theta\in\Theta}[\ip{n_f}{e^{\ii\theta}}]_+
  \le\chi\le1,\qquad s_\chi=\sqrt{1-\chi^2}.
 \end{equation}
 For $V_F=\bar q_k\dot p_C$ require
 $\ip{n_f}{V_F}\ge\underline V_f\ge0$ almost everywhere
-on every compatible continuation. A finite jerk bound
-alone cannot supply this infinite-horizon guarantee.
+on every compatible continuation. For fixed target
+course the velocity disk in \eqref{eq:velocityDisk} can
+restrict the direction at entry if it excludes zero.
+A finite jerk bound cannot guarantee a speed floor
+throughout the coast.
 
 \begin{lemma}[Directional approach]\label{lem:approach}
 While $\theta\in\Theta$,
@@ -1933,127 +1755,39 @@ witnesses nonemptiness.
 
 \appendices
 \section{Directional Bounds for a Hold}\label{app:motion}
-\paragraph{Exact propagation on a cell}
-The ideal rolling equation has a classical projective
-representation \cite[Sec.~2]{BorLeviPerlineTabachnikov2020}.
-For the two uncertain endpoints set
-$z_\sigma=e^{\ii(\psi_\sigma-\sigma\phi)}$.
-Equation~\eqref{eq:yawEndpoints} yields
-\[
- 2\ell_\phi\dot z_\sigma
- =Z+2\ii\sigma\eta z_\sigma-\bar Zz_\sigma^2 .
-\]
-Hence for elapsed time $d$ with \eqref{eq:cellDisk},
-\begin{equation}\label{eq:projectiveStep}
-\begin{aligned}
- B_\sigma&=\begin{bmatrix}
-  \ii\sigma\eta & Z\\ \bar Z & -\ii\sigma\eta
- \end{bmatrix},\qquad
- B_\sigma^2=(|Z|^2-\eta^2)I,\\
- y&=\exp\!\left(\frac{d B_\sigma}{2\ell_\phi}\right)
-       \begin{bmatrix}z_\sigma(0)\\1\end{bmatrix},
- \qquad z_\sigma(d)=y_1/y_2 .
-\end{aligned}
-\end{equation}
-The quotient rule verifies the equation. The flow preserves
-$|y_1|^2-|y_2|^2=0$ and is invertible, so $y_2\ne0$.
-Subdivide until $d(|Z|+\eta)<\pi\ell_\phi$ to recover
-each lifted increment by its principal argument.
-Intersect with the cell gate at entry and exit. Every
-autonomous scalar endpoint is monotone in time by
-uniqueness, so the interval
-\begin{equation}\label{eq:swept}
- [\min\{\psi_-(0),\psi_-(d)\},
-  \max\{\psi_+(0),\psi_+(d)\}]
-\end{equation}
-covers every intermediate heading of the branch. Use the
-endpoints before the exit correction. Take the union over
-components and cells for the whole hold, wrapping each
-interval on the circle. A span of at least $2\pi$ gives
-the whole circle. The formula is exact in real arithmetic.
-Numerical certification requires outward enclosures of
-the propagated angles and supports.
 
-\paragraph{Occupancy at a sample}
-At frame initialization write $\rho=\hat\rho+e$.
-Let $S$ be the compact set of admitted $(e,\psi)$ in ego axes,
-where $\psi$ is the relative target heading. The forbidden
-region for the estimated point is
+\paragraph{Separation at a sample}
+At frame initialization \eqref{eq:rowRadius} gives the
+relative position disk $\hat\rho_k+r_k\mathbb B_2$,
+$r_k=\sqrt{\tau_{o,k}P_{o,0}}$. Thus the forbidden set
+for its center is
+$\mathcal B_E\oplus(R_C+r_k)\mathbb B_2$.
+Let $a_E^B,b_E^B$ be the ego half-length and half-width
+and $o_E$ its center offset in body axes. For
+$z=\hat\rho_k-o_E$, projecting onto the rectangle gives
+the exact test for margin $d>0$ under these two disks,
 \[
- \mathcal K(S)=\bigcup_{(e,\psi)\in S}
-  \big(\mathcal B_E\oplus(-e^{\ii\psi}\mathcal B_C)-e\big).
+ \sqrt{[|\Real z|-a_E^B]_+^2+[|\Imag z|-b_E^B]_+^2}
+ \ge R_C+r_k+d .
 \]
-Contact or overlap within $S$ is possible iff $\hat\rho\in\mathcal K(S)$.
-A positive margin $d$ holds throughout $S$ iff
-$\operatorname{dist}(\hat\rho,\mathcal K(S))\ge d$.
-For $S=r\mathbb B_2\times Q$ with
-$r=\sqrt{\tau_{o,k}P_{o,0}}$ from \eqref{eq:rowRadius},
-\[
- \operatorname{conv}\mathcal K(S)=
- \mathcal B_E\oplus(-\mathcal S(\mathcal B_C,Q))\oplus r\mathbb B_2 .
-\]
-The common direction test for this hull is
-\[
- \max_{|n|=1}\left\{\ip n{\hat\rho}-h_E(n,0)
-      -\max_{\psi\in Q}h_C(-n,\psi)\right\}\ge d+r .
-\]
-A product enclosure discards dependence between position
-and heading. Convexification can further enlarge the region.
-With known heading the target occupancy is the rotated
-rectangle enlarged by the disk, giving corner radius $r$.
+At prediction nodes \eqref{eq:endpointBound} already
+includes the position uncertainty. Only the physical
+radius $R_C$ enters \eqref{eq:footprintSupport}.
 
-\paragraph{Rectangular footprints}
-For half-length $a$, half-width $b$ and center offset $o$,
-the body is $o+[-a,a]\times[-b,b]$. With $n_b=e^{-\ii\psi}n$
-its rotated support is
-$a|\Real n_b|+b|\Imag n_b|+\ip{n_b}o$.
-For a heading in $[\psi_0-d,\psi_0+d]$, each nonzero
-body corner $z$ has maximum projection along $n$ equal to
+\paragraph{Ego support over a yaw interval}
+With $n_b=e^{-\ii\theta}n$, the ego support is
+$a_E^B|\Real n_b|+b_E^B|\Imag n_b|+\ip{n_b}{o_E}$.
+For $\theta\in[\theta_0-d,\theta_0+d]$ each nonzero
+ego corner $z$ has maximum projection along $n$ equal to
 \[
- |z|\cos\!\left([|\arg(\bar n e^{\ii\psi_0}z)|-d]_+\right)
+ |z|\cos\!\left([|\arg(\bar n e^{\ii\theta_0}z)|-d]_+\right)
 \]
 using the principal argument. Rotation reduces the
 angular distance from $n$ by at most $d$ and reaches
 that limit or alignment. Take the largest of the four
-values, using zero for a zero corner. Apply this rule
-along $n_i$ for the verified ego yaw interval and along
-$-n_i$ for every component of the swept target set.
-Maximize across components before \eqref{eq:headingSupport}.
-For a full circle the target support is $R_C^B=\max_{z\in\mathcal B_C}|z|$.
-
-\paragraph{When heading uncertainty gives a disk}
-Let $R$ be the largest corner radius and $G$ the largest
-cyclic gap between directions of corners at radius $R$
-($2\pi$ for one direction). The rotation hull over a
-single arc of half-width $\Delta$ equals $R\mathbb B_2$
-iff $2\Delta\ge G$. Indeed support $R$ requires alignment
-with a farthest corner. Their swept arcs cover the circle
-exactly at this threshold. If the body contains its
-reference point, the union itself then fills the disk
-by the radial segments to these corners.
-
-For a centered rectangle with $a\ge b>0$ let $d(n)$
-be the smallest angular distance from $n$ to a corner
-direction at the central heading. The support including
-the position disk is $r+R\cos([d(n)-\Delta]_+)$.
-Half the larger gap is $\arctan(a/b)<\pi/2$. From a full
-circle, one gate \eqref{eq:headingGate} leaves a half-width
-of at least $\pi/2$. The target occupancy for the product
-set therefore remains a disk. The footprint regains
-directionality once the half-width falls below the threshold.
-Moving the reference point back by $0<c\le a$ leaves
-two farthest corners at angles $\pm\arctan(b/(a+c))$,
-so the threshold becomes $\pi-\arctan(b/(a+c))$.
-
-In the disk regime with $0\in\mathcal B_C$, write $R=R_C^B$
-and $z=\hat\rho-o_E$ for ego center offset $o_E$.
-With ego half-length $l_E^B$ and half-width $w_E^B$,
-the exact product test becomes
-\[
- \sqrt{[|\Real z|-l_E^B]_+^2+[|\Imag z|-w_E^B]_+^2}
- \ge R+r+d
-\]
-by projecting onto the ego rectangle coordinatewise.
+values, using zero for a zero corner. This evaluates
+the ego contribution on each hold and in the terminal
+yaw interval.
 
 \paragraph{A jerk bound}
 For constant tangential acceleration $A_C$ and curvature
@@ -2118,40 +1852,6 @@ and $E^2$ gives $\dot v_\perp\le-\lambda_\perp v_\perp$ and, for $v_\perp>0$,
 The cone persists. The axis $v_\perp=0$ is invariant and
 $\dot v_x\ge-(\ell_D+k^2V_+/(2d_c))v_x$ excludes
 a finite exit through zero.
-
-\paragraph{Target support during the continuation}
-A fixed target course $u_C$ with speed $V_C(t)$ meets
-the projection requirement of Section~\ref{sec:terminal}
-if $V_C(t)\ip{n_f}{u_C}\ge\underline V_f$ for every admissible
-course and speed. At entry the directions of a velocity
-disk in \eqref{eq:velocityDisk} excluding zero bound
-possible courses. Subsequent motion requires a separate
-assumption.
-
-A finite forecast of heading alone does not restrict
-the infinite coast. For the target contribution to $H_f$
-one may always use $R_C^B$. For a sharper bound, require
-a fixed course and Assumption~\ref{ass:rolling} with
-$d_0=0$ throughout the coast. Write $\psi_C$ for the
-heading in the fixed prediction axes and assume the
-course angle $\chi_C=\arg u_C$ satisfies
-$|\psi_C(T)-\chi_C|\le\pi/2$ on a common lift.
-Writing $\zeta=\psi_C-\chi_C$ gives
-\[
- -V_C\sin(\zeta+\phi)\le\ell_\phi\dot\zeta
- \le -V_C\sin(\zeta-\phi).
-\]
-Thus $[\min\{\zeta(T),-\phi\},\max\{\zeta(T),\phi\}]$
-is invariant by scalar comparison, including at rest.
-If $[a,b]$ and $[c,d]$ cover entry heading and course
-on that lift, the interval
-$[\min\{a,c-\phi\},\max\{b,d+\phi\}]$ covers all future
-headings. Take the union over compatible lifts or use
-the full circle. Use this bound for the entire continuation.
-
-Apply Appendix~\ref{app:motion} to bound the two
-supports over $\Theta$ and the allowed target headings.
-Their sum supplies the fixed $H_f$ in \eqref{eq:coastSet}.
 
 \section{Observer Design and Uniform Bounds}\label{app:ego}
 \paragraph{Forecast rows}

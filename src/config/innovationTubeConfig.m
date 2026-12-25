@@ -4,11 +4,16 @@ function c = innovationTubeConfig(useDefaultVehicle)
         useDefaultVehicle (1,1) logical = false
     end
     c = lmiTrackingConfig();
+    c.targetLengthM = 4.6;
+    c.targetWidthM = 1.8;
+    c.targetCenterOffsetM = 0;           % complex, from radar track to center
     if useDefaultVehicle
         % Retain the maneuver and sensor assumptions, change the physical plant.
         c.plant = collisionAvoidanceControllerConfig();
         c.cone = 0.10;                   % transverse speed / longitudinal speed
-        c.support = 5.17;                % m, two circumscribed rectangles
+        c.targetLengthM = c.plant.target.defaultLength;
+        c.targetWidthM = c.plant.target.defaultWidth;
+        c.support = 5.17;                % m, fixed upper bound for both holds
     end
     c.h = 0.01;                         % s
     c.plant.controller.sampleTime = c.h;

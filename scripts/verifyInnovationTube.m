@@ -91,13 +91,18 @@ function [s,domain] = heldModels(c,o)
     assert(atan(c.cone)<c.plant.model.sideslipMaximum && limit<maxSpeed ...
         && transverse<c.plant.model.lateralVelocityMaximum ...
         && transverse/dc<c.plant.model.yawRateMaximum);
-    lengthM = c.plant.vehicle.length;
-    widthM = c.plant.vehicle.width;
-    cornerM = hypot(lengthM,widthM)/2;
-    assert(2*cornerM<=c.support && yaw+transverse/(dc*decay)<c.terminalYawRad);
-    assert(cornerM+(lengthM+widthM*sin(c.terminalYawRad))/2<=c.terminalSupportM);
+    % The two holds share the model yaw interval and the same normal.
+    % Check the prescribed allowances against the actual geometry.
+    assert(yaw+transverse/(dc*decay)<c.terminalYawRad);
+    support = @(angleRad) pcbfDiskSupport(1,v,0,angleRad,c.targetLengthM, ...
+        c.targetWidthM,c.targetCenterOffsetM);
+    [holdSupportM,targetRadiusM] = support(c.angleBound);
+    coastSupportM = support(c.terminalYawRad);
+    assert(c.support>=holdSupportM && c.terminalSupportM>=coastSupportM, ...
+        'jointTube:footprint','The hold or coast allowance misses the tracked disk.');
     domain = struct('energyMps',energy,'transverseMps',transverse,'decayPerS',decay, ...
-        'yawAccelRadps2',yawAccel,'yawRad',yaw);
+        'yawAccelRadps2',yawAccel,'yawRad',yaw,'targetRadiusM',targetRadiusM, ...
+        'holdSupportM',holdSupportM,'coastSupportM',coastSupportM);
     a = eye(6);
     a([1,2,5],[3,4,6]) = h*eye(3);
     b = zeros(6,3);

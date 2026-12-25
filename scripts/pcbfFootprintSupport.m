@@ -1,6 +1,6 @@
 function [supportM,pointM,criticalRad] = pcbfFootprintSupport( ...
         normal,halfLengthM,halfWidthM,offsetM,headingRad,halfAngleRad,radiusM)
-%pcbfFootprintSupport Swept rectangle and position disk in complex axes.
+%pcbfFootprintSupport Swept rectangle plus a disk in complex axes.
 % offsetM points from the tracked point to the center in body axes.
 % pointM attains the support for each unit direction. criticalRad is
 % the least arc half-width for which the convex sweep becomes a disk.

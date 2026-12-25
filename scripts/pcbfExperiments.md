@@ -53,7 +53,7 @@ disp(report.checks)
 results = runtests({'tests/egoLmiObserverTest.m','tests/innovationTubeTest.m', ...
     'tests/pcbfCertificateTest.m','tests/conditionalPcbfTest.m', ...
     'tests/innovationPathTest.m','tests/pcbfHoldTest.m', ...
-    'tests/pcbfCollisionBodyTest.m','tests/jointSynthesisTest.m'});
+    'tests/pcbfTargetDiskTest.m','tests/pcbfCollisionBodyTest.m','tests/jointSynthesisTest.m'});
 assertSuccess(results)
 ```
 
@@ -82,10 +82,13 @@ centers removes redundant dynamics equalities. The solver checks the command
 boxes, slew, sensing rows, both clearance endpoints and terminal
 separation. The physical acceleration and yaw acceleration bounds
 cover the operating domain and terminal energy for every allowed
-command over the two holds. The sum of footprint radii is at most 5 m.
-A terminal yaw sector of 0.15 rad on either side permits a 4.93 m
-allowance with arbitrary target heading. The target speed covers
-the maximum entry energy speed.
+command over the two holds. The synthetic target measures 4.6 m by
+1.8 m and is tracked at its center. The resulting 2.469818 m radius
+is fixed on both holds and throughout the coast. With ego yaw bounded
+by 0.018 rad on the holds and 0.15 rad on the coast, the two forward
+supports are 4.785644 m and 4.878486 m. The baseline keeps the larger
+allowances of 5 m and 4.93 m. The target speed covers the maximum entry
+energy speed.
 
 Two RK4 replays reverse the signs of the velocity, radar and inertial
 errors. Each integrates the nonlinear vehicle, the rotating relative
@@ -156,27 +159,28 @@ sensing pipeline. The manuscript contains the theoretical conditions.
 
 ## Check the collision body
 
-The [geometry tests](../tests/pcbfCollisionBodyTest.m) run independently of
-the online controller. All planar vectors use complex coordinates. For a
+The [disk tests](../tests/pcbfTargetDiskTest.m) run independently of
+the online controller. The [combined support](./pcbfDiskSupport.m)
+takes the ego yaw interval in radians, target dimensions in metres and
+a complex offset from the tracked point to the target center in body
+axes. It computes the farthest target corner radius \(R_C\). For each
 unit direction \(n\), the [footprint routine](./pcbfFootprintSupport.m)
-rotates each corner as far toward \(n\) as the heading arc permits and
-returns the largest projection and a point attaining it. The offset in
-metres points from the tracked point to the rectangle center. For multiple
-arcs take the largest support and its associated point. The returned
-critical half-angle in radians applies to one arc.
+maximizes over the ego corners and yaw interval. Adding \(R_C n\) to
+the maximizing point gives a support point for the body difference.
+The observer uncertainty enters through the position sets alone.
 
-For the [hold support](./pcbfCollisionSupport.m), subtract the target
-point exposed along \(-n\) from the ego point exposed along \(n\).
-Supply both endpoint points along \(-n\) and the relative acceleration
+Pass this point to the [hold support](./pcbfCollisionSupport.m) with
+both endpoint points along \(-n\) and the relative acceleration
 point along \(n\). The routine returns the support in metres, the point
 attaining it and the fraction of the hold at which it is attained.
-The tests compare its negative with the [quadratic minimum](./pcbfHoldClearance.m)
+The [geometry tests](../tests/pcbfCollisionBodyTest.m) compare its
+negative with the [quadratic minimum](./pcbfHoldClearance.m)
 in 2,048 directions. They also check a closest normal analytically and
 use 256 directions to compare the shared quadratic budget with the
 conditioned predictions from the joint design.
 
 These are floating-point checks of the stated set operations. The
-independent endpoint and heading sets may admit combinations that no
+independent endpoint and ego yaw sets may admit combinations that no
 single physical trajectory realizes. A support point of this cover need
 not come from a realizable trajectory.
 
@@ -190,6 +194,9 @@ disp([audit.direct.objective,audit.direct.lowerBound,audit.reference.objective])
 disp([audit.riccatiS,audit.sdpS,audit.terminalReserveM])
 disp(audit.checks)
 disp(audit.frames)
+disp(audit.disk.domain)
+disp(audit.disk.first.slackM)
+disp(audit.disk.frames)
 ```
 
 The default vehicle has mass 1650 kg, unequal axle distances, tire
@@ -242,6 +249,16 @@ gaps exceeded the plan bounds by 15.05 to 40.22 mm.
 | 5.27 m | 2 of 2 | Within \(10^{-7}\) m |
 | 5.37 m | 0 of 2 | Both values zero |
 
+The additional disk check repeats the 5.27 m case with the same motion,
+observer and input data. The 4.8 m by 1.9 m target has a centered track
+and radius 2.581182 m. Using the ego yaw bounds replaces the fixed
+allowances of 5.17 m and 5.13 m by 4.997892 m and 5.096199 m. The initial
+slack is zero to \(10^{-7}\) m. Both inherited decisions pass screening.
+The improvement comes from tightening the ego supports. Both calculations
+already cover arbitrary target orientation. For a target with known axes,
+the disk adds 0.181182 m longitudinally and 1.631182 m laterally relative
+to the centered target rectangle.
+
 One local run gave median gain synthesis times of 0.057 ms for the
 recursion and 87.2 ms for the SDP. The four feedback decisions took
 87 to 505 ms, all above the 10 ms hold. Timing depends on the host
@@ -262,9 +279,10 @@ disp(entry.stationary)
 
 The check uses the paper's continuous Fiala model for all positive
 longitudinal speeds. The runtime has a separate low-speed model.
-The tests assume a previous command of zero, two equal vehicle
-footprints, a 0.1 m clearance requirement and absolute entry yaw at
-most 0.01 rad. The tire secants give a lower bound on transverse decay.
+The tests assume a previous command of zero, the default ego rectangle,
+a 2.581182 m target disk, a 0.1 m clearance requirement and absolute
+entry yaw at most 0.01 rad. The tire secants give a lower bound on
+transverse decay.
 
 The two rows of `conditions` use 6 m projected separation, longitudinal
 speed within 0.05 m/s of 15 m/s and transverse energy speed at most
@@ -280,7 +298,7 @@ Its secant gives
 \(c_{\rm rr}\). The remaining load terms are nonnegative. With the
 default parameters, \(\mu_f\) is about 0.08042 per second. The
 [approach bound](./coastApproachBound.m) is about 13.06 m, leaving
-about 1.68 m after footprints and clearance. This upper bound can be
+about 1.75 m after footprints and clearance. This upper bound can be
 conservative at higher speeds. The tests compare it with quadrature,
 check the remaining integral after a shift and cover zero road load.
 
@@ -401,7 +419,7 @@ assertSuccess(results)
 
 The script uses earlier observers, a fixed handoff node, a chord
 envelope and an input-tracking QP. The results below do not test the
-ego observer LMI, target heading arcs, IMU increment feedback,
+ego observer LMI, tracked disk geometry, IMU increment feedback,
 directional gain design or fixed-horizon barrier.
 
 Use MATLAB with Control System Toolbox and Optimization Toolbox from the

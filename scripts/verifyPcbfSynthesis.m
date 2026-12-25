@@ -4,6 +4,13 @@ function report = verifyPcbfSynthesis()
 % Report wall times in seconds, including model assembly for the SDP.
     c = innovationTubeConfig(true);
     near = verifyInnovationTube(c,true);
+    % Keep the range and motion data fixed. Replace both rounded-up
+    % allowances by the rectangle and disk supports for the verified yaw.
+    directional = c;
+    directional.support = near.domain.holdSupportM;
+    directional.terminalSupportM = near.domain.coastSupportM;
+    disk = verifyInnovationTube(directional,true);
+    assert(disk.first.slackM<=near.first.slackM+1e-7);
     c.rangeM = c.rangeM+0.10;
     far = verifyInnovationTube(c,true);
     p = near.problem;
@@ -23,7 +30,8 @@ function report = verifyPcbfSynthesis()
     terminalReserveM = near.first.lastProjectionM-c.terminalSupportM-c.margin;
     report = struct('direct',direct,'reference',reference,'riccatiS',riccatiS, ...
         'sdpS',sdpS,'minimumEigenvalue',near.minimumEigenvalue, ...
-        'terminalReserveM',terminalReserveM,'checks',checks,'frames',frames);
+        'terminalReserveM',terminalReserveM,'checks',checks,'frames',frames, ...
+        'disk',disk);
 end
 
 function seconds = medianTime(problem,forceSdp,count)

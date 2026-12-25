@@ -1,0 +1,54 @@
+\documentclass[tikz,border=8pt]{standalone}
+\usepackage{amsmath}
+\usetikzlibrary{arrows.meta,calc}
+\definecolor{ego}{RGB}{41,130,150}
+\definecolor{target}{RGB}{217,102,44}
+\definecolor{track}{RGB}{18,107,98}
+\def\vehicleDrawingScale{1}
+\input{vehicle_top_view_v01.tex}
+
+% Research schematic in inertial axes. The measured vector is drawn as
+% q rho from the ego reference to the center of the target disk. The
+% depicted target center is offset and all corners lie inside the disk.
+\begin{document}
+\begin{tikzpicture}[
+    font=\sffamily\small,
+    axis/.style={-{Latex[length=1.9mm]},line width=.7pt},
+    dimension/.style={-{Latex[length=2mm]},line width=.9pt},
+    every node/.style={inner sep=1.6pt}
+]
+    \coordinate (origin) at (0,-.31);
+    \coordinate (E) at (2.35,1.08);
+    \coordinate (C) at (6.72,3.57);
+    \def\yawE{12}
+    \def\yawDraw{-24}
+    \def\diskRadius{1.65}
+    \coordinate (targetCenter) at ($(C)+(\yawDraw:0.35)$);
+
+    \draw[axis] (origin) -- ++(1.20,0) node[right] {$X$};
+    \draw[axis] (origin) -- ++(0,1.20) node[above] {$Y$};
+    \begin{scope}[shift={(E)},rotate=\yawE]
+        \path[draw=ego!80!black,fill=ego!8,line width=.9pt]
+            (-1.18,-.67) rectangle (1.18,.67);
+    \end{scope}
+    \drawvehicle{E}{\yawE}{ego}{0}
+    \draw[target!90!black,fill=target!8,line width=.9pt]
+        (C) circle[radius=\diskRadius];
+    \drawvehicle{targetCenter}{\yawDraw}{target}{0}
+
+    \draw[black!60,densely dashed] (E) -- ++(2.45,0);
+    \draw[axis,ego!80!black] (E) -- ++(\yawE:2.5)
+        node[right] {$q$};
+    \draw[dimension,black!70] ($(E)+(1.67,0)$)
+        arc[start angle=0,end angle=\yawE,radius=1.67];
+    \node at ($(E)+(6:2.08)$) {$\psi_E$};
+    \draw[dimension,track] (E) -- (C)
+        node[pos=.47,sloped,above=2pt] {$q\rho$};
+    \draw[dimension,target!80!black] (C) -- ++(62:\diskRadius)
+        node[pos=.68,left=2pt] {$R_C$};
+    \fill (E) circle[radius=1.3pt];
+    \fill (C) circle[radius=1.3pt];
+    \node[below right=4pt,fill=white,rounded corners=1pt] at (E) {$O_E$};
+    \node[above left=2pt,fill=white,rounded corners=1pt] at (C) {$O_C$};
+\end{tikzpicture}
+\end{document}

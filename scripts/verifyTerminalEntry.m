@@ -1,28 +1,31 @@
 function entry = verifyTerminalEntry()
 %verifyTerminalEntry Check a family of zero-input entries for the paper model.
 % Use the default vehicle parameters with the continuous Fiala law down
-% to positive speed. Assume the previous command is zero, two equal
-% footprints and a separate target projection guarantee for the whole coast.
+% to positive speed. Assume the previous command is zero, a center track
+% and a separate target projection guarantee for the whole coast.
     cfg = collisionAvoidanceControllerConfig();
-    v = cfg.vehicle;
-    supportM = hypot(v.length,v.width)+2*norm(v.rectangleOffset);
-    thresholdM = supportM+cfg.outputFeedback.clearanceMeters;
     entry = checkEnvelope(cfg,cfg.referenceSpeed,16,0.15);
 
     % The original speed contracts work even with zero road load.
     normal = [1;-1];
+    geometry = @(n,halfAngleRad) pcbfDiskSupport(n,cfg.vehicle,0,halfAngleRad, ...
+        cfg.target.defaultLength,cfg.target.defaultWidth,0);
+    [supportM,entry.targetRadiusM] = geometry(normal,entry.yawHalfWidthRad);
+    thresholdM = supportM+cfg.outputFeedback.clearanceMeters;
     chi = [1;0];
     minimumProjectionMps = chi*entry.speedBoundMps;
     approachM = sqrt(1-chi.^2)*entry.transverseBoundMps/entry.decayPerS;
     reserveM = 6-thresholdM-approachM;
     assert(all(reserveM>0));
-    entry.conditions = table(normal,minimumProjectionMps,approachM,reserveM);
+    entry.conditions = table(normal,minimumProjectionMps,approachM,supportM,reserveM);
 
     % A stationary target ahead has chi = 1 and zero projected speed.
     slow = checkEnvelope(cfg,1,1.2,0.015);
     slow.approachM = coastApproachBound(slow.energyMps,1,0,slow.minimumRatePerS);
     slow.separationM = 20;
-    slow.reserveM = slow.separationM-thresholdM-slow.approachM;
+    slow.supportM = geometry(1,slow.yawHalfWidthRad);
+    slow.reserveM = slow.separationM-slow.supportM-cfg.outputFeedback.clearanceMeters ...
+        -slow.approachM;
     assert(slow.minimumRatePerS>0 && slow.reserveM>0);
     entry.stationary = slow;
 end
@@ -68,5 +71,5 @@ function bounds = checkEnvelope(cfg,centerMps,speedBoundMps,transverseBoundMps)
     bounds = struct('decayPerS',decay,'loadRatePerS',loadRate, ...
         'minimumRatePerS',minimumRate,'speedBoundMps',speedBoundMps, ...
         'transverseBoundMps',transverseBoundMps,'energyMps',energyMps, ...
-        'yawReserveRad',yawReserve);
+        'yawReserveRad',yawReserve,'yawHalfWidthRad',sectorRad);
 end

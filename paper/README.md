@@ -9,22 +9,24 @@ in \(\mathcal Z_f\). The terminal test has no slack.
 
 ## Reading guide
 
-- Section II-D takes the difference of the two occupied footprints at
-  the same time on the same physical history. The union over histories
-  and times gives the exact test for a positive margin. Its closed
-  convex hull is the information-induced robust collision body. Requiring
-  a common normal for the whole union can exclude safe plans.
+- Section II-D measures separation from the tracked point to the rotating
+  ego rectangle. A single disk centered on that point covers the target
+  through handoff and throughout the coast. Subtract the track position
+  from the ego footprint at the same time on each compatible history.
+  The closed convex hull of this union plus the target disk gives the
+  collision body. Requiring a common normal can exclude safe plans.
 - Sections II and III bound relative motion and ego velocity. The ego
   observer discounts past GNSS fixes at a rate given by a two-channel
   LMI. Its closed form minimizes the instantaneous growth of every
   squared projection radius within this family. Coverage at a sample
   requires an admissible prior and bounded errors. Appendix C gives an
   excitation condition for a uniform bound in state coordinates.
-  Equation (26) gives the smallest body velocity disk implied by the ego
+  Equation (25) gives the smallest body velocity disk implied by the ego
   ellipsoid and unit heading alone. Each pair of reflected heading slices
   supplies a diameter lower bound. Maximizing it gives the disk center
-  and radius. A tracked-point geometry and a rear-slip bound allow the
-  target velocity disk to restrict heading. Otherwise allow all headings.
+  and radius. Equation (26) bounds the tracked point's velocity over
+  the prediction horizon. Its projected speed during the entire coast
+  requires a separate guarantee.
 - Lemma 2 integrates the relative observer dissipation over a hold. The
   energy used by the radar correction and the remaining error level share
   one bound. The Gramian also bounds the correction for an arbitrary lead.
@@ -35,7 +37,7 @@ in \(\mathcal Z_f\). The terminal test has no slack.
 - The sampled tracking dynamics include the current correction and a
   residual from earlier corrections. The latter includes
   \((A_i C-C\Phi)\zeta_i\), IMU errors and the held vehicle residual.
-  Theorem 3 charges the current correction against exactly the energy
+  Theorem 2 charges the current correction against exactly the energy
   deducted by the relative observer. Time-varying metrics allow a finite
   sequence of feasible LMIs even when an input matrix loses rank. The
   resulting ellipsoids can grow and the hard tests can still fail.
@@ -45,7 +47,7 @@ in \(\mathcal Z_f\). The terminal test has no slack.
   SDP when the input blocks and shapes are positive definite and the
   extra constraints hold. Otherwise solve the constrained SDP.
 - Section IV conditions every position and velocity row on the current
-  tracking error and observer level. Equations (56)–(58) allocate the
+  tracking error and observer level. Equations (48)–(50) allocate the
   innovation budget across the remaining holds and the endpoint error.
   Each projection is at least as tight as the joint tube bound and
   recovers the live observer bound at its own node. Lemma 3 minimizes
@@ -55,7 +57,7 @@ in \(\mathcal Z_f\). The terminal test has no slack.
 - Section IV-F constructs a convex cover of the collision body. It
   preserves the factor \(s(1-s)\) in the acceleration allowance at
   fractional time \(s\). With the acceleration support in the chosen
-  direction, (61) is the negative support of this cover. Conditioning
+  direction, (53) is the negative support of this cover. Conditioning
   shrinks the cover for a fixed future interval and the same retained
   plan. The argument imposes no nesting on consecutive observer ellipsoids.
 - Section V assumes an admissible terminal policy that meets the stage
@@ -86,22 +88,26 @@ in \(\mathcal Z_f\). The terminal test has no slack.
 
 ## Reoptimization and shift
 
-Equation (17) gives the exact planar disk image of the relative error
-ellipsoid. Appendix A combines that disk with a heading set at a sample.
-For an arc, half the largest angular gap between the farthest corners is
-the threshold at which the convex sweep becomes a disk. A single velocity
-gate from a full heading prior leaves a centered rectangle in that regime.
-The position and heading product may discard information.
+For target half-length \(a\), half-width \(b\) and center offset \(o\)
+from the track in body axes, use
+\(R_C=\sqrt{(a+|\Re o|)^2+(b+|\Im o|)^2}\).
+Bound uncertain dimensions and offsets uniformly. A changing radar return
+must still satisfy the measurement and motion bounds for the same point.
+Equation (16) projects the observer ellipsoid to a separate position disk.
+Appendix A adds the two radii at the current sample. The path projections
+already include position error, so (52) adds only \(R_C\) to the swept
+ego support. The same convention applies at terminal entry.
 
 At a future node the joint tube coefficient is the support of a Firey
 \(L_2\) sum. The path calculation retains the budget at each intermediate
-node and gives a subset of this tube cover. For a fixed reference plan
-whose hold cover excludes zero, the direction from its closest point
-to zero maximizes the certified separation. Freeze that direction before
-the control solve. The SOCP only needs the selected support values.
+node and gives a subset of this tube cover. If the hold cover before
+adding the disk excludes zero, the direction from its closest point to
+zero maximizes certified separation for that reference plan. Subtracting
+\(R_C\) preserves the maximizing direction. Freeze it before solving.
 
 The decision node is \(m\). A frame initialized at \(k\) fixes the axes,
-initial observer data, velocity disk, model regions, heading forecasts,
+initial observer data, ego velocity disk, model regions, ego yaw intervals,
+target radius,
 directions, tube matrices and terminal tests through \(J=k+N\).
 The initial center at \(m\) is free. The square root of the joint level
 makes both its initial inclusion and its propagation second-order cones.
@@ -112,12 +118,12 @@ per node the preprocessing costs \(O(N^2)\). The endpoint projections
 are affine in the nominal decisions. Fixing the terminal energy cap before
 optimization keeps the coast distance constant in the terminal row.
 
-For \(C=M_i h^2/2\) the interpolation loss in (61) ranges from zero
+For \(C=M_i h^2/2\) the interpolation loss in (53) ranges from zero
 when the endpoint difference in magnitude reaches \(C\) to \(C/4\)
 at equal endpoints. After subtracting the footprint and required
 clearance and adding the weighted slack, the two endpoint margins
 \(x,y\) must satisfy \(x,y\ge0\) and \(\sqrt{x}+\sqrt{y}\ge\sqrt C\).
-Equation (69) uses one auxiliary scalar and one cone per active hold
+Equation (61) uses one auxiliary scalar and one cone per active hold
 with \(C>0\). At \(C=0\) two affine inequalities suffice.
 
 During feedback solve in the inherited frame first. For an available
@@ -148,8 +154,11 @@ controller optimum can jump when a fresh frame becomes infeasible.
 The [synthesis tests](../tests/jointSynthesisTest.m) compare the direct
 gains with the constrained SDP, exercise both fallback conditions and
 check the frame selection against solving both programs.
-The [collision body tests](../tests/pcbfCollisionBodyTest.m) check the
-[swept footprint](../scripts/pcbfFootprintSupport.m), the disk threshold,
+The [disk tests](../tests/pcbfTargetDiskTest.m) verify the
+[combined support](../scripts/pcbfDiskSupport.m) for an offset track,
+position error, signed clearance and terminal entry. The
+[collision body tests](../tests/pcbfCollisionBodyTest.m) check the
+[swept rectangle](../scripts/pcbfFootprintSupport.m),
 the shared energy budget, conditioning and the [hold support](../scripts/pcbfCollisionSupport.m)
 against the scalar formula. The [hold tests](../tests/pcbfHoldTest.m) compare the
 [closed form](../scripts/pcbfHoldClearance.m) with the minimizing time,
@@ -181,7 +190,7 @@ and `solver/sedumi`.
 ```matlab
 results = runtests({'tests/conditionalPcbfTest.m','tests/pcbfCertificateTest.m', ...
     'tests/innovationTubeTest.m','tests/innovationPathTest.m','tests/pcbfHoldTest.m', ...
-    'tests/pcbfCollisionBodyTest.m','tests/jointSynthesisTest.m', ...
+    'tests/pcbfTargetDiskTest.m','tests/pcbfCollisionBodyTest.m','tests/jointSynthesisTest.m', ...
     'tests/egoLmiObserverTest.m','tests/egoBodyVelocityDiskTest.m', ...
     'tests/fixedHorizonPcbfTest.m','tests/directionalCertificateTest.m'});
 assertSuccess(results)
@@ -195,7 +204,7 @@ separate numerical checks and their assumptions.
 Run from the paper directory with the required LaTeX packages installed.
 
 ```bash
-(cd figures && latexmk -pdf -interaction=nonstopmode -halt-on-error ego_obstacle_dynamics_v04.tex)
+(cd figures && latexmk -pdf -interaction=nonstopmode -halt-on-error ego_target_disk.tex)
 latexmk -pdf -interaction=nonstopmode -halt-on-error manuscript.tex
 latexmk -c manuscript.tex
 ```
