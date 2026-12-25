@@ -27,25 +27,25 @@
 
 \begin{abstract}
 A radar innovation shifts the estimated target and
-reduces the error allowance of the observer. We use
-the same innovation energy to bound the tracking
-correction for a nonlinear bicycle model. The two
-terms cancel in a joint dissipation inequality.
-Projecting this inequality along a separation direction
-bounds the clearance that the next observation can
-certify. Two endpoint projections in that direction
-cover rotating footprints throughout a control interval.
-At each update the controller minimizes a single
-weighted slack over a fixed horizon. It may start a
-new prediction frame or reoptimize in the inherited
-frame. After initialization the inherited optimum
-serves as the safety certificate until handoff. Each
-successor certificate is at most $1-1/N$ times the
-current optimum. Under single-frame regularity the
-certificate is continuous on each mode, even when
-a fresh prediction loses feasibility. We prove recursive feasibility and
-strict separation under an initial margin condition
-and construct a terminal set for zero input.
+reduces the error allowance of the observer. The same
+innovation energy bounds the tracking correction for
+a nonlinear bicycle model. The two terms cancel in
+a joint dissipation inequality. We project this bound
+along a separation direction and condition the first
+prediction on the measured tracking error. Each new
+observation preserves the previous lower bound in that
+direction. Two endpoints then certify clearance between
+rotating footprints throughout a control interval.
+The controller minimizes one geometrically weighted
+slack over a fixed horizon of $N$ holds. It may refresh
+the prediction frame at each decision. The inherited
+optimum provides a continuous certificate under
+single-frame regularity and decreases by a factor
+of at most $1-1/N$. We prove recursive feasibility
+and strict separation under an initial margin condition.
+When road load dominates a positive multiple of
+speed, a finite coasting distance bound also covers
+a stationary target ahead.
 \end{abstract}
 
 \begin{IEEEkeywords}
@@ -163,13 +163,13 @@ constraint then restricts target heading.
 increments gives a feedback signal with an explicit
 innovation input. A finite family of linear matrix
 inequalities (LMIs) certifies joint dissipation.
-Its directional projections give lower bounds on what
-the next observation can certify about separation.
+Conditioning its directional projections on the current
+tracking error tightens the next clearance bound.
 \item The controller uses the better of two predictions.
 The inherited frame alone yields a continuous certificate
 under single-frame regularity. We prove recursive
-feasibility and geometric decrease and construct a
-zero-input terminal set.
+feasibility and geometric decrease. A bound on remaining
+approach gives a terminal set for zero input.
 \end{enumerate}
 
 \section{Vehicle Dynamics and Measurements}\label{sec:systemDesign}
@@ -1060,62 +1060,82 @@ $|R_i-e^{\ii\theta_i}|\le\epsilon_i^\theta$.
 Let $\widetilde{\mathcal W}_i$ be the Minkowski sum
 in \eqref{eq:residualSet}. Its support
 $\mathfrak d_i(a)=\sigma_{\widetilde{\mathcal W}_i}(a)$
-is even by symmetry. Define the nonnegative coefficient
+is even by symmetry. With
+$r_{a,d}^2=\|aD_o\|_2^2+P_{o,d}$ define
 \begin{equation}\label{eq:sharp}
- \boxed{\begin{aligned}
- (b^\sharp_{i,d})^2
- &=\frac{\|aF_i\Xi_i^{1/2}\|_2^2}{\lambda}
-    +\frac{\mathfrak d_i(a)^2}{\sigma_i}\\
- &\quad+\frac{\|aD_o\|_2^2+P_{o,d}}{\gamma}.
- \end{aligned}}
+ \boxed{(b^\sharp_{i,d})^2
+ =\frac{\|aF_i\Xi_i^{1/2}\|_2^2}{\lambda}
+  +\frac{\mathfrak d_i(a)^2}{\sigma_i}
+  +\frac{r_{a,d}^2}{\gamma}.}
 \end{equation}
-Suppress $n$ in $\mathcal O_i$ and $b^\sharp_{i,d}$.
-Use $\mathcal L_m^{(d)}(n)=\mathcal O_m$ now and predict
-for $m\le i<J$
+Take nonnegative roots. Suppress $n,d$ in the following
+projections. For $m\le i<J$ put
+\[
+ \mathcal P_{i+1}=\ip n{L_{\tau_{i+1}}^{(d)}\hat X_k}
+             -a z_{i+1}-D_d\epsilon_{i+1}^\theta .
+\]
+The tube forecast and its refinement conditional
+on $\widehat y_i,\tau_{o,i}$ are
 \begin{equation}\label{eq:endpointBound}
 \begin{aligned}
- \mathcal L_{i+1}^{(d)}(n)
- &=\ip n{L_{\tau_{i+1}}^{(d)}\hat X_k}-a z_{i+1}\\
- &\quad-b^\sharp_{i,d}\varrho_{i+1}-D_d\epsilon_{i+1}^\theta .
+ \mathcal L^{\rm tube}_{i+1}
+ &=\mathcal P_{i+1}-b^\sharp_{i,d}\varrho_{i+1},\\
+ \mathcal L^{\rm cond}_{i+1}
+ &=\mathcal P_{i+1}-aF_ie_i-\mathfrak d_i(a)
+                         -r_{a,d}\sqrt{B_{i,h}} .
 \end{aligned}
 \end{equation}
-
-\begin{proposition}[Prediction of the next observer bound]\label{prop:projection}
-Under Theorem~\ref{thm:joint}, if
-$\mathcal V_i\le\varrho_i^2$ and \eqref{eq:tube} holds,
+At decision $m$ use $\mathcal O_m$ at the current node,
+$\mathcal L^{\rm cond}_{m+1}$ at the next and
+$\mathcal L^{\rm tube}_j$ for $m+2\le j\le J$.
+Write $\mathcal L_j(n)$ and $\mathcal L_j^v(n)$ for
+the selected position and velocity bounds. Use this
+choice for both adjacent holds, sensing and terminal
+entry. For each candidate the current error
+$e_m=\widehat y_m-z_m$ is known. By \eqref{eq:policy},
 \[
- \mathcal L_{i+1}^{(d)}(n)\le\mathcal O_{i+1},\qquad
- (b^\sharp_{i,d})^2\le a\Xi_{i+1}a^\top+P_{o,d}/\gamma .
+ \boxed{z_{m+1}+F_me_m=A_m\widehat y_m+G_mu_m+g_m .}
 \]
+Thus the conditional center is affine even with $z_m$
+free. Its uncertainty allowance is known at $m$.
+
+\begin{proposition}[Successive projection bounds]\label{prop:projection}
+Under Theorem~\ref{thm:joint}, if $\mathcal V_i\le\varrho_i^2$
+and \eqref{eq:tube} holds, then
+\begin{equation}\label{eq:projectionOrder}
+ \boxed{\mathcal L^{\rm tube}_{i+1}
+ \le\mathcal L^{\rm cond}_{i+1}\le\mathcal O_{i+1}
+ \le\ip n{p^{(d)}(t_{i+1})}.}
+\end{equation}
+Also $(b^\sharp_{i,d})^2\le a\Xi_{i+1}a^\top+P_{o,d}/\gamma$.
 \end{proposition}
 \begin{proof}
-By \eqref{eq:corrected}, the center in \eqref{eq:liveProjection}
-at $i+1$ is the predicted center minus $a e_{i+1}$.
-From \eqref{eq:errorStep}, bound this loss by
+By \eqref{eq:corrected} and \eqref{eq:liveProjection},
+$\mathcal P_{i+1}-\mathcal O_{i+1}
+=a e_{i+1}+\sqrt{P_{o,d}\tau_{o,i+1}}$.
+In \eqref{eq:errorStep} the residual costs at most
+$\mathfrak d_i(a)$. The innovation and remaining level
+share \eqref{eq:budget}, so Cauchy--Schwarz gives
 \[
- \|aF_i\Xi_i^{1/2}\|_2\|e_i\|_{P_i}
- +\|aD_o\|_2\sqrt{\mathcal J_i}+\mathfrak d_i(a).
+ \|aD_o\|_2\sqrt{\mathcal J_i}+\sqrt{P_{o,d}\tau_{o,i+1}}
+ \le r_{a,d}\sqrt{B_{i,h}} .
 \]
-Include the remaining observer error and apply
-weighted Cauchy--Schwarz to the four terms,
+Keeping $aF_ie_i$ gives the conditional bound. To recover
+the tube bound apply weighted Cauchy--Schwarz,
 \[
 \begin{aligned}
- a e_{i+1}+\sqrt{P_{o,d}\tau_{o,i+1}}
- &\le b^\sharp_{i,d}\big(\lambda\|e_i\|_{P_i}^2+\sigma_i\\
- &\quad+\gamma(\mathcal J_i+\tau_{o,i+1})\big)^{1/2}\\
- &\le b^\sharp_{i,d}\varrho_{i+1}.
+ &aF_ie_i+\mathfrak d_i(a)+r_{a,d}\sqrt{B_{i,h}}\\
+ &\quad\le b^\sharp_{i,d}
+ \sqrt{\lambda\|e_i\|_{P_i}^2+\sigma_i+\gamma B_{i,h}}
+ \le b^\sharp_{i,d}\varrho_{i+1}.
 \end{aligned}
 \]
-The last step uses \eqref{eq:budget}, $a_o\le\lambda$
-and \eqref{eq:tube}. The rotation loss is unchanged.
+The last step uses $B_{i,h}=a_o\tau_{o,i}+b_o$,
+$a_o\le\lambda$ and \eqref{eq:tube}.
 Finally $\mathfrak d_i(a)\le\|aE_i\|_2$ by
 \eqref{eq:residualSet}. Project \eqref{eq:shape} on $a$
-to obtain the second claim.
+to obtain the coefficient bound.
 \end{proof}
-Compute \eqref{eq:sharp} once per frame and direction
-using Appendix~\ref{app:heldDynamics}. Write
-$\mathcal L_i=\mathcal L_i^{(0)}$ and
-$\mathcal L_i^v=\mathcal L_i^{(1)}$.
 
 \subsection{Continuous Clearance from Two Endpoints}\label{sec:endpoints}
 For a rectangle $j\in\{E,C\}$ with half-length $l_j^B$,
@@ -1293,7 +1313,11 @@ Only the active part needs the sensing domain. In the
 terminal part the invariant law supplies its own
 admissibility and clearance guarantees.
 
-For $w_j=1-j/N$ the controller computes
+Set $q_N=1-1/N$ and use geometric weights
+\begin{equation}\label{eq:weights}
+ \boxed{w_0=1,\qquad w_j=q_N^j,\quad 1\le j<N .}
+\end{equation}
+For $N=1$ only $w_0$ is used. The controller computes
 \begin{equation}\label{eq:clearanceBarrier}
  \boxed{\begin{aligned}
  V_m^\star=\min_{\pi,\xi}\quad&\xi\\
@@ -1325,12 +1349,25 @@ At handoff set $V_m^\star=0$. On the domain
 $\mathcal D=\{\mathcal I:h_c(\mathcal I)<\infty\}$ we have
 $0\le V_m^\star\le h_{c,m}$.
 
+\paragraph{Largest weights at the prescribed rate}
+For positive weights with $w_0=1$ and $w_{j+1}\le q_Nw_j$,
+induction gives $w_j\le q_N^j$ for $j\ge1$. The weights
+in \eqref{eq:weights} attain these bounds. By Bernoulli's
+inequality $q_N^j\ge1-j/N$. For fixed frames and
+constraints, replacing the linear weights by
+\eqref{eq:weights} thus preserves every feasible slack.
+Both $V_m^\star$ and $h_{c,m}$ can only decrease or stay
+fixed. Their zero sets are unchanged since the weights
+drop out at $\xi=0$. To prescribe a rate per unit time
+one may instead use a fixed factor $e^{-\kappa h}$,
+$\kappa>0$, in the weights and shift proof.
+
 \paragraph{Computation and execution}
 With fixed frame data and affine terminal entry rows,
 each frame gives a second-order cone program (SOCP).
-The current projection is known and future margins
-are affine in $\varrho_i$, so \eqref{eq:tube} supplies
-all tube cones. For $i=m+j<J$ impose
+The projections in \eqref{eq:liveProjection} and
+\eqref{eq:endpointBound} are affine in the decisions.
+Only \eqref{eq:tube} requires cones. For $i=m+j<J$ impose
 \begin{equation}\label{eq:twoRows}
  \mathcal L_l(n_i)\ge d_{\rm s}+H_{i,k}
        +h^2 M_i/8-w_j\xi,\quad l=i,i+1 .
@@ -1349,7 +1386,7 @@ The next solve needs no previous nominal sequence.
 \begin{theorem}[Robust shift and certificate decrease]\label{thm:shift}
 Under Lemma~\ref{lem:prefix} and Assumption~\ref{ass:terminal},
 retain the selected frame and its data through handoff.
-Let $q_N=1-1/N$. Every successor of $\mathcal I_m\in\mathcal D$
+With \eqref{eq:weights}, every successor of $\mathcal I_m\in\mathcal D$
 under a minimizing command belongs to $\mathcal D$ and
 \begin{equation}\label{eq:replacement}
  \boxed{V_{m+1}^\star\le h_{c,m+1}
@@ -1367,13 +1404,16 @@ frame is inherited at $m+1$. Shift the optimum in this
 frame and append $\kappa_f$ to form $\widetilde\pi$.
 Equation~\eqref{eq:holdShift} gives the new initial cone.
 The applied command lies in its certified interval,
-preserving slew. By Proposition~\ref{prop:projection}
-the observation at $m+1$ can only improve sensing and
-clearance rows. Later rows retain their data. The
-appended hold has zero shortfall bound. For $0\le j<N-1$,
+preserving slew. At $m+1$ the live bound replaces
+the conditional one. At $m+2$, if still in the frame,
+the conditional bound replaces the tube bound.
+Both changes can only improve the rows by
+\eqref{eq:projectionOrder}, including any terminal
+projection. Later bounds are unchanged. The appended
+hold has zero shortfall bound. For $0\le j<N-1$,
 \[
  c_{j|m+1}(\widetilde\pi)
- \le c_{j+1|m}^*\le w_{j+1}V_m^\star\le w_j q_N V_m^\star .
+ \le c_{j+1|m}^*\le w_{j+1}V_m^\star=w_j q_N V_m^\star .
 \]
 Thus $q_NV_m^\star$ is feasible in the inherited frame,
 proving \eqref{eq:replacement}. For $N=1$ only the
@@ -1417,27 +1457,33 @@ loses feasibility.
 Keep the prediction axes fixed at handoff and set
 $\kappa_f=0$. Write $d_c=\sqrt{I_z/m}$,
 $v_\perp=\|(v_y,d_c r)\|_2$ and $E^2=v_x^2+v_\perp^2$.
-Under the entry conditions in Appendix~\ref{app:terminal},
-$v_x>0$, $E(t)\le E(T)\le V_+$ and
-$\dot v_\perp\le-\lambda v_\perp$ for $\lambda>0$.
-
-Fix a closed yaw interval $\Theta$ and a unit separation
-direction $n_f$. Let $H_f$ bound the sum of footprint
-supports throughout the continuation. Define
-\begin{equation}\label{eq:sector}
- \chi=\max_{\theta\in\Theta}[\ip{n_f}{e^{\ii\theta}}]_+,
- \qquad s_\chi=\sqrt{1-\chi^2}.
+Under Appendix~\ref{app:terminal}, $v_x>0$, $E\le V_+$
+and $\dot v_\perp\le-\lambda_\perp v_\perp$ for
+$\lambda_\perp>0$. Let $\mu_f\ge0$ satisfy
+$D_x(v_x)=F_d(v_x)/m\ge\mu_f v_x$ on $(0,V_+]$.
+The same appendix gives
+\begin{equation}\label{eq:energyDecay}
+ E(t+s)\le E(t)e^{-\mu_f s},\qquad t\ge T,\ s\ge0 .
 \end{equation}
-Require the target velocity $V_F=\bar q_k\dot p_C$ to
-satisfy $\ip{n_f}{V_F}\ge\chi V_+$ almost everywhere
-after handoff on every compatible continuation. This
-is a bound on one projection. The course may vary.
+Taking $\mu_f=0$ requires only a passive load.
+
+Fix a closed yaw interval $\Theta$, a unit direction
+$n_f$ and a bound $H_f$ on the sum of footprint supports
+throughout the coast. Choose
+\begin{equation}\label{eq:sector}
+ \max_{\theta\in\Theta}[\ip{n_f}{e^{\ii\theta}}]_+
+ \le\chi\le1,\qquad s_\chi=\sqrt{1-\chi^2}.
+\end{equation}
+For $V_F=\bar q_k\dot p_C$ require
+$\ip{n_f}{V_F}\ge\underline V_f\ge0$ almost everywhere
+on every compatible continuation. A finite jerk bound
+alone cannot supply this infinite-horizon guarantee.
 
 \begin{lemma}[Directional approach]\label{lem:approach}
 While $\theta\in\Theta$,
 \begin{equation}\label{eq:approach}
- \boxed{\ip{n_f}{\dot p}\ge\chi(V_+-E)-s_\chi |v_y|
-                         \ge-s_\chi v_\perp .}
+ \boxed{\ip{n_f}{\dot p}\ge
+ \underline V_f-\chi E-s_\chi |v_y| .}
 \end{equation}
 \end{lemma}
 \begin{proof}
@@ -1468,44 +1514,72 @@ maximizes the projection. Then
  \quad (|v_y|\to0).
 \]
 
-Let $\mathcal Z_f$ consist of the information states
-certifying these operating and target conditions, an
-admissible switch from the previous command to zero
-and, for every compatible state,
-\begin{equation}\label{eq:coastSet}
- \boxed{\begin{aligned}
- \big[\theta-v_\perp/(d_c\lambda),\theta+v_\perp/(d_c\lambda)\big]
-       &\subseteq\Theta,\\
- \ip{n_f}p-H_f-s_\chi v_\perp/\lambda&\ge d_{\rm s}.
- \end{aligned}}
+\paragraph{Remaining approach}
+For an energy bound $E$ define
+\begin{equation}\label{eq:approachCost}
+ \boxed{R_f(E)=\int_0^\infty
+ [\chi E e^{-\mu_f s}-\underline V_f]_+\,ds .}
 \end{equation}
-Keep $\Theta,n_f,H_f$ and the motion bounds fixed
-under prediction and conditioning.
+Put $x=\chi E$ and $u=\underline V_f$. If $x\le u$
+the integral vanishes. If $x>u$ and $\mu_f=0$ it is
+infinite. For $x>u$ and $\mu_f>0$, integrating until
+the integrand vanishes or to infinity gives
+\[
+ R_f(E)=\frac{1}{\mu_f}
+ \begin{cases}
+ x,&u=0,\\
+ x-u-u\log(x/u),&u>0 .
+ \end{cases}
+\]
+For a stationary target ahead and $\mu_f>0$,
+$\chi=1$ gives the coasting distance bound $E/\mu_f$.
+Without a positive decay rate, straight motion at
+constant speed under zero load can exhaust any finite gap.
+
+Write $\Delta_f=v_\perp/(d_c\lambda_\perp)$. Let
+$\mathcal Z_f$ consist of information states certifying
+the operating and target conditions, an admissible switch
+to zero and, for every compatible state,
+\begin{equation}\label{eq:coastSet}
+ \boxed{\begin{gathered}
+ \big[\theta-\Delta_f,\theta+\Delta_f\big]\subseteq\Theta,\\
+ \ip{n_f}p-H_f-\frac{s_\chi v_\perp}{\lambda_\perp}
+                         -R_f(E)\ge d_{\rm s}.
+ \end{gathered}}
+\end{equation}
+Keep these directions, bounds and rates fixed under
+prediction and conditioning.
 
 \begin{proposition}[Zero-input terminal law]\label{prop:terminal}
 Whenever nonempty, $\mathcal Z_f$ satisfies
 Assumption~\ref{ass:terminal} with $\kappa_f=0$.
 \end{proposition}
 \begin{proof}
-The operating conditions persist and the next slew is
-zero. Since $|r|\le v_\perp/d_c$, the left endpoint of
-the yaw interval cannot decrease and the right endpoint
-cannot increase. Hence $\theta$ stays in $\Theta$.
-By Lemma~\ref{lem:approach},
+The operating limits persist and the next slew is zero.
+Since $|r|\le v_\perp/d_c\le-\dot\Delta_f$, the yaw
+interval can only shrink. By \eqref{eq:energyDecay},
+splitting \eqref{eq:approachCost} at $s$ gives
 \[
- \frac{d}{dt}\left(\ip{n_f}p-H_f-\frac{s_\chi v_\perp}{\lambda}\right)
- \ge -s_\chi\left(v_\perp+\frac{\dot v_\perp}{\lambda}\right)\ge0 .
+ R_f(E(t+s))+\int_t^{t+s}[\chi E(v)-\underline V_f]_+\,dv
+ \le R_f(E(t)).
 \]
-Thus \eqref{eq:distance} gives $g(t)\ge d_{\rm s}$ on
-the entire hold and every successor retains
-\eqref{eq:coastSet}. No new measurement is needed.
+Indeed the two terms are bounded by the tail and the
+initial segment of the same integral. Also
+\[
+ \int_t^{t+s}|v_y(v)|\,dv\le
+ \frac{v_\perp(t)-v_\perp(t+s)}{\lambda_\perp}.
+\]
+Integrating Lemma~\ref{lem:approach} shows that the
+clearance bound in \eqref{eq:coastSet} cannot decrease.
+Thus \eqref{eq:distance} gives $g(t)\ge d_{\rm s}$ at all
+times and every successor retains both inequalities.
 \end{proof}
 
 \paragraph{Entry from a candidate}
 Choose an inner polytope in $(y_J,v_k)$ on which
 $v=e^{-\ii\theta}(v_k+\dot b)$ satisfies the operating
-bounds, $v_\perp\le\bar v_\perp$ and the enlarged yaw
-interval lies in $\Theta$. For each face
+bounds, $v_\perp\le\bar v_\perp$, $E\le\bar E\le V_+$
+and the yaw inclusion in \eqref{eq:coastSet}. For each face
 $a y_J+p_v v_k\le c_0$ impose
 \[
  a z_J+p_v\check v_k+\mathcal M_J(a,0)+d_{v,k}\|p_v\|_2\le c_0 .
@@ -1514,43 +1588,24 @@ Require $|\bar u_{J-1}|+\Delta_{J-1}^u\le h\dot u_+$ for the
 switch to zero on every branch and impose
 \begin{equation}\label{eq:terminalTime}
  \boxed{\mathcal L_J(n_f)\ge d_{\rm s}+H_f+
-                         s_\chi\bar v_\perp/\lambda .}
+ \frac{s_\chi\bar v_\perp}{\lambda_\perp}+R_f(\bar E).}
 \end{equation}
+Monotonicity gives $R_f(E)\le R_f(\bar E)$. Fix
+$\bar E$ with $R_f(\bar E)<\infty$ before optimization
+to keep the row affine. The condition
+$\underline V_f\ge\chi V_+$ gives $R_f=0$ throughout
+the region. Choosing $\chi=1$ and $\bar E\le\underline V_f$
+eliminates both approach terms.
 
 \paragraph{Nonemptiness}
-For a positive cone slope and $\bar v_\perp>0$, consider
-$v_\perp=0$ with $0<v_x<V_+$, $\theta$ interior to
-$\Theta$ and $\ip{n_f}p>d_{\rm s}+H_f$. If the operating
-limits hold strictly, continuity gives a neighborhood
-satisfying the entry bounds in Appendix~\ref{app:terminal}
-and \eqref{eq:coastSet}. Thus $\mathcal Z_f$ is nonempty
-whenever a compatible information state confines the
-vehicle pair to this neighborhood and certifies the
-switch to zero and the target projection for all future
-times. For $\chi=0$ only nonnegative projected
-target speed is required. For $\chi=1$ the approach
-allowance vanishes.
-
-\paragraph{Nondecreasing projected separation}
-Alternatively, suppose every compatible continuation
-satisfies $\ip{n_f}{V_F(t)}\ge E(T)$ almost everywhere
-for $t\ge T$. Energy decay gives
-\[
- \ip{n_f}{\dot p}\ge E(T)-|v(t)|\ge E(T)-E(t)\ge0 .
-\]
-The target condition persists at every later entry time.
-Thus the term $s_\chi v_\perp/\lambda$ can be dropped
-from \eqref{eq:coastSet} and \eqref{eq:terminalTime} reduces to
-\[
- \boxed{\mathcal L_J(n_f)\ge d_{\rm s}+H_f .}
-\]
-Given a uniform lower bound $\underline V_f$ on the
-future target projection, choose the entry polytope
-inside $E\le\underline V_f$. For constant target velocity
-$V_C n_f$ this requires $E(T)\le V_C$. All entry rows
-remain affine. The operating, yaw, footprint and switching
-conditions still apply. A finite jerk bound alone cannot
-supply the future velocity guarantee.
+Suppose the operating limits admit straight travel
+$v_\perp=0$ with $0<v_x<\bar E$, $\theta$ interior
+to $\Theta$ and $\ip{n_f}p>d_{\rm s}+H_f+R_f(\bar E)$.
+For strict operating limits and positive transverse and
+cone bounds, a neighborhood satisfies \eqref{eq:coastSet}.
+A compatible information state supported there and
+certifying the switch and target projection therefore
+witnesses nonemptiness.
 
 \appendices
 \section{Directional Bounds for a Hold}\label{app:motion}
@@ -1643,8 +1698,8 @@ Define
 For symmetric $J$, require $0\le D_x=F_d(v_x)/m\le
 \ell_D v_x$ on $(0,V_+]$ and
 \[
- \lambda=\min_{t\in\{0,V_+^2\}}
- \lambda_{\min}(B+tJ)/V_+>0,\qquad \lambda\ge\ell_D .
+ \lambda_\perp=\min_{t\in\{0,V_+^2\}}
+ \lambda_{\min}(B+tJ)/V_+>0,\qquad \lambda_\perp\ge\ell_D .
 \]
 The matrix bound holds between both endpoints by
 affinity. By \eqref{eq:egoDynamics},
@@ -1654,12 +1709,21 @@ affinity. By \eqref{eq:egoDynamics},
  v_\perp\dot v_\perp&=-v_xv_y r-H_y .
 \end{aligned}
 \]
-Thus $E$ cannot grow. Applying the bound at $v_x^2$
-and $E^2$ gives $\dot v_\perp\le-\lambda v_\perp$ and, for $v_\perp>0$,
+Thus $E$ cannot grow. The endpoint bound
+$B\succeq\lambda_\perp V_+ I$ implies
+$H_y\ge\lambda_\perp V_+v_\perp^2/v_x
+\ge\lambda_\perp v_\perp^2$. Since
+$\mu_f\le\ell_D\le\lambda_\perp$,
+\[
+ E\dot E\le-\mu_f v_x^2-\lambda_\perp v_\perp^2
+          \le-\mu_f E^2 ,
+\]
+which proves \eqref{eq:energyDecay}. Applying the bound at $v_x^2$
+and $E^2$ gives $\dot v_\perp\le-\lambda_\perp v_\perp$ and, for $v_\perp>0$,
 \[
  \dot\alpha=-\frac{v_y r}{v_\perp}
              -\frac{v_xH_y-v_\perp^2D_x}{v_\perp E^2}
- \le-\frac{(\lambda V_+-D_x)v_\perp}{E^2}\le0 .
+ \le-\frac{(\lambda_\perp V_+-D_x)v_\perp}{E^2}\le0 .
 \]
 The cone persists. The axis $v_\perp=0$ is invariant and
 $\dot v_x\ge-(\ell_D+k^2V_+/(2d_c))v_x$ excludes
@@ -1668,7 +1732,7 @@ a finite exit through zero.
 \paragraph{Target support during the continuation}
 A fixed target course $u_C$ with speed $V_C(t)$ meets
 the projection requirement of Section~\ref{sec:terminal}
-if $V_C(t)\ip{n_f}{u_C}\ge\chi V_+$ for every admissible
+if $V_C(t)\ip{n_f}{u_C}\ge\underline V_f$ for every admissible
 course and speed. At entry the directions of a velocity
 disk in \eqref{eq:velocityDisk} excluding zero bound
 possible courses. Subsequent motion requires a separate

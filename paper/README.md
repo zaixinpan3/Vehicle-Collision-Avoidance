@@ -2,7 +2,8 @@
 
 The [manuscript](manuscript.tex) studies a fixed-horizon predictive control
 barrier function (PCBF) under partial observation. At each update, minimize
-one nonnegative slack \(\xi\) with stage weights \(1-j/N\). The policy must
+one nonnegative slack \(\xi\) with \(w_0=1\) and \(w_j=(1-1/N)^j\)
+for \(1\le j<N\). The policy must
 satisfy the hard constraints and place **every** terminal information state
 in \(\mathcal Z_f\). The terminal test has no slack.
 
@@ -30,16 +31,19 @@ in \(\mathcal Z_f\). The terminal test has no slack.
   deducted by the relative observer. Time-varying metrics allow a finite
   sequence of feasible LMIs even when an input matrix loses rank. The
   resulting ellipsoids can grow and the hard tests can still fail.
-- For each position and velocity row, project the sum of the residual
-  sets directly. The forecast is a lower bound on the next observer's
-  own lower bound in the same frame. It uses the same gyro allowance
-  and can only improve on projecting the enclosing ellipsoid. Two
-  endpoints in the same direction, swept footprints and a physical
-  acceleration bound certify the entire hold.
+- Proposition 2 orders three lower bounds on position and velocity.
+  The tube uses the support of the residual sum. At the first transition
+  the current tracking error is known for each choice of nominal center.
+  Conditioning on it sharpens the forecast. The next observer bound is
+  at least as large. Two endpoints in the same direction, swept footprints
+  and a physical acceleration bound certify the entire hold.
 - Section V assumes an admissible terminal policy that meets the stage
   requirement without slack and preserves its information set for every
   successor. The information state includes the previous input, so slew
-  into the terminal law is part of admissibility.
+  into the terminal law is part of admissibility. Geometric weights are
+  the largest satisfying \(w_{j+1}\le(1-1/N)w_j\). With all other rows
+  fixed, replacing linear weights preserves the zero sets and cannot
+  increase either value.
 - Section VI separates the controller optimum \(V_m^\star\) from the
   certificate \(h_{c,m}\). With \(q_N=1-1/N\), every successor satisfies
   \(V_{m+1}^\star\le h_{c,m+1}\le q_N V_m^\star\le q_N h_{c,m}\).
@@ -47,15 +51,17 @@ in \(\mathcal Z_f\). The terminal test has no slack.
   gives a zero certificate within one step. If \(h_{c,0}<d_{\rm s}\),
   the gap is at least \(d_{\rm s}-h_{c,0}>0\). Decay from larger
   initial values alone cannot exclude contact.
-- Section VII constructs a terminal set for zero input. For an ego yaw
-  interval \(\Theta\) and unit normal \(n_f\), set
-  \(\chi=\max_{\theta\in\Theta}[\langle n_f,e^{\mathrm i\theta}\rangle]_+\). If the target maintains
-  projected speed at least \(\chi V_+\), the remaining approach is bounded
-  by \(\sqrt{1-\chi^2}\,v_\perp/\lambda\). It vanishes when \(\chi=1\).
-  Alternatively, projected target speed at least \(E(T)\) on every
-  continuation guarantees nondecreasing projected separation. Both tests
-  retain the operating, footprint, yaw and input switching conditions.
-  Appendix B proves the energy and transverse velocity bounds.
+- Section VII bounds the remaining approach under zero input by
+  \(\sqrt{1-\chi^2}\,v_\perp/\lambda_\perp+R_f(E)\).
+  Here \(\chi\in[0,1]\) bounds the positive yaw projection.
+  Appendix B combines tire dissipation with a road load lower bound
+  \(D_x\ge\mu_f v_x\). Integrating the positive closing speed against
+  a guaranteed target projection floor gives \(R_f\). For a stationary
+  target ahead, \(\chi=1\) and \(\mu_f>0\) give \(E/\mu_f\). With only
+  passive load, a floor of at least \(\chi E\) still gives \(R_f=0\).
+  The terminal test also checks the operating limits, yaw, footprints
+  and switch to zero. A finite jerk forecast cannot guarantee a target
+  speed floor for the whole coast.
 
 ## Reoptimization and shift
 
@@ -64,7 +70,9 @@ initial observer data, velocity disk, model regions, heading forecasts,
 directions, tube matrices and terminal tests through \(J=k+N\).
 The initial center at \(m\) is free. The square root of the joint level
 makes both its initial inclusion and its propagation second-order cones.
-All margins are affine in that root for the selected frame.
+The conditional center is affine in the applied command. Its uncertainty
+allowance is known. Fixing the terminal energy cap before optimization
+keeps the coast distance constant in the terminal row.
 
 Solve in the inherited frame and, when available, in a fresh frame
 with \(k=m\). Compare the feasible optima. Each program has one slack
@@ -75,9 +83,11 @@ LMIs already certified. The independent runtime controller is unchanged.
 
 Preserve the selected frame, yaw integral, observer state and last
 applied input. The next observation satisfies the shifted initial
-cone. Its position and velocity bounds can replace the previous
-forecast in both sensing and clearance tests. Later rows retain their
-original data. The shifted decisions serve only to prove feasibility.
+cone. At \(m+1\) the live observation replaces the conditional bound.
+At \(m+2\), if still in the frame, a conditional bound replaces the tube
+bound. These two improvements apply to sensing, clearance and terminal
+entry. Later rows retain their data. The shifted decisions serve only
+to prove feasibility.
 
 Use the fresh optimum at initialization, the inherited optimum during
 feedback and zero at handoff. These values are already available.
@@ -87,6 +97,9 @@ controller optimum can jump when a fresh frame becomes infeasible.
 
 ## Verification
 
+The [conditional prediction tests](../tests/conditionalPcbfTest.m)
+check geometric weights, the first prediction, the two updates after a
+shift and the remaining approach for a stationary or moving target.
 The [joint tests](../tests/innovationTubeTest.m) check the Gramian,
 joint support, vehicle LMI, corrected nonlinear feedback and feasibility
 of the next initial cone. The [certificate tests](../tests/pcbfCertificateTest.m)
@@ -103,7 +116,8 @@ Put YALMIP and SeDuMi on the MATLAB path or under `solver/YALMIP`
 and `solver/sedumi`.
 
 ```matlab
-results = runtests({'tests/pcbfCertificateTest.m','tests/innovationTubeTest.m', ...
+results = runtests({'tests/conditionalPcbfTest.m','tests/pcbfCertificateTest.m', ...
+    'tests/innovationTubeTest.m', ...
     'tests/egoLmiObserverTest.m', ...
     'tests/fixedHorizonPcbfTest.m','tests/directionalCertificateTest.m'});
 assertSuccess(results)

@@ -134,7 +134,10 @@ function [s,minimum] = synthesize(c,o,s)
         support = s(i).support;
         s(i).coefficient = @(rows,variance) sqrt(sum((rows*propagated).*rows,2) ...
             +support(rows).^2/c.supply+variance/c.gamma);
-        s(i).axisScale = s(i).coefficient(eye(4,6),observerVariance(o));
+        axes = eye(4,6);
+        s(i).axisScale = s(i).coefficient(axes,observerVariance(o));
+        s(i).axisResidual = support(axes);
+        s(i).axisInnovation = sqrt(sum(o.correction(1:4,:).^2,2)+observerVariance(o));
         image = [closed*shape,o.correction,s(i).E];
         supply = blkdiag(c.contraction*shape,c.gamma*eye(6),c.supply*eye(6));
         shape = image/supply*image'+1e-5*scale^2;
@@ -147,7 +150,8 @@ end
 
 function plan = solveTube(c,o,s,start,measured,level,previous)
     % A frame always has two stages. Its last stage after a shift is coast.
-    count = 3-start;
+    count = numel(s)-start+1;
+    weights = pcbfSlackWeights(numel(s));
     center = sdpvar(6,count+1,'full');
     nominal = sdpvar(2,count,'full');
     radius = sdpvar(1,count+1,'full');
@@ -157,6 +161,13 @@ function plan = solveTube(c,o,s,start,measured,level,previous)
         radius<=2, abs(center(:))<=2];
     last = previous;
     prior = zeros(2,1);
+    speed = c.targetMps-c.initialSpeed;
+    frame = @(i) [c.rangeM+speed*(i-1)*c.h;0;speed;0];
+    limit = repelem([c.rangeLimitM-c.h*c.relativeSpeedLimitMps; ...
+        c.relativeSpeedLimitMps-c.h*c.gravity]/sqrt(2),2);
+    estimate = frame(start)-measured(1:4);
+    loss = sqrt(level*observerVariance(o))+gyroAllowance(c,start);
+    assert(all(abs(estimate)+loss<=limit),'Current sensing bounds exceeded.');
     for j = 1:count
         i = start+j-1;
         step = s(i);
@@ -170,32 +181,36 @@ function plan = solveTube(c,o,s,start,measured,level,previous)
             abs(nominal(:,j)-last)+prior+delta<=c.commandStep]; %#ok<AGROW>
         last = nominal(:,j);
         prior = delta;
-        speed = c.targetMps-c.initialSpeed;
-        frame = [c.rangeM+speed*(i-1)*c.h;0;speed;0];
-        limit = repelem([c.rangeLimitM-c.h*c.relativeSpeedLimitMps; ...
-            c.relativeSpeedLimitMps-c.h*c.gravity]/sqrt(2),2);
-        if j==1
-            % The measured state uses the current relative observer center
-            % transported into this frame. Both sensing signs are known.
-            estimate = frame-measured(1:4);
-            loss = sqrt(level*observerVariance(o))+gyroAllowance(c,i);
-            assert(all(abs(estimate)+loss<=limit),'Current sensing bounds exceeded.');
-        else
-            estimate = frame-center(1:4,j);
-            loss = s(i-1).axisScale*radius(j)+gyroAllowance(c,i);
+        % Reuse each node for both adjacent clearances and the sensing test.
+        if j>1
             constraints = [constraints, abs(estimate)+loss<=limit]; %#ok<AGROW>
         end
         left = estimate(1)-loss(1);
-        nextLoss = step.axisScale*radius(j+1)+gyroAllowance(c,i+1);
-        right = frame(1)+speed*c.h-center(1,j+1)-nextLoss(1);
+        if j==1
+            % The actual command is affine in this candidate's free center.
+            command = nominal(:,1)+step.K*(measured-center(:,1));
+            firstCenter = step.A*measured+step.G*command;
+            firstLoss = conditionalLoss(step,o,level);
+            estimate = frame(i+1)-firstCenter(1:4);
+            loss = firstLoss+gyroAllowance(c,i+1);
+        else
+            estimate = frame(i+1)-center(1:4,j+1);
+            loss = step.axisScale*radius(j+1)+gyroAllowance(c,i+1);
+        end
+        right = estimate(1)-loss(1);
         demand = c.support+c.margin+c.gravity*c.h^2/8;
-        constraints = [constraints, [left;right]>=demand-(1-(j-1)/2)*slack]; %#ok<AGROW>
+        constraints = [constraints, [left;right]>=demand-weights(j)*slack]; %#ok<AGROW>
     end
     constraints = [constraints,abs(last)+prior<=c.commandStep,right>=c.terminalSupportM+c.margin];
     status = optimize(constraints,slack,sdpsettings('solver','sedumi','verbose',0));
     assert(status.problem==0,'jointTube:predict','%s',status.info);
     plan = struct('slackM',value(slack),'z',value(center), ...
-        'nominal',value(nominal),'radius',value(radius),'lastProjectionM',value(right));
+        'nominal',value(nominal),'radius',value(radius),'lastProjectionM',value(right), ...
+        'firstCenter',value(firstCenter),'firstLoss',firstLoss);
+end
+
+function loss = conditionalLoss(step,o,level)
+    loss = step.axisResidual+step.axisInnovation*sqrt(o.decay*level+o.source);
 end
 
 function variance = observerVariance(o)
@@ -224,6 +239,9 @@ function result = replay(c,o,s,plan,sign)
         if i==2
             oldMargin = plan.radius(2)^2-quadratic(before.measured-plan.z(:,2), ...
                 step.shape)-c.gamma*x(18);
+            % The old second prediction becomes conditional after the shift.
+            gain = conditioningGain(step,o,plan,2,before.measured,x(18));
+            assert(all(gain>=-1e-8),'Conditioning weakened a shifted projection.');
             plan = solveTube(c,o,s,i,before.measured,x(18),prior);
         else
             oldMargin = NaN;
@@ -247,9 +265,12 @@ function result = replay(c,o,s,plan,sign)
         after = inspect(x,t,i,c,o,initial,velocity,noise,sign);
         nextError = after.measured-plan.z(:,2);
         nextEnergy = quadratic(nextError,step.next);
-        % Check the next measured bound against the old forecast for
-        % both signs of each projection. The same rotation loss cancels.
-        reserve = step.axisScale*plan.radius(2)-abs(nextError(1:4)) ...
+        % For both signs the common gyro allowance cancels. Check the
+        % three bounds in order, including the command used by the SOCP.
+        gain = conditioningGain(step,o,plan,1,before.measured,startLevel);
+        assert(all(gain>=-1e-8),'Conditioning weakened a tube projection.');
+        assert(norm(plan.firstCenter-step.A*before.measured-step.G*command,Inf)<1e-8);
+        reserve = plan.firstLoss-abs(after.measured(1:4)-plan.firstCenter(1:4)) ...
             -sqrt(x(18)*observerVariance(o));
         assert(all(reserve>=-1e-8),'The next observer bound weakened a projection.');
         innovation = x(19);
@@ -276,15 +297,21 @@ function result = replay(c,o,s,plan,sign)
         tube = plan.radius(2)^2-nextEnergy-c.gamma*x(18);
         result(i,:) = [i,sign,innovation,mismatch,budget,tracking,storage,tube, ...
             oldMargin,plan.slackM,minGap,norm(step.K*error), ...
-            min(reserve(1:2)),min(reserve(3:4))]; %#ok<AGROW>
+            min(reserve(1:2)),min(reserve(3:4)),min(gain(1:2)),min(gain(3:4))]; %#ok<AGROW>
         prior = command;
     end
-    assert(plan.slackM<=initialSlackM/2+1e-7 && norm(x(4:6))<c.targetMps);
+    [~,factor] = pcbfSlackWeights(numel(s));
+    assert(plan.slackM<=factor*initialSlackM+1e-7 && norm(x(4:6))<c.targetMps);
     assert(c.rangeM+sign*0.006+c.targetMps*t-x(1)>=c.terminalSupportM+c.margin);
     result = array2table(result,'VariableNames',{'stage','noiseSign','innovation', ...
         'identityError','observerReserve','trackingReserve','jointReserve', ...
         'tubeReserve','shiftReserve','slackM','minimumSampledGapM','correction', ...
-        'positionReserveM','speedReserveMps'});
+        'positionReserveM','speedReserveMps','positionGainM','speedGainMps'});
+end
+
+function gain = conditioningGain(step,o,plan,j,measured,level)
+    offset = (step.A+step.G*step.K)*(measured-plan.z(:,j));
+    gain = step.axisScale*plan.radius(j+1)-abs(offset(1:4))-conditionalLoss(step,o,level);
 end
 
 function verifyActuation(c,i,command,prior)

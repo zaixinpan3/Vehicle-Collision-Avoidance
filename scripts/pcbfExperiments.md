@@ -25,9 +25,17 @@ addpath(genpath('solver/YALMIP'),genpath('solver/sedumi'))
 report = verifyInnovationTube();
 disp(report.checks)
 results = runtests({'tests/egoLmiObserverTest.m','tests/innovationTubeTest.m', ...
-    'tests/pcbfCertificateTest.m'});
+    'tests/pcbfCertificateTest.m','tests/conditionalPcbfTest.m'});
 assertSuccess(results)
 ```
+
+The [geometric weights](./pcbfSlackWeights.m) use the full horizon,
+including any terminal holds. By default the shift factor is \(1-1/N\).
+For one hold the only weight is one. Passing a factor such as
+\(\exp(-\kappa h)\) fixes the decay rate in physical time. For two holds
+the default geometric and linear profiles are identical. The
+[conditional tests](../tests/conditionalPcbfTest.m) compare them for
+several horizons and include a strictly cheaper late shortfall.
 
 Both holds last 10 ms. The symmetric nonlinear Fiala vehicle initially
 travels at 6 m/s up to a 0.01 m/s error. The target travels straight at
@@ -59,19 +67,25 @@ measurement. The inherited SOCP then reoptimizes without receiving
 the old decisions. The final stage of that prediction uses the
 certified coast. The replay exercises the inherited branch alone.
 
-The current sensing and clearance rows use the transported observer.
-For later rows, the joint bound uses the support of the held residual
-box, the IMU disks and intervals, and the previous correction set.
-The ellipsoid enclosing this sum remains in the feedback LMI.
-`positionReserveM` and `speedReserveMps` are the smallest improvements
-of the next observer lower bound over its forecast across both axes
-and both signs. The common rotation allowance cancels.
+The current rows use the transported observer. At the first transition
+the measured tracking error determines the center correction. Only
+the residual support, shared innovation and observer budget, and gyro
+allowance remain. Later predictions use the joint tube. Each adjacent
+pair of holds shares its common endpoint. The terminal row uses the
+same prediction as the final active hold.
+
+The gain columns measure the improvement from the tube to the
+conditional lower bound for the same plan. The reserve columns measure
+the further improvement from that forecast to the next observer bound.
+Both comparisons take the minimum over the two axes and both signs.
+The common gyro allowance cancels. The replay also checks conditioning
+on the shifted plan before optimizing again.
 
 The [certificate tests](../tests/pcbfCertificateTest.m) compare the
-two coefficients over 10,000 unit directions for position and speed
+direct support and ellipsoid coefficients over 10,000 directions
 on each hold. They also integrate the correction kernel for 500
 synthetic innovations with known discounted energy at zero measured
-yaw. A separate finite set of plans tests the effect of a fresh
+yaw. A separate linear-weight baseline tests the effect of a fresh
 optimum on the next inherited certificate, including a zero optimum
 and a positive current certificate.
 
@@ -88,25 +102,37 @@ default vehicle, tire and road load parameters.
 addpath('src/config','src/controller','scripts')
 entry = verifyTerminalEntry();
 disp(entry.conditions)
+disp(entry.stationary)
 ```
 
 The check uses the paper's continuous Fiala model for all positive
 longitudinal speeds. The runtime has a separate low-speed model.
-The tire secants bound the transverse decay rate from below, and the
-road load divided by mass and speed is bounded from above. The check
-uses a previous command of zero, two equal vehicle footprints, a
-projected separation of at least 6 m and a 0.1 m clearance requirement.
-At entry, longitudinal speed lies within 0.05 m/s of 15 m/s, transverse
-energy speed is at most 0.15 m/s and absolute yaw is at most 0.01 rad.
+The tests assume a previous command of zero, two equal vehicle
+footprints, a 0.1 m clearance requirement and absolute entry yaw at
+most 0.01 rad. The tire secants give a lower bound on transverse decay.
 
-The two rows impose different assumptions on the target for the
-entire coast. In the forward direction, the assumed target projection
-is at least 16 m/s. In the rearward direction, a nonnegative projection
-suffices. A stationary target meets only the latter test. Positive
-reserves establish compatible physical entry bounds for these model
-parameters. A finite jerk forecast cannot establish either perpetual
-motion assumption. Reachability from a particular sensor history
-requires its own verification.
+The two rows of `conditions` use 6 m projected separation, longitudinal
+speed within 0.05 m/s of 15 m/s and transverse energy speed at most
+0.15 m/s. Both work with passive road load. They require target speed
+projections of at least 16 m/s ahead or 0 m/s behind throughout the coast.
+
+The `stationary` check has a stationary target ahead at 20 m,
+longitudinal speed within 0.05 m/s of 1 m/s and transverse energy speed
+at most 0.015 m/s. On \(0<v_x\le V_+=1.2\) m/s, rolling resistance
+uses a concave hyperbolic tangent with transition speed \(v_s\).
+Its secant gives
+\(\mu_f=g c_{\rm rr}\tanh(V_+/v_s)/V_+\) with rolling coefficient
+\(c_{\rm rr}\). The remaining load terms are nonnegative. With the
+default parameters, \(\mu_f\) is about 0.08042 per second. The
+[approach bound](./coastApproachBound.m) is about 13.06 m, leaving
+about 1.68 m after footprints and clearance. This upper bound can be
+conservative at higher speeds. The tests compare it with quadrature,
+check the remaining integral after a shift and cover zero road load.
+
+Each condition requires a target projection guarantee for the entire
+coast. Finite jerk bounds alone cannot establish that guarantee. These
+checks establish compatibility of entry bounds under the paper model.
+Reachability from a particular sensor history requires separate verification.
 
 ## Separate directional feedback calculation
 
