@@ -30,18 +30,23 @@ in \(\mathcal Z_f\). The terminal test has no slack.
   deducted by the relative observer. Time-varying metrics allow a finite
   sequence of feasible LMIs even when an input matrix loses rank. The
   resulting ellipsoids can grow and the hard tests can still fail.
-- The joint storage bounds relative position and velocity in each required
-  direction. A separate rotation allowance accounts for integrated gyro
-  error. Two endpoint projections in the same direction, swept footprints
-  and a physical acceleration bound certify the whole hold.
+- For each position and velocity row, project the sum of the residual
+  sets directly. The forecast is a lower bound on the next observer's
+  own lower bound in the same frame. It uses the same gyro allowance
+  and can only improve on projecting the enclosing ellipsoid. Two
+  endpoints in the same direction, swept footprints and a physical
+  acceleration bound certify the entire hold.
 - Section V assumes an admissible terminal policy that meets the stage
   requirement without slack and preserves its information set for every
   successor. The information state includes the previous input, so slew
   into the terminal law is part of admissibility.
-- Section VI proves recursive feasibility and
-  \(h_{m+1}\le (1-1/N)h_m\). The zero set is robustly invariant.
-  If \(h_0<d_{\rm s}\) the gap is at least \(d_{\rm s}-h_0>0\).
-  Decay from larger initial values alone cannot exclude contact.
+- Section VI separates the controller optimum \(V_m^\star\) from the
+  certificate \(h_{c,m}\). With \(q_N=1-1/N\), every successor satisfies
+  \(V_{m+1}^\star\le h_{c,m+1}\le q_N V_m^\star\le q_N h_{c,m}\).
+  Both zero sets are robustly invariant. A zero controller optimum
+  gives a zero certificate within one step. If \(h_{c,0}<d_{\rm s}\),
+  the gap is at least \(d_{\rm s}-h_{c,0}>0\). Decay from larger
+  initial values alone cannot exclude contact.
 - Section VII constructs a terminal set for zero input. For an ego yaw
   interval \(\Theta\) and unit normal \(n_f\), set
   \(\chi=\max_{\theta\in\Theta}[\langle n_f,e^{\mathrm i\theta}\rangle]_+\). If the target maintains
@@ -68,32 +73,38 @@ from \(J\) through \(m+N\). Adopting a fresh frame can defer handoff.
 At most two SOCPs are needed for affine entry tests, with the feedback
 LMIs already certified. The independent runtime controller is unchanged.
 
-The shifted centers satisfy the next initial cone for every covered
-observation. Preserve the selected frame, yaw integral, observer state
-and last applied input. The shifted sequence proves feasibility and
-can be discarded after applying the first law. Resetting the frame
-unconditionally has no such guarantee.
+Preserve the selected frame, yaw integral, observer state and last
+applied input. The next observation satisfies the shifted initial
+cone. Its position and velocity bounds can replace the previous
+forecast in both sensing and clearance tests. Later rows retain their
+original data. The shifted decisions serve only to prove feasibility.
 
-Conditional on continuous optima in the two frames and a relatively
-closed fresh domain, continuity across its boundary requires and
-suffices that the inherited optimum be no greater than the fresh one
-there. Decrease and clearance are independent of this regularity test.
+Use the fresh optimum at initialization, the inherited optimum during
+feedback and zero at handoff. These values are already available.
+With discrete mode and frame age, continuity of the relevant optimum
+on each part of the domain suffices for certificate continuity. The
+controller optimum can jump when a fresh frame becomes infeasible.
 
 ## Verification
 
 The [joint tests](../tests/innovationTubeTest.m) check the Gramian,
 joint support, vehicle LMI, corrected nonlinear feedback and feasibility
-of the next initial cone. The [ego tests](../tests/egoLmiObserverTest.m)
-check its separate LMI and error flow. The
+of the next initial cone. The [certificate tests](../tests/pcbfCertificateTest.m)
+check directional coefficients, next-observation bounds, the shift and
+[conditional terminal entry](../scripts/verifyTerminalEntry.m).
+The [ego tests](../tests/egoLmiObserverTest.m) check the ego LMI and
+error flow. The
 [barrier tests](../tests/fixedHorizonPcbfTest.m) and
 [directional tests](../tests/directionalCertificateTest.m) also check
-the slack weights, boundary and terminal inequalities independently.
+the slack weights, controller value at a feasibility boundary and
+terminal inequalities independently.
 Run from the repository root with MATLAB and Optimization Toolbox.
 Put YALMIP and SeDuMi on the MATLAB path or under `solver/YALMIP`
 and `solver/sedumi`.
 
 ```matlab
-results = runtests({'tests/innovationTubeTest.m','tests/egoLmiObserverTest.m', ...
+results = runtests({'tests/pcbfCertificateTest.m','tests/innovationTubeTest.m', ...
+    'tests/egoLmiObserverTest.m', ...
     'tests/fixedHorizonPcbfTest.m','tests/directionalCertificateTest.m'});
 assertSuccess(results)
 ```

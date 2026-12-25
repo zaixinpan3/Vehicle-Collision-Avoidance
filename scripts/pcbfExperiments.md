@@ -24,7 +24,8 @@ addpath('src/config','src/controller','scripts')
 addpath(genpath('solver/YALMIP'),genpath('solver/sedumi'))
 report = verifyInnovationTube();
 disp(report.checks)
-results = runtests({'tests/egoLmiObserverTest.m','tests/innovationTubeTest.m'});
+results = runtests({'tests/egoLmiObserverTest.m','tests/innovationTubeTest.m', ...
+    'tests/pcbfCertificateTest.m'});
 assertSuccess(results)
 ```
 
@@ -56,12 +57,56 @@ respective dissipation inequalities. `shiftReserve` applies at the
 second decision only. It checks the old center against the new
 measurement. The inherited SOCP then reoptimizes without receiving
 the old decisions. The final stage of that prediction uses the
-certified coast. The test exercises the inherited branch alone.
-A fresh frame can only improve its optimum when available.
+certified coast. The replay exercises the inherited branch alone.
+
+The current sensing and clearance rows use the transported observer.
+For later rows, the joint bound uses the support of the held residual
+box, the IMU disks and intervals, and the previous correction set.
+The ellipsoid enclosing this sum remains in the feedback LMI.
+`positionReserveM` and `speedReserveMps` are the smallest improvements
+of the next observer lower bound over its forecast across both axes
+and both signs. The common rotation allowance cancels.
+
+The [certificate tests](../tests/pcbfCertificateTest.m) compare the
+two coefficients over 10,000 unit directions for position and speed
+on each hold. They also integrate the correction kernel for 500
+synthetic innovations with known discounted energy at zero measured
+yaw. A separate finite set of plans tests the effect of a fresh
+optimum on the next inherited certificate, including a zero optimum
+and a positive current certificate.
 
 These are floating-point checks on a short synthetic maneuver.
 They do not establish performance in traffic or validate a complete
 sensing pipeline. The manuscript contains the theoretical conditions.
+
+## Check conditional terminal entry
+
+Run the [entry check](./verifyTerminalEntry.m) with the repository's
+default vehicle, tire and road load parameters.
+
+```matlab
+addpath('src/config','src/controller','scripts')
+entry = verifyTerminalEntry();
+disp(entry.conditions)
+```
+
+The check uses the paper's continuous Fiala model for all positive
+longitudinal speeds. The runtime has a separate low-speed model.
+The tire secants bound the transverse decay rate from below, and the
+road load divided by mass and speed is bounded from above. The check
+uses a previous command of zero, two equal vehicle footprints, a
+projected separation of at least 6 m and a 0.1 m clearance requirement.
+At entry, longitudinal speed lies within 0.05 m/s of 15 m/s, transverse
+energy speed is at most 0.15 m/s and absolute yaw is at most 0.01 rad.
+
+The two rows impose different assumptions on the target for the
+entire coast. In the forward direction, the assumed target projection
+is at least 16 m/s. In the rearward direction, a nonnegative projection
+suffices. A stationary target meets only the latter test. Positive
+reserves establish compatible physical entry bounds for these model
+parameters. A finite jerk forecast cannot establish either perpetual
+motion assumption. Reachability from a particular sensor history
+requires its own verification.
 
 ## Separate directional feedback calculation
 
@@ -158,7 +203,9 @@ Run the [fixed-horizon tests](../tests/fixedHorizonPcbfTest.m)
 from the repository root with MATLAB and Optimization Toolbox. They check
 the table, infeasible terminal entry, \(N=1\), a signed grid of stage
 shortfalls and the feasibility boundary for cheaper, tied and more
-expensive fresh policies.
+expensive fresh policies. The boundary comparison concerns the
+controller optimum. The inherited certificate during feedback uses
+only the value in the inherited frame.
 
 ```matlab
 results = runtests('tests/fixedHorizonPcbfTest.m');

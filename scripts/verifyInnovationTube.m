@@ -82,9 +82,13 @@ function [s,domain] = heldModels(c,o)
         s(i).residual = [dx;dy;dy];
         s(i).box = b*s(i).residual;
         s(i).past = a*o.projection-o.projection*o.transition;
-        past = sqrt(level*max(0,diag(s(i).past*zeta*s(i).past')));
-        width = s(i).box+readoutSupport(c,eye(6),i*h) ...
-            +readoutSupport(c,-a,(i-1)*h)+past;
+        % The held residual is enclosed by its coordinate box. Keep the
+        % IMU disks and past correction separate when evaluating support.
+        past = level*s(i).past*zeta*s(i).past';
+        box = s(i).box;
+        s(i).support = @(rows) abs(rows)*box+readoutSupport(c,rows,i*h) ...
+            +readoutSupport(c,-rows*a,(i-1)*h)+sqrt(max(0,sum((rows*past).*rows,2)));
+        width = s(i).support(eye(6));
         s(i).E = sqrt(6)*diag(width);
         zeta = o.transition*zeta*o.transition'/o.decay+o.gram;
         level = o.decay*level+o.source;
@@ -124,6 +128,13 @@ function [s,minimum] = synthesize(c,o,s)
         s(i).shape = shape;
         s(i).K = input*(value(y{i})/value(x{i}))/scale;
         closed = s(i).A+s(i).G*s(i).K;
+        % Project the actual support before the next shape enclosure.
+        propagated = closed*shape*closed'/c.contraction ...
+            +o.correction*o.correction'/c.gamma;
+        support = s(i).support;
+        s(i).coefficient = @(rows,variance) sqrt(sum((rows*propagated).*rows,2) ...
+            +support(rows).^2/c.supply+variance/c.gamma);
+        s(i).axisScale = s(i).coefficient(eye(4,6),observerVariance(o));
         image = [closed*shape,o.correction,s(i).E];
         supply = blkdiag(c.contraction*shape,c.gamma*eye(6),c.supply*eye(6));
         shape = image/supply*image'+1e-5*scale^2;
@@ -161,13 +172,21 @@ function plan = solveTube(c,o,s,start,measured,level,previous)
         prior = delta;
         speed = c.targetMps-c.initialSpeed;
         frame = [c.rangeM+speed*(i-1)*c.h;0;speed;0];
-        loss = projectionLoss(c,o,step.shape,radius(j),i);
-        limit = [c.rangeLimitM-c.h*c.relativeSpeedLimitMps; ...
-            c.relativeSpeedLimitMps-c.h*c.gravity]/sqrt(2);
-        constraints = [constraints, ...
-            abs(frame-center(1:4,j))+loss<=repelem(limit,2)]; %#ok<AGROW>
-        left = frame(1)-center(1,j)-loss(1);
-        nextLoss = projectionLoss(c,o,step.next,radius(j+1),i+1);
+        limit = repelem([c.rangeLimitM-c.h*c.relativeSpeedLimitMps; ...
+            c.relativeSpeedLimitMps-c.h*c.gravity]/sqrt(2),2);
+        if j==1
+            % The measured state uses the current relative observer center
+            % transported into this frame. Both sensing signs are known.
+            estimate = frame-measured(1:4);
+            loss = sqrt(level*observerVariance(o))+gyroAllowance(c,i);
+            assert(all(abs(estimate)+loss<=limit),'Current sensing bounds exceeded.');
+        else
+            estimate = frame-center(1:4,j);
+            loss = s(i-1).axisScale*radius(j)+gyroAllowance(c,i);
+            constraints = [constraints, abs(estimate)+loss<=limit]; %#ok<AGROW>
+        end
+        left = estimate(1)-loss(1);
+        nextLoss = step.axisScale*radius(j+1)+gyroAllowance(c,i+1);
         right = frame(1)+speed*c.h-center(1,j+1)-nextLoss(1);
         demand = c.support+c.margin+c.gravity*c.h^2/8;
         constraints = [constraints, [left;right]>=demand-(1-(j-1)/2)*slack]; %#ok<AGROW>
@@ -179,11 +198,13 @@ function plan = solveTube(c,o,s,start,measured,level,previous)
         'nominal',value(nominal),'radius',value(radius),'lastProjectionM',value(right));
 end
 
-function loss = projectionLoss(c,o,shape,radius,i)
+function variance = observerVariance(o)
+    variance = repelem(diag(o.P(1:2,1:2)),2);
+end
+
+function loss = gyroAllowance(c,i)
     rotation = min(2,(i-1)*c.h*c.gyroError);
-    allowance = [c.rangeLimitM;c.relativeSpeedLimitMps]*rotation;
-    loss = sqrt(diag(shape(1:4,1:4))+repelem(diag(o.P(1:2,1:2)),2)/c.gamma)*radius ...
-        +repelem(allowance,2);
+    loss = repelem([c.rangeLimitM;c.relativeSpeedLimitMps]*rotation,2);
 end
 
 function result = replay(c,o,s,plan,sign)
@@ -226,6 +247,11 @@ function result = replay(c,o,s,plan,sign)
         after = inspect(x,t,i,c,o,initial,velocity,noise,sign);
         nextError = after.measured-plan.z(:,2);
         nextEnergy = quadratic(nextError,step.next);
+        % Check the next measured bound against the old forecast for
+        % both signs of each projection. The same rotation loss cancels.
+        reserve = step.axisScale*plan.radius(2)-abs(nextError(1:4)) ...
+            -sqrt(x(18)*observerVariance(o));
+        assert(all(reserve>=-1e-8),'The next observer bound weakened a projection.');
         innovation = x(19);
         response = x(20:25);
         force = after.actual-step.A*before.actual-step.G*command;
@@ -249,14 +275,16 @@ function result = replay(c,o,s,plan,sign)
         mismatch = norm(predicted-nextError,Inf);
         tube = plan.radius(2)^2-nextEnergy-c.gamma*x(18);
         result(i,:) = [i,sign,innovation,mismatch,budget,tracking,storage,tube, ...
-            oldMargin,plan.slackM,minGap,norm(step.K*error)]; %#ok<AGROW>
+            oldMargin,plan.slackM,minGap,norm(step.K*error), ...
+            min(reserve(1:2)),min(reserve(3:4))]; %#ok<AGROW>
         prior = command;
     end
     assert(plan.slackM<=initialSlackM/2+1e-7 && norm(x(4:6))<c.targetMps);
     assert(c.rangeM+sign*0.006+c.targetMps*t-x(1)>=c.terminalSupportM+c.margin);
     result = array2table(result,'VariableNames',{'stage','noiseSign','innovation', ...
         'identityError','observerReserve','trackingReserve','jointReserve', ...
-        'tubeReserve','shiftReserve','slackM','minimumSampledGapM','correction'});
+        'tubeReserve','shiftReserve','slackM','minimumSampledGapM','correction', ...
+        'positionReserveM','speedReserveMps'});
 end
 
 function verifyActuation(c,i,command,prior)

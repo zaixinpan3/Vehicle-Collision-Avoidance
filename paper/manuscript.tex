@@ -26,29 +26,26 @@
 \maketitle
 
 \begin{abstract}
-A radar innovation shifts the estimated obstacle and
-uses part of the observer's error allowance. We use
-both effects to certify collision avoidance under
-partial observation. A dissipation inequality bounds
-the sum of the error level and the energy of the
-innovation. In axes transported by the measured yaw
-rate, the same innovation drives the displacement of
-the relative observer from its uncorrected prediction.
-We feed this displacement back through a tracking
-law for a nonlinear bicycle model. A linear matrix
-inequality assigns the tracking correction exactly
-the energy deducted by the observer. A single quadratic
-bound then tightens the relative position and velocity
-constraints. Two endpoint projections certify clearance
-throughout a hold for rotating rectangles. A predictive
-control barrier function minimizes one weighted slack
-over a fixed horizon. Retaining the prediction data lets
-the next optimization choose a new nominal initial state
-without storing the previous command sequence.
-Under an invariant terminal law the barrier decreases
-at each update according to $h_{m+1}\le(1-1/N)h_m$.
-We give conditions for continuity and a sufficient
-initial bound for strict separation.
+A radar innovation shifts the estimated target and
+reduces the error allowance of the observer. We use
+the same innovation energy to bound the tracking
+correction for a nonlinear bicycle model. The two
+terms cancel in a joint dissipation inequality.
+Projecting this inequality along a separation direction
+bounds the clearance that the next observation can
+certify. Two endpoint projections in that direction
+cover rotating footprints throughout a control interval.
+At each update the controller minimizes a single
+weighted slack over a fixed horizon. It may start a
+new prediction frame or reoptimize in the inherited
+frame. After initialization the inherited optimum
+serves as the safety certificate until handoff. Each
+successor certificate is at most $1-1/N$ times the
+current optimum. Under single-frame regularity the
+certificate is continuous on each mode, even when
+a fresh prediction loses feasibility. We prove recursive feasibility and
+strict separation under an initial margin condition
+and construct a terminal set for zero input.
 \end{abstract}
 
 \begin{IEEEkeywords}
@@ -165,14 +162,14 @@ constraint then restricts target heading.
 \item Subtracting a measured correction from the IMU
 increments gives a feedback signal with an explicit
 innovation input. A finite family of linear matrix
-inequalities (LMIs) gives a joint dissipation bound
-and directional margins for continuous clearance.
-\item A free initial center and the retained prediction
-frame permit a shift under nonnested observations.
-We prove recursive feasibility, geometric decrease
-and strict separation below a specified initial value.
-We characterize continuity at changes of feasibility
-and construct a zero-input terminal set.
+inequalities (LMIs) certifies joint dissipation.
+Its directional projections give lower bounds on what
+the next observation can certify about separation.
+\item The controller uses the better of two predictions.
+The inherited frame alone yields a continuous certificate
+under single-frame regularity. We prove recursive
+feasibility and geometric decrease and construct a
+zero-input terminal set.
 \end{enumerate}
 
 \section{Vehicle Dynamics and Measurements}\label{sec:systemDesign}
@@ -1046,46 +1043,77 @@ Enforce $a y_i+l u_i+p_v v_k\le c_0$ by
  \mathcal M_i(a,l)+d_{v,k}\|p_v\|_2\le c_0 .
 \end{equation}
 
-\paragraph{Relative position and velocity}
-For $d=0,1$ write $x_{0,i}=\rho_i$, $x_{1,i}=s_i$.
-Let $a_{n,d}$ project the corresponding planar pair
-of $y$ on the unit direction $n$ and
-$P_{o,d}=(P_o)_{d+1,d+1}$. By \eqref{eq:corrected},
-\begin{equation}\label{eq:projectionIdentity}
-\begin{aligned}
- \ip n{R_i x_{d,i}}&=\ip n{L_{\tau_i}^{(d)}\hat X_k}
-                         -a_{n,d}(z_i+e_i)\\
- &\quad+\ip n{R_i(x_{d,i}-\hat x_{d,i})}.
-\end{aligned}
+\paragraph{Projecting the joint bound}
+For $d=0,1$ use superscript $(d)$ for the derivative
+of order $d$. Let $a=a_{n,d}$ project $b^{(d)}$ in $y$
+onto a unit $n$. Put $(\hat x_{0,i},\hat x_{1,i})=(\hat\rho_i,\hat s_i)$,
+$P_{o,d}=(P_o)_{d+1,d+1}$, $D_0=D$, $D_1=U_s$ and
+$\epsilon_i^\theta=\min\{2,\epsilon_r\tau_i\}$. At a
+covered node the observer gives the lower bound
+\begin{equation}\label{eq:liveProjection}
+ \mathcal O_i=\ip n{R_i\hat x_{d,i}}
+    -\sqrt{P_{o,d}\tau_{o,i}}-D_d\epsilon_i^\theta
+ \le\ip n{p^{(d)}(t_i)} .
 \end{equation}
-Here $\hat x_{d,i}$ is the corresponding component
-of $\hat X_i$. For $a=a_{n,d}$ the last two errors
-have combined magnitude at most
-\[
- \|a\Xi_i^{1/2}\|_2\|e_i\|_{P_i}+
-       \sqrt{P_{o,d}\tau_{o,i}}
- \le\varrho_i\sqrt{a\Xi_i a^\top+P_{o,d}/\gamma}.
-\]
-This is the support of the joint quadratic bound.
-It uses the same innovation allowance only once.
-
-The physical quantity $p^{(d)}(t_i)$ uses
-$e^{\ii\theta_i}$ in place of $R_i$. With
-$D_0=D$, $D_1=U_s$ and
-$\epsilon_i^\theta=\min\{2,\epsilon_r\tau_i\}$, set
-\begin{equation}\label{eq:endpointBound}
+The two losses follow from \eqref{eq:rowRadius} and
+$|R_i-e^{\ii\theta_i}|\le\epsilon_i^\theta$.
+Let $\widetilde{\mathcal W}_i$ be the Minkowski sum
+in \eqref{eq:residualSet}. Its support
+$\mathfrak d_i(a)=\sigma_{\widetilde{\mathcal W}_i}(a)$
+is even by symmetry. Define the nonnegative coefficient
+\begin{equation}\label{eq:sharp}
  \boxed{\begin{aligned}
- \mathcal L_i^{(d)}(n)
- &=\ip n{L_{\tau_i}^{(d)}\hat X_k}-a z_i\\
- &\quad-\varrho_i\sqrt{a\Xi_i a^\top+P_{o,d}/\gamma}
-           -D_d\epsilon_i^\theta\\
- &\le\ip n{p^{(d)}(t_i)} .
+ (b^\sharp_{i,d})^2
+ &=\frac{\|aF_i\Xi_i^{1/2}\|_2^2}{\lambda}
+    +\frac{\mathfrak d_i(a)^2}{\sigma_i}\\
+ &\quad+\frac{\|aD_o\|_2^2+P_{o,d}}{\gamma}.
  \end{aligned}}
 \end{equation}
-The last allowance follows from the gyro error at a
-covered node. Jerk already enters $b_o$ through
-\eqref{eq:forcingBound}. The target heading forecast
-still uses \eqref{eq:velocityDisk}. Write
+Suppress $n$ in $\mathcal O_i$ and $b^\sharp_{i,d}$.
+Use $\mathcal L_m^{(d)}(n)=\mathcal O_m$ now and predict
+for $m\le i<J$
+\begin{equation}\label{eq:endpointBound}
+\begin{aligned}
+ \mathcal L_{i+1}^{(d)}(n)
+ &=\ip n{L_{\tau_{i+1}}^{(d)}\hat X_k}-a z_{i+1}\\
+ &\quad-b^\sharp_{i,d}\varrho_{i+1}-D_d\epsilon_{i+1}^\theta .
+\end{aligned}
+\end{equation}
+
+\begin{proposition}[Prediction of the next observer bound]\label{prop:projection}
+Under Theorem~\ref{thm:joint}, if
+$\mathcal V_i\le\varrho_i^2$ and \eqref{eq:tube} holds,
+\[
+ \mathcal L_{i+1}^{(d)}(n)\le\mathcal O_{i+1},\qquad
+ (b^\sharp_{i,d})^2\le a\Xi_{i+1}a^\top+P_{o,d}/\gamma .
+\]
+\end{proposition}
+\begin{proof}
+By \eqref{eq:corrected}, the center in \eqref{eq:liveProjection}
+at $i+1$ is the predicted center minus $a e_{i+1}$.
+From \eqref{eq:errorStep}, bound this loss by
+\[
+ \|aF_i\Xi_i^{1/2}\|_2\|e_i\|_{P_i}
+ +\|aD_o\|_2\sqrt{\mathcal J_i}+\mathfrak d_i(a).
+\]
+Include the remaining observer error and apply
+weighted Cauchy--Schwarz to the four terms,
+\[
+\begin{aligned}
+ a e_{i+1}+\sqrt{P_{o,d}\tau_{o,i+1}}
+ &\le b^\sharp_{i,d}\big(\lambda\|e_i\|_{P_i}^2+\sigma_i\\
+ &\quad+\gamma(\mathcal J_i+\tau_{o,i+1})\big)^{1/2}\\
+ &\le b^\sharp_{i,d}\varrho_{i+1}.
+\end{aligned}
+\]
+The last step uses \eqref{eq:budget}, $a_o\le\lambda$
+and \eqref{eq:tube}. The rotation loss is unchanged.
+Finally $\mathfrak d_i(a)\le\|aE_i\|_2$ by
+\eqref{eq:residualSet}. Project \eqref{eq:shape} on $a$
+to obtain the second claim.
+\end{proof}
+Compute \eqref{eq:sharp} once per frame and direction
+using Appendix~\ref{app:heldDynamics}. Write
 $\mathcal L_i=\mathcal L_i^{(0)}$ and
 $\mathcal L_i^v=\mathcal L_i^{(1)}$.
 
@@ -1123,7 +1151,7 @@ and put $M_i=[A_{n,i}+\bar a_C]_+$. For a plan $\pi$ set
 
 \begin{lemma}[Continuous clearance]\label{lem:interval}
 If the region and footprint bounds hold on $I_i$ and
-\eqref{eq:endpointBound} holds at both endpoints, then
+$\mathcal L_j(n_i)\le\ip{n_i}{p(t_j)}$ at both endpoints, then
 $g(t)\ge b_{i,k}(\pi)$ on $I_i$.
 \end{lemma}
 \begin{proof}
@@ -1131,7 +1159,7 @@ For $f=\ip{n_i}p$ we have
 $f''=\ip{n_i}{\bar q_k\ddot p_C-\ddot b}\le M_i$
 almost everywhere. By Lemma~\ref{lem:chord}, $f$ lies at
 most $h^2M_i/8$ below its chord. Bound the chord by
-the smaller endpoint projection in \eqref{eq:endpointBound}
+the smaller endpoint bound
 and subtract \eqref{eq:headingSupport} in \eqref{eq:distance}.
 \end{proof}
 
@@ -1179,18 +1207,18 @@ every compatible successor on each active hold satisfies
 \end{lemma}
 \begin{proof}
 The first row of \eqref{eq:tube} initializes the induction.
-At $i$, the error bounds from $k$ through $i$ give
-\eqref{eq:margin} and \eqref{eq:endpointBound}. Hence
-\eqref{eq:inputRows} bounds the actual command and
-\eqref{eq:stateRows} with the intersample reserves
-excludes a first exit from the vehicle region.
+At $m$ use \eqref{eq:liveProjection} directly.
+At each covered node $i$, \eqref{eq:margin} and
+\eqref{eq:inputRows} bound the actual command. The
+reserves in \eqref{eq:stateRows} exclude a first exit
+from the vehicle region.
 The tests \eqref{eq:sensingRows} at $i$ now guarantee
 the sensing limits through $i+1$ by physical acceleration
 bounds. Only at this point do we use future readout
 coverage on this hold. Theorem~\ref{thm:target} and
 Lemma~\ref{lem:budget} apply, so Theorem~\ref{thm:joint}
-and \eqref{eq:tube} give the first claim. This establishes
-the other endpoint bound. Apply Lemma~\ref{lem:interval}
+and \eqref{eq:tube} give the first claim. Proposition~\ref{prop:projection}
+and \eqref{eq:liveProjection} cover the next endpoint. Apply Lemma~\ref{lem:interval}
 using Theorem~\ref{thm:yaw} where applicable. Induction
 reaches $J$ without assuming future excitation of the
 ego observer.
@@ -1265,31 +1293,44 @@ Only the active part needs the sensing domain. In the
 terminal part the invariant law supplies its own
 admissibility and clearance guarantees.
 
-For $w_j=1-j/N$, define
+For $w_j=1-j/N$ the controller computes
 \begin{equation}\label{eq:clearanceBarrier}
  \boxed{\begin{aligned}
- h_{\rm PB}(\mathcal I_m)=\min_{\pi,\xi}\quad&\xi\\
+ V_m^\star=\min_{\pi,\xi}\quad&\xi\\
  \mathrm{s.t.}\quad &\pi\in\Pi(\mathcal I_m),\quad\xi\ge0,\\
  &c_{j|m}(\pi)\le w_j\xi,\quad 0\le j<N,\\
  &Z_{N|m}\in\mathcal Z_f .
  \end{aligned}}
 \end{equation}
-The last inclusion holds on every branch by
-Assumption~\ref{ass:terminal}. Write $h_m=h_{\rm PB}(\mathcal I_m)$,
-using $+\infty$ for infeasibility. Assume attainment
-when finite and put
-\begin{equation}\label{eq:sets}
- \mathcal D=\{h_{\rm PB}<\infty\},\qquad
- \mathcal S_{\rm PB}=\{\mathcal I:h_{\rm PB}(\mathcal I)=0\}.
+Assumption~\ref{ass:terminal} gives the last inclusion on
+every branch. Let $V_{{\rm new},m}$ and $V_{-,m}$ be
+the fresh and inherited optima, with $+\infty$ for
+unavailable or infeasible frames. Assume finite optima
+are attained.
+
+\paragraph{The safety certificate}
+During feedback the controller minimizes over both
+frames, $V_m^\star=\min\{V_{{\rm new},m},V_{-,m}\}$.
+For the barrier use the inherited optimum,
+\begin{equation}\label{eq:certificate}
+ \boxed{h_{c,m}=h_c(\mathcal I_m)=
+ \begin{cases}
+ V_{{\rm new},m},&\text{initialization},\\
+ V_{-,m},&\text{active feedback},\\
+ 0,&\text{terminal operation}.
+ \end{cases}}
 \end{equation}
+At initialization only the fresh frame is available.
+At handoff set $V_m^\star=0$. On the domain
+$\mathcal D=\{\mathcal I:h_c(\mathcal I)<\infty\}$ we have
+$0\le V_m^\star\le h_{c,m}$.
 
 \paragraph{Computation and execution}
 With fixed frame data and affine terminal entry rows,
 each frame gives a second-order cone program (SOCP).
-The only cones needed for the tube are \eqref{eq:tube}.
-The margins in \eqref{eq:margin} and
-\eqref{eq:endpointBound} are affine in $\varrho_i$.
-For $i=m+j<J$ the relaxed rows are
+The current projection is known and future margins
+are affine in $\varrho_i$, so \eqref{eq:tube} supplies
+all tube cones. For $i=m+j<J$ impose
 \begin{equation}\label{eq:twoRows}
  \mathcal L_l(n_i)\ge d_{\rm s}+H_{i,k}
        +h^2 M_i/8-w_j\xi,\quad l=i,i+1 .
@@ -1298,123 +1339,79 @@ Fixed compact bounds on the nominal variables and
 $\varrho_i$ at their original nodes ensure attainment
 by minimizing the continuous maximum of weighted
 shortfalls over the feasible set.
-Solve at most two SOCPs and select a minimizer across
-frames. Apply
+Solve at most two SOCPs. Apply the minimizing law
 $\bar u_m+K_m(\widehat y_m-z_m)$. Retain its data,
 the running yaw integral and the applied command.
 The next solve needs no previous nominal sequence.
-At the first decision a feasible frame or a certified
-terminal state is required.
 
 \section{Recursive Feasibility and Safety Guarantees}\label{sec:proofs}
 \subsection{Shift Under Partial Observations}
-\begin{theorem}[Robust shift and decrease]\label{thm:shift}
-Under Lemma~\ref{lem:prefix} and
-Assumption~\ref{ass:terminal}, keep the selected frame
-and its certified data available through handoff.
-For every $\mathcal I_m\in\mathcal D$ and compatible
-successor under a minimizing command,
+\begin{theorem}[Robust shift and certificate decrease]\label{thm:shift}
+Under Lemma~\ref{lem:prefix} and Assumption~\ref{ass:terminal},
+retain the selected frame and its data through handoff.
+Let $q_N=1-1/N$. Every successor of $\mathcal I_m\in\mathcal D$
+under a minimizing command belongs to $\mathcal D$ and
 \begin{equation}\label{eq:replacement}
- \boxed{\mathcal I_{m+1}\in\mathcal D,\qquad
- h_{m+1}\le(1-1/N)h_m.}
+ \boxed{V_{m+1}^\star\le h_{c,m+1}
+       \le q_N V_m^\star\le q_N h_{c,m}.}
 \end{equation}
-The zero set is robustly invariant. Moreover
+For every executed hold,
 \begin{equation}\label{eq:actualGap}
- g(t)\ge d_{\rm s}-h_m\ge d_{\rm s}-h_0,\qquad t\in I_m .
+ g(t)\ge d_{\rm s}-V_m^\star\ge d_{\rm s}-V_0^\star,
+ \qquad t\in I_m .
 \end{equation}
 \end{theorem}
 \begin{proof}
-\emph{Initial inclusion.}
-By \eqref{eq:holdShift}, the measured $\widehat y_{m+1}$
-and level $\tau_{o,m+1}$ satisfy the initial cone in
-\eqref{eq:tube} with $(z_{m+1}^*,\varrho_{m+1}^*)$.
-This uses the same frame including its yaw origin.
-
-\emph{Admissibility.}
-If $m+1<J$, take the remaining nominal decisions at
-their original nodes. The actual $u_m$ lies in its
-certified interval, so replacing that interval by $u_m$
-preserves the next slew test. All other active rows and
-the terminal entry tests keep their data. If $m+1=J$,
-entry holds for the realized successor, including its
-previous input. In either case append $\kappa_f$.
-It preserves admissibility and terminal membership with
-nonpositive shortfall. This also covers $N=1$.
-
-\emph{Decrease.}
-The remaining rows use the same nominal centers and
-tube bounds. Thus for $0\le j<N-1$,
+At handoff both values vanish. Otherwise the selected
+frame is inherited at $m+1$. Shift the optimum in this
+frame and append $\kappa_f$ to form $\widetilde\pi$.
+Equation~\eqref{eq:holdShift} gives the new initial cone.
+The applied command lies in its certified interval,
+preserving slew. By Proposition~\ref{prop:projection}
+the observation at $m+1$ can only improve sensing and
+clearance rows. Later rows retain their data. The
+appended hold has zero shortfall bound. For $0\le j<N-1$,
 \[
  c_{j|m+1}(\widetilde\pi)
- =c_{j+1|m}^*\le w_{j+1}h_m\le w_j(1-1/N)h_m .
+ \le c_{j+1|m}^*\le w_{j+1}V_m^\star\le w_j q_N V_m^\star .
 \]
-The appended bound is zero. Minimization gives
-\eqref{eq:replacement}, and nonnegativity gives
-invariance. The executed hold has $w_0=1$.
-Lemma~\ref{lem:prefix} and the terminal assumption give
-\eqref{eq:actualGap}.
+Thus $q_NV_m^\star$ is feasible in the inherited frame,
+proving \eqref{eq:replacement}. For $N=1$ only the
+terminal law remains. Lemma~\ref{lem:prefix} with $w_0=1$
+and Assumption~\ref{ass:terminal} give \eqref{eq:actualGap}.
 \end{proof}
 
-Strict separation follows if $h_0<d_{\rm s}$. Decay
-alone cannot exclude contact for larger initial values.
-The proof uses a shifted sequence only as a feasibility
-witness. Refreshing a frame may postpone handoff. It requires neither nested observer ellipsoids
-nor feasibility after resetting the frame.
+On $\mathcal D$, both zero sets are robustly invariant.
+By \eqref{eq:replacement}, every state in
+$\{V^\star=0\}$ enters its subset $\{h_c=0\}$ within one
+step. At admission
+$V_0^\star=h_{c,0}<d_{\rm s}$ suffices for strict separation.
+Decay alone cannot exclude earlier contact for larger
+initial values.
 
-\subsection{Continuity of the Value}\label{sec:regularity}
-Use the topology of the finite optimization data with
-discrete labels for initialization, active feedback,
-frame age and terminal operation. In feedback operation
-let $V_-$ denote the optimum recomputed in the inherited
-frame. Theorem~\ref{thm:shift} guarantees that this
-problem stays feasible along the closed loop. Restrict
-the feedback domain here to states with this property.
-
-\begin{proposition}[Continuity at a feasibility boundary]\label{prop:regular}
-Let the optimum $v$ in the fresh frame be continuous on
-its relatively closed feasible domain $\mathcal D_{\rm new}$.
-Suppose $V_-$ is continuous in feedback operation.
-Write $\partial_{\rm fb}$ for the boundary relative to
-the feedback part of $\mathcal D$. Then $h_{\rm PB}$
-is continuous on $\mathcal D$ if and only if
-\begin{equation}\label{eq:boundary}
- V_-(\mathcal I)\le v(\mathcal I)
- \qquad \mathcal I\in\partial_{\rm fb}\mathcal D_{\rm new}.
-\end{equation}
+\subsection{Continuity of the Certificate}\label{sec:regularity}
+\begin{proposition}\label{prop:regular}
+Give the mode and frame age discrete labels. If the
+initial fresh optimum and the active inherited optimum
+are continuous on their respective parts of $\mathcal D$,
+then $h_c$ is continuous there.
 \end{proposition}
 \begin{proof}
-In feedback operation the value is $\min\{v,V_-\}$ on
-$\mathcal D_{\rm new}$ and $V_-$ elsewhere. At any
-boundary point, sequences outside $\mathcal D_{\rm new}$
-give the limit $V_-$. Relative closedness puts the point in
-$\mathcal D_{\rm new}$, so the two values agree exactly
-under \eqref{eq:boundary}. Within each region the value
-is continuous. Initialization uses $v$ alone and terminal
-operation has value zero.
+Along a convergent sequence the labels eventually
+agree with the limit. Equation~\eqref{eq:certificate}
+then uses one continuous value or the constant zero.
 \end{proof}
 
-\paragraph{Checking the hypothesis}
-For each frame let the decision variables excluding
-$\xi$ lie in a common compact set. Continuous hard rows
-give a closed feasible graph and a relatively closed
-domain by projection. The objective after eliminating
-$\xi$ is $\max_j[c_{j|m}]_+/w_j$. With continuous data
-this is continuous. Given converging data within the
-domain, compactness and closedness give the lower limit
-inequality for the optimum by taking a convergent
-subsequence of minimizers. If an optimizer at the limit
-can be approximated by feasible decisions along the
-sequence, evaluation there gives the upper limit
-inequality. For convex rows after eliminating the nominal
-dynamics, a strictly feasible point suffices by mixing
-it with the optimizer. These conditions must be checked
-for both frames. Continuity in raw measurements also
-requires continuous preprocessing.
-
-The boundary condition \eqref{eq:boundary} concerns
-continuity alone. The feasibility, decrease and clearance
-guarantees in Theorem~\ref{thm:shift} hold independently
-of it.
+Eliminating $\xi$ gives the cost $\max_j([c_{j|m}]_+/w_j)$.
+In each frame continuous data give a closed
+feasible graph and, on a common compact decision set,
+lower semicontinuity of the optimum. For upper semicontinuity it suffices
+that along each convergent data sequence feasible decisions
+approach some optimizer at the limit. For convex inequalities
+after eliminating the dynamics, mixing that optimizer
+with a strictly feasible point gives such approximations.
+The controller value can still jump when a fresh frame
+loses feasibility.
 
 \section{Construction of a Terminal Safe Set}\label{sec:terminal}
 Keep the prediction axes fixed at handoff and set
@@ -1519,11 +1516,20 @@ switch to zero on every branch and impose
  \boxed{\mathcal L_J(n_f)\ge d_{\rm s}+H_f+
                          s_\chi\bar v_\perp/\lambda .}
 \end{equation}
-Any feasible entry with a compatible history establishes
-nonemptiness of $\mathcal Z_f$. For $\chi=0$ the
-full transverse allowance remains and the target need
-only have nonnegative projected speed. For $\chi=1$
-the projected separation cannot decrease.
+
+\paragraph{Nonemptiness}
+For a positive cone slope and $\bar v_\perp>0$, consider
+$v_\perp=0$ with $0<v_x<V_+$, $\theta$ interior to
+$\Theta$ and $\ip{n_f}p>d_{\rm s}+H_f$. If the operating
+limits hold strictly, continuity gives a neighborhood
+satisfying the entry bounds in Appendix~\ref{app:terminal}
+and \eqref{eq:coastSet}. Thus $\mathcal Z_f$ is nonempty
+whenever a compatible information state confines the
+vehicle pair to this neighborhood and certifies the
+switch to zero and the target projection for all future
+times. For $\chi=0$ only nonnegative projected
+target speed is required. For $\chi=1$ the approach
+allowance vanishes.
 
 \paragraph{Nondecreasing projected separation}
 Alternatively, suppose every compatible continuation
@@ -1873,18 +1879,17 @@ Consequently
 \]
 
 \paragraph{Computing residual bounds}
-The support of the right side of \eqref{eq:residualSet}
-on a coordinate row $a$ is
+For any row $a$ the support in \eqref{eq:sharp} is
 \[
 \begin{aligned}
- &\sigma_{\mathcal W_i}(a)+\sigma_{\mathcal N_{i+1}}(a)
+ \mathfrak d_i(a)={}&\sigma_{\mathcal W_i}(a)+\sigma_{\mathcal N_{i+1}}(a)
                   +\sigma_{\mathcal N_i}(-aA_i)\\
  &\qquad+\sqrt{B_{k,\tau_i}}
          \|a(A_iC-C\Phi)U(\tau_i)\|_2 .
 \end{aligned}
 \]
-The sets are centrally symmetric. These six supports
-supply the half-widths used in \eqref{eq:residualSet}.
+The sets are centrally symmetric. Evaluating this row
+on the six coordinate axes gives the half-widths used in \eqref{eq:residualSet}.
 The common initial velocity error can occur on several
 holds. The bound allows all such occurrences and may
 therefore be conservative.
@@ -1929,8 +1934,8 @@ invariant over the hold, $|\ddot p|\le L_i^a$ follows
 from the physical acceleration bounds. Integrating
 acceleration and then velocity gives
 $|s|=|\dot p|\le U_s$ and $|\rho|=|p|\le D$ up to the
-next node. Both rows use the endpoint bounds
-in \eqref{eq:endpointBound}.
+next node. Use \eqref{eq:liveProjection} at $i=m$ and
+\eqref{eq:endpointBound} at $i>m$.
 
 \section{Interpolation Bounds for Relative Motion}\label{app:interpolation}
 \begin{lemma}[One-sided interpolation]\label{lem:chord}
