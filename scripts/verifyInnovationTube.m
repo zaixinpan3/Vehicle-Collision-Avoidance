@@ -15,13 +15,17 @@ function report = verifyInnovationTube(c,auditFrames)
     [stages,domain] = heldModels(c,o);
     [stages,minimumEigenvalue,design,problem] = synthesize(c,o,stages);
     track = [c.rangeM;0;c.targetMps-c.initialSpeed;0;0;0];
+    % Read out heading at the first observation without feeding it to the solver.
+    heading = pcbfTargetHeading(c.initialSpeed,c.velocityRadius, ...
+        complex(track(3),track(4)),complex(track(5),track(6)), ...
+        c.level*((o.P+o.P')/2),c.plant.target.rearAxleDistance);
     first = solveTube(c,o,stages,1,zeros(6,1),c.level,c.previous,track);
     [negative,firstAudit] = replay(c,o,stages,first,-1,domain,auditFrames);
     [positive,secondAudit] = replay(c,o,stages,first,1,domain,auditFrames);
     checks = [negative;positive];
     report = struct('checks',checks,'observer',o,'stages',stages,'domain',domain, ...
         'minimumEigenvalue',minimumEigenvalue,'first',first,'design',design,'problem',problem, ...
-        'frames',[firstAudit;secondAudit]);
+        'frames',[firstAudit;secondAudit],'heading',heading);
 end
 
 function o = observerData(c)
@@ -94,12 +98,11 @@ function [s,domain] = heldModels(c,o)
     % The two holds share the model yaw interval and the same normal.
     % Check the prescribed allowances against the actual geometry.
     assert(yaw+transverse/(dc*decay)<c.terminalYawRad);
-    support = @(angleRad) pcbfDiskSupport(1,v,0,angleRad,c.targetLengthM, ...
-        c.targetWidthM,c.targetCenterOffsetM);
+    support = @(angleRad) pcbfDiskSupport(1,v,0,angleRad,c.targetLengthM,c.targetWidthM);
     [holdSupportM,targetRadiusM] = support(c.angleBound);
     coastSupportM = support(c.terminalYawRad);
     assert(c.support>=holdSupportM && c.terminalSupportM>=coastSupportM, ...
-        'jointTube:footprint','The hold or coast allowance misses the tracked disk.');
+        'jointTube:footprint','The hold or coast allowance misses the target disk.');
     domain = struct('energyMps',energy,'transverseMps',transverse,'decayPerS',decay, ...
         'yawAccelRadps2',yawAccel,'yawRad',yaw,'targetRadiusM',targetRadiusM, ...
         'holdSupportM',holdSupportM,'coastSupportM',coastSupportM);

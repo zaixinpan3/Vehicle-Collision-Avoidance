@@ -9,7 +9,7 @@ function entry = verifyTerminalEntry()
     % The original speed contracts work even with zero road load.
     normal = [1;-1];
     geometry = @(n,halfAngleRad) pcbfDiskSupport(n,cfg.vehicle,0,halfAngleRad, ...
-        cfg.target.defaultLength,cfg.target.defaultWidth,0);
+        cfg.target.defaultLength,cfg.target.defaultWidth);
     [supportM,entry.targetRadiusM] = geometry(normal,entry.yawHalfWidthRad);
     thresholdM = supportM+cfg.outputFeedback.clearanceMeters;
     chi = [1;0];

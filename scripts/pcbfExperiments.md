@@ -42,6 +42,25 @@ bracket, outward rounding and an allowance for numerical center error.
 The guarantee of a minimum radius concerns the stated ellipsoid and unit
 heading. Additional physical constraints may restrict the set further.
 
+The [algebraic heading calculation](./pcbfTargetHeading.m) uses the target
+model in Sharma et al. (2026), equations (2), (17) and (59). At the same
+sample, supply the ego body velocity disk in m/s, relative velocity in m/s,
+target inertial acceleration in m/s², the scaled relative observer shape
+\(\Sigma_k\) in the order \((\rho,s,a_C)\), and the target center of mass
+to rear axle distance in metres. The vectors use ego axes. The last two
+optional arguments are the ego heading phasor estimate and its disk radius.
+The input acceleration must include the rotation of ego axes.
+
+The [tests](../tests/pcbfTargetHeadingTest.m) use constant tangential
+acceleration and constant sideslip. They check both signs of turning,
+straight motion, braking, changes in ego yaw and angle wrapping. Centered
+differences of target velocity check the acceleration and jerk identities.
+Another 512 draws combine correlated errors from the relative ellipsoid
+with ego velocity and phasor errors. A velocity disk containing zero gives
+no heading. An impossible sideslip interval signals inconsistent data.
+These double-precision tests use synthetic observations. They do not
+validate the model parameters or bound errors in actual radar data.
+
 Run the [joint check](./verifyInnovationTube.m) with its
 [parameters](../src/config/innovationTubeConfig.m) from the repository root.
 
@@ -50,10 +69,12 @@ addpath('src/config','src/controller','scripts')
 addpath(genpath('solver/YALMIP'),genpath('solver/sedumi'))
 report = verifyInnovationTube();
 disp(report.checks)
+disp(report.heading)
 results = runtests({'tests/egoLmiObserverTest.m','tests/innovationTubeTest.m', ...
     'tests/pcbfCertificateTest.m','tests/conditionalPcbfTest.m', ...
     'tests/innovationPathTest.m','tests/pcbfHoldTest.m', ...
-    'tests/pcbfTargetDiskTest.m','tests/pcbfCollisionBodyTest.m','tests/jointSynthesisTest.m'});
+    'tests/pcbfTargetHeadingTest.m','tests/pcbfTargetDiskTest.m', ...
+    'tests/pcbfCollisionBodyTest.m','tests/jointSynthesisTest.m'});
 assertSuccess(results)
 ```
 
@@ -160,10 +181,10 @@ sensing pipeline. The manuscript contains the theoretical conditions.
 ## Check the collision body
 
 The [disk tests](../tests/pcbfTargetDiskTest.m) run independently of
-the online controller. The [combined support](./pcbfDiskSupport.m)
-takes the ego yaw interval in radians, target dimensions in metres and
-a complex offset from the tracked point to the target center in body
-axes. It computes the farthest target corner radius \(R_C\). For each
+the online controller. Both covers use the respective centers of mass.
+The [combined support](./pcbfDiskSupport.m) takes the ego yaw interval
+in radians and vehicle dimensions in metres. Half the diagonal of the
+target rectangle gives \(R_C\). For each
 unit direction \(n\), the [footprint routine](./pcbfFootprintSupport.m)
 maximizes over the ego corners and yaw interval. Adding \(R_C n\) to
 the maximizing point gives a support point for the body difference.

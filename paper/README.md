@@ -9,9 +9,13 @@ in \(\mathcal Z_f\). The terminal test has no slack.
 
 ## Reading guide
 
-- Section II-D measures separation from the tracked point to the rotating
-  ego rectangle. A single disk centered on that point covers the target
-  through handoff and throughout the coast. Subtract the track position
+- Section II-B uses the target bicycle model of Sharma et al. (2026),
+  equations (2) and (17). Tangential acceleration and sideslip at the
+  center of mass are constant on the modeled interval. The yaw rate
+  depends on speed. Appendix A derives a jerk bound from this model.
+- Section II-D measures separation from the target center of mass to the
+  rotating ego rectangle. A single disk centered there covers the target
+  through handoff and throughout the coast. Subtract the relative position
   from the ego footprint at the same time on each compatible history.
   The closed convex hull of this union plus the target disk gives the
   collision body. Requiring a common normal can exclude safe plans.
@@ -21,12 +25,18 @@ in \(\mathcal Z_f\). The terminal test has no slack.
   squared projection radius within this family. Coverage at a sample
   requires an admissible prior and bounded errors. Appendix C gives an
   excitation condition for a uniform bound in state coordinates.
-  Equation (25) gives the smallest body velocity disk implied by the ego
+  Equation (26) gives the smallest body velocity disk implied by the ego
   ellipsoid and unit heading alone. Each pair of reflected heading slices
   supplies a diameter lower bound. Maximizing it gives the disk center
-  and radius. Equation (26) bounds the tracked point's velocity over
+  and radius. Equation (27) bounds the target velocity over
   the prediction horizon. Its projected speed during the entire coast
   requires a separate guarantee.
+- Equation (28) recovers relative body heading from velocity and inertial
+  acceleration in ego axes. The bicycle yaw law and a known distance from
+  the target center of mass to the rear axle determine sideslip on the
+  forward branch. The angular error bound retains the velocity and
+  acceleration cross term. An ego phasor bound also gives inertial heading.
+  The disk clearance does not require these estimates.
 - Lemma 2 integrates the relative observer dissipation over a hold. The
   energy used by the radar correction and the remaining error level share
   one bound. The Gramian also bounds the correction for an arbitrary lead.
@@ -47,7 +57,7 @@ in \(\mathcal Z_f\). The terminal test has no slack.
   SDP when the input blocks and shapes are positive definite and the
   extra constraints hold. Otherwise solve the constrained SDP.
 - Section IV conditions every position and velocity row on the current
-  tracking error and observer level. Equations (48)–(50) allocate the
+  tracking error and observer level. Equations (50)–(52) allocate the
   innovation budget across the remaining holds and the endpoint error.
   Each projection is at least as tight as the joint tube bound and
   recovers the live observer bound at its own node. Lemma 3 minimizes
@@ -57,7 +67,7 @@ in \(\mathcal Z_f\). The terminal test has no slack.
 - Section IV-F constructs a convex cover of the collision body. It
   preserves the factor \(s(1-s)\) in the acceleration allowance at
   fractional time \(s\). With the acceleration support in the chosen
-  direction, (53) is the negative support of this cover. Conditioning
+  direction, (55) is the negative support of this cover. Conditioning
   shrinks the cover for a fixed future interval and the same retained
   plan. The argument imposes no nesting on consecutive observer ellipsoids.
 - Section V assumes an admissible terminal policy that meets the stage
@@ -88,14 +98,12 @@ in \(\mathcal Z_f\). The terminal test has no slack.
 
 ## Reoptimization and shift
 
-For target half-length \(a\), half-width \(b\) and center offset \(o\)
-from the track in body axes, use
-\(R_C=\sqrt{(a+|\Re o|)^2+(b+|\Im o|)^2}\).
-Bound uncertain dimensions and offsets uniformly. A changing radar return
-must still satisfy the measurement and motion bounds for the same point.
-Equation (16) projects the observer ellipsoid to a separate position disk.
+For a covering rectangle centered at the target center of mass with
+half-length \(a\) and half-width \(b\), use \(R_C=\sqrt{a^2+b^2}\).
+The radar error budget must include errors in locating this center.
+Equation (17) projects the observer ellipsoid to a separate position disk.
 Appendix A adds the two radii at the current sample. The path projections
-already include position error, so (52) adds only \(R_C\) to the swept
+already include position error, so (54) adds only \(R_C\) to the swept
 ego support. The same convention applies at terminal entry.
 
 At a future node the joint tube coefficient is the support of a Firey
@@ -107,8 +115,7 @@ zero maximizes certified separation for that reference plan. Subtracting
 
 The decision node is \(m\). A frame initialized at \(k\) fixes the axes,
 initial observer data, ego velocity disk, model regions, ego yaw intervals,
-target radius,
-directions, tube matrices and terminal tests through \(J=k+N\).
+target radius, directions, tube matrices and terminal tests through \(J=k+N\).
 The initial center at \(m\) is free. The square root of the joint level
 makes both its initial inclusion and its propagation second-order cones.
 For each endpoint, propagate its row backwards through the fixed feedback
@@ -118,12 +125,12 @@ per node the preprocessing costs \(O(N^2)\). The endpoint projections
 are affine in the nominal decisions. Fixing the terminal energy cap before
 optimization keeps the coast distance constant in the terminal row.
 
-For \(C=M_i h^2/2\) the interpolation loss in (53) ranges from zero
+For \(C=M_i h^2/2\) the interpolation loss in (55) ranges from zero
 when the endpoint difference in magnitude reaches \(C\) to \(C/4\)
 at equal endpoints. After subtracting the footprint and required
 clearance and adding the weighted slack, the two endpoint margins
 \(x,y\) must satisfy \(x,y\ge0\) and \(\sqrt{x}+\sqrt{y}\ge\sqrt C\).
-Equation (61) uses one auxiliary scalar and one cone per active hold
+Equation (63) uses one auxiliary scalar and one cone per active hold
 with \(C>0\). At \(C=0\) two affine inequalities suffice.
 
 During feedback solve in the inherited frame first. For an available
@@ -154,8 +161,11 @@ controller optimum can jump when a fresh frame becomes infeasible.
 The [synthesis tests](../tests/jointSynthesisTest.m) compare the direct
 gains with the constrained SDP, exercise both fallback conditions and
 check the frame selection against solving both programs.
-The [disk tests](../tests/pcbfTargetDiskTest.m) verify the
-[combined support](../scripts/pcbfDiskSupport.m) for an offset track,
+The [heading tests](../tests/pcbfTargetHeadingTest.m) check the
+[algebraic estimate](../scripts/pcbfTargetHeading.m), its error bounds,
+the jerk formula and the behavior near rest. The
+[disk tests](../tests/pcbfTargetDiskTest.m) verify the
+[combined support](../scripts/pcbfDiskSupport.m) for different target sizes,
 position error, signed clearance and terminal entry. The
 [collision body tests](../tests/pcbfCollisionBodyTest.m) check the
 [swept rectangle](../scripts/pcbfFootprintSupport.m),
@@ -190,7 +200,8 @@ and `solver/sedumi`.
 ```matlab
 results = runtests({'tests/conditionalPcbfTest.m','tests/pcbfCertificateTest.m', ...
     'tests/innovationTubeTest.m','tests/innovationPathTest.m','tests/pcbfHoldTest.m', ...
-    'tests/pcbfTargetDiskTest.m','tests/pcbfCollisionBodyTest.m','tests/jointSynthesisTest.m', ...
+    'tests/pcbfTargetHeadingTest.m','tests/pcbfTargetDiskTest.m', ...
+    'tests/pcbfCollisionBodyTest.m','tests/jointSynthesisTest.m', ...
     'tests/egoLmiObserverTest.m','tests/egoBodyVelocityDiskTest.m', ...
     'tests/fixedHorizonPcbfTest.m','tests/directionalCertificateTest.m'});
 assertSuccess(results)

@@ -32,9 +32,11 @@ innovation energy bounds the tracking correction for
 a nonlinear bicycle model. The two terms cancel in
 a joint dissipation inequality. We allocate the available
 innovation energy over the prediction horizon to bound
-the position of a radar track relative to the ego vehicle.
-A disk about that point covers the target at every
-orientation. Its radius adds to the required separation
+the relative position of the two centers of mass.
+At positive speed, the bicycle model with constant
+sideslip gives target heading algebraically from velocity
+and acceleration. A target disk covers all orientations
+even at rest. Its radius adds to the required separation
 from the rotating ego rectangle. The resulting convex
 collision body can only shrink on each retained interval.
 With a convex acceleration bound its negative support
@@ -113,11 +115,12 @@ An LMI selects how fast the ego observer discounts
 past GNSS positions. Its joint error ellipsoid bounds
 the initial velocity used for prediction.
 
-A single point track determines neither the dimensions
-nor the orientation of a vehicle. We bound its extent
-about the measured point. The resulting disk covers
-every orientation and leaves only the ego rectangle
-to rotate in the clearance calculation.
+The target course includes sideslip
+\cite[eq.~(77)]{SharmaAlaiRajamani2026}. At positive
+speed we recover sideslip from normal acceleration
+and subtract it to obtain body heading. The same
+observer ellipsoid bounds the angular error. The
+target disk keeps the clearance test valid at rest.
 
 \paragraph{Feasibility under feedback}
 Model predictive control (MPC) can use reachable-set
@@ -196,17 +199,18 @@ Rotation through $\psi$ multiplies $z$ by $e^{\ii\psi}$.
 For complex quantities, $\bar z$ denotes conjugation,
 $^\top$ transpose and $^*$ conjugate transpose.
 The planar inner product is $\ip{x}{y}=\Real(\bar x y)$.
-In Fig.~\ref{fig:vehiclePoses} the ego position and
-heading phasor are $p_E$ and $q=e^{\ii\psi_E}$. The
-target position $p_C$ is the point tracked by radar.
+In Fig.~\ref{fig:vehiclePoses}, $p_E$ and $p_C$ locate
+the ego and target centers of mass $O_E$ and $O_C$.
+Their body headings are $\psi_E$ and $\psi_C$. Write
+$q=e^{\ii\psi_E}$.
 
 \begin{figure}[!ht]
     \centering
     \includegraphics[width=0.90\columnwidth]{figures/ego_target_disk.pdf}
-    \caption{The ego rectangle and target disk in inertial axes.
-    Radar reports $\rho$ in ego axes, so the arrow from $O_E$ to $O_C$
-    is $q\rho=p_C-p_E$. The disk is centered at the tracked point
-    $O_C$, which may be offset from the vehicle center.}
+    \caption{The ego rectangle and target disk are centered at
+    $O_E$ and $O_C$. The relative position is $q\rho=p_C-p_E$.
+    Target sideslip $\beta_C$ is measured from the body axis
+    to the velocity $\dot p_C$.}
     \label{fig:vehiclePoses}
 \end{figure}
 
@@ -227,6 +231,20 @@ rate and state limits, including forward rolling ($v_x>0$),
 on each hold and require an admissible continuation.
 
 \subsection{Target Motion and Relative Kinematics}
+Following Sharma et al.~\cite[eqs.~(2), (17)]{SharmaAlaiRajamani2026},
+let $V_C\ge0$ denote speed, $A_C$ tangential acceleration
+and $\beta_C\in(-\pi/2,\pi/2)$ sideslip at $O_C$.
+With $l_{r,C}>0$ the distance from $O_C$ to the rear
+axle, we assume on each modeled interval
+\begin{equation}\label{eq:targetBicycle}
+ \begin{aligned}
+ \dot p_C&=V_C e^{\ii(\psi_C+\beta_C)},&
+ \dot\psi_C&=\frac{V_C}{l_{r,C}}\sin\beta_C,\\
+ \dot V_C&=A_C,& \dot A_C&=\dot\beta_C=0 .
+ \end{aligned}
+\end{equation}
+Both constants $A_C$ and $\beta_C$ may be unknown.
+Yaw rate varies with speed in a turn.
 In ego axes let $\rho=\bar q(p_C-p_E)$, $w=\bar q\dot p_C$
 and $s=w-v$. The inertial derivative
 $\nabla_r=d/dt+\ii r$ satisfies
@@ -276,17 +294,15 @@ $|a_m|\le\bar a_E+\epsilon_a$ follows on this domain.
 Appendices~\ref{app:motion} and~\ref{app:interpolation}
 derive a jerk limit and a reconstruction bound.
 
-\begin{assumption}[Target extent]\label{ass:extent}
-The same reference point $p_C$ defines the radar track
-and satisfies the translation bounds. At every relevant
-time, including after handoff, the physical target lies
-in $p_C+R_C\mathbb B_2$ for a known constant $R_C>0$.
-Here $\mathbb B_d$ is the closed Euclidean unit ball.
+\begin{assumption}[Vehicle extent]\label{ass:extent}
+The ego rectangle $\mathcal B_E$ centered at $O_E$ covers
+the ego vehicle in body axes. The target lies in
+$p_C+R_C\mathbb B_2$ for a known $R_C>0$. Both covers
+hold through and after handoff. Here $\mathbb B_d$ is
+the closed Euclidean unit ball.
 \end{assumption}
-The radius needs independent justification. Changes of
-radar return must fall within the error bound for this
-same track. A larger disk cannot repair a jump that
-violates the motion bounds.
+The radar error in \eqref{eq:sensorBounds} includes the
+error in locating the target center of mass.
 
 Let $t_0=0$ denote the first decision.
 Apply a constant input on each hold
@@ -297,8 +313,8 @@ zero at contact and negative for overlap. We require
 \begin{equation}\label{eq:goal}
  \boxed{g(t)>0\qquad\text{for all }t\ge0 .}
 \end{equation}
-By Assumption~\ref{ass:extent}, positive $g$ lower bounds
-physical separation. Separated endpoints alone do not
+A positive $g$ is a lower bound on physical separation
+by Assumption~\ref{ass:extent}. Separated endpoints alone do not
 exclude contact inside a hold.
 
 \paragraph{Problem}
@@ -312,24 +328,13 @@ value decreases outside that set. Identify the conditions
 for each property. Write $[x]_+=\max\{0,x\}$.
 
 \subsection{Information and Collision Geometry}\label{sec:geometry}
-Let $\mathcal B_E$ be the ego rectangle about $O_E$.
-For a target rectangle $B$ of half-length $a$, half-width
-$b$ and center offset $o$ from $O_C$ in body axes,
-the farthest corner gives the smallest centered radius
-\[
- R_C=\max_{z\in B}|z|
-     =\sqrt{(a+|\Real o|)^2+(b+|\Imag o|)^2}.
-\]
-Take a uniform upper bound for uncertain dimensions
-or offsets.
-
-If all orientations are possible independently of
-translation, a farthest corner sweeps the circle. Thus
-the disk with this radius is the smallest convex cover.
-For $0\in B$, the segment to that corner fills the disk
-under rotation. For a centered rectangle with known
-axes, the extra support is $R_C-a$ longitudinally and
-$R_C-b$ laterally.
+For a target covered by a rectangle of half-length $a$
+and half-width $b$ centered at $O_C$, take
+$R_C=\sqrt{a^2+b^2}$. The segment from the center to
+a corner sweeps this disk over all orientations.
+Thus this is the smallest disk covering the rectangle.
+Relative to known body axes it adds $R_C-a$ to the
+longitudinal support and $R_C-b$ to the lateral support.
 
 Let $Z$ collect the observation and input history,
 estimates, feedback memory and retained certificates.
@@ -735,6 +740,63 @@ Integrate the jerk bound and apply
 \eqref{eq:rowRadius} and \eqref{eq:bodyDisk}. No global heading estimate
 enters this projection.
 
+\begin{proposition}[Algebraic target heading]\label{prop:heading}
+Suppose \eqref{eq:targetBicycle} holds with known
+$l_{r,C}$. For $w=v+s\ne0$, the relative body heading
+$\psi_R=\psi_C-\psi_E$ satisfies, modulo $2\pi$,
+\begin{equation}\label{eq:targetHeading}
+ \boxed{\psi_R=\arg w-
+ \arcsin\!\left(l_{r,C}\frac{\Imag(\bar w a_C)}{|w|^3}\right).}
+\end{equation}
+At $t_k$, set $Z=\widehat V_k(0)$, $R=R_k(0)$,
+$A=\hat a_{C,k}$ and $V_\pm=|Z|\pm R$. If $V_->0$, put
+\[
+\begin{aligned}
+ L&=(0,-\bar A,\bar Z),\qquad D_0=\Imag(\bar Z A),\\
+ \delta_D&=\sqrt{L\Sigma_k L^*}
+        +|A|d_{v,k}+R\sqrt{(\Sigma_k)_{33}},\\
+ I&=[-1,1]\cap l_{r,C}
+        \frac{[D_0-\delta_D,D_0+\delta_D]}{[V_-^3,V_+^3]} .
+\end{aligned}
+\]
+With interval division and $\arcsin I=[\beta_-,\beta_+]$,
+a center and circular error bound for $\psi_R$ are
+\[
+ \hat\psi_R=\arg Z-\frac{\beta_-+\beta_+}{2},\qquad
+ \Delta_R=\arcsin\frac{R}{|Z|}+\frac{\beta_+-\beta_-}{2}.
+\]
+\end{proposition}
+\begin{proof}
+Since $\dot\beta_C=0$, differentiating
+$w=V_C e^{\ii(\psi_R+\beta_C)}$ with $\nabla_r$ gives
+$\bar w a_C=V_C A_C+\ii V_C^2\dot\psi_C$.
+The imaginary part gives the yaw rate
+\cite[eq.~(59)]{SharmaAlaiRajamani2026}. By
+\eqref{eq:targetBicycle}, the principal inverse sine
+then gives $\beta_C$, proving \eqref{eq:targetHeading}.
+
+For $e=X_k-\hat X_k$, $\delta v=v_k-\check v_k$,
+$\delta w=w_k-Z$ and $\delta a=a_{C,k}-A$,
+\[
+ \Imag(\bar w_k a_{C,k})-D_0
+ =\Imag\!\left(Le-\bar A\delta v+
+                      \overline{\delta w}\,\delta a\right).
+\]
+By \eqref{eq:rowRadius} and \eqref{eq:bodyDisk} the
+magnitude is at most $\delta_D$. The single row $L$
+retains the coupling of velocity and acceleration.
+Thus $\sin\beta_C\in I$. The tangents from zero to the
+velocity disk bound the course error by $\arcsin(R/|Z|)$.
+\end{proof}
+
+If $\epsilon_q=\mathfrak r_k((0,0,1))<1$, then
+$\hat\psi_C=\arg\hat q_k+\hat\psi_R$ has circular error
+at most $\min\{\pi,\Delta_R+\arcsin\epsilon_q\}$
+by \eqref{eq:egoRead} and $|q_k|=1$.
+For $V_-\le0$ we report no heading. If $I$ misses
+$(-1,1)$ the data are inconsistent with the model.
+Clearance uses the disk independently of this estimate.
+
 \section{An Innovation-Driven Tracking Tube}\label{sec:errors}
 Let $k$ denote the node at which a prediction frame
 is initialized. Its data are valid through $J=k+N$.
@@ -827,7 +889,7 @@ encloses the nonlinear vehicle over a hold by
 \begin{equation}\label{eq:holdModel}
  y_{i+1}=A_i y_i+G_i u_i+g_i+w_i,\quad w_i\in\mathcal W_i .
 \end{equation}
-The offset uses $\check v_k$. The disturbance covers
+The affine term $g_i$ uses $\check v_k$. The disturbance covers
 the unknown $v_k-\check v_k$ and tire model residuals.
 At the current decision $m$ choose a free nominal
 center $z_m$. For $m\le i<J$ use
@@ -1619,11 +1681,10 @@ for the entire coast. Choose
 \end{equation}
 For $V_F=\bar q_k\dot p_C$ require
 $\ip{n_f}{V_F}\ge\underline V_f\ge0$ almost everywhere
-on every compatible continuation. For fixed target
-course the velocity disk in \eqref{eq:velocityDisk} can
-restrict the direction at entry if it excludes zero.
-A finite jerk bound cannot guarantee a speed floor
-throughout the coast.
+on every compatible continuation. This is a separate
+assumption on translation. Neither a heading estimate
+at entry nor a finite jerk bound guarantees this
+projection throughout the coast.
 
 \begin{lemma}[Directional approach]\label{lem:approach}
 While $\theta\in\Theta$,
@@ -1762,12 +1823,11 @@ relative position disk $\hat\rho_k+r_k\mathbb B_2$,
 $r_k=\sqrt{\tau_{o,k}P_{o,0}}$. Thus the forbidden set
 for its center is
 $\mathcal B_E\oplus(R_C+r_k)\mathbb B_2$.
-Let $a_E^B,b_E^B$ be the ego half-length and half-width
-and $o_E$ its center offset in body axes. For
-$z=\hat\rho_k-o_E$, projecting onto the rectangle gives
-the exact test for margin $d>0$ under these two disks,
+For ego half-length $a_E^B$ and half-width $b_E^B$,
+projection onto the rectangle gives the exact test
+for margin $d>0$ under these two disks,
 \[
- \sqrt{[|\Real z|-a_E^B]_+^2+[|\Imag z|-b_E^B]_+^2}
+ \sqrt{[|\Real\hat\rho_k|-a_E^B]_+^2+[|\Imag\hat\rho_k|-b_E^B]_+^2}
  \ge R_C+r_k+d .
 \]
 At prediction nodes \eqref{eq:endpointBound} already
@@ -1776,8 +1836,8 @@ radius $R_C$ enters \eqref{eq:footprintSupport}.
 
 \paragraph{Ego support over a yaw interval}
 With $n_b=e^{-\ii\theta}n$, the ego support is
-$a_E^B|\Real n_b|+b_E^B|\Imag n_b|+\ip{n_b}{o_E}$.
-For $\theta\in[\theta_0-d,\theta_0+d]$ each nonzero
+$a_E^B|\Real n_b|+b_E^B|\Imag n_b|$.
+For $\theta\in[\theta_0-d,\theta_0+d]$ each
 ego corner $z$ has maximum projection along $n$ equal to
 \[
  |z|\cos\!\left([|\arg(\bar n e^{\ii\theta_0}z)|-d]_+\right)
@@ -1785,19 +1845,28 @@ ego corner $z$ has maximum projection along $n$ equal to
 using the principal argument. Rotation reduces the
 angular distance from $n$ by at most $d$ and reaches
 that limit or alignment. Take the largest of the four
-values, using zero for a zero corner. This evaluates
-the ego contribution on each hold and in the terminal
-yaw interval.
+values for the hold or terminal yaw interval.
 
-\paragraph{A jerk bound}
-For constant tangential acceleration $A_C$ and curvature
-$\kappa_C$, speed $V_C$ and unit course $u_C$ satisfy
-$\dot V_C=A_C$, $\dot u_C=\ii\kappa_C V_C u_C$.
-Twice differentiating $\dot p_C=V_C u_C$ gives
+\paragraph{Target jerk}
+Let $u_C=e^{\ii(\psi_C+\beta_C)}$ and
+$\omega_C=\dot\psi_C$. From \eqref{eq:targetBicycle},
+$\dot u_C=\ii\omega_C u_C$ and
+$V_C\dot\omega_C=A_C\omega_C$. Two derivatives of
+the velocity $V_Cu_C$ give
 \[
- |j_C|=|\kappa_C| V_C\sqrt{9 A_C^2+\kappa_C^2 V_C^4}.
+\begin{aligned}
+ q a_C&=u_C(A_C+\ii V_C\omega_C),\\
+ q j_C&=u_C(-V_C\omega_C^2+3\ii A_C\omega_C).
+\end{aligned}
 \]
-Bound the factors over the prediction interval.
+Hence
+\[
+ \lvert j_C\rvert=|\omega_C|\sqrt{9A_C^2+V_C^2\omega_C^2}.
+\]
+Uniform bounds on speed, tangential acceleration and
+sideslip give $J_m$ through \eqref{eq:targetBicycle}.
+Any changes between modeled intervals must preserve
+the regularity and bounds in Assumption~\ref{ass:sensors}.
 
 \section{A Zero-Input Continuation}\label{app:terminal}
 \paragraph{Invariant entry bounds}

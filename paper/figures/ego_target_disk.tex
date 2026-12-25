@@ -8,8 +8,7 @@
 \input{vehicle_top_view_v01.tex}
 
 % Research schematic in inertial axes. The measured vector is drawn as
-% q rho from the ego reference to the center of the target disk. The
-% depicted target center is offset and all corners lie inside the disk.
+% q rho from the ego center of mass to the target center of mass.
 \begin{document}
 \begin{tikzpicture}[
     font=\sffamily\small,
@@ -22,8 +21,8 @@
     \coordinate (C) at (6.72,3.57);
     \def\yawE{12}
     \def\yawDraw{-24}
-    \def\diskRadius{1.65}
-    \coordinate (targetCenter) at ($(C)+(\yawDraw:0.35)$);
+    \def\courseDraw{-2}
+    \def\diskRadius{1.38}
 
     \draw[axis] (origin) -- ++(1.20,0) node[right] {$X$};
     \draw[axis] (origin) -- ++(0,1.20) node[above] {$Y$};
@@ -34,7 +33,7 @@
     \drawvehicle{E}{\yawE}{ego}{0}
     \draw[target!90!black,fill=target!8,line width=.9pt]
         (C) circle[radius=\diskRadius];
-    \drawvehicle{targetCenter}{\yawDraw}{target}{0}
+    \drawvehicle{C}{\yawDraw}{target}{0}
 
     \draw[black!60,densely dashed] (E) -- ++(2.45,0);
     \draw[axis,ego!80!black] (E) -- ++(\yawE:2.5)
@@ -45,7 +44,14 @@
     \draw[dimension,track] (E) -- (C)
         node[pos=.47,sloped,above=2pt] {$q\rho$};
     \draw[dimension,target!80!black] (C) -- ++(62:\diskRadius)
-        node[pos=.68,left=2pt] {$R_C$};
+        node[pos=.75,left=2pt] {$R_C$};
+    \draw[axis,target!80!black] (C) -- ++(\yawDraw:2.52)
+        node[right] {$e^{\mathrm i\psi_C}$};
+    \draw[axis,track] (C) -- ++(\courseDraw:2.62)
+        node[right] {$\dot p_C$};
+    \draw[dimension,black!70] ($(C)+(\yawDraw:1.70)$)
+        arc[start angle=\yawDraw,end angle=\courseDraw,radius=1.70];
+    \node at ($(C)+(-13:2.16)$) {$\beta_C$};
     \fill (E) circle[radius=1.3pt];
     \fill (C) circle[radius=1.3pt];
     \node[below right=4pt,fill=white,rounded corners=1pt] at (E) {$O_E$};

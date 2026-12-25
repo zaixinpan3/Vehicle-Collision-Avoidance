@@ -32,29 +32,22 @@ classdef pcbfCollisionBodyTest < matlab.unittest.TestCase
             testCase.verifyEqual(energy,expected(:).','AbsTol',1e-14);
         end
 
-        function arcThresholdDependsOnTheTrackedPoint(testCase)
+        function centeredRectangleSweepsTheDiskAtTheCriticalAngle(testCase)
             n = exp(1i*linspace(0,2*pi,257));
-            [gateM,~,centerRad] = pcbfFootprintSupport(n,2,1,0,0,pi/2,0.1);
-            testCase.verifyEqual(centerRad,atan2(2,1),'AbsTol',1e-14);
-            testCase.verifyEqual(gateM,(sqrt(5)+0.1)*ones(size(n)),'AbsTol',1e-14);
-            [halfM,~,offsetRad] = pcbfFootprintSupport(-1,2,1,0.5,0,pi/2);
-            testCase.verifyEqual(offsetRad,pi-atan2(1,2.5),'AbsTol',1e-14);
-            fullM = pcbfFootprintSupport(n,2,1,0.5,0,offsetRad);
-            testCase.verifyEqual(fullM,hypot(2.5,1)*ones(size(n)),'AbsTol',1e-14);
-            testCase.verifyLessThan(halfM,fullM(1));
-            belowM = pcbfFootprintSupport(-1,2,1,0.5,0,offsetRad-0.01);
+            [~,~,criticalRad] = pcbfFootprintSupport(n,2,1,0,0);
+            testCase.verifyEqual(criticalRad,atan2(2,1),'AbsTol',1e-14);
+            fullM = pcbfFootprintSupport(n,2,1,0,criticalRad,0.1);
+            testCase.verifyEqual(fullM,(sqrt(5)+0.1)*ones(size(n)),'AbsTol',1e-14);
+            belowM = pcbfFootprintSupport(1i,2,1,0,criticalRad-0.01,0.1);
             testCase.verifyLessThan(belowM,fullM(1));
-            [~,~,oneCornerRad] = pcbfFootprintSupport(n,2,1,2+1i,0,0);
-            testCase.verifyEqual(oneCornerRad,pi,'AbsTol',1e-14);
         end
 
         function supportAgreesWithRotatedRectanglesAcrossTheCut(testCase)
             n = exp(1i*linspace(-pi,pi,83)');
             anglesRad = linspace(2.7,3.7,4097);
             u = n.*exp(-1i*anglesRad);
-            offsetM = 0.4-0.2i;
-            samplesM = 2*abs(real(u))+abs(imag(u))+real(conj(u)*offsetM)+0.12;
-            [boundM,pointM] = pcbfFootprintSupport(n,2,1,offsetM,3.2,0.5,0.12);
+            samplesM = 2*abs(real(u))+abs(imag(u))+0.12;
+            [boundM,pointM] = pcbfFootprintSupport(n,2,1,3.2,0.5,0.12);
             testCase.verifyEqual(real(conj(n).*pointM),boundM,'AbsTol',1e-14);
             gapM = boundM-max(samplesM,[],2);
             testCase.verifyGreaterThanOrEqual(min(gapM),-1e-14);
@@ -92,23 +85,22 @@ classdef pcbfCollisionBodyTest < matlab.unittest.TestCase
         function continuousSupportMatchesTheQuadraticMinimum(testCase)
             stream = RandStream('mt19937ar','Seed',197);
             n = exp(2i*pi*rand(stream,2048,1));
-            [egoM,egoPointM] = pcbfFootprintSupport(n,2,1,0.3,0.2,0.1);
-            [targetM,targetPointM] = pcbfFootprintSupport(-n,2,1,-0.4,2.9,0.4);
+            [bodyM,bodyPointM] = pcbfFootprintSupport(n,2,1,0.2,0.1,hypot(2,1));
             startM = 7+1i-0.2*n;
             endM = 7.12+1.1i-0.17*n;
             accelMps2 = 3*n+0.5i;
             h = 0.25;
-            [supportM,pointM,s] = pcbfCollisionSupport(n,egoPointM-targetPointM, ...
+            [supportM,pointM,s] = pcbfCollisionSupport(n,bodyPointM, ...
                 startM,endM,accelMps2,h);
             leftM = real(conj(n).*startM);
             rightM = real(conj(n).*endM);
             curvatureM = (h^2/2)*real(conj(n).*accelMps2);
-            expectedM = arrayfun(@pcbfHoldClearance,leftM,rightM,egoM+targetM,curvatureM);
+            expectedM = arrayfun(@pcbfHoldClearance,leftM,rightM,bodyM,curvatureM);
             testCase.verifyEqual(-supportM,expectedM,'AbsTol',1e-13);
             testCase.verifyEqual(real(conj(n).*pointM),supportM,'AbsTol',1e-13);
             testCase.verifyTrue(any(s==0) && any(s==1) && any(s>0 & s<1));
             % A smaller disk at each endpoint shrinks the retained body.
-            smallerM = pcbfCollisionSupport(n,egoPointM-targetPointM, ...
+            smallerM = pcbfCollisionSupport(n,bodyPointM, ...
                 startM+0.07*n,endM+0.03*n,accelMps2,h);
             testCase.verifyLessThanOrEqual(max(smallerM-supportM),-0.03+1e-13);
         end
@@ -130,13 +122,12 @@ classdef pcbfCollisionBodyTest < matlab.unittest.TestCase
         function nearestPointGivesTheOptimalCommonNormal(testCase)
             % A fixed pose with unknown target heading and a position disk.
             pM = 6+4i;
-            offsetM = 0.5;
-            deltaM = pM-offsetM-(2+1i);
+            deltaM = pM-(2+1i);
             best = deltaM/abs(deltaM);
             n = [best,exp(1i*linspace(-pi,pi,513))];
-            [~,egoM] = pcbfFootprintSupport(n,2,1,offsetM,0,0);
-            [~,targetM] = pcbfFootprintSupport(-n,2,1,0,0,pi,0.2);
-            [supportM,xM] = pcbfCollisionSupport(n,egoM-targetM,pM,pM,0,0.1);
+            [~,bodyM] = pcbfFootprintSupport(n,2,1,0,0,sqrt(5));
+            endpointM = pM-0.2*n;
+            [supportM,xM] = pcbfCollisionSupport(n,bodyM,endpointM,endpointM,0,0.1);
             distanceM = abs(deltaM)-sqrt(5)-0.2;
             testCase.verifyEqual(max(-supportM),distanceM,'AbsTol',1e-13);
             testCase.verifyEqual(xM(1),-best*distanceM,'AbsTol',1e-13);
