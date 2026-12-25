@@ -213,6 +213,9 @@ function plan = solveTube(c,o,s,start,measured,level,previous,track)
     estimate = frame(start)-measured(1:4);
     loss = sqrt(level*observerVariance(o))+gyroAllowance(c,start);
     assert(all(abs(estimate)+loss<=limit),'Current sensing bounds exceeded.');
+    curvatureM = c.gravity*c.h^2/2;
+    endpoints = cell(1,count+1);
+    endpoints{1} = estimate(1)-loss(1);
     for j = 1:count
         i = start+j-1;
         step = s(i);
@@ -229,14 +232,15 @@ function plan = solveTube(c,o,s,start,measured,level,previous,track)
         if j>1
             constraints = [constraints, abs(estimate)+loss<=limit]; %#ok<AGROW>
         end
-        left = estimate(1)-loss(1);
         estimate = frame(i+1)-pathCenter(:,j);
         loss = pathLoss(:,j)+gyroAllowance(c,i+1);
-        right = estimate(1)-loss(1);
-        demand = c.support+c.margin+c.gravity*c.h^2/8;
-        constraints = [constraints, [left;right]>=demand-weights(j)*slack]; %#ok<AGROW>
+        endpoints{j+1} = estimate(1)-loss(1);
+        demand = c.support+c.margin-weights(j)*slack;
+        constraints = [constraints,pcbfHoldCone(endpoints{j}-demand, ...
+            endpoints{j+1}-demand,curvatureM)]; %#ok<AGROW>
     end
-    constraints = [constraints,abs(last)+prior<=c.commandStep,right>=c.terminalSupportM+c.margin];
+    constraints = [constraints,abs(last)+prior<=c.commandStep, ...
+        endpoints{end}>=c.terminalSupportM+c.margin];
     status = optimize(constraints,slack,sdpsettings('solver','sedumi','verbose',0));
     assert(status.problem==0,'jointTube:predict','%s',status.info);
     % Compare both signs of every path row with the joint tube on this plan.
@@ -244,15 +248,19 @@ function plan = solveTube(c,o,s,start,measured,level,previous,track)
     assert(all(tubeGain>=-1e-8,'all'),'A path projection weakened the tube bound.');
     firstCenter = value(center(:,2))+(s(start).A+s(start).G*s(start).K) ...
         *(measured-value(center(:,1)));
+    % Independently evaluate the worst time on each active hold. The terminal
+    % continuation has zero shortfall and the same fixed-horizon weights.
+    projectionM = value([endpoints{:}]);
+    [clearanceM,lossM] = pcbfHoldClearance(projectionM(1:end-1),projectionM(2:end), ...
+        c.support,curvatureM);
+    activeShortfallM = max((c.margin-clearanceM)./weights(1:count)');
+    assert(abs(max(0,activeShortfallM)-value(slack))<1e-7,'Hold cone and minimum disagree.');
     plan = struct('slackM',max(0,value(slack)),'z',value(center), ...
-        'nominal',value(nominal),'radius',value(radius),'lastProjectionM',value(right), ...
+        'nominal',value(nominal),'radius',value(radius),'lastProjectionM',projectionM(end), ...
+        'projectionM',projectionM,'clearanceM',clearanceM,'interpolationLossM',lossM, ...
+        'activeShortfallM',activeShortfallM, ...
         'firstCenter',firstCenter,'firstLoss',pathLoss(:,1),'pathCenter',value(pathCenter), ...
         'pathLoss',pathLoss,'tubeGain',tubeGain);
-    if count==1
-        % Only the inherited active hold remains. Re-evaluate its slack
-        % directly from the two endpoints before using it as an upper bound.
-        plan.activeShortfallM = demand-min(value(left),value(right));
-    end
 end
 
 function variance = observerVariance(o)
@@ -367,8 +375,8 @@ function audit = compareFrames(c,o,x,prior,domain,plan,inheritedS,noiseSign,gyro
     % error or predicted center is used to compute the fresh lower bound.
     level = x(18);
     guardM = 1e-7;  % numerical comparison only, in m
-    fresh = struct('marginM',c.margin,'supportM',c.support,'holdS',c.h, ...
-        'accelerationMps2',c.gravity,'projectionM',x(7)-sqrt(o.P(1,1)*level), ...
+    fresh = struct('marginM',c.margin,'supportM',c.support, ...
+        'projectionM',x(7)-sqrt(o.P(1,1)*level), ...
         'lowerGuardM',guardM);
     plan.upperM = max(0,plan.activeShortfallM+guardM);
     rate = x(6)+gyroError;

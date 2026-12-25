@@ -34,9 +34,9 @@ a joint dissipation inequality. For each separation
 direction we allocate innovation energy across the
 prediction horizon subject to the budget available at
 each step. Each new observation preserves or improves
-every projection bound in the retained frame. Two
-endpoints then certify clearance between rotating
-footprints throughout a control interval.
+every projection bound in the retained frame.
+One second-order cone per interval enforces a quadratic
+clearance bound for rotating footprints at all times.
 The controller minimizes one geometrically weighted
 slack over a fixed horizon of $N$ holds. It may refresh
 the prediction frame at each decision. The inherited
@@ -1261,24 +1261,35 @@ equals $R_C^B$, the largest distance from the tracked
 point to a corner.
 
 Let $A_{n,i}$ bound $-\ip{n_i}{\ddot b}$ on the region
-and put $M_i=[A_{n,i}+\bar a_C]_+$. For a plan $\pi$ set
+and set $M_i=[A_{n,i}+\bar a_C]_+$. For a plan $\pi$
+write $L_r=\mathcal L_{i+r}(n_i)$ for $r=0,1$ and $C=M_i h^2/2$.
+Define
 \begin{equation}\label{eq:holdClearance}
- \boxed{b_{i,k}(\pi)=\min_{j\in\{i,i+1\}}\mathcal L_j(n_i)
-                 -H_{i,k}-\tfrac18 h^2 M_i .}
+ \boxed{b_{i,k}(\pi)=\min(L_0,L_1)-H_{i,k}
+       -\frac{[C-|L_1-L_0|]_+^2}{4C}.}
 \end{equation}
+Take the fraction as zero for $C=0$. The loss vanishes
+for $|L_1-L_0|\ge C$ and peaks at $M_i h^2/8$ for $L_0=L_1$.
 
 \begin{lemma}[Continuous clearance]\label{lem:interval}
 If the region and footprint bounds hold on $I_i$ and
-$\mathcal L_j(n_i)\le\ip{n_i}{p(t_j)}$ at both endpoints, then
-$g(t)\ge b_{i,k}(\pi)$ on $I_i$.
+$L_r\le\ip{n_i}{p(t_{i+r})}$ for $r=0,1$, then
+$g(t)\ge b_{i,k}(\pi)$ on $I_i$. The bound is concave and
+nondecreasing in $(L_0,L_1)$.
 \end{lemma}
 \begin{proof}
 For $f=\ip{n_i}p$ we have
-$f''=\ip{n_i}{\bar q_k\ddot p_C-\ddot b}\le M_i$
-almost everywhere. By Lemma~\ref{lem:chord}, $f$ lies at
-most $h^2M_i/8$ below its chord. Bound the chord by
-the smaller endpoint bound
-and subtract \eqref{eq:headingSupport} in \eqref{eq:distance}.
+$f''=\ip{n_i}{\bar q_k\ddot p_C-\ddot b}\le M_i$ a.e.
+With $s=(t-t_i)/h$, \eqref{eq:distance} and Lemma~\ref{lem:chord} give
+\[
+ g(t)+H_{i,k}\ge f(t)\ge Q(s):=(1-s)L_0+sL_1-Cs(1-s).
+\]
+For $C>0$ the minimizer is a fraction
+$[C-|L_1-L_0|]_+/(2C)$ of the hold from the lower endpoint.
+This gives \eqref{eq:holdClearance}. At $C=0$ the chord
+is affine. The minimum of affine nondecreasing functions
+of $(L_0,L_1)$ is concave and nondecreasing. The scalar
+bound is sharp since $f(t)=Q(s)$ satisfies $f''=M_i$.
 \end{proof}
 
 \subsection{Hard Constraints and Coverage}
@@ -1446,28 +1457,40 @@ linear weights at fixed data, with unchanged zero sets.
 A factor $e^{-\kappa h}$, $\kappa>0$, sets decay per unit time.
 
 \paragraph{Computation and execution}
-With affine terminal entry each frame gives a
-second-order cone program (SOCP). Only \eqref{eq:tube}
-requires cones. For $i=m+j<J$ impose
-\begin{equation}\label{eq:twoRows}
- \mathcal L_l(n_i)\ge d_{\rm s}+H_{i,k}
-       +h^2 M_i/8-w_j\xi,\quad l=i,i+1 .
+For $i=m+j<J$ subtract $H_{i,k}+d_{\rm s}-w_j\xi$ from
+$L_0,L_1$ in \eqref{eq:holdClearance} to obtain $x,y$.
+The stage test is $(1-s)x+sy\ge Cs(1-s)$ on $[0,1]$.
+Equivalently $x,y\ge0$ and
+\[
+ C\le\inf_{0<s<1}\left(\frac{x}{s}+\frac{y}{1-s}\right)
+ =(\sqrt{x}+\sqrt{y})^2
+\]
+by Cauchy--Schwarz, with equality at
+$s=\sqrt{x}/(\sqrt{x}+\sqrt{y})$ for positive $x,y$
+and by limits otherwise. Thus impose
+\begin{equation}\label{eq:holdCone}
+ \boxed{\omega_i\ge[C-x-y]_+,\quad
+ \|(x-y,\omega_i)\|_2\le x+y .}
 \end{equation}
-In a fixed frame, replacing tube bounds by
-\eqref{eq:endpointBound} in lower projection constraints
-preserves every feasible plan and slack by
-\eqref{eq:projectionOrder}. Thus the minimum slack cannot
-increase. Compact bounds at fixed nodes on centers, commands and
-$\varrho_i$ ensure attainment by continuity of the
-maximum weighted shortfall.
+The norm inequality means $x,y\ge0$ and $\omega_i^2\le4xy$.
+With affine terminal entry each frame gives a second-order
+cone program (SOCP). Each hold with $C>0$ adds one
+auxiliary scalar and one cone. For $C=0$ use $x,y\ge0$.
+By \eqref{eq:projectionOrder} and Lemma~\ref{lem:interval},
+conditioning all projections preserves feasibility and
+cannot increase the optimal slack in a fixed frame.
+Compact bounds on centers, commands and $\varrho_i$
+ensure attainment by continuity.
 
-During feedback solve the inherited frame first. In any
-available fresh frame the $l=m$ row with $w_0=1$ gives
+During feedback solve the inherited frame first. In a
+fresh frame $x\ge0$ at $i=m$ with $w_0=1$ gives
 \[
  \underline V_{{\rm new},m}=
- [d_{\rm s}+H_{m,m}+h^2 M_m/8-\mathcal O_m(n_m)]_+
+ [d_{\rm s}+H_{m,m}-\mathcal O_m(n_m)]_+
  \le V_{{\rm new},m}.
 \]
+No positive loss follows from $L_0$ alone since
+$L_1\ge L_0+C$ is possible.
 If $h_{c,m}\le\underline V_{{\rm new},m}$, the inherited optimizer
 attains $V_m^\star$, including ties. Otherwise
 solve the fresh SOCP as well. In finite precision use
@@ -1501,10 +1524,11 @@ Equation~\eqref{eq:holdShift} gives the new initial cone.
 The applied command lies in its certified interval,
 preserving slew. The shifted candidate keeps the nominal
 suffix, gains and directions at their absolute nodes.
-By \eqref{eq:projectionOrder}, all remaining clearance,
-sensing and terminal projections in this frame are
-nondecreasing under the shift. The appended
-hold has zero shortfall bound. For $0\le j<N-1$,
+By \eqref{eq:projectionOrder}, all retained endpoint
+projections are nondecreasing. This preserves the sensing
+and terminal rows. Since $H_{i,k}$ and $M_i$ are fixed,
+Lemma~\ref{lem:interval} preserves each hold bound.
+The appended hold has zero shortfall bound. For $0\le j<N-1$,
 \[
  c_{j|m+1}(\widetilde\pi)
  \le c_{j+1|m}^*\le w_{j+1}V_m^\star=w_j q_N V_m^\star .

@@ -64,7 +64,7 @@ classdef jointSynthesisTest < matlab.unittest.TestCase
             % Exactly representable tie at a positive slack, in m.
             f = struct('marginM',0.25,'supportM',5,'holdS',0.5, ...
                 'accelerationMps2',8,'projectionM',5,'lowerGuardM',0);
-            plan = struct('slackM',0.5,'upperM',0.5);
+            plan = struct('slackM',0.25,'upperM',0.25);
             [chosen,ran,lower] = selectPcbfFrame(plan,f,@() error('Unnecessary solve.'));
             testCase.verifyFalse(ran);
             testCase.verifyEqual(lower,plan.slackM);

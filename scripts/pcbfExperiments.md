@@ -52,7 +52,7 @@ report = verifyInnovationTube();
 disp(report.checks)
 results = runtests({'tests/egoLmiObserverTest.m','tests/innovationTubeTest.m', ...
     'tests/pcbfCertificateTest.m','tests/conditionalPcbfTest.m', ...
-    'tests/innovationPathTest.m','tests/jointSynthesisTest.m'});
+    'tests/innovationPathTest.m','tests/pcbfHoldTest.m','tests/jointSynthesisTest.m'});
 assertSuccess(results)
 ```
 
@@ -106,6 +106,21 @@ observer error. It compares block ratios in logarithms to avoid
 forming inverse powers of the decay. These calculations precede the
 control solve. The terminal row and both adjacent holds use the same
 prediction at a shared node.
+
+For each active hold the [cone](./pcbfHoldCone.m) enforces the quadratic
+lower bound with the same weighted slack at both endpoints. After the
+solve the [closed form](./pcbfHoldClearance.m) independently evaluates
+the minimum. In `report.first`, `projectionM` contains the common-axis
+node bounds, `interpolationLossM` gives the deduction per hold and
+`clearanceM` includes that deduction and the swept footprint. Recompute
+the maximum weighted shortfall before comparing frames. The terminal
+entry condition stays hard.
+
+The [hold tests](../tests/pcbfHoldTest.m) compare 10,000 endpoint pairs
+with the minimizing time of the quadratic and check symmetry, improvement
+over the uniform deduction and monotonicity under a shift. Six independent
+slack minimizations cover zero curvature, an interior minimum, a midpoint,
+a boundary minimum, a tangency and a strictly feasible hold.
 
 In `report.first`, columns of `pathCenter`, `pathLoss` and `tubeGain`
 correspond to future nodes. The first two rows are in metres and
@@ -170,7 +185,9 @@ assembly for the latter.
 
 At the second decision the [screen](./selectPcbfFrame.m) compares the
 recomputed inherited shortfall with the current fresh observation in
-the new body axes. The fresh velocity disk allows for acceleration
+the new body axes. The fresh lower bound uses only the current endpoint.
+Adding \(M_i h^2/8\) could discard a better plan when the next endpoint
+is at least \(M_i h^2/2\) higher. The fresh velocity disk allows for acceleration
 and rotation over the executed hold. The comparison widens each
 side by \(10^{-7}\) m before taking positive parts. This is a numerical
 check. Certified screening would require verified one-sided bounds.
@@ -184,13 +201,14 @@ distance or establishes a real-time guarantee.
 
 In the two-hold check the direct cost was 57.10830365 and the SDP
 cost was 57.10830359. The normalized shape eigenvalues ranged from
-0.01 to 24.005. At 5.27 m the initial optimal slack was 34.46 mm and
-the terminal row had 23.79 mm of reserve. With the same inputs, conditioning
-only the first transition in commit `e3d4048` gave 62.70 mm and 8.77 mm,
-respectively. Substituting the dynamics in that baseline changed the
-optimal slack by less than \(10^{-7}\) m. The two optimized plans can
-differ. Across the four holds at this range the sampled directional
-gaps exceeded the new plan bounds by 15.17 to 40.46 mm.
+0.01 to 24.005. At 5.27 m the initial optimal slack was 34.219 mm and
+the terminal row had 23.79 mm of reserve. With the same data and the
+uniform interpolation deduction, commit `e60e811` gave 34.464 mm of
+slack. The new plan deducts 0.03976 mm on the first hold and zero on
+the second. The uniform deduction was 0.122625 mm per hold. The second
+hold has weight one half. The change in optimal slack is specific to
+these inputs. Across the four holds at this range the sampled directional
+gaps exceeded the plan bounds by 15.05 to 40.22 mm.
 
 | Initial range estimate | Fresh solves needed | Agreement with exhaustive minimum |
 | --- | --- | --- |
@@ -198,8 +216,8 @@ gaps exceeded the new plan bounds by 15.17 to 40.46 mm.
 | 5.37 m | 0 of 2 | Both values zero |
 
 One local run gave median gain synthesis times of 0.057 ms for the
-recursion and 88.4 ms for the SDP. The four feedback decisions took
-83 to 491 ms, all above the 10 ms hold. Timing depends on the host
+recursion and 87.2 ms for the SDP. The four feedback decisions took
+87 to 505 ms, all above the 10 ms hold. Timing depends on the host
 and solver. The two ranges exercise different optimization problems,
 so their timings do not isolate the effect of skipping a solve.
 
@@ -246,7 +264,8 @@ Reachability from a particular sensor history requires separate verification.
 
 ## Separate directional feedback calculation
 
-This calculation uses IMU increments and directional supports alone.
+This separate baseline uses IMU increments, directional supports and
+the uniform interpolation deduction.
 It is independent of the joint observer and tracking test above.
 
 The [tracking calculation](./verifyLmiTracking.m) uses the
@@ -312,6 +331,9 @@ The experiment has no real-time, road-test or complete sensing claim.
 It does not modify the runtime controller.
 
 ## Reproduce the nonnested observation example
+
+This independent LP baseline retains the uniform interpolation deduction
+to isolate the effect of retaining forecasts.
 
 Use \(N=2\), \(h=1\) s, \(d_{\rm s}=0.10\) m, target speed 10 m/s, ego
 speed 14 m/s and ego acceleration in \([-2,0]\) m/s². The same target

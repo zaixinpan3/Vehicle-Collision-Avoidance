@@ -43,9 +43,10 @@ in \(\mathcal Z_f\). The terminal test has no slack.
   tracking error and observer level. Equations (56)–(58) allocate the
   innovation budget across the remaining holds and the endpoint error.
   Each projection is at least as tight as the joint tube bound and
-  recovers the live observer bound at its own node. Two endpoints in
-  the same direction, swept footprints and a physical acceleration
-  bound certify the entire hold.
+  recovers the live observer bound at its own node. Lemma 3 minimizes
+  the quadratic interpolation bound between two projections along the
+  same direction. The result is sharp for the scalar data and
+  nondecreasing in each endpoint, which preserves the shifted plan.
 - Section V assumes an admissible terminal policy that meets the stage
   requirement without slack and preserves its information set for every
   successor. The information state includes the previous input, so slew
@@ -82,13 +83,22 @@ makes both its initial inclusion and its propagation second-order cones.
 For each endpoint, propagate its row backwards through the fixed feedback
 matrices. Appendix D merges adjacent blocks to evaluate the innovation
 allowance in \(O(j-m)\) work for node \(j\). With a bounded number of rows
-per node the preprocessing costs \(O(N^2)\). The remaining terms are
-affine in the nominal decisions. Fixing the terminal energy cap before
+per node the preprocessing costs \(O(N^2)\). The endpoint projections
+are affine in the nominal decisions. Fixing the terminal energy cap before
 optimization keeps the coast distance constant in the terminal row.
 
+For \(C=M_i h^2/2\) the interpolation loss in (61) ranges from zero
+when the endpoint difference in magnitude reaches \(C\) to \(C/4\)
+at equal endpoints. After subtracting the footprint and required
+clearance and adding the weighted slack, the two endpoint margins
+\(x,y\) must satisfy \(x,y\ge0\) and \(\sqrt{x}+\sqrt{y}\ge\sqrt C\).
+Equation (69) uses one auxiliary scalar and one cone per active hold
+with \(C>0\). At \(C=0\) two affine inequalities suffice.
+
 During feedback solve in the inherited frame first. For an available
-fresh frame the current shortfall \([d_{\rm s}+H_{m,m}+h^2 M_m/8-
-\mathcal O_m(n_m)]_+\) lower bounds its optimum. If the inherited
+fresh frame the current shortfall \([d_{\rm s}+H_{m,m}-\mathcal O_m(n_m)]_+\)
+lower bounds its optimum. The current endpoint alone cannot imply a
+positive interpolation loss. If the inherited
 optimum is at most this bound, keep that optimizer. Otherwise solve the
 fresh SOCP too and take a minimizer. Each program uses one slack and
 \(N\) stages. The inherited frame uses the invariant law from \(J\) through
@@ -113,6 +123,10 @@ controller optimum can jump when a fresh frame becomes infeasible.
 The [synthesis tests](../tests/jointSynthesisTest.m) compare the direct
 gains with the constrained SDP, exercise both fallback conditions and
 check the frame selection against solving both programs.
+The [hold tests](../tests/pcbfHoldTest.m) compare the
+[closed form](../scripts/pcbfHoldClearance.m) with the minimizing time,
+solve the [cone constraints](../scripts/pcbfHoldCone.m) and test the
+fresh-frame screen when the interpolation loss vanishes.
 The [conditional prediction tests](../tests/conditionalPcbfTest.m)
 check geometric weights, the first prediction and the remaining approach
 for a stationary or moving target. The [path tests](../tests/innovationPathTest.m)
@@ -138,7 +152,8 @@ and `solver/sedumi`.
 
 ```matlab
 results = runtests({'tests/conditionalPcbfTest.m','tests/pcbfCertificateTest.m', ...
-    'tests/innovationTubeTest.m','tests/innovationPathTest.m','tests/jointSynthesisTest.m', ...
+    'tests/innovationTubeTest.m','tests/innovationPathTest.m','tests/pcbfHoldTest.m', ...
+    'tests/jointSynthesisTest.m', ...
     'tests/egoLmiObserverTest.m','tests/egoBodyVelocityDiskTest.m', ...
     'tests/fixedHorizonPcbfTest.m','tests/directionalCertificateTest.m'});
 assertSuccess(results)
