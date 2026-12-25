@@ -9,10 +9,11 @@ in \(\mathcal Z_f\). The terminal test has no slack.
 
 ## Reading guide
 
-- Section II-B uses the target bicycle model of Sharma et al. (2026),
-  equations (2) and (17). Tangential acceleration and sideslip at the
-  center of mass are constant on the modeled interval. The yaw rate
-  depends on speed. Appendix A derives a jerk bound from this model.
+- Section II-B considers moving targets with \(V_C(t)\ge V_{\min}>0\).
+  The bicycle model of Sharma et al. (2026), equations (2) and (17),
+  assumes constant tangential acceleration and sideslip at the center
+  of mass on the modeled interval. The yaw rate depends on speed.
+  Appendix A derives a jerk bound from this model.
 - Section II-D measures separation from the target center of mass to the
   rotating ego rectangle. A single disk centered there covers the target
   through handoff and throughout the coast. Subtract the relative position
@@ -34,8 +35,9 @@ in \(\mathcal Z_f\). The terminal test has no slack.
 - Equation (28) recovers relative body heading from velocity and inertial
   acceleration in ego axes. The bicycle yaw law and a known distance from
   the target center of mass to the rear axle determine sideslip on the
-  forward branch. The angular error bound retains the velocity and
-  acceleration cross term. An ego phasor bound also gives inertial heading.
+  forward branch. The angular error bound requires \(R_k(0)<|\widehat V_k(0)|\)
+  and retains the velocity and acceleration cross term. An ego phasor
+  bound also gives inertial heading.
   The disk clearance does not require these estimates.
 - Lemma 2 integrates the relative observer dissipation over a hold. The
   energy used by the radar correction and the remaining error level share
@@ -84,17 +86,14 @@ in \(\mathcal Z_f\). The terminal test has no slack.
   gives a zero certificate within one step. If \(h_{c,0}<d_{\rm s}\),
   the gap is at least \(d_{\rm s}-h_{c,0}>0\). Decay from larger
   initial values alone cannot exclude contact.
-- Section VII bounds the remaining approach under zero input by
-  \(\sqrt{1-\chi^2}\,v_\perp/\lambda_\perp+R_f(E)\).
-  Here \(\chi\in[0,1]\) bounds the positive yaw projection.
-  Appendix B combines tire dissipation with a road load lower bound
-  \(D_x\ge\mu_f v_x\). Integrating the positive closing speed against
-  a guaranteed target projection floor gives \(R_f\). For a stationary
-  target ahead, \(\chi=1\) and \(\mu_f>0\) give \(E/\mu_f\). With only
-  passive load, a floor of at least \(\chi E\) still gives \(R_f=0\).
-  The terminal test also checks the operating limits, yaw, footprints
-  and switch to zero. A finite jerk forecast cannot guarantee a target
-  speed floor for the whole coast.
+- Section VII requires \(\langle n_f,V_F\rangle\ge\chi V_+\) throughout
+  the zero-input continuation. Here \(V_+\) bounds ego energy speed and
+  \(\chi\) bounds the positive projection of the ego body axis. Target
+  speed alone cannot certify this directional condition. Appendix B
+  shows that ego energy cannot increase. Transverse decay bounds the
+  change in yaw by \(d_\perp/d_c\) and the loss of projected separation
+  by \(\sqrt{1-\chi^2}\,d_\perp\), with \(d_\perp=v_\perp/\lambda_\perp\).
+  For \(\chi=1\) the projected separation cannot decrease.
 
 ## Reoptimization and shift
 
@@ -122,8 +121,8 @@ For each endpoint, propagate its row backwards through the fixed feedback
 matrices. Appendix D merges adjacent blocks to evaluate the innovation
 allowance in \(O(j-m)\) work for node \(j\). With a bounded number of rows
 per node the preprocessing costs \(O(N^2)\). The endpoint projections
-are affine in the nominal decisions. Fixing the terminal energy cap before
-optimization keeps the coast distance constant in the terminal row.
+are affine in the nominal decisions. The terminal row (69) uses the
+fixed transverse allowance \(\sqrt{1-\chi^2}\,\bar v_\perp/\lambda_\perp\).
 
 For \(C=M_i h^2/2\) the interpolation loss in (55) ranges from zero
 when the endpoint difference in magnitude reaches \(C\) to \(C/4\)
@@ -162,8 +161,8 @@ The [synthesis tests](../tests/jointSynthesisTest.m) compare the direct
 gains with the constrained SDP, exercise both fallback conditions and
 check the frame selection against solving both programs.
 The [heading tests](../tests/pcbfTargetHeadingTest.m) check the
-[algebraic estimate](../scripts/pcbfTargetHeading.m), its error bounds,
-the jerk formula and the behavior near rest. The
+[algebraic estimate](../scripts/pcbfTargetHeading.m), its error bounds
+and the jerk formula. The
 [disk tests](../tests/pcbfTargetDiskTest.m) verify the
 [combined support](../scripts/pcbfDiskSupport.m) for different target sizes,
 position error, signed clearance and terminal entry. The
@@ -175,8 +174,8 @@ against the scalar formula. The [hold tests](../tests/pcbfHoldTest.m) compare th
 solve the [cone constraints](../scripts/pcbfHoldCone.m) and test the
 fresh-frame screen when the interpolation loss vanishes.
 The [conditional prediction tests](../tests/conditionalPcbfTest.m)
-check geometric weights, the first prediction and the remaining approach
-for a stationary or moving target. The [path tests](../tests/innovationPathTest.m)
+check geometric weights and the first prediction.
+The [path tests](../tests/innovationPathTest.m)
 compare the [block algorithm](../scripts/innovationPathBudget.m) with the
 original conic budgets and check [projection updates](../scripts/innovationPathProjection.m)
 at each prefix, including terminal entry.

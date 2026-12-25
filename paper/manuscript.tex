@@ -33,11 +33,11 @@ a nonlinear bicycle model. The two terms cancel in
 a joint dissipation inequality. We allocate the available
 innovation energy over the prediction horizon to bound
 the relative position of the two centers of mass.
-At positive speed, the bicycle model with constant
-sideslip gives target heading algebraically from velocity
-and acceleration. A target disk covers all orientations
-even at rest. Its radius adds to the required separation
-from the rotating ego rectangle. The resulting convex
+For a moving target with constant sideslip, the bicycle
+model gives body heading algebraically from velocity
+and acceleration. A disk covers every target orientation.
+Its radius adds to the required separation from the
+rotating ego rectangle. The resulting convex
 collision body can only shrink on each retained interval.
 With a convex acceleration bound its negative support
 gives the exact minimum of a quadratic clearance bound.
@@ -49,9 +49,8 @@ optimum provides a continuous certificate under
 single-frame regularity and decreases by a factor
 of at most $1-1/N$. We prove recursive feasibility
 and strict separation under an initial margin condition.
-When road load dominates a positive multiple of
-speed, a finite coasting distance bound also covers
-a stationary target ahead.
+A lower bound on projected target velocity and decay
+of transverse ego motion certify a zero-input terminal set.
 \end{abstract}
 
 \begin{IEEEkeywords}
@@ -116,11 +115,10 @@ past GNSS positions. Its joint error ellipsoid bounds
 the initial velocity used for prediction.
 
 The target course includes sideslip
-\cite[eq.~(77)]{SharmaAlaiRajamani2026}. At positive
-speed we recover sideslip from normal acceleration
-and subtract it to obtain body heading. The same
-observer ellipsoid bounds the angular error. The
-target disk keeps the clearance test valid at rest.
+\cite[eq.~(77)]{SharmaAlaiRajamani2026}. We recover
+sideslip from normal acceleration and subtract it to
+obtain body heading. The same observer ellipsoid
+bounds the angular error.
 
 \paragraph{Feasibility under feedback}
 Model predictive control (MPC) can use reachable-set
@@ -188,8 +186,8 @@ intervals evaluates each projection in linear time.
 \item The controller uses the better of two predictions.
 The inherited frame alone yields a continuous certificate
 under single-frame regularity. We prove recursive
-feasibility and geometric decrease. A bound on remaining
-approach gives a terminal set for zero input.
+feasibility and geometric decrease. A bound on
+transverse motion gives a terminal set for zero input.
 \end{enumerate}
 
 \section{Vehicle Dynamics and Measurements}\label{sec:systemDesign}
@@ -232,8 +230,10 @@ on each hold and require an admissible continuation.
 
 \subsection{Target Motion and Relative Kinematics}
 Following Sharma et al.~\cite[eqs.~(2), (17)]{SharmaAlaiRajamani2026},
-let $V_C\ge0$ denote speed, $A_C$ tangential acceleration
+let $V_C$ denote speed, $A_C$ tangential acceleration
 and $\beta_C\in(-\pi/2,\pi/2)$ sideslip at $O_C$.
+We restrict attention to moving targets with
+$V_C(t)\ge V_{\min}>0$ throughout.
 With $l_{r,C}>0$ the distance from $O_C$ to the rear
 axle, we assume on each modeled interval
 \begin{equation}\label{eq:targetBicycle}
@@ -742,21 +742,22 @@ enters this projection.
 
 \begin{proposition}[Algebraic target heading]\label{prop:heading}
 Suppose \eqref{eq:targetBicycle} holds with known
-$l_{r,C}$. For $w=v+s\ne0$, the relative body heading
+$l_{r,C}$. With $w=v+s$, the relative body heading
 $\psi_R=\psi_C-\psi_E$ satisfies, modulo $2\pi$,
 \begin{equation}\label{eq:targetHeading}
  \boxed{\psi_R=\arg w-
  \arcsin\!\left(l_{r,C}\frac{\Imag(\bar w a_C)}{|w|^3}\right).}
 \end{equation}
-At $t_k$, set $Z=\widehat V_k(0)$, $R=R_k(0)$,
-$A=\hat a_{C,k}$ and $V_\pm=|Z|\pm R$. If $V_->0$, put
+For the angular error bound at $t_k$, require
+$R=R_k(0)<|Z|$ with $Z=\widehat V_k(0)$.
+Set $A=\hat a_{C,k}$, $U_\pm=|Z|\pm R$ and
 \[
 \begin{aligned}
  L&=(0,-\bar A,\bar Z),\qquad D_0=\Imag(\bar Z A),\\
  \delta_D&=\sqrt{L\Sigma_k L^*}
         +|A|d_{v,k}+R\sqrt{(\Sigma_k)_{33}},\\
  I&=[-1,1]\cap l_{r,C}
-        \frac{[D_0-\delta_D,D_0+\delta_D]}{[V_-^3,V_+^3]} .
+        \frac{[D_0-\delta_D,D_0+\delta_D]}{[U_-^3,U_+^3]} .
 \end{aligned}
 \]
 With interval division and $\arcsin I=[\beta_-,\beta_+]$,
@@ -793,9 +794,7 @@ If $\epsilon_q=\mathfrak r_k((0,0,1))<1$, then
 $\hat\psi_C=\arg\hat q_k+\hat\psi_R$ has circular error
 at most $\min\{\pi,\Delta_R+\arcsin\epsilon_q\}$
 by \eqref{eq:egoRead} and $|q_k|=1$.
-For $V_-\le0$ we report no heading. If $I$ misses
-$(-1,1)$ the data are inconsistent with the model.
-Clearance uses the disk independently of this estimate.
+The collision disk requires no heading estimate.
 
 \section{An Innovation-Driven Tracking Tube}\label{sec:errors}
 Let $k$ denote the node at which a prediction frame
@@ -1659,38 +1658,29 @@ The controller value can still jump when a fresh frame
 loses feasibility.
 
 \section{Construction of a Terminal Safe Set}\label{sec:terminal}
-Keep the prediction axes fixed at handoff and set
-$\kappa_f=0$. Write $d_c=\sqrt{I_z/m}$,
-$v_\perp=\|(v_y,d_c r)\|_2$ and $E^2=v_x^2+v_\perp^2$.
-Under Appendix~\ref{app:terminal}, $v_x>0$, $E\le V_+$
-and $\dot v_\perp\le-\lambda_\perp v_\perp$ for
-$\lambda_\perp>0$. Let $\mu_f\ge0$ satisfy
-$D_x(v_x)=F_d(v_x)/m\ge\mu_f v_x$ on $(0,V_+]$.
-The same appendix gives
-\begin{equation}\label{eq:energyDecay}
- E(t+s)\le E(t)e^{-\mu_f s},\qquad t\ge T,\ s\ge0 .
-\end{equation}
-Taking $\mu_f=0$ requires only a passive load.
+Fix the prediction axes at handoff and take $\kappa_f=0$.
+Let $d_c=\sqrt{I_z/m}$, $v_\perp=\|(v_y,d_c r)\|_2$
+and $E^2=v_x^2+v_\perp^2$. Under the entry conditions
+of Appendix~\ref{app:terminal}, $v_x>0$, $E\le V_+$
+and $\dot v_\perp\le-\lambda_\perp v_\perp$ with
+$\lambda_\perp>0$.
 
 For a closed ego yaw interval $\Theta$ and unit normal
-$n_f$ set $H_f=\max_{\theta\in\Theta}h_E(n_f,\theta)+R_C$
-for the entire coast. Choose
+$n_f$, set $H_f=\max_{\theta\in\Theta}h_E(n_f,\theta)+R_C$.
+Choose $\chi\in[0,1]$ and $s_\chi=\sqrt{1-\chi^2}$ with
 \begin{equation}\label{eq:sector}
  \max_{\theta\in\Theta}[\ip{n_f}{e^{\ii\theta}}]_+
- \le\chi\le1,\qquad s_\chi=\sqrt{1-\chi^2}.
+ \le\chi,\qquad \ip{n_f}{V_F}\ge\chi V_+ .
 \end{equation}
-For $V_F=\bar q_k\dot p_C$ require
-$\ip{n_f}{V_F}\ge\underline V_f\ge0$ almost everywhere
-on every compatible continuation. This is a separate
-assumption on translation. Neither a heading estimate
-at entry nor a finite jerk bound guarantees this
-projection throughout the coast.
+The projection of $V_F=\bar q_k\dot p_C$ must satisfy
+the second inequality almost everywhere on every
+compatible continuation from handoff. This condition
+depends on course and does not follow from $V_C\ge V_{\min}$.
 
 \begin{lemma}[Directional approach]\label{lem:approach}
 While $\theta\in\Theta$,
 \begin{equation}\label{eq:approach}
- \boxed{\ip{n_f}{\dot p}\ge
- \underline V_f-\chi E-s_\chi |v_y| .}
+ \boxed{\ip{n_f}{\dot p}\ge -s_\chi|v_y| .}
 \end{equation}
 \end{lemma}
 \begin{proof}
@@ -1706,56 +1696,35 @@ Cauchy--Schwarz and $v_x>0$ give
  \le a v_x+(b-s_\chi)|v_y|+s_\chi|v_y|
  \le\chi E+s_\chi|v_y| .
 \]
-Subtract this from the target projection.
+Use $E\le V_+$ and subtract from the target projection
+in \eqref{eq:sector}.
 \end{proof}
 
-No smaller coefficient depending only on $\chi$ works
-uniformly in the instantaneous bound. For any
-$\chi\in[0,1]$, choose a yaw interval attaining
-$\ip{n_f}{e^{\ii\theta}}=\chi$. Set $r=0$,
-$v_x=\sqrt{V_+^2-v_y^2}$ and the sign of $v_y$ that
-maximizes the projection. Then
+The coefficient $s_\chi$ is sharp in \eqref{eq:approach}.
+Take $\ip{n_f}{V_F}=\chi V_+$ and a yaw attaining
+$\ip{n_f}{e^{\ii\theta}}=\chi$. With $r=0$ and
+$v_x=\sqrt{V_+^2-v_y^2}$, choose the sign of $v_y$
+that maximizes ego projection. Then
 \[
  \frac{\ip{n_f}{e^{\ii\theta}v}-\chi V_+}{|v_y|}
  =s_\chi-\frac{\chi |v_y|}{V_++v_x}\longrightarrow s_\chi
  \quad (|v_y|\to0).
 \]
 
-\paragraph{Remaining approach}
-For an energy bound $E$ define
-\begin{equation}\label{eq:approachCost}
- \boxed{R_f(E)=\int_0^\infty
- [\chi E e^{-\mu_f s}-\underline V_f]_+\,ds .}
-\end{equation}
-Put $x=\chi E$ and $u=\underline V_f$. If $x\le u$
-the integral vanishes. If $x>u$ and $\mu_f=0$ it is
-infinite. For $x>u$ and $\mu_f>0$, integrating until
-the integrand vanishes or to infinity gives
-\[
- R_f(E)=\frac{1}{\mu_f}
- \begin{cases}
- x,&u=0,\\
- x-u-u\log(x/u),&u>0 .
- \end{cases}
-\]
-For a stationary target ahead and $\mu_f>0$,
-$\chi=1$ gives the coasting distance bound $E/\mu_f$.
-Without a positive decay rate, straight motion at
-constant speed under zero load can exhaust any finite gap.
-
-Write $\Delta_f=v_\perp/(d_c\lambda_\perp)$. Let
-$\mathcal Z_f$ consist of information states certifying
-the operating and target conditions, an admissible switch
-to zero and, for every compatible state,
+The length $d_\perp=v_\perp/\lambda_\perp$ bounds
+both $\int_t^\infty |v_y(s)|\,ds$ and
+$d_c\int_t^\infty |r(s)|\,ds$ at time $t$.
+Let $\mathcal Z_f$ consist of information states certifying
+the operating conditions, \eqref{eq:sector}, an admissible
+switch to zero and, for every compatible state,
 \begin{equation}\label{eq:coastSet}
  \boxed{\begin{gathered}
- \big[\theta-\Delta_f,\theta+\Delta_f\big]\subseteq\Theta,\\
- \ip{n_f}p-H_f-\frac{s_\chi v_\perp}{\lambda_\perp}
-                         -R_f(E)\ge d_{\rm s}.
+ \big[\theta-d_\perp/d_c,\theta+d_\perp/d_c\big]\subseteq\Theta,\\
+ \ip{n_f}p-H_f-s_\chi d_\perp\ge d_{\rm s}.
  \end{gathered}}
 \end{equation}
-Keep these directions, bounds and rates fixed under
-prediction and conditioning.
+Keep the terminal data fixed under prediction and
+conditioning.
 
 \begin{proposition}[Zero-input terminal law]\label{prop:terminal}
 Whenever nonempty, $\mathcal Z_f$ satisfies
@@ -1763,29 +1732,21 @@ Assumption~\ref{ass:terminal} with $\kappa_f=0$.
 \end{proposition}
 \begin{proof}
 The operating limits persist and the next slew is zero.
-Since $|r|\le v_\perp/d_c\le-\dot\Delta_f$, the yaw
-interval can only shrink. By \eqref{eq:energyDecay},
-splitting \eqref{eq:approachCost} at $s$ gives
+Since $-\dot d_\perp\ge v_\perp\ge d_c|r|$, the yaw
+interval in \eqref{eq:coastSet} can only shrink.
+By Lemma~\ref{lem:approach},
 \[
- R_f(E(t+s))+\int_t^{t+s}[\chi E(v)-\underline V_f]_+\,dv
- \le R_f(E(t)).
+ \frac{d}{dt}\big(\ip{n_f}p-H_f-s_\chi d_\perp\big)
+ \ge s_\chi(v_\perp-|v_y|)\ge0 .
 \]
-Indeed the two terms are bounded by the tail and the
-initial segment of the same integral. Also
-\[
- \int_t^{t+s}|v_y(v)|\,dv\le
- \frac{v_\perp(t)-v_\perp(t+s)}{\lambda_\perp}.
-\]
-Integrating Lemma~\ref{lem:approach} shows that the
-clearance bound in \eqref{eq:coastSet} cannot decrease.
-Thus \eqref{eq:distance} gives $g(t)\ge d_{\rm s}$ at all
-times and every successor retains both inequalities.
+Thus \eqref{eq:distance} gives $g(t)\ge d_{\rm s}$ throughout
+the coast and each successor retains both conditions.
 \end{proof}
 
 \paragraph{Entry from a candidate}
 Choose an inner polytope in $(y_J,v_k)$ on which
 $v=e^{-\ii\theta}(v_k+\dot b)$ satisfies the operating
-bounds, $v_\perp\le\bar v_\perp$, $E\le\bar E\le V_+$
+bounds, $v_\perp\le\bar v_\perp$, $E\le V_+$
 and the yaw inclusion in \eqref{eq:coastSet}. For each face
 $a y_J+p_v v_k\le c_0$ impose
 \[
@@ -1795,19 +1756,15 @@ Require $|\bar u_{J-1}|+\Delta_{J-1}^u\le h\dot u_+$ for the
 switch to zero on every branch and impose
 \begin{equation}\label{eq:terminalTime}
  \boxed{\mathcal L_J(n_f)\ge d_{\rm s}+H_f+
- \frac{s_\chi\bar v_\perp}{\lambda_\perp}+R_f(\bar E).}
+ \frac{s_\chi\bar v_\perp}{\lambda_\perp}.}
 \end{equation}
-Monotonicity gives $R_f(E)\le R_f(\bar E)$. Fix
-$\bar E$ with $R_f(\bar E)<\infty$ before optimization
-to keep the row affine. The condition
-$\underline V_f\ge\chi V_+$ gives $R_f=0$ throughout
-the region. Choosing $\chi=1$ and $\bar E\le\underline V_f$
-eliminates both approach terms.
+For $\chi=1$, the projected separation cannot decrease
+and the last term vanishes.
 
 \paragraph{Nonemptiness}
 Suppose the operating limits admit straight travel
-$v_\perp=0$ with $0<v_x<\bar E$, $\theta$ interior
-to $\Theta$ and $\ip{n_f}p>d_{\rm s}+H_f+R_f(\bar E)$.
+$v_\perp=0$ with $0<v_x<V_+$, $\theta$ interior
+to $\Theta$ and $\ip{n_f}p>d_{\rm s}+H_f$.
 For strict operating limits and positive transverse and
 cone bounds, a neighborhood satisfies \eqref{eq:coastSet}.
 A compatible information state supported there and
@@ -1902,16 +1859,7 @@ affinity. By \eqref{eq:egoDynamics},
  v_\perp\dot v_\perp&=-v_xv_y r-H_y .
 \end{aligned}
 \]
-Thus $E$ cannot grow. The endpoint bound
-$B\succeq\lambda_\perp V_+ I$ implies
-$H_y\ge\lambda_\perp V_+v_\perp^2/v_x
-\ge\lambda_\perp v_\perp^2$. Since
-$\mu_f\le\ell_D\le\lambda_\perp$,
-\[
- E\dot E\le-\mu_f v_x^2-\lambda_\perp v_\perp^2
-          \le-\mu_f E^2 ,
-\]
-which proves \eqref{eq:energyDecay}. Applying the bound at $v_x^2$
+Thus $E$ cannot grow. Applying the matrix bound at $v_x^2$
 and $E^2$ gives $\dot v_\perp\le-\lambda_\perp v_\perp$ and, for $v_\perp>0$,
 \[
  \dot\alpha=-\frac{v_y r}{v_\perp}
