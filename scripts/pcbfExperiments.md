@@ -52,7 +52,7 @@ report = verifyInnovationTube();
 disp(report.checks)
 results = runtests({'tests/egoLmiObserverTest.m','tests/innovationTubeTest.m', ...
     'tests/pcbfCertificateTest.m','tests/conditionalPcbfTest.m', ...
-    'tests/jointSynthesisTest.m'});
+    'tests/innovationPathTest.m','tests/jointSynthesisTest.m'});
 assertSuccess(results)
 ```
 
@@ -76,7 +76,8 @@ the fixed row weights. The forward pass includes the same additive
 reserve as the SDP. Check the full LMI in physical coordinates for
 each recovered gain. The maneuver
 solver takes the square root of the joint storage bound as its conic
-variable. The first nominal center is free. It checks the command
+variable. The first nominal center is free. Substituting the later
+centers removes redundant dynamics equalities. The solver checks the command
 boxes, slew, sensing rows, both clearance endpoints and terminal
 separation. The physical acceleration and yaw acceleration bounds
 cover the operating domain and terminal energy for every allowed
@@ -96,19 +97,34 @@ measurement. The inherited SOCP then reoptimizes without receiving
 the old decisions. The final stage of that prediction uses the
 certified coast. The replay exercises the inherited branch alone.
 
-The current rows use the transported observer. At the first transition
-the measured tracking error determines the center correction. Only
-the residual support, shared innovation and observer budget, and gyro
-allowance remain. Later predictions use the joint tube. Each adjacent
-pair of holds shares its common endpoint. The terminal row uses the
-same prediction as the final active hold.
+The current rows use the transported observer. At every future node
+the [projection](./innovationPathProjection.m) carries the current
+tracking error through the feedback matrices and sums the supports
+of the residuals along the resulting rows. The [allocation](./innovationPathBudget.m)
+keeps every prefix budget and combines the last innovation with the
+observer error. It compares block ratios in logarithms to avoid
+forming inverse powers of the decay. These calculations precede the
+control solve. The terminal row and both adjacent holds use the same
+prediction at a shared node.
 
-The gain columns measure the improvement from the tube to the
-conditional lower bound for the same plan. The reserve columns measure
-the further improvement from that forecast to the next observer bound.
-Both comparisons take the minimum over the two axes and both signs.
-The common gyro allowance cancels. The replay also checks conditioning
-on the shifted plan before optimizing again.
+In `report.first`, columns of `pathCenter`, `pathLoss` and `tubeGain`
+correspond to future nodes. The first two rows are in metres and
+the last two in metres per second. `tubeGain` compares with the tube
+at the same nominal decisions and radii. In `report.checks` the position
+and speed gains compare the first prediction with that tube, and the
+reserves compare it with the next observer bound. `shiftPositionGainM`
+and `shiftSpeedGainMps` compare the old terminal forecast with the one
+conditioned on the executed hold, keeping the nominal suffix fixed
+before reoptimization. Each comparison uses the worse sign on each
+axis. The common gyro allowance cancels.
+
+The [path tests](../tests/innovationPathTest.m) solve the original
+scalar constraints independently as Lorentz cones for six horizons
+from 2 to 12 holds. They also exercise zero supply, late arrivals,
+repeated merges and a 2,000-hold discount, then check both signs of
+16 rows at every prefix of a 12-hold linear trajectory. The allocation
+is exact for the relaxed energy and residual sets in real arithmetic.
+The physical model can correlate the innovations and residuals.
 
 The [certificate tests](../tests/pcbfCertificateTest.m) compare the
 direct support and ellipsoid coefficients over 10,000 directions
@@ -168,9 +184,13 @@ distance or establishes a real-time guarantee.
 
 In the two-hold check the direct cost was 57.10830365 and the SDP
 cost was 57.10830359. The normalized shape eigenvalues ranged from
-0.01 to 24.005. At 5.27 m the terminal row had 8.77 mm of reserve.
-Across the four holds at this range, the sampled directional gaps
-exceeded the plan bounds by 15.17 to 68.70 mm.
+0.01 to 24.005. At 5.27 m the initial optimal slack was 34.46 mm and
+the terminal row had 23.79 mm of reserve. With the same inputs, conditioning
+only the first transition in commit `e3d4048` gave 62.70 mm and 8.77 mm,
+respectively. Substituting the dynamics in that baseline changed the
+optimal slack by less than \(10^{-7}\) m. The two optimized plans can
+differ. Across the four holds at this range the sampled directional
+gaps exceeded the new plan bounds by 15.17 to 40.46 mm.
 
 | Initial range estimate | Fresh solves needed | Agreement with exhaustive minimum |
 | --- | --- | --- |
@@ -178,7 +198,7 @@ exceeded the plan bounds by 15.17 to 68.70 mm.
 | 5.37 m | 0 of 2 | Both values zero |
 
 One local run gave median gain synthesis times of 0.057 ms for the
-recursion and 87.0 ms for the SDP. The four feedback decisions took
+recursion and 88.4 ms for the SDP. The four feedback decisions took
 83 to 491 ms, all above the 10 ms hold. Timing depends on the host
 and solver. The two ranges exercise different optimization problems,
 so their timings do not isolate the effect of skipping a solve.

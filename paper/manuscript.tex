@@ -30,12 +30,13 @@ A radar innovation shifts the estimated target and
 reduces the error allowance of the observer. The same
 innovation energy bounds the tracking correction for
 a nonlinear bicycle model. The two terms cancel in
-a joint dissipation inequality. We project this bound
-along a separation direction and condition the first
-prediction on the measured tracking error. Each new
-observation preserves the previous lower bound in that
-direction. Two endpoints then certify clearance between
-rotating footprints throughout a control interval.
+a joint dissipation inequality. For each separation
+direction we allocate innovation energy across the
+prediction horizon subject to the budget available at
+each step. Each new observation preserves or improves
+every projection bound in the retained frame. Two
+endpoints then certify clearance between rotating
+footprints throughout a control interval.
 The controller minimizes one geometrically weighted
 slack over a fixed horizon of $N$ holds. It may refresh
 the prediction frame at each decision. The inherited
@@ -163,8 +164,9 @@ constraint then restricts target heading.
 increments gives a feedback signal with an explicit
 innovation input. A finite family of linear matrix
 inequalities (LMIs) certifies joint dissipation.
-Conditioning its directional projections on the current
-tracking error tightens the next clearance bound.
+We condition every position and velocity projection on
+the current tracking error and observer level. Merging
+adjacent intervals computes each bound in linear time.
 \item The controller uses the better of two predictions.
 The inherited frame alone yields a continuous certificate
 under single-frame regularity. We prove recursive
@@ -1112,7 +1114,7 @@ Enforce $a y_i+l u_i+p_v v_k\le c_0$ by
  \mathcal M_i(a,l)+d_{v,k}\|p_v\|_2\le c_0 .
 \end{equation}
 
-\paragraph{Projecting the joint bound}
+\paragraph{Conditioning over the prediction horizon}
 For $d=0,1$ use superscript $(d)$ for the derivative
 of order $d$. Let $a=a_{n,d}$ project $b^{(d)}$ in $y$
 onto a unit $n$. Put $(\hat x_{0,i},\hat x_{1,i})=(\hat\rho_i,\hat s_i)$,
@@ -1126,84 +1128,111 @@ covered node the observer gives the lower bound
 \end{equation}
 The two losses follow from \eqref{eq:rowRadius} and
 $|R_i-e^{\ii\theta_i}|\le\epsilon_i^\theta$.
-Let $\widetilde{\mathcal W}_i$ be the Minkowski sum
-in \eqref{eq:residualSet}. Its support
-$\mathfrak d_i(a)=\sigma_{\widetilde{\mathcal W}_i}(a)$
-is even by symmetry. With
-$r_{a,d}^2=\|aD_o\|_2^2+P_{o,d}$ define
-\begin{equation}\label{eq:sharp}
- \boxed{(b^\sharp_{i,d})^2
- =\frac{\|aF_i\Xi_i^{1/2}\|_2^2}{\lambda}
-  +\frac{\mathfrak d_i(a)^2}{\sigma_i}
-  +\frac{r_{a,d}^2}{\gamma}.}
-\end{equation}
-Take nonnegative roots. Suppress $n,d$ in the following
-projections. For $m\le i<J$ put
+Suppress $n,d$ and define
 \[
- \mathcal P_{i+1}=\ip n{L_{\tau_{i+1}}^{(d)}\hat X_k}
-             -a z_{i+1}-D_d\epsilon_{i+1}^\theta .
+ \mathcal P_j=\ip n{L_{\tau_j}^{(d)}\hat X_k}-a z_j-D_d\epsilon_j^\theta .
 \]
-The tube forecast and its refinement conditional
-on $\widehat y_i,\tau_{o,i}$ are
-\begin{equation}\label{eq:endpointBound}
-\begin{aligned}
- \mathcal L^{\rm tube}_{i+1}
- &=\mathcal P_{i+1}-b^\sharp_{i,d}\varrho_{i+1},\\
- \mathcal L^{\rm cond}_{i+1}
- &=\mathcal P_{i+1}-aF_ie_i-\mathfrak d_i(a)
-                         -r_{a,d}\sqrt{B_{i,h}} .
-\end{aligned}
-\end{equation}
-At decision $m$ use $\mathcal O_m$ at the current node,
-$\mathcal L^{\rm cond}_{m+1}$ at the next and
-$\mathcal L^{\rm tube}_j$ for $m+2\le j\le J$.
-Write $\mathcal L_j(n)$ and $\mathcal L_j^v(n)$ for
-the selected position and velocity bounds. Use this
-choice for both adjacent holds, sensing and terminal
-entry. For each candidate the current error
-$e_m=\widehat y_m-z_m$ is known. By \eqref{eq:policy},
+By \eqref{eq:corrected}, the loss from this nominal projection
+to the live bound is exactly
 \[
- \boxed{z_{m+1}+F_me_m=A_m\widehat y_m+G_mu_m+g_m .}
+ \mathcal P_j-\mathcal O_j=a e_j+\sqrt{P_{o,d}\tau_{o,j}} .
 \]
-Thus the conditional center is affine even with $z_m$
-free. Its uncertainty allowance is known at $m$.
 
-\begin{proposition}[Successive projection bounds]\label{prop:projection}
-Under Theorem~\ref{thm:joint}, if $\mathcal V_i\le\varrho_i^2$
-and \eqref{eq:tube} holds, then
-\begin{equation}\label{eq:projectionOrder}
- \boxed{\mathcal L^{\rm tube}_{i+1}
- \le\mathcal L^{\rm cond}_{i+1}\le\mathcal O_{i+1}
- \le\ip n{p^{(d)}(t_{i+1})}.}
+Fix $m\le j\le J$. Initialize the row $\mathsf r_j=a$
+and $c_j=\sqrt{P_{o,d}}$. For $i=j-1,\ldots,m$ set
+\[
+ \mathsf r_i=\mathsf r_{i+1}F_i,\qquad c_i=\|\mathsf r_{i+1}D_o\|_2 .
+\]
+Let $\mathfrak d_i$ be the support of the symmetric sum
+$\widetilde{\mathcal W}_i$ on the right of \eqref{eq:residualSet}.
+An innovation can use only the energy available on its hold.
+Let $x_i^2$ denote the energy spent on hold $i$ and
+$\ell_i$ the level at its start. Reserve $x_j^2$ for
+the observer error at the endpoint. Define
+\begin{equation}\label{eq:pathBudget}
+ \boxed{\begin{aligned}
+ \mathcal B_{m:j}&=\max_{x,\ell\ge0}\ \sum_{i=m}^j c_i x_i\\
+ \mathrm{s.t.}\quad& \ell_m=\tau_{o,m},\quad x_j^2\le\ell_j,\\
+ &x_i^2+\ell_{i+1}\le a_o\ell_i+b_o,\quad m\le i<j .
+ \end{aligned}}
 \end{equation}
-Also $(b^\sharp_{i,d})^2\le a\Xi_{i+1}a^\top+P_{o,d}/\gamma$.
+Use the same lower bound at every node,
+\begin{equation}\label{eq:endpointBound}
+ \boxed{\mathcal L^{\rm path}_{j|m}=\mathcal P_j-\mathsf r_m e_m
+ -\sum_{i=m}^{j-1}\mathfrak d_i(\mathsf r_{i+1})-\mathcal B_{m:j}.}
+\end{equation}
+Write $\mathcal L_j(n)$ and $\mathcal L_j^v(n)$ for
+\eqref{eq:endpointBound} with $d=0,1$, respectively.
+At $j=m$ it gives $\mathcal O_m$. At $j=m+1$,
+\[
+ \mathcal B_{m:m+1}=\sqrt{B_{m,h}(\|aD_o\|_2^2+P_{o,d})}
+\]
+and $z_{m+1}+F_me_m=A_m\widehat y_m+G_mu_m+g_m$.
+Only $-a z_j-\mathsf r_m e_m$ depends on the decisions.
+It is affine even with $z_m$ free. Evaluating \eqref{eq:pathBudget}
+as in Appendix~\ref{app:heldDynamics} adds no variables
+or cones to the control problem.
+
+\begin{proposition}[Conditioning in a retained frame]\label{prop:projection}
+Fix a plan with \eqref{eq:policy} and \eqref{eq:tube}.
+For $m<j\le J$ let
+$\mathcal L^{\rm tube}_j=\mathcal P_j-b^\sharp_{j-1,d}\varrho_j$,
+where $b^\sharp_{i,d}\ge0$ satisfies
+\[
+ (b^\sharp_{i,d})^2=\frac{\|aF_i\Xi_i^{1/2}\|_2^2}{\lambda}
+ +\frac{\mathfrak d_i(a)^2}{\sigma_i}
+ +\frac{\|aD_o\|_2^2+P_{o,d}}{\gamma}.
+\]
+Under Theorem~\ref{thm:joint}, along any covered execution,
+\begin{equation}\label{eq:projectionOrder}
+ \boxed{\mathcal L^{\rm tube}_j\le\mathcal L^{\rm path}_{j|m}
+ \le\mathcal L^{\rm path}_{j|m+1}\le\cdots\le\mathcal O_j .}
+\end{equation}
+Each update holds for all retained rows as soon as the
+corresponding hold has been executed.
 \end{proposition}
 \begin{proof}
-By \eqref{eq:corrected} and \eqref{eq:liveProjection},
-$\mathcal P_{i+1}-\mathcal O_{i+1}
-=a e_{i+1}+\sqrt{P_{o,d}\tau_{o,i+1}}$.
-In \eqref{eq:errorStep} the residual costs at most
-$\mathfrak d_i(a)$. The innovation and remaining level
-share \eqref{eq:budget}, so Cauchy--Schwarz gives
+Starting at $\tilde e_m=e_m$, consider all sequences
 \[
- \|aD_o\|_2\sqrt{\mathcal J_i}+\sqrt{P_{o,d}\tau_{o,i+1}}
- \le r_{a,d}\sqrt{B_{i,h}} .
+ \tilde e_{i+1}=F_i\tilde e_i+D_o\tilde\upsilon_i+w'_i,\qquad
+ \|\tilde\upsilon_i\|_2\le x_i,\quad w'_i\in\widetilde{\mathcal W}_i
 \]
-Keeping $aF_ie_i$ gives the conditional bound. To recover
-the tube bound apply weighted Cauchy--Schwarz,
+subject to \eqref{eq:pathBudget}. The actual path is feasible
+with $x_i^2=\mathcal J_i$ for $i<j$, $\ell_i=\tau_{o,i}$ and
+$x_j^2=\ell_j$ by \eqref{eq:budget} and \eqref{eq:errorStep}.
+Expanding the recursion gives
+\[
+ a\tilde e_j=\mathsf r_m e_m+
+ \sum_{i=m}^{j-1}\mathsf r_{i+1}(D_o\tilde\upsilon_i+w'_i).
+\]
+For fixed $x,\ell$ each summand has maximum
+$c_i x_i+\mathfrak d_i(\mathsf r_{i+1})$ by the support functions
+of the ball and the residual set. Taking
+$x_j=\sqrt{\ell_j}$ shows that \eqref{eq:endpointBound}
+subtracts the exact maximum of $a\tilde e_j+c_j\sqrt{\ell_j}$
+over this relaxation. Physical disturbances may be correlated.
+
+After one hold, prepend the realized transition to any
+feasible suffix starting at $(e_{m+1},\tau_{o,m+1})$.
+This gives a feasible path from $m$ by \eqref{eq:budget}.
+Since $\mathcal P_j$ is fixed, the lower bound cannot
+decrease. Iteration ends at $\mathcal L^{\rm path}_{j|j}=\mathcal O_j$.
+
+For the first inequality, the proof of Theorem~\ref{thm:joint}
+applies to every relaxed prefix with $x_i^2$ in place of
+$\mathcal J_i$. Hence $\|\tilde e_i\|_{P_i}^2+\gamma\ell_i
+\le\varrho_i^2$. At $i=j-1$, weighted Cauchy--Schwarz gives
 \[
 \begin{aligned}
- &aF_ie_i+\mathfrak d_i(a)+r_{a,d}\sqrt{B_{i,h}}\\
- &\quad\le b^\sharp_{i,d}
- \sqrt{\lambda\|e_i\|_{P_i}^2+\sigma_i+\gamma B_{i,h}}
- \le b^\sharp_{i,d}\varrho_{i+1}.
+ a\tilde e_j+c_j\sqrt{\ell_j}
+ &\le b^\sharp_{i,d}\sqrt{\lambda\|\tilde e_i\|_{P_i}^2+
+       \sigma_i+\gamma(a_o\ell_i+b_o)}\\
+ &\le b^\sharp_{i,d}\varrho_j
 \end{aligned}
 \]
-The last step uses $B_{i,h}=a_o\tau_{o,i}+b_o$,
-$a_o\le\lambda$ and \eqref{eq:tube}.
-Finally $\mathfrak d_i(a)\le\|aE_i\|_2$ by
-\eqref{eq:residualSet}. Project \eqref{eq:shape} on $a$
-to obtain the coefficient bound.
+by $a_o\le\lambda$ and \eqref{eq:tube}. Also
+$(b^\sharp_{i,d})^2\le a\Xi_j a^\top+P_{o,d}/\gamma$
+by \eqref{eq:shape} and $\mathfrak d_i(a)\le\|aE_i\|_2$.
 \end{proof}
 
 \subsection{Continuous Clearance from Two Endpoints}\label{sec:endpoints}
@@ -1306,8 +1335,10 @@ the sensing limits through $i+1$ by physical acceleration
 bounds. Only at this point do we use future readout
 coverage on this hold. Theorem~\ref{thm:target} and
 Lemma~\ref{lem:budget} apply, so Theorem~\ref{thm:joint}
-and \eqref{eq:tube} give the first claim. Proposition~\ref{prop:projection}
-and \eqref{eq:liveProjection} cover the next endpoint. Apply Lemma~\ref{lem:interval}
+and \eqref{eq:tube} give the first claim. Apply
+Proposition~\ref{prop:projection} to the prefix from $m$
+through $i+1$. Equation~\eqref{eq:liveProjection} then
+covers the next endpoint. Apply Lemma~\ref{lem:interval}
 using Theorem~\ref{thm:yaw} where applicable. Induction
 reaches $J$ without assuming future excitation of the
 ego observer.
@@ -1422,7 +1453,11 @@ requires cones. For $i=m+j<J$ impose
  \mathcal L_l(n_i)\ge d_{\rm s}+H_{i,k}
        +h^2 M_i/8-w_j\xi,\quad l=i,i+1 .
 \end{equation}
-Compact bounds at fixed nodes on centers, commands and
+In a fixed frame, replacing tube bounds by
+\eqref{eq:endpointBound} in lower projection constraints
+preserves every feasible plan and slack by
+\eqref{eq:projectionOrder}. Thus the minimum slack cannot
+increase. Compact bounds at fixed nodes on centers, commands and
 $\varrho_i$ ensure attainment by continuity of the
 maximum weighted shortfall.
 
@@ -1464,12 +1499,11 @@ frame is inherited at $m+1$. Shift the optimum in this
 frame and append $\kappa_f$ to form $\widetilde\pi$.
 Equation~\eqref{eq:holdShift} gives the new initial cone.
 The applied command lies in its certified interval,
-preserving slew. At $m+1$ the live bound replaces
-the conditional one. At $m+2$, if still in the frame,
-the conditional bound replaces the tube bound.
-Both changes can only improve the rows by
-\eqref{eq:projectionOrder}, including any terminal
-projection. Later bounds are unchanged. The appended
+preserving slew. The shifted candidate keeps the nominal
+suffix, gains and directions at their absolute nodes.
+By \eqref{eq:projectionOrder}, all remaining clearance,
+sensing and terminal projections in this frame are
+nondecreasing under the shift. The appended
 hold has zero shortfall bound. For $0\le j<N-1$,
 \[
  c_{j|m+1}(\widetilde\pi)
@@ -2003,7 +2037,7 @@ Consequently
 \]
 
 \paragraph{Computing residual bounds}
-For any row $a$ the support in \eqref{eq:sharp} is
+For any row $a$ the support in \eqref{eq:endpointBound} is
 \[
 \begin{aligned}
  \mathfrak d_i(a)={}&\sigma_{\mathcal W_i}(a)+\sigma_{\mathcal N_{i+1}}(a)
@@ -2017,6 +2051,54 @@ on the six coordinate axes gives the half-widths used in \eqref{eq:residualSet}.
 The common initial velocity error can occur on several
 holds. The bound allows all such occurrences and may
 therefore be conservative.
+
+\paragraph{Allocating innovation energy}
+For $j>m$, combine the last two terms of \eqref{eq:pathBudget}.
+For $m\le i<j$ set $p_i=a_o^{i-m}$ and define
+\[
+\begin{aligned}
+ E'_i&=b_o/p_i+\mathbf 1_{\{i=m\}}a_o\tau_{o,m},\\
+ W_i&=p_i(c_i^2+\mathbf 1_{\{i=j-1\}}c_j^2).
+\end{aligned}
+\]
+Put $s_i=x_i^2/p_i$, adding $x_j^2/p_{j-1}$ to $s_{j-1}$.
+Divide each budget by $p_i$ and sum through $r<j$.
+The intermediate levels cancel. The final pair contributes
+at most $\sqrt{W_{j-1}s_{j-1}}$ by Cauchy--Schwarz. Thus
+\[
+ \mathcal B_{m:j}=\max_{s\ge0}\sum_{i=m}^{j-1}\sqrt{W_i s_i},
+ \qquad \sum_{i=m}^r s_i\le\sum_{i=m}^r E'_i .
+\]
+Conversely, carry all unspent energy forward and split the
+last pair $(x_{j-1},x_j)$ in proportion to $(c_{j-1},c_j)$.
+This attains the stated objective. When $b_o=0$
+all energy is available initially and the value is
+$\sqrt{a_o\tau_{o,m}\sum_i W_i}$.
+
+For $b_o>0$ push singleton blocks in time order onto a
+stack. Write $W_B,E'_B$ for the sums in a block $B$.
+While the last two blocks have increasing ratios
+$W_B/E'_B$, merge them. The final blocks give
+\[
+ \boxed{\mathcal B_{m:j}=\sum_B\sqrt{W_B E'_B}.}
+\]
+Indeed, every prefix of a block has ratio at most the
+block ratio. A merge preserves this property since prefixes
+in the left block have smaller ratios and suffixes in the
+right block have larger ones. The final ratios are
+nonincreasing and positive since $c_j>0$. Thus
+$s_i=E'_B W_i/W_B$ for $i\in B$ is feasible and exhausts
+the budget at each block end. For a matching upper
+bound take $\mu_i=\sqrt{W_B/E'_B}$ on $B$.
+Summation by parts gives $\sum_i\mu_i s_i\le\sum_i\mu_i E'_i$,
+so $2\sqrt{W_i s_i}\le\mu_i s_i+W_i/\mu_i$ proves optimality.
+Each merge removes a block. With fixed dimensions and
+constant work per residual support this takes $O(j-m)$
+per row and $O(N^2)$ for a bounded number of rows per node.
+For fixed length the value is continuous even at ties.
+Indeed, spending a fraction in $[0,1]$ of each available
+budget and carrying the rest writes \eqref{eq:pathBudget}
+as the maximum of a continuous function on a fixed cube.
 
 \subsection{Validity Throughout the Hold}
 Choose a mesh $0=s_0<\cdots<s_M=h$ and a componentwise
@@ -2058,8 +2140,7 @@ invariant over the hold, $|\ddot p|\le L_i^a$ follows
 from the physical acceleration bounds. Integrating
 acceleration and then velocity gives
 $|s|=|\dot p|\le U_s$ and $|\rho|=|p|\le D$ up to the
-next node. Use \eqref{eq:liveProjection} at $i=m$ and
-\eqref{eq:endpointBound} at $i>m$.
+next node. Use \eqref{eq:endpointBound} at every hold start.
 
 \section{Interpolation Bounds for Relative Motion}\label{app:interpolation}
 \begin{lemma}[One-sided interpolation]\label{lem:chord}

@@ -39,12 +39,13 @@ in \(\mathcal Z_f\). The terminal test has no slack.
   gives shapes attaining the trace lower bound. This solves the design
   SDP when the input blocks and shapes are positive definite and the
   extra constraints hold. Otherwise solve the constrained SDP.
-- Section IV compares three lower bounds on position and velocity.
-  The tube uses the support of the residual sum. At the first transition
-  the current tracking error is known for each choice of nominal center.
-  Conditioning on it sharpens the forecast. The next observer bound is
-  at least as large. Two endpoints in the same direction, swept footprints
-  and a physical acceleration bound certify the entire hold.
+- Section IV conditions every position and velocity row on the current
+  tracking error and observer level. Equations (56)–(58) allocate the
+  innovation budget across the remaining holds and the endpoint error.
+  Each projection is at least as tight as the joint tube bound and
+  recovers the live observer bound at its own node. Two endpoints in
+  the same direction, swept footprints and a physical acceleration
+  bound certify the entire hold.
 - Section V assumes an admissible terminal policy that meets the stage
   requirement without slack and preserves its information set for every
   successor. The information state includes the previous input, so slew
@@ -78,9 +79,12 @@ initial observer data, velocity disk, model regions, heading forecasts,
 directions, tube matrices and terminal tests through \(J=k+N\).
 The initial center at \(m\) is free. The square root of the joint level
 makes both its initial inclusion and its propagation second-order cones.
-The conditional center is affine in the applied command. Its uncertainty
-allowance is known. Fixing the terminal energy cap before optimization
-keeps the coast distance constant in the terminal row.
+For each endpoint, propagate its row backwards through the fixed feedback
+matrices. Appendix D merges adjacent blocks to evaluate the innovation
+allowance in \(O(j-m)\) work for node \(j\). With a bounded number of rows
+per node the preprocessing costs \(O(N^2)\). The remaining terms are
+affine in the nominal decisions. Fixing the terminal energy cap before
+optimization keeps the coast distance constant in the terminal row.
 
 During feedback solve in the inherited frame first. For an available
 fresh frame the current shortfall \([d_{\rm s}+H_{m,m}+h^2 M_m/8-
@@ -93,11 +97,10 @@ controller is unchanged.
 
 Preserve the selected frame, yaw integral, observer state and last
 applied input. The next observation satisfies the shifted initial
-cone. At \(m+1\) the live observation replaces the conditional bound.
-At \(m+2\), if still in the frame, a conditional bound replaces the tube
-bound. These two improvements apply to sensing, clearance and terminal
-entry. Later rows retain their data. The shifted decisions serve only
-to prove feasibility.
+cone. Prepending the observed transition to any admissible suffix gives
+a path allowed by the previous budgets. Thus every retained sensing,
+clearance and terminal projection can only improve for the same nominal
+suffix. The shifted decisions serve only to prove feasibility.
 
 Use the fresh optimum at initialization, the inherited optimum during
 feedback and zero at handoff. These values are already available.
@@ -111,8 +114,11 @@ The [synthesis tests](../tests/jointSynthesisTest.m) compare the direct
 gains with the constrained SDP, exercise both fallback conditions and
 check the frame selection against solving both programs.
 The [conditional prediction tests](../tests/conditionalPcbfTest.m)
-check geometric weights, the first prediction, the two updates after a
-shift and the remaining approach for a stationary or moving target.
+check geometric weights, the first prediction and the remaining approach
+for a stationary or moving target. The [path tests](../tests/innovationPathTest.m)
+compare the [block algorithm](../scripts/innovationPathBudget.m) with the
+original conic budgets and check [projection updates](../scripts/innovationPathProjection.m)
+at each prefix, including terminal entry.
 The [joint tests](../tests/innovationTubeTest.m) check the Gramian,
 joint support, vehicle LMI, corrected nonlinear feedback and feasibility
 of the next initial cone. The [certificate tests](../tests/pcbfCertificateTest.m)
@@ -132,7 +138,7 @@ and `solver/sedumi`.
 
 ```matlab
 results = runtests({'tests/conditionalPcbfTest.m','tests/pcbfCertificateTest.m', ...
-    'tests/innovationTubeTest.m','tests/jointSynthesisTest.m', ...
+    'tests/innovationTubeTest.m','tests/innovationPathTest.m','tests/jointSynthesisTest.m', ...
     'tests/egoLmiObserverTest.m','tests/egoBodyVelocityDiskTest.m', ...
     'tests/fixedHorizonPcbfTest.m','tests/directionalCertificateTest.m'});
 assertSuccess(results)
