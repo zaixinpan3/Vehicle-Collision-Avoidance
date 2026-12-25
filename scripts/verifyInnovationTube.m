@@ -1,16 +1,27 @@
-function report = verifyInnovationTube()
+function report = verifyInnovationTube(c,auditFrames)
 %verifyInnovationTube Joint observer and vehicle checks, independent of runtime.
 % A constant-velocity target and the two held Fiala models use SI units.
 % Solve for both gains, optimize a tube, propagate one measured hold and
 % solve again without giving the optimizer the old nominal decisions.
-    c = innovationTubeConfig();
+% With auditFrames, compare the second decision to exhaustive reoptimization
+% in both frames. Keep the physical replay on the inherited plan.
+    if nargin<2
+        auditFrames = false;
+    end
+    if nargin==0
+        c = innovationTubeConfig();
+    end
     o = observerData(c);
     [stages,domain] = heldModels(c,o);
-    [stages,minimumEigenvalue] = synthesize(c,o,stages);
-    first = solveTube(c,o,stages,1,zeros(6,1),c.level,c.previous);
-    checks = [replay(c,o,stages,first,-1);replay(c,o,stages,first,1)];
+    [stages,minimumEigenvalue,design,problem] = synthesize(c,o,stages);
+    track = [c.rangeM;0;c.targetMps-c.initialSpeed;0;0;0];
+    first = solveTube(c,o,stages,1,zeros(6,1),c.level,c.previous,track);
+    [negative,firstAudit] = replay(c,o,stages,first,-1,domain,auditFrames);
+    [positive,secondAudit] = replay(c,o,stages,first,1,domain,auditFrames);
+    checks = [negative;positive];
     report = struct('checks',checks,'observer',o,'stages',stages,'domain',domain, ...
-        'minimumEigenvalue',minimumEigenvalue,'first',first);
+        'minimumEigenvalue',minimumEigenvalue,'first',first,'design',design,'problem',problem, ...
+        'frames',[firstAudit;secondAudit]);
 end
 
 function o = observerData(c)
@@ -42,27 +53,51 @@ function [s,domain] = heldModels(c,o)
     h = c.h;
     g = c.gravity;
     t = 2*h;
-    % The symmetric tire friction circles bound both accelerations by g.
+    % Friction circles and the maximum positive-speed road load cover
+    % the whole two-hold region, including the asymmetric default vehicle.
+    v = c.plant.vehicle;
+    capacity = nonlinearBicycleModel.tireParameters(c.plant).longitudinalForceScale;
+    accel = sum(capacity)/v.m;
+    front = capacity(1)/v.m;
+    yawAccel = [v.lf,v.lr]*capacity/v.Iz;
+    yawFront = v.lf*capacity(1)/v.Iz;
+    maxSpeed = c.plant.model.speedMaximum;
+    road = nonlinearBicycleModel.roadLoad(maxSpeed,c.plant)/v.m;
     dv = c.velocityRadius+g*t;
-    yaw = c.gyroError*t+g*t^2/2;
-    rate = c.gyroError+g*t;
+    assert(accel+road<=g+1e-12 && c.initialSpeed+dv<maxSpeed);
+    yaw = c.initialRateBound*t+yawAccel*t^2/2;
+    rate = c.initialRateBound+yawAccel*t;
     lower = c.initialSpeed*cos(yaw)-dv;
     lateral = c.initialSpeed*sin(yaw)+dv;
     assert(yaw<c.angleBound && rate<c.rateBound && lower>5.4);
-    assert(atan((lateral+rate)/lower)+max(c.commandMax(1,:))<pi/2);
-    % The force bounds give entry for every admissible command sequence.
-    energy = hypot(c.initialSpeed+dv,rate);
-    transverse = hypot(lateral,rate);
-    edge = sqrt(2)*c.cone;
-    force = nonlinearBicycleModel.tireForces(atan(edge)*ones(2,1),0,c.plant);
-    decay = (2*min(abs(force))/(edge*c.plant.vehicle.m)-c.targetMps^2/2)/c.targetMps;
-    assert(decay>0 && energy<c.targetMps && transverse<c.cone*lower);
+    assert(atan((lateral+max(v.lf,v.lr)*rate)/lower)+max(c.commandMax(1,:))<pi/2);
+    % Uniform entry and neutral tire secants (Appendix B).
+    dc = sqrt(v.Iz/v.m);
+    energy = hypot(c.initialSpeed+dv,dc*rate);
+    transverse = hypot(lateral,dc*rate);
+    axle = [1,v.lf/dc;1,-v.lr/dc];
+    edge = c.cone*vecnorm(axle,2,2);
+    secant = -nonlinearBicycleModel.tireForces(atan(edge),0,c.plant)./edge;
+    bTire = axle'*diag(secant)*axle/v.m;
+    j = [0,1;1,0]/(2*dc);
+    limit = c.targetProjectionMps;
+    decay = min([eig(bTire);eig(bTire+limit^2*j)])/limit;
+    load = c.plant.roadLoad;
+    rolling = load.rollingCoefficient+load.rollingSpeedCoefficient*limit ...
+        +load.rollingQuarticCoefficient*limit^4;
+    loadRate = 0.5*load.airDensity*load.dragCoefficient*load.frontalArea*limit/v.m ...
+        +v.gravity*rolling/load.rollingTransitionSpeed;
+    assert(decay>0 && decay>=loadRate && energy<limit && transverse<c.cone*lower);
+    assert(atan(c.cone)<c.plant.model.sideslipMaximum && limit<maxSpeed ...
+        && transverse<c.plant.model.lateralVelocityMaximum ...
+        && transverse/dc<c.plant.model.yawRateMaximum);
     lengthM = c.plant.vehicle.length;
     widthM = c.plant.vehicle.width;
     cornerM = hypot(lengthM,widthM)/2;
-    assert(2*cornerM<=c.support && yaw+transverse/decay<c.terminalYawRad);
+    assert(2*cornerM<=c.support && yaw+transverse/(dc*decay)<c.terminalYawRad);
     assert(cornerM+(lengthM+widthM*sin(c.terminalYawRad))/2<=c.terminalSupportM);
-    domain = struct('energyMps',energy,'transverseMps',transverse,'decayPerS',decay);
+    domain = struct('energyMps',energy,'transverseMps',transverse,'decayPerS',decay, ...
+        'yawAccelRadps2',yawAccel,'yawRad',yaw);
     a = eye(6);
     a([1,2,5],[3,4,6]) = h*eye(3);
     b = zeros(6,3);
@@ -73,13 +108,16 @@ function [s,domain] = heldModels(c,o)
     level = c.level;
     for i = 1:2
         center = c.ratioCenter(i);
-        s(i).G = b*[0,g; g*center/2,0; g*center/2,0];
+        s(i).G = b*[0,accel;front*center,0;yawFront*center,0];
         angle = c.commandMax(1,i);
         spread = max(abs([c.commandMin(2,i),c.commandMax(2,i)]-center));
         % Rotation loss, front longitudinal force and saturation of both tires.
-        dx = g*(c.angleBound+angle/2);
-        dy = g*(c.angleBound+sqrt(1-c.commandMax(2,i)^2)+spread*angle/2+angle^3/12);
-        s(i).residual = [dx;dy;dy];
+        dx = accel*c.angleBound+front*angle+road;
+        steering = spread*angle+angle^3/6;
+        fraction = sqrt(1-c.commandMax(2,i)^2)+c.angleBound;
+        dy = accel*fraction+front*steering+road*c.angleBound;
+        dr = yawAccel*fraction+yawFront*steering;
+        s(i).residual = [dx;dy;dr];
         s(i).box = b*s(i).residual;
         s(i).past = a*o.projection-o.projection*o.transition;
         % The held residual is enclosed by its coordinate box. Keep the
@@ -102,31 +140,26 @@ function width = readoutSupport(c,rows,t)
         abs(rows(:,5:6))]*[position;speed;c.gyroError*t;c.gyroError];
 end
 
-function [s,minimum] = synthesize(c,o,s)
-    % Normalize coordinates and eliminate constant diagonal blocks by Schur
-    % complement. Sum squared margins for state rows and input rows.
+function [s,minimum,design,p] = synthesize(c,o,s)
+    % Penalize each successor shape and input correction in scaled axes.
+    % The initial shape is fixed, with no initial state cost.
     scale = c.stateScale;
     input = c.inputScale;
-    x = {scale\c.shape/scale,sdpvar(6),sdpvar(6)};
-    y = {sdpvar(2,6,'full'),sdpvar(2,6,'full')};
-    constraints = [];
-    cost = 0;
-    for i = 1:2
-        l = scale\(s(i).A*scale*x{i}+s(i).G*input*y{i});
+    p = struct('initial',scale\c.shape/scale,'lambda',c.contraction, ...
+        'floor',c.shapeFloor,'ceiling',c.shapeCeiling,'terminal',eye(6));
+    for i = 1:numel(s)
+        p.A(:,:,i) = scale\(s(i).A*scale);
+        p.G(:,:,i) = scale\(s(i).G*input);
         noise = o.correction*o.correction'/c.gamma+s(i).E*s(i).E'/c.supply;
-        t = sdpvar(2);
-        constraints = [constraints, [t,y{i};y{i}',x{i}]>=0, ...
-            [c.contraction*x{i},l';l,x{i+1}-scale\noise/scale]>=0]; %#ok<AGROW>
-        cost = cost+trace(x{i+1})+trace(t);
+        p.W(:,:,i) = scale\noise/scale+c.shapeReserve*eye(6);
+        p.Q(:,:,i) = blkdiag((i>1)*eye(6),eye(2));
     end
-    status = optimize(constraints,cost,sdpsettings('solver','sedumi','verbose',0));
-    assert(status.problem==0,'jointTube:design','%s',status.info);
-    % Certify the recovered gains independently with strict numerical reserve.
+    design = designJointTube(p);
     minimum = Inf;
-    shape = c.shape;
-    for i = 1:2
+    for i = 1:numel(s)
+        shape = scale*design.X(:,:,i)*scale;
         s(i).shape = shape;
-        s(i).K = input*(value(y{i})/value(x{i}))/scale;
+        s(i).K = input*design.K(:,:,i)/scale;
         closed = s(i).A+s(i).G*s(i).K;
         % Project the actual support before the next shape enclosure.
         propagated = closed*shape*closed'/c.contraction ...
@@ -140,29 +173,27 @@ function [s,minimum] = synthesize(c,o,s)
         s(i).axisInnovation = sqrt(sum(o.correction(1:4,:).^2,2)+observerVariance(o));
         image = [closed*shape,o.correction,s(i).E];
         supply = blkdiag(c.contraction*shape,c.gamma*eye(6),c.supply*eye(6));
-        shape = image/supply*image'+1e-5*scale^2;
-        shape = (shape+shape')/2;
+        shape = scale*design.X(:,:,i+1)*scale;
         s(i).next = shape;
         minimum = min(minimum,min(eig([supply,image';image,shape])));
     end
     assert(minimum>0);
 end
 
-function plan = solveTube(c,o,s,start,measured,level,previous)
+function plan = solveTube(c,o,s,start,measured,level,previous,track)
     % A frame always has two stages. Its last stage after a shift is coast.
     count = numel(s)-start+1;
     weights = pcbfSlackWeights(numel(s));
-    center = sdpvar(6,count+1,'full');
-    nominal = sdpvar(2,count,'full');
+    center = c.stateScale*sdpvar(6,count+1,'full');
+    nominal = c.inputScale*sdpvar(2,count,'full');
     radius = sdpvar(1,count+1,'full');
-    slack = sdpvar(1);
+    slack = max(c.margin,0.10)*sdpvar(1);
     initial = chol(s(start).shape,'lower')\(measured-center(:,1));
     constraints = [slack>=0, norm([initial;sqrt(c.gamma*level)])<=radius(1), ...
         radius<=2, abs(center(:))<=2];
     last = previous;
     prior = zeros(2,1);
-    speed = c.targetMps-c.initialSpeed;
-    frame = @(i) [c.rangeM+speed*(i-1)*c.h;0;speed;0];
+    frame = @(i) eye(4,6)*o.transition^(i-1)*track;
     limit = repelem([c.rangeLimitM-c.h*c.relativeSpeedLimitMps; ...
         c.relativeSpeedLimitMps-c.h*c.gravity]/sqrt(2),2);
     estimate = frame(start)-measured(1:4);
@@ -174,7 +205,7 @@ function plan = solveTube(c,o,s,start,measured,level,previous)
         delta = sqrt(diag(step.K*step.shape*step.K'))*radius(j);
         supply = sqrt(c.supply+c.gamma*o.source);
         constraints = [constraints, ...
-            center(:,j+1)==step.A*center(:,j)+step.G*nominal(:,j), ...
+            c.stateScale\(center(:,j+1)-step.A*center(:,j)-step.G*nominal(:,j))==0, ...
             norm([sqrt(c.contraction)*radius(j);supply])<=radius(j+1), ...
             nominal(:,j)-delta>=c.commandMin(:,i), ...
             nominal(:,j)+delta<=c.commandMax(:,i), ...
@@ -204,9 +235,14 @@ function plan = solveTube(c,o,s,start,measured,level,previous)
     constraints = [constraints,abs(last)+prior<=c.commandStep,right>=c.terminalSupportM+c.margin];
     status = optimize(constraints,slack,sdpsettings('solver','sedumi','verbose',0));
     assert(status.problem==0,'jointTube:predict','%s',status.info);
-    plan = struct('slackM',value(slack),'z',value(center), ...
+    plan = struct('slackM',max(0,value(slack)),'z',value(center), ...
         'nominal',value(nominal),'radius',value(radius),'lastProjectionM',value(right), ...
         'firstCenter',value(firstCenter),'firstLoss',firstLoss);
+    if count==1
+        % Only the inherited active hold remains. Re-evaluate its slack
+        % directly from the two endpoints before using it as an upper bound.
+        plan.activeShortfallM = demand-min(value(left),value(right));
+    end
 end
 
 function loss = conditionalLoss(step,o,level)
@@ -222,7 +258,8 @@ function loss = gyroAllowance(c,i)
     loss = repelem([c.rangeLimitM;c.relativeSpeedLimitMps]*rotation,2);
 end
 
-function result = replay(c,o,s,plan,sign)
+function [result,audit] = replay(c,o,s,plan,sign,domain,auditFrames)
+    audit = table();
     % Physical state, observer in body axes, IMU increments, level,
     % discounted innovation energy and independent forced open-loop response.
     noise = sign*[0.6*c.accelError;-0.8*c.accelError;c.gyroError];
@@ -242,7 +279,12 @@ function result = replay(c,o,s,plan,sign)
             % The old second prediction becomes conditional after the shift.
             gain = conditioningGain(step,o,plan,2,before.measured,x(18));
             assert(all(gain>=-1e-8),'Conditioning weakened a shifted projection.');
-            plan = solveTube(c,o,s,i,before.measured,x(18),prior);
+            clock = tic;
+            plan = solveTube(c,o,s,i,before.measured,x(18),prior,initial);
+            inheritedS = toc(clock);
+            if auditFrames
+                audit = compareFrames(c,o,x,prior,domain,plan,inheritedS,sign,noise(3));
+            end
         else
             oldMargin = NaN;
         end
@@ -307,6 +349,44 @@ function result = replay(c,o,s,plan,sign)
         'identityError','observerReserve','trackingReserve','jointReserve', ...
         'tubeReserve','shiftReserve','slackM','minimumSampledGapM','correction', ...
         'positionReserveM','speedReserveMps','positionGainM','speedGainMps'});
+end
+
+function audit = compareFrames(c,o,x,prior,domain,plan,inheritedS,noiseSign,gyroError)
+    % Fresh axes coincide with the body at this sample. No old rotation
+    % error or predicted center is used to compute the fresh lower bound.
+    level = x(18);
+    guardM = 1e-7;  % numerical comparison only, in m
+    fresh = struct('marginM',c.margin,'supportM',c.support,'holdS',c.h, ...
+        'accelerationMps2',c.gravity,'projectionM',x(7)-sqrt(o.P(1,1)*level), ...
+        'lowerGuardM',guardM);
+    plan.upperM = max(0,plan.activeShortfallM+guardM);
+    rate = x(6)+gyroError;
+    solve = @() freshPlan(c,o,x(7:12),level,prior,rate,domain);
+    clock = tic;
+    [chosen,solvedFresh,lowerM,freshM] = selectPcbfFrame(plan,fresh,solve);
+    decisionS = inheritedS+toc(clock);
+    % An independent fresh solve audits every skip, outside the timed path.
+    if ~solvedFresh
+        reference = solve();
+        freshM = reference.slackM;
+    end
+    inheritedM = plan.slackM;
+    chosenM = chosen.slackM;
+    assert(lowerM<=freshM+guardM && abs(chosenM-min(inheritedM,freshM))<=guardM);
+    audit = table(noiseSign,inheritedM,lowerM,freshM,chosenM,solvedFresh,inheritedS,decisionS);
+end
+
+function plan = freshPlan(c,o,track,level,prior,rate,domain)
+    % Propagate the initial speed disk through the executed hold and
+    % account for the new axes. Project the fixed target course into them.
+    c.velocityRadius = c.velocityRadius+c.gravity*c.h+c.initialSpeed*domain.yawRad;
+    c.initialRateBound = c.gyroError+domain.yawAccelRadps2*c.h;
+    c.targetProjectionMps = c.targetMps*cos(domain.yawRad);
+    c.level = level;
+    c.cone = min(c.cone,0.10);
+    s = heldModels(c,o);
+    s = synthesize(c,o,s);
+    plan = solveTube(c,o,s,1,[zeros(5,1);rate],level,prior,track);
 end
 
 function gain = conditioningGain(step,o,plan,j,measured,level)

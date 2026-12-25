@@ -972,39 +972,63 @@ $\gamma\tau_{o,i+1}\le\gamma a_o\tau_{o,i}+\gamma b_o
 The innovation terms cancel. Use $\lambda\ge a_o$.
 \end{proof}
 
-\paragraph{What the LMI guarantees}
-For fixed gains and $\Xi_k\succ0$, the other Schur
-complement gives an explicit feasible construction
-\cite[Sec.~2.1]{BoydElGhaouiFeronBalakrishnan1994},
+The other Schur complement
+\cite[Sec.~2.1]{BoydElGhaouiFeronBalakrishnan1994} gives
 \begin{equation}\label{eq:shape}
  \Xi_{i+1}\succeq
  \lambda^{-1}F_i\Xi_iF_i^\top+
  \gamma^{-1}D_oD_o^\top+\sigma_i^{-1}E_iE_i^\top .
 \end{equation}
-Add a positive multiple of the identity at each step.
-This proves finite-horizon feasibility of the LMIs for
-the held vehicle matrices, even if $G_i$ loses rank.
-The resulting ellipsoids can grow. Neither uniform
-contraction of the vehicle nor feasibility of the
-tightened constraints follows. The target motion
-remains an external signal.
+Adding a positive multiple of $I$ at each step ensures
+feasibility for arbitrary gains and $\Xi_k\succ0$, even
+for rank-deficient $G_i$. The shapes may grow and the
+tightened constraints may fail.
 
-For synthesis fix the model regions, disturbance bounds
-and scalar coefficients. On a finite list of state and
-input rows $(a,l)$ minimize a positive weighted sum of
-$t_{i,a,l}$ subject to \eqref{eq:gain} and
+\paragraph{Gain synthesis}
+Fix the models, bounds, scalars and $\Xi_k\succ0$.
+For prescribed rows $(a,l)$ minimize a positive weighted
+sum of $t_{i,a,l}$ subject to \eqref{eq:gain} and
 \begin{equation}\label{eq:designRows}
  \begin{bmatrix}
  t_{i,a,l}&a\Xi_i+lY_i\\
  (a\Xi_i+lY_i)^\top&\Xi_i
  \end{bmatrix}\succeq0 .
 \end{equation}
-The upper left entry bounds $\|(a+lK_i)\Xi_i^{1/2}\|_2^2$.
-At $J$ omit $lY_i$. One can fix $\Xi_k$ and impose closed
-bounds on the variables with an eigenvalue floor on
-$\Xi_i$.
-This design is jointly convex across all stages.
-Select the matrices before optimizing the maneuver.
+Let $Q_i$ be the same weighted sum of $[a\ l]^\top[a\ l]$.
+At $J$ omit the input. Write $\Sigma_i$ for the additive
+terms in \eqref{eq:shape} plus any fixed positive semidefinite
+reserve required of every feasible design.
+
+A backward Riccati recursion from $S_J=Q_J$ gives
+\[
+\begin{aligned}
+ H_i&=Q_i+\lambda^{-1}[A_i\ G_i]^\top S_{i+1}[A_i\ G_i],\\
+ K_i^\circ&=-H_{uu,i}^{-1}H_{uy,i},\qquad
+ S_i=H_{yy,i}+H_{yu,i}K_i^\circ .
+\end{aligned}
+\]
+If all $H_{uu,i}\succ0$, set $K_i=K_i^\circ$ and propagate
+\[
+ \Xi_{i+1}=\lambda^{-1}F_i\Xi_iF_i^\top+\Sigma_i,\qquad
+ Y_i=K_i\Xi_i .
+\]
+With tight $t_{i,a,l}$ this solves the semidefinite program
+globally if $\Xi_i\succ0$ and all extra constraints, such
+as eigenvalue limits, hold. If any test fails, solve the
+constrained program directly.
+
+Indeed, for $U=[I\ K^\top]^\top$, $\Delta K=K-K_i^\circ$,
+\[
+ U^\top H_i U=S_i+\Delta K^\top H_{uu,i}\Delta K .
+\]
+Thus $S_i\succeq0$ by induction. Put $\mathcal T_i=\operatorname{tr}(S_i\Xi_i)$.
+For any feasible $K=K_i$ the stage cost is at least
+$\operatorname{tr}(U^\top Q_iU\Xi_i)$ by \eqref{eq:designRows}, hence at least
+$\mathcal T_i-\mathcal T_{i+1}+\operatorname{tr}(S_{i+1}\Sigma_i)$ by \eqref{eq:shape}.
+With terminal cost at least $\mathcal T_J$, the total is at least
+$\mathcal T_k+\sum_{i=k}^{J-1}\operatorname{tr}(S_{i+1}\Sigma_i)$.
+The recursions attain this bound. For fixed $A_i,G_i,Q_i$
+and $\lambda$, the gains $K_i^\circ$ are independent of $\Sigma_i$.
 
 \subsection{From Joint Storage to Constraint Margins}
 Use nonnegative $\varrho_i$ to enforce
@@ -1288,30 +1312,22 @@ the terminal law part of admissibility. The second row
 covers the whole interval, including its endpoints.
 
 \subsection{One Slack Over a Fixed Horizon}
-At decision $m$ the information $\mathcal I_m$ contains
-$Z_m$ and the data of the last selected prediction frame
-if still active. A frame at $k$ fixes the initial estimates,
-velocity disk, heading forecast, regions, gains, metrics,
-directions and terminal tests through $J=k+N$. It also
-specifies the origin of the measured yaw integral.
-These data are independent of the nominal decisions.
+At decision $m$, $\mathcal I_m$ comprises $Z_m$ and any
+active inherited frame. A frame fixes the estimates and
+velocity disk at $k$, yaw integral origin, heading forecasts,
+regions, gains, metrics, directions and terminal tests
+through $J=k+N$ before optimization.
 
-Use a fresh frame $k=m$ when available. Also allow
-reoptimization in the inherited frame $k<m$.
-Let $\Pi(\mathcal I_m)$ be the union over available
-frames of the nominal centers, commands and bounds
-satisfying
-\eqref{eq:policy}, \eqref{eq:tube} and all hard tests
-from $m$ to $J$, including robust entry into $\mathcal Z_f$
-at $J$. Entry must be certified by the terminal tube and
-last command interval with fixed data. Complete every
-prediction to $m+N$ with $\kappa_f$, using zero shortfall
-bounds for these terminal holds. Thus the horizon has
-exactly $N$ stages. The frame fixes its handoff node.
-At certified handoff keep $\kappa_f$ with value zero.
-Only the active part needs the sensing domain. In the
-terminal part the invariant law supplies its own
-admissibility and clearance guarantees.
+Use the fresh frame $k=m$ when available and the
+inherited frame $k<m$ while active. Let $\Pi(\mathcal I_m)$
+collect the nominal centers, commands and bounds in
+either frame satisfying \eqref{eq:policy}, \eqref{eq:tube}
+and all hard tests through its fixed handoff $J$.
+The terminal tube and last command interval must certify
+robust entry into $\mathcal Z_f$. Complete the $N$ stages
+through $m+N$ with $\kappa_f$ and zero shortfall bounds.
+Only active holds require sensing. At handoff retain
+$\kappa_f$ with value zero.
 
 Set $q_N=1-1/N$ and use geometric weights
 \begin{equation}\label{eq:weights}
@@ -1333,9 +1349,8 @@ unavailable or infeasible frames. Assume finite optima
 are attained.
 
 \paragraph{The safety certificate}
-During feedback the controller minimizes over both
-frames, $V_m^\star=\min\{V_{{\rm new},m},V_{-,m}\}$.
-For the barrier use the inherited optimum,
+During feedback the optimum is
+$V_m^\star=\min\{V_{{\rm new},m},V_{-,m}\}$. Define
 \begin{equation}\label{eq:certificate}
  \boxed{h_{c,m}=h_c(\mathcal I_m)=
  \begin{cases}
@@ -1344,42 +1359,42 @@ For the barrier use the inherited optimum,
  0,&\text{terminal operation}.
  \end{cases}}
 \end{equation}
-At initialization only the fresh frame is available.
-At handoff set $V_m^\star=0$. On the domain
-$\mathcal D=\{\mathcal I:h_c(\mathcal I)<\infty\}$ we have
-$0\le V_m^\star\le h_{c,m}$.
+Only the fresh frame exists initially. Set $V_m^\star=0$
+at handoff. Then $0\le V_m^\star\le h_{c,m}$ on
+$\mathcal D=\{\mathcal I:h_c(\mathcal I)<\infty\}$.
 
-\paragraph{Largest weights at the prescribed rate}
-For positive weights with $w_0=1$ and $w_{j+1}\le q_Nw_j$,
-induction gives $w_j\le q_N^j$ for $j\ge1$. The weights
-in \eqref{eq:weights} attain these bounds. By Bernoulli's
-inequality $q_N^j\ge1-j/N$. For fixed frames and
-constraints, replacing the linear weights by
-\eqref{eq:weights} thus preserves every feasible slack.
-Both $V_m^\star$ and $h_{c,m}$ can only decrease or stay
-fixed. Their zero sets are unchanged since the weights
-drop out at $\xi=0$. To prescribe a rate per unit time
-one may instead use a fixed factor $e^{-\kappa h}$,
-$\kappa>0$, in the weights and shift proof.
+Among positive weights with $w_0=1$ and $w_{j+1}\le q_Nw_j$,
+\eqref{eq:weights} is componentwise largest by induction.
+Since $q_N^j\ge1-j/N$, both optima can only improve over
+linear weights at fixed data, with unchanged zero sets.
+A factor $e^{-\kappa h}$, $\kappa>0$, sets decay per unit time.
 
 \paragraph{Computation and execution}
-With fixed frame data and affine terminal entry rows,
-each frame gives a second-order cone program (SOCP).
-The projections in \eqref{eq:liveProjection} and
-\eqref{eq:endpointBound} are affine in the decisions.
-Only \eqref{eq:tube} requires cones. For $i=m+j<J$ impose
+With affine terminal entry each frame gives a
+second-order cone program (SOCP). Only \eqref{eq:tube}
+requires cones. For $i=m+j<J$ impose
 \begin{equation}\label{eq:twoRows}
  \mathcal L_l(n_i)\ge d_{\rm s}+H_{i,k}
        +h^2 M_i/8-w_j\xi,\quad l=i,i+1 .
 \end{equation}
-Fixed compact bounds on the nominal variables and
-$\varrho_i$ at their original nodes ensure attainment
-by minimizing the continuous maximum of weighted
-shortfalls over the feasible set.
-Solve at most two SOCPs. Apply the minimizing law
-$\bar u_m+K_m(\widehat y_m-z_m)$. Retain its data,
-the running yaw integral and the applied command.
-The next solve needs no previous nominal sequence.
+Compact bounds at fixed nodes on centers, commands and
+$\varrho_i$ ensure attainment by continuity of the
+maximum weighted shortfall.
+
+During feedback solve the inherited frame first. In any
+available fresh frame the $l=m$ row with $w_0=1$ gives
+\[
+ \underline V_{{\rm new},m}=
+ [d_{\rm s}+H_{m,m}+h^2 M_m/8-\mathcal O_m(n_m)]_+
+ \le V_{{\rm new},m}.
+\]
+If $h_{c,m}\le\underline V_{{\rm new},m}$, the inherited optimizer
+attains $V_m^\star$, including ties. Otherwise
+solve the fresh SOCP as well. In finite precision use
+certified upper and lower bounds for the comparison.
+Apply $\bar u_m+K_m(\widehat y_m-z_m)$ from a minimizer.
+Retain its frame, running yaw integral and applied
+command. No previous nominal sequence is needed.
 
 \section{Recursive Feasibility and Safety Guarantees}\label{sec:proofs}
 \subsection{Shift Under Partial Observations}

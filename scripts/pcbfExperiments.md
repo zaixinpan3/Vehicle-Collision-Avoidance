@@ -25,7 +25,8 @@ addpath(genpath('solver/YALMIP'),genpath('solver/sedumi'))
 report = verifyInnovationTube();
 disp(report.checks)
 results = runtests({'tests/egoLmiObserverTest.m','tests/innovationTubeTest.m', ...
-    'tests/pcbfCertificateTest.m','tests/conditionalPcbfTest.m'});
+    'tests/pcbfCertificateTest.m','tests/conditionalPcbfTest.m', ...
+    'tests/jointSynthesisTest.m'});
 assertSuccess(results)
 ```
 
@@ -43,9 +44,11 @@ travels at 6 m/s up to a 0.01 m/s error. The target travels straight at
 errors share the initial relative observer level. The run assumes a
 covered ego velocity disk. The separate ego tests check its observer.
 
-The check synthesizes the two feedback gains together. It recovers
-the shape matrices by the Schur complement with a small positive
-reserve and tests the full LMI for each recovered gain. The maneuver
+The [gain design](./designJointTube.m) minimizes the normalized trace
+of each successor shape and input correction. The backward pass uses
+the fixed row weights. The forward pass includes the same additive
+reserve as the SDP. Check the full LMI in physical coordinates for
+each recovered gain. The maneuver
 solver takes the square root of the joint storage bound as its conic
 variable. The first nominal center is free. It checks the command
 boxes, slew, sensing rows, both clearance endpoints and terminal
@@ -92,6 +95,67 @@ and a positive current certificate.
 These are floating-point checks on a short synthetic maneuver.
 They do not establish performance in traffic or validate a complete
 sensing pipeline. The manuscript contains the theoretical conditions.
+
+## Compare gain synthesis and frame selection
+
+Run the [comparison](./verifyPcbfSynthesis.m) with the paths above.
+
+```matlab
+audit = verifyPcbfSynthesis();
+disp([audit.direct.objective,audit.direct.lowerBound,audit.reference.objective])
+disp([audit.riccatiS,audit.sdpS,audit.terminalReserveM])
+disp(audit.checks)
+disp(audit.frames)
+```
+
+The default vehicle has mass 1650 kg, unequal axle distances, tire
+friction 0.85 and passive road load. The sensing errors, command boxes,
+10 ms holds and straight target remain synthetic. The two initial
+range estimates are 5.27 and 5.37 m. Both paths use the continuous
+Fiala model in the paper. The independent controller blends models
+at low speed.
+
+Both gain solvers use a fixed initial shape, a normalized additive
+reserve of \(10^{-5}I\) and eigenvalue limits \([10^{-6},50]\).
+These limits are design choices. The SDP uses a shared input block
+\(T\succeq Y\Xi^{-1}Y^\top\) in the weighted trace. Setting it tight
+recovers the minimum row cost for fixed gains and shapes. The
+[tests](../tests/jointSynthesisTest.m) cover mixed state and input
+rows, a rank-deficient input map, an active shape floor and a singular
+input cost block. The two reported synthesis times are medians after
+warmup over 100 direct calls and five SDP calls, including YALMIP
+assembly for the latter.
+
+At the second decision the [screen](./selectPcbfFrame.m) compares the
+recomputed inherited shortfall with the current fresh observation in
+the new body axes. The fresh velocity disk allows for acceleration
+and rotation over the executed hold. The comparison widens each
+side by \(10^{-7}\) m before taking positive parts. This is a numerical
+check. Certified screening would require verified one-sided bounds.
+The audit solves every skipped SOCP separately outside `decisionS`.
+Times include the inherited solve and, when requested, fresh synthesis
+and optimization. The replay continues with the inherited law.
+`gapAboveBoundM` compares sampled separation along the fixed direction
+with the plan guarantee. `terminalReserveM` measures slack in the
+initial terminal projection row. Neither measures exact worst-case
+distance or establishes a real-time guarantee.
+
+In the two-hold check the direct cost was 57.10830365 and the SDP
+cost was 57.10830359. The normalized shape eigenvalues ranged from
+0.01 to 24.005. At 5.27 m the terminal row had 8.77 mm of reserve.
+Across the four holds at this range, the sampled directional gaps
+exceeded the plan bounds by 15.17 to 68.70 mm.
+
+| Initial range estimate | Fresh solves needed | Agreement with exhaustive minimum |
+| --- | --- | --- |
+| 5.27 m | 2 of 2 | Within \(10^{-7}\) m |
+| 5.37 m | 0 of 2 | Both values zero |
+
+One local run gave median gain synthesis times of 0.057 ms for the
+recursion and 87.0 ms for the SDP. The four feedback decisions took
+83 to 491 ms, all above the 10 ms hold. Timing depends on the host
+and solver. The two ranges exercise different optimization problems,
+so their timings do not isolate the effect of skipping a solve.
 
 ## Check conditional terminal entry
 

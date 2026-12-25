@@ -31,6 +31,11 @@ in \(\mathcal Z_f\). The terminal test has no slack.
   deducted by the relative observer. Time-varying metrics allow a finite
   sequence of feasible LMIs even when an input matrix loses rank. The
   resulting ellipsoids can grow and the hard tests can still fail.
+- For a fixed initial shape and weighted squared row margins, a backward
+  Riccati recursion computes candidate tracking gains. A forward pass
+  gives shapes attaining the trace lower bound. This solves the design
+  SDP when the input blocks and shapes are positive definite and the
+  extra constraints hold. Otherwise solve the constrained SDP.
 - Proposition 2 orders three lower bounds on position and velocity.
   The tube uses the support of the residual sum. At the first transition
   the current tracking error is known for each choice of nominal center.
@@ -74,12 +79,14 @@ The conditional center is affine in the applied command. Its uncertainty
 allowance is known. Fixing the terminal energy cap before optimization
 keeps the coast distance constant in the terminal row.
 
-Solve in the inherited frame and, when available, in a fresh frame
-with \(k=m\). Compare the feasible optima. Each program has one slack
-and \(N\) stages. The inherited frame uses the invariant terminal policy
-from \(J\) through \(m+N\). Adopting a fresh frame can defer handoff.
-At most two SOCPs are needed for affine entry tests, with the feedback
-LMIs already certified. The independent runtime controller is unchanged.
+During feedback solve in the inherited frame first. For an available
+fresh frame the current shortfall \([d_{\rm s}+H_{m,m}+h^2 M_m/8-
+\mathcal O_m(n_m)]_+\) lower bounds its optimum. If the inherited
+optimum is at most this bound, keep that optimizer. Otherwise solve the
+fresh SOCP too and take a minimizer. Each program uses one slack and
+\(N\) stages. The inherited frame uses the invariant law from \(J\) through
+\(m+N\). A fresh frame can defer handoff. The independent runtime
+controller is unchanged.
 
 Preserve the selected frame, yaw integral, observer state and last
 applied input. The next observation satisfies the shifted initial
@@ -97,6 +104,9 @@ controller optimum can jump when a fresh frame becomes infeasible.
 
 ## Verification
 
+The [synthesis tests](../tests/jointSynthesisTest.m) compare the direct
+gains with the constrained SDP, exercise both fallback conditions and
+check the frame selection against solving both programs.
 The [conditional prediction tests](../tests/conditionalPcbfTest.m)
 check geometric weights, the first prediction, the two updates after a
 shift and the remaining approach for a stationary or moving target.
@@ -117,7 +127,7 @@ and `solver/sedumi`.
 
 ```matlab
 results = runtests({'tests/conditionalPcbfTest.m','tests/pcbfCertificateTest.m', ...
-    'tests/innovationTubeTest.m', ...
+    'tests/innovationTubeTest.m','tests/jointSynthesisTest.m', ...
     'tests/egoLmiObserverTest.m', ...
     'tests/fixedHorizonPcbfTest.m','tests/directionalCertificateTest.m'});
 assertSuccess(results)
