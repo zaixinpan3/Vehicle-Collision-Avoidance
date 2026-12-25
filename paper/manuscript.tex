@@ -597,29 +597,74 @@ with $G=B_E$, $\lambda=\alpha_E$ and $n=n_p$ gives
 \eqref{eq:egoLevel}. Weighted Cauchy--Schwarz proves
 \eqref{eq:egoRead}.
 \end{proof}
-\paragraph{What the controller needs}
-At $t_k$ choose a body velocity $\check v_k$ using the
-available data. Since $|q_k|=1$, we have
-$|v_k-\check v_k|=|c_k-q_k\check v_k|$. Applying
-\eqref{eq:egoRead} to this single difference gives
-\begin{equation}\label{eq:bodyDisk}
-\begin{aligned}
- |v_k-\check v_k|&\le d_{v,k},\\
- d_{v,k}&=|\hat c_k-\hat q_k\check v_k|
-             +\mathfrak r_k((0,1,-\check v_k)).
-\end{aligned}
-\end{equation}
-This projection retains the velocity--heading cross
-term in $M_E^{-1}$. The choice $\check v_k=\hat c_k/\hat q_k$
-cancels the first term when $\hat q_k\ne0$. Any center
-is valid, including zero if the quotient is ill-conditioned.
-An independent certified body velocity disk also suffices.
 
-Appendix~\ref{app:ego} gives an excitation condition for
-uniform ISS in ego state coordinates. Each new frame uses
-only the current disk. If its radius is large, the plan
-may fail the hard constraints. No excitation condition
-on future IMU readings enters an accepted plan.
+\paragraph{Body velocity from a unit heading}
+At $t_k$ omit sample indices. For $\tau_E>0$ take
+the $(c,q)$ principal block of $\Sigma_E$ and set
+\[
+ \Sigma_{cq}=\begin{bmatrix}A&B\\\bar B&C\end{bmatrix},
+ \qquad b=B/C,\quad S=A-|B|^2/C .
+\]
+Write $\hat q=r_q u$, $r_q=|\hat q|$, $|u|=1$,
+with $u=1$ at $r_q=0$. Put $w=\bar u(\hat c-b\hat q)$.
+For $x=\Real(\bar u q)$ define
+\[
+ D(x)=C-(1-r_q)^2-2r_q(1-x),\quad f(x)=\sqrt{SD(x)/C}
+\]
+on $I=\{x\in[-1,1]:D(x)\ge0\}$, nonempty by coverage.
+
+\begin{proposition}[Smallest body velocity disk]\label{prop:bodyDisk}
+Given only \eqref{eq:egoLevel} and $|q|=1$, the unique
+smallest disk $|v_k-\check v_k|\le d_{v,k}$ is
+\begin{equation}\label{eq:bodyDisk}
+ \boxed{\begin{aligned}
+ F(x)&=|w|\sqrt{1-x^2}+f(x),\quad x_*\in\arg\max_{x\in I}F(x),\\
+ \check v_k&=b+w x_*,\qquad d_{v,k}=F(x_*).
+ \end{aligned}}
+\end{equation}
+At zero level the disk is the point $\overline{\hat q}\hat c$.
+\end{proposition}
+\begin{proof}
+Eliminating position by a Schur complement yields
+the projected ellipsoid
+\[
+ \frac{|c-\hat c-b(q-\hat q)|^2}{S}+\frac{|q-\hat q|^2}{C}\le1 .
+\]
+Since $v=\bar q c$, each $x\in I$ gives two disks of
+radius $f(x)$ centered at $b+w(x\pm\ii\sqrt{1-x^2})$.
+They contain two points $2F(x)$ apart with midpoint
+$b+wx$. Hence $F(x_*)$ is a lower bound and attaining
+it fixes the center.
+
+The farthest distance at $x$ from that center is
+$H(x)=|w|\sqrt{1+x_*^2-2x_*x}+f(x)$.
+If $|w|r_q D(1)>0$, $F$ is strictly concave, increasing
+near the left endpoint and decreasing near $1$. Thus
+$x_*$ is interior. The concave function $H$ satisfies
+$H'(x_*)=F'(x_*)=0$, so its maximum is $H(x_*)=F(x_*)$.
+For $r_q=0$ take $x_*=0$. For $r_q>0$ and either
+$w=0$ or $D(1)=0$ take $x_*=1$. In each case
+$H(x)\le F(x_*)$ follows directly.
+\end{proof}
+
+Since $|v-z|=|c-qz|$, applying \eqref{eq:egoRead} at any
+center $z$ gives a disk. Minimality therefore implies
+\[
+ d_{v,k}\le\inf_{z\in\mathbb C}
+ \big\{|\hat c-\hat q z|+\mathfrak r_k((0,1,-z))\big\}.
+\]
+In the interior case, bisection on $I\cap[0,1]$ finds
+the unique root of $F'(x)=0$, equivalently
+\[
+ \lvert w\rvert x\sqrt{C D(x)}=r_q\sqrt{S(1-x^2)} .
+\]
+For a verified bracket $[l,h_x]$ in that interval, the
+two summands of $F$ vary in opposite directions.
+Thus $b+w(l+h_x)/2$ with radius
+$\lvert w\rvert\sqrt{1-l^2}+f(h_x)+\lvert w\rvert(h_x-l)/2$
+covers the disk by the triangle inequality. Each frame
+fixes its certified disk without requiring future
+excitation (Appendix~\ref{app:ego}).
 
 \subsection{Target Velocity and Heading}\label{sec:targetHeading}
 \paragraph{A fixed frame for each prediction}
@@ -1883,8 +1928,8 @@ $t\ge0$, the metric is uniformly positive there.
 On the active channels $|f_j|$ equals the corresponding
 IMU error magnitude divided by its fixed positive bound.
 Integration therefore gives ISS in state coordinates
-for the position and IMU errors. The bound \eqref{eq:bodyDisk}
-requires only the current positive definite metric.
+for the position and IMU errors. The disk in \eqref{eq:bodyDisk}
+requires only current coverage and the unit heading.
 
 \section{Uniform Bounds for the Held Vehicle Dynamics}\label{app:heldDynamics}
 \subsection{Combined Braking and Steering}

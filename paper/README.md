@@ -15,8 +15,11 @@ in \(\mathcal Z_f\). The terminal test has no slack.
   squared projection radius within this family. Coverage at a sample
   requires an admissible prior and bounded errors. Appendix C gives an
   excitation condition for a uniform bound in state coordinates.
-  A velocity disk restricts target heading under a tracked-point geometry
-  and a rear-slip bound. Otherwise all headings are allowed.
+  Equation (26) gives the smallest body velocity disk implied by the ego
+  ellipsoid and unit heading alone. Each pair of reflected heading slices
+  supplies a diameter lower bound. Maximizing it gives the disk center
+  and radius. A tracked-point geometry and a rear-slip bound allow the
+  target velocity disk to restrict heading. Otherwise allow all headings.
 - Lemma 2 integrates the relative observer dissipation over a hold. The
   energy used by the radar correction and the remaining error level share
   one bound. The Gramian also bounds the correction for an arbitrary lead.
@@ -36,7 +39,7 @@ in \(\mathcal Z_f\). The terminal test has no slack.
   gives shapes attaining the trace lower bound. This solves the design
   SDP when the input blocks and shapes are positive definite and the
   extra constraints hold. Otherwise solve the constrained SDP.
-- Proposition 2 orders three lower bounds on position and velocity.
+- Section IV compares three lower bounds on position and velocity.
   The tube uses the support of the residual sum. At the first transition
   the current tracking error is known for each choice of nominal center.
   Conditioning on it sharpens the forecast. The next observer bound is
@@ -116,8 +119,10 @@ of the next initial cone. The [certificate tests](../tests/pcbfCertificateTest.m
 check directional coefficients, next-observation bounds, the shift and
 [conditional terminal entry](../scripts/verifyTerminalEntry.m).
 The [ego tests](../tests/egoLmiObserverTest.m) check the ego LMI and
-error flow. The
-[barrier tests](../tests/fixedHorizonPcbfTest.m) and
+error flow. The [body velocity tests](../tests/egoBodyVelocityDiskTest.m)
+check the [disk calculation](../scripts/egoBodyVelocityDisk.m) against
+conditional disks and lift both ends of a diameter to the full ellipsoid.
+The [barrier tests](../tests/fixedHorizonPcbfTest.m) and
 [directional tests](../tests/directionalCertificateTest.m) also check
 the slack weights, controller value at a feasibility boundary and
 terminal inequalities independently.
@@ -128,7 +133,7 @@ and `solver/sedumi`.
 ```matlab
 results = runtests({'tests/conditionalPcbfTest.m','tests/pcbfCertificateTest.m', ...
     'tests/innovationTubeTest.m','tests/jointSynthesisTest.m', ...
-    'tests/egoLmiObserverTest.m', ...
+    'tests/egoLmiObserverTest.m','tests/egoBodyVelocityDiskTest.m', ...
     'tests/fixedHorizonPcbfTest.m','tests/directionalCertificateTest.m'});
 assertSuccess(results)
 ```

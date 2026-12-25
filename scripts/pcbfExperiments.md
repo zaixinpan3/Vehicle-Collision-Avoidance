@@ -16,6 +16,32 @@ against a real representation of the complex semidefinite program. They
 also test missing channels and integrate the error and information flows
 with and without acceleration. The closed form itself needs no solver.
 
+The [body velocity disk](./egoBodyVelocityDisk.m) accepts the estimated
+inertial velocity in m/s, the unnormalized complex heading estimate and
+the velocity and heading block of the scaled shape. For the ego state
+ordered as position, inertial velocity and phasor, use
+
+```matlab
+shape = level*(metric\eye(3));
+[centerMps,radiusMps,tBracket] = egoBodyVelocityDisk(cHatMps,qHat,shape(2:3,2:3));
+```
+
+The calculation uses the unit modulus of the true phasor. It bisects
+in \(t=1-x\) to retain small angular differences. A Cholesky factor in
+heading and velocity order supplies the conditional radius. The final
+allowance includes the shift from the ideal center to the bracket midpoint.
+An empty heading intersection raises an error. With zero level the
+heading estimate must be unit length.
+
+The [tests](../tests/egoBodyVelocityDiskTest.m) cover full and tangent
+heading sets, zero level, a narrow arc and an analytic interior optimum.
+They check 401 conditional disks per ellipsoid for 150 complex inputs
+and test both diameter endpoints against the original joint energy.
+These are floating-point checks. Formal enclosure needs a verified
+bracket, outward rounding and an allowance for numerical center error.
+The guarantee of a minimum radius concerns the stated ellipsoid and unit
+heading. Additional physical constraints may restrict the set further.
+
 Run the [joint check](./verifyInnovationTube.m) with its
 [parameters](../src/config/innovationTubeConfig.m) from the repository root.
 
