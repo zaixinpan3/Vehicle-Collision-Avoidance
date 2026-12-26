@@ -7,8 +7,11 @@ function constraints = pcbfHoldCone(xM,yM,curvatureM,savingM,extraCurvatureM)
         yM (1,1)
         curvatureM (1,1) double {mustBeNonnegative,mustBeFinite}
         savingM (1,2) double {mustBeNonnegative,mustBeFinite} = [0,0]
-        extraCurvatureM (1,1) double {mustBeNonnegative,mustBeFinite} = 0
+        extraCurvatureM (1,1) double {mustBeReal,mustBeFinite} = 0
     end
+    assert(curvatureM+extraCurvatureM>=0,'pcbf:curvature', ...
+        'The rectangle interpolation coefficient must be nonnegative.');
+    % Compare both quadratics on the entire arc, including signed differences.
     constraints = [];
     if extraCurvatureM<=sum(sqrt(savingM))^2
         mix = 1;
@@ -21,7 +24,7 @@ function constraints = pcbfHoldCone(xM,yM,curvatureM,savingM,extraCurvatureM)
     xM = xM+mix*savingM(1);
     yM = yM+mix*savingM(2);
     boundM = curvatureM+mix*extraCurvatureM;
-    if curvatureM==0 && (extraCurvatureM==0 || all(savingM==0))
+    if isa(boundM,'double') && boundM==0
         constraints = [xM>=0,yM>=0];
         return
     end

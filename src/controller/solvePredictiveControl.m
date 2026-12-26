@@ -37,7 +37,8 @@ function plan = solvePredictiveControl(d,reading,prior)
     constraints = [constraints,terminalSafeSet.diagonal(d,center(:,end),projection(end))];
     for j = 1:count
         [left,right,g] = endpoints(d,reading,projection,j);
-        constraints = [constraints,pcbfHoldCone(left-g.supportM+slackM,right-g.supportM+slackM, ...
+        offsetM = slackM-g.totalDiskSupportM;
+        constraints = [constraints,pcbfHoldCone(left+offsetM,right+offsetM, ...
             g.diskCurvatureM,g.savingM,g.extraCurvatureM)]; %#ok<AGROW>
     end
     status = optimize(constraints,slackM,sdpsettings('solver','sedumi','verbose',0));
@@ -94,14 +95,14 @@ function [left,right,g] = endpoints(d,m,projection,j)
     right = projection(j+1)-d.rotationM;
     g = d.geometry;
     if j==1
-        % Joint inclusion implies the live bound always dominates the
-        % planned left endpoint. Both supports cover the same material points.
+        % Joint inclusion implies the live bound dominates the planned left endpoint.
         left = m.liveM;
         % Conditioning on the measured observer level sharpens the
         % forecast without changing any conic coefficient on a decision.
         right = right+d.projectionM-m.firstLossM;
-        g.savingM = max(g.savingM,m.geometry.savingM);
-        g.extraCurvatureM = min(g.extraCurvatureM,m.geometry.extraCurvatureM);
+        % Endpoint savings and the coefficient form a single majorant.
+        % Keep the savings fixed when conditioning the four corner bounds.
+        g.extraCurvatureM = pcbfCornerMajorant(g,m.geometry)-g.diskCurvatureM;
     end
 end
 
@@ -139,7 +140,7 @@ function plan = evaluatePlan(d,m,prior,c,p,weight,objectiveM)
     strict = projection(end)>d.diagonalM;
     for j = 1:count
         [left,right,g] = endpoints(d,m,projection,j);
-        requiredLeftM = pcbfProjectionRequirement(right-left,g.supportM, ...
+        requiredLeftM = pcbfProjectionRequirement(right-left,g.totalDiskSupportM, ...
             g.diskCurvatureM,g.savingM,g.extraCurvatureM);
         arcSlackM(j) = max(0,requiredLeftM-left);
         strict = strict && left>requiredLeftM;

@@ -64,9 +64,10 @@ beyond it. An empty intersection of the box and the predicted
 enclosure is an inconsistency. The check
 projects onto the two-dimensional box in the joint metric.
 
-The first segment uses the measured left projection, its current
-observer level in the right projection and the tighter valid bounds
-on target geometry. Future segments cover every compatible start.
+The first segment uses the measured left projection and the current
+observer level in the right projection. It refines the bounds for each
+target corner at the original endpoint supports. Future segments cover
+every compatible start.
 The conditional right projection pays for the allowable translation
 and is used only when it improves the uniform projection. A change
 of axes costs at most the range bound times the lesser of
@@ -180,12 +181,33 @@ The [geometry routine](./pcbfTargetHold.m) takes a unit direction,
 two complex velocity centers in common axes, two velocity error
 radii in m/s, and the current sideslip interval in rad.
 Inputs 6 and 7 bound the negative projected ego acceleration and
-the target center acceleration magnitude in m/s². It computes the
-maximum acceleration scale, the savings at the two ends of the hold
-and the change in the interpolation coefficient. The last two
-quantities are in metres. An empty interval argument selects the
-disk when the sideslip hypothesis is unavailable. Inconsistent data
-must be resolved separately.
+the target center acceleration magnitude in m/s². An empty interval
+argument selects the disk when the sideslip hypothesis is unavailable.
+Inconsistent data must be resolved separately.
+
+Each row of `cornerSupportM` contains one corner's left and right
+projections in metres. The corresponding entry of `cornerCurvatureM`
+uses that corner's maximum acceleration scale on the signed sideslip
+interval. `supportM` holds the original column maxima. The segment
+design stores the ego support plus the target radius separately in
+`totalDiskSupportM`.
+
+The [common coefficient](pcbfCornerMajorant.m) subtracts
+\((\sqrt{d_{0,z}}+\sqrt{d_{1,z}})^2\) from each corner coefficient,
+where each deficit measures how far the corner falls below the
+original support in metres. It takes the maximum over the four
+results and zero. The first segment may lower the individual
+projections and coefficients before this calculation. It keeps both
+original supports so the common coefficient can only decrease or stay
+unchanged. Pairing a smaller support with a coefficient derived for a
+larger support could invalidate the bound.
+
+`extraCurvatureM` stores the signed difference \(C_\star-C_D\) in
+metres. When this difference is at most
+\((\sqrt{\mathrm{savingM}_1}+\sqrt{\mathrm{savingM}_2})^2\), the
+rectangle gives the smaller requirement throughout the arc. For a
+crossing, one mixing weight suffices. The solver and the numerical
+projection check use the same coefficients on each arc.
 
 For the bounded deviations of Appendix A, pass the time from forecast issuance
 to the hold start in seconds followed by the same two deviation bounds

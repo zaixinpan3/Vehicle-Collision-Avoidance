@@ -9,9 +9,11 @@ function requiredM = pcbfProjectionRequirement(deltaM,supportM,curvatureM, ...
         supportM (1,1) double {mustBeReal,mustBeFinite}
         curvatureM (1,1) double {mustBeNonnegative,mustBeFinite} = 0
         savingM (1,2) double {mustBeNonnegative,mustBeFinite} = [0,0]
-        extraCurvatureM (1,1) double {mustBeNonnegative,mustBeFinite} = 0
+        extraCurvatureM (1,1) double {mustBeReal,mustBeFinite} = 0
     end
     a = extraCurvatureM;
+    assert(curvatureM+a>=0,'pcbf:curvature', ...
+        'The rectangle interpolation coefficient must be nonnegative.');
     peak = @(v) supportM-v.*deltaM+curvatureM*v.*(1-v) ...
         -max(0,(1-v)*savingM(1)+v*savingM(2)-a*v.*(1-v));
     clip = @(v) min(1,max(0,v));
@@ -21,7 +23,7 @@ function requiredM = pcbfProjectionRequirement(deltaM,supportM,curvatureM, ...
     if curvatureM>0
         requiredM = max(requiredM,peak(clip(0.5-0.5*deltaM/curvatureM)));
     end
-    if any(savingM)
+    if any(savingM) || a<0
         if curvatureM+a>0
             v = clip(0.5-0.5*(deltaM+diff(savingM))/(curvatureM+a));
             requiredM = max(requiredM,peak(v));

@@ -67,7 +67,7 @@ function d = designPcbfSegment(c,cfg)
     d.rotationM = min(2,h*c.halfWidth(6))*model.rangeM;
     % On the diagonal the endpoint difference is fixed by the change of axes.
     g = d.geometry;
-    d.diagonalM = pcbfProjectionRequirement(-d.rotationM,g.supportM, ...
+    d.diagonalM = pcbfProjectionRequirement(-d.rotationM,g.totalDiskSupportM, ...
         g.diskCurvatureM,g.savingM,g.extraCurvatureM);
 end
 
@@ -213,7 +213,8 @@ function g = geometryBounds(c,cfg,d,m)
     data = struct('targetLengthM',cfg.target.defaultLength, ...
         'targetWidthM',cfg.target.defaultWidth,'h',d.h,'plant',cfg);
     g = pcbfTargetHold(data,n,[v,v],radius,slip,m.accelerationMps2,o.flow.lc);
-    g.supportM = pcbfDiskSupport(n,cfg.vehicle,0,theta,data.targetLengthM,data.targetWidthM);
+    % Keep both target endpoint supports for conditioning the same arc.
+    g.totalDiskSupportM = pcbfDiskSupport(n,cfg.vehicle,0,theta,data.targetLengthM,data.targetWidthM);
     g.target = data;
     g.accelerationMps2 = m.accelerationMps2;
 end
