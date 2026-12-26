@@ -61,6 +61,39 @@ no heading. An impossible sideslip interval signals inconsistent data.
 These double-precision tests use synthetic observations. They do not
 validate the model parameters or bound errors in actual radar data.
 
+## Target rectangle during active feedback
+
+The [geometry routine](./pcbfTargetHold.m) takes a unit direction,
+two complex velocity centers in admission axes, two velocity error
+radii in m/s, and the certified constant sideslip interval in rad.
+The final inputs bound the negative projected ego acceleration and
+the target center acceleration magnitude in m/s². It computes the
+maximum acceleration scale, the savings at the two ends of the hold
+and the change in the interpolation coefficient. The last two
+quantities are in metres. An empty interval argument selects the
+disk when the sideslip hypothesis is unavailable. Inconsistent data
+must be resolved separately.
+
+The [solver](./solvePcbfSuffix.m) indexes these quantities by physical
+hold. Its baseline support includes the disk, so the [cone](./pcbfHoldCone.m)
+adds the savings to the endpoint margins. If neither bound dominates,
+one scalar mixes both margins and their acceleration allowances.
+The [clearance evaluator](./pcbfHoldClearance.m) minimizes the upper
+envelope using endpoints, stationary points and crossings. The
+interpolation loss is measured from the lower of the two adjusted
+endpoints. The terminal row always uses the disk.
+
+The replay configuration preserves the disk baseline used for the
+measurements below. With a constant sideslip model certified through
+handoff, set `c.constantSideslipCertified = true` before calling
+`verifyInnovationTube(c)`. The straight replay uses zero acceleration
+and jerk for the target center, so its acceleration increment is zero.
+A turning target requires its own velocity forecasts, jerk bound,
+center acceleration bound and compatible continuation assumptions.
+The recorded baseline results do not evaluate that extension.
+
+## Disk baseline
+
 Run the [joint check](./verifyInnovationTube.m) with its
 [parameters](../src/config/innovationTubeConfig.m) from the repository root.
 

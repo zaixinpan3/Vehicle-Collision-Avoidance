@@ -22,7 +22,9 @@
     \def\yawE{12}
     \def\yawDraw{-24}
     \def\courseDraw{-2}
-    \def\diskRadius{1.38}
+    \def\targetHalfLength{1.18}
+    \def\targetHalfWidth{0.67}
+    \pgfmathsetmacro{\diskRadius}{veclen(\targetHalfLength,\targetHalfWidth)}
 
     \draw[axis] (origin) -- ++(1.20,0) node[right] {$X$};
     \draw[axis] (origin) -- ++(0,1.20) node[above] {$Y$};
@@ -31,8 +33,13 @@
             (-1.18,-.67) rectangle (1.18,.67);
     \end{scope}
     \drawvehicle{E}{\yawE}{ego}{0}
-    \draw[target!90!black,fill=target!8,line width=.9pt]
+    \draw[target!85!black,densely dashed,line width=.65pt]
         (C) circle[radius=\diskRadius];
+    \begin{scope}[shift={(C)},rotate=\yawDraw]
+        \path[draw=target!90!black,fill=target!10,line width=.9pt]
+            (-\targetHalfLength,-\targetHalfWidth)
+            rectangle (\targetHalfLength,\targetHalfWidth);
+    \end{scope}
     \drawvehicle{C}{\yawDraw}{target}{0}
 
     \draw[black!60,densely dashed] (E) -- ++(2.45,0);
@@ -44,7 +51,7 @@
     \draw[dimension,track] (E) -- (C)
         node[pos=.47,sloped,above=2pt] {$q\rho$};
     \draw[dimension,target!80!black] (C) -- ++(62:\diskRadius)
-        node[pos=.75,left=2pt] {$R_C$};
+        node[pos=.79,left=1pt,fill=white,inner sep=.5pt] {$R_C$};
     \draw[axis,target!80!black] (C) -- ++(\yawDraw:2.52)
         node[right] {$e^{\mathrm i\psi_C}$};
     \draw[axis,track] (C) -- ++(\courseDraw:2.62)

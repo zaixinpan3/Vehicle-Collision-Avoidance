@@ -15,10 +15,26 @@ function report = verifyInnovationTube(c)
     [stages,domain] = heldModels(c,o);
     [stages,minimumEigenvalue,design,problem] = synthesize(c,o,stages);
     track = [c.rangeM;0;c.targetMps-c.initialSpeed;0;0;0];
-    % Read out heading at the first observation without feeding it to the solver.
+    % A heading readout alone does not guarantee the motion model through handoff.
+    shape = c.level*((o.P+o.P')/2);
     heading = pcbfTargetHeading(c.initialSpeed,c.velocityRadius, ...
         complex(track(3),track(4)),complex(track(5),track(6)), ...
-        c.level*((o.P+o.P')/2),c.plant.target.rearAxleDistance);
+        shape,c.plant.target.rearAxleDistance);
+    slipRad = [];
+    if c.constantSideslipCertified
+        slipRad = heading.sideslipIntervalRad;
+    end
+    % Constant target translation in this replay gives zero jerk and zero
+    % center acceleration. Each forecast is in the original admission axes.
+    leadS = (0:count)'*c.h;
+    rows = [zeros(count+1,1),ones(count+1,1),leadS];
+    velocityMps = c.initialSpeed+rows*complex(track(1:2:end),track(2:2:end));
+    radiusMps = c.velocityRadius+sqrt(max(0,sum((rows*shape).*rows,2)));
+    for i = 1:count
+        nodes = i:i+1;
+        stages(i).geometry = pcbfTargetHold(c,1,velocityMps(nodes).', ...
+            radiusMps(nodes).',slipRad,c.gravity,0);
+    end
     o.track = track;
     first = solvePcbfSuffix(c,o,stages,1,zeros(6,1),c.level,c.previous);
     [negative,stopNegative] = replay(c,o,stages,first,-1);
@@ -198,6 +214,12 @@ function [result,handoff] = replay(c,o,s,plan,sign)
     x = [zeros(3,1);velocity;-noise(3);initial;zeros(5,1);c.level;zeros(7,1)];
     prior = c.previous;
     count = numel(s);
+    % The simulated straight target has zero heading. Preserve any extra
+    % allowance in the baseline ego support when reporting sampled gaps.
+    sampledSupportM = c.support;
+    if c.constantSideslipCertified
+        sampledSupportM = c.support-hypot(c.targetLengthM,c.targetWidthM)/2+c.targetLengthM/2;
+    end
     for i = 1:count
         step = s(i);
         x(19:25) = 0;
@@ -224,7 +246,7 @@ function [result,handoff] = replay(c,o,s,plan,sign)
         energy = quadratic(error,step.shape);
         field = @(time,state) dynamics(time,state,command,noise,c,o,sign);
         dt = c.h/c.substeps;
-        minGap = c.rangeM+sign*0.006+c.targetMps*t-x(1)-c.support;
+        minGap = c.rangeM+sign*0.006+c.targetMps*t-x(1)-sampledSupportM;
         for j = 0:c.substeps-1
             k1 = field(t,x);
             k2 = field(t+dt/2,x+dt*k1/2);
@@ -232,7 +254,7 @@ function [result,handoff] = replay(c,o,s,plan,sign)
             k4 = field(t+dt,x+dt*k3);
             x = x+dt*(k1+2*k2+2*k3+k4)/6;
             t = t+dt;
-            minGap = min(minGap,c.rangeM+sign*0.006+c.targetMps*t-x(1)-c.support);
+            minGap = min(minGap,c.rangeM+sign*0.006+c.targetMps*t-x(1)-sampledSupportM);
         end
         after = inspect(x,t,i,c,o,initial,velocity,noise,sign);
         nextError = after.measured-plan.z(:,2);

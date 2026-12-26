@@ -39,7 +39,6 @@ function plan = solvePcbfSuffix(c,o,s,start,measured,level,previous)
     estimate = forecast(start)-measured(1:4);
     loss = sqrt(level*o.variance)+gyroAllowance(c,start);
     assert(all(abs(estimate)+loss<=limit),'Current sensing bounds exceeded.');
-    curvatureM = c.gravity*c.h^2/2;
     endpoints = cell(1,count+1);
     endpoints{1} = estimate(1)-loss(1);
     for j = 1:count
@@ -62,8 +61,10 @@ function plan = solvePcbfSuffix(c,o,s,start,measured,level,previous)
         loss = pathLoss(:,j)+gyroAllowance(c,i+1);
         endpoints{j+1} = estimate(1)-loss(1);
         demand = c.support+c.margin-weights(j)*slack;
+        geometry = step.geometry;
         constraints = [constraints,pcbfHoldCone(endpoints{j}-demand, ...
-            endpoints{j+1}-demand,curvatureM)]; %#ok<AGROW>
+            endpoints{j+1}-demand,geometry.diskCurvatureM,geometry.savingM, ...
+            geometry.extraCurvatureM)]; %#ok<AGROW>
     end
     constraints = [constraints,abs(last)+prior<=c.commandStep, ...
         endpoints{end}>=c.terminalSupportM+c.margin];
@@ -76,8 +77,13 @@ function plan = solvePcbfSuffix(c,o,s,start,measured,level,previous)
         *(measured-value(center(:,1)));
     % Independently evaluate the worst time on each remaining hold.
     projectionM = value([endpoints{:}]);
-    [clearanceM,lossM] = pcbfHoldClearance(projectionM(1:end-1),projectionM(2:end), ...
-        c.support,curvatureM);
+    clearanceM = zeros(1,count);
+    lossM = zeros(1,count);
+    for j = 1:count
+        geometry = s(start+j-1).geometry;
+        [clearanceM(j),lossM(j)] = pcbfHoldClearance(projectionM(j),projectionM(j+1), ...
+            c.support,geometry.diskCurvatureM,geometry.savingM,geometry.extraCurvatureM);
+    end
     activeShortfallM = max((c.margin-clearanceM)./weights');
     assert(abs(max(0,activeShortfallM)-value(slack))<1e-7,'Hold cone and minimum disagree.');
     command = value(nominal(:,1))+s(start).K*(measured-value(center(:,1)));
