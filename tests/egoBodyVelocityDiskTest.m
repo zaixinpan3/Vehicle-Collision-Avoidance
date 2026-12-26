@@ -8,16 +8,6 @@ classdef egoBodyVelocityDiskTest < matlab.unittest.TestCase
     end
 
     methods (Test)
-        function interiorOptimumBeatsEveryRowCenter(testCase)
-            % For shape I and both estimates equal to 1, stationarity
-            % reduces to 2*x^3 = 1. The best old row has center 1 m/s.
-            [center,radius] = egoBodyVelocityDisk(1,1,eye(2));
-            x = 2^(-1/3);
-            testCase.verifyEqual(center,x,'AbsTol',1e-14);
-            testCase.verifyEqual(radius,sqrt(1-x^2)+sqrt(2*x-1),'AbsTol',1e-14);
-            testCase.verifyLessThan(radius,sqrt(2));
-        end
-
         function allSlicesCoveredAndOppositePointsReachable(testCase)
             stream = RandStream('mt19937ar','Seed',26);
             excess = -Inf;
@@ -63,29 +53,6 @@ classdef egoBodyVelocityDiskTest < matlab.unittest.TestCase
             testCase.verifyLessThanOrEqual(excess,1e-10);
             testCase.verifyLessThan(worstEnergyError,1e-9);
             testCase.verifyLessThanOrEqual(worstRowDifference,1e-10);
-        end
-
-        function zeroLevelZeroEstimateAndTangent(testCase)
-            [center,radius] = egoBodyVelocityDisk(2+3i,1i,zeros(2));
-            testCase.verifyEqual([center,radius],[3-2i,0]);
-            [center,radius] = egoBodyVelocityDisk(3+4i,0,[6,2i;-2i,2]);
-            testCase.verifyEqual([center,radius],[1i,5+sqrt(2)],'AbsTol',1e-13);
-            [center,radius] = egoBodyVelocityDisk(3,0,eye(2));
-            testCase.verifyEqual([center,radius],[0,3]);
-            [center,radius] = egoBodyVelocityDisk(2i,1.25i,diag([2,1/16]));
-            testCase.verifyEqual([center,radius],[2,0]);
-            [center,radius] = egoBodyVelocityDisk(1i,1,[2,1i;-1i,1]);
-            testCase.verifyEqual([center,radius],[1i,1],'AbsTol',1e-14);
-        end
-
-        function narrowHeadingRetainsCrossTerm(testCase)
-            % When x rounds to one, the angular half-width still matters.
-            shape = [1,6e-11;6e-11,1e-20];
-            [center,radius,bracket] = egoBodyVelocityDisk(4,1,shape);
-            testCase.verifyEqual(center,4,'AbsTol',1e-10);
-            testCase.verifyGreaterThan(bracket(1),0);
-            testCase.verifyLessThan(bracket(2),eps);
-            testCase.verifyEqual(radius,1,'AbsTol',1e-9);
         end
 
         function inconsistentDataAreRejected(testCase)

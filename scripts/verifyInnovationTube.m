@@ -1,7 +1,7 @@
 function report = verifyInnovationTube(c)
 %verifyInnovationTube Reoptimize through a prescribed handoff on a Fiala vehicle.
 % The two noise histories share their first decision. Each later sample uses
-% one solve over the remaining holds with the same data at each absolute node.
+% one solve after updating the observer correction and target forecasts.
     if nargin==0
         c = innovationTubeConfig();
     end
@@ -15,27 +15,10 @@ function report = verifyInnovationTube(c)
     [stages,domain] = heldModels(c,o);
     [stages,minimumEigenvalue,design,problem] = synthesize(c,o,stages);
     track = [c.rangeM;0;c.targetMps-c.initialSpeed;0;0;0];
-    % A heading readout alone does not guarantee the motion model through handoff.
-    shape = c.level*((o.P+o.P')/2);
-    heading = pcbfTargetHeading(c.initialSpeed,c.velocityRadius, ...
-        complex(track(3),track(4)),complex(track(5),track(6)), ...
-        shape,c.plant.target.rearAxleDistance);
-    slipRad = [];
-    if c.constantSideslipCertified
-        slipRad = heading.sideslipIntervalRad;
-    end
-    % Constant target translation in this replay gives zero jerk and zero
-    % center acceleration. Each forecast is in the original admission axes.
-    leadS = (0:count)'*c.h;
-    rows = [zeros(count+1,1),ones(count+1,1),leadS];
-    velocityMps = c.initialSpeed+rows*complex(track(1:2:end),track(2:2:end));
-    radiusMps = c.velocityRadius+sqrt(max(0,sum((rows*shape).*rows,2)));
-    for i = 1:count
-        nodes = i:i+1;
-        stages(i).geometry = pcbfTargetHold(c,1,velocityMps(nodes).', ...
-            radiusMps(nodes).',slipRad,c.gravity,0);
-    end
     o.track = track;
+    % This synthetic trajectory has its own separately checked continuation.
+    stages(end).entryRows = @replayEntryRows;
+    [stages,heading] = updateGeometry(c,o,stages,1,track,c.level,zeros(2,1),0);
     first = solvePcbfSuffix(c,o,stages,1,zeros(6,1),c.level,c.previous);
     [negative,stopNegative] = replay(c,o,stages,first,-1);
     [positive,stopPositive] = replay(c,o,stages,first,1);
@@ -43,6 +26,53 @@ function report = verifyInnovationTube(c)
     report = struct('checks',checks,'observer',o,'stages',stages,'domain',domain, ...
         'minimumEigenvalue',minimumEigenvalue,'first',first,'design',design,'problem',problem, ...
         'handoff',[stopNegative;stopPositive],'heading',heading);
+end
+
+function rows = replayEntryRows(c,node)
+    % The straight, faster target in this fixture admits neutral coasting.
+    % Its energy and support checks are in heldModels, outside the optimizer.
+    rows = [abs(node.last)+node.spread<=c.commandStep, ...
+        node.estimate(1)-node.loss(1)>=c.terminalSupportM+c.margin];
+end
+
+function [s,heading] = updateGeometry(c,o,s,start,track,level,velocityIncrement,thetaRad)
+    % The replay has an initial velocity disk and IMU increments. Transport
+    % them to current body axes to obtain a covered velocity disk in m/s.
+    timeS = (start-1)*c.h;
+    rotationLoss = min(2,c.gyroError*timeS);
+    speedMps = c.initialSpeed+complex(velocityIncrement(1),velocityIncrement(2));
+    phasor = exp(1i*thetaRad);
+    bodyMps = conj(phasor)*speedMps;
+    radiusMps = c.velocityRadius+c.accelError*timeS ...
+        +c.gravity*c.gyroError*timeS^2/2+rotationLoss*abs(speedMps);
+    shape = level*((o.P+o.P')/2);
+    state = complex(track(1:2:end),track(2:2:end));
+    heading = pcbfTargetHeading(bodyMps,radiusMps,state(2),state(3), ...
+        shape,c.plant.target.rearAxleDistance);
+    slipRad = [];
+    if c.constantSideslipCertified
+        slipRad = heading.sideslipIntervalRad;
+    end
+    % Constant target translation in this replay has zero jerk. Rotate the
+    % forecast back to the common axes and include the yaw integration error.
+    leadS = (0:numel(s)-start+1)'*c.h;
+    rows = [zeros(size(leadS)),ones(size(leadS)),leadS];
+    forecastMps = phasor*(bodyMps+rows*state);
+    errorMps = radiusMps+sqrt(max(0,sum((rows*shape).*rows,2))) ...
+        +rotationLoss*abs(forecastMps);
+    for i = start:numel(s)
+        nodes = (i-start+1):(i-start+2);
+        g = pcbfTargetHold(c,1,forecastMps(nodes).',errorMps(nodes).',slipRad,c.gravity,0);
+        if start>1 && c.constantSideslipCertified
+            % Both forecasts cover the same physical endpoint or hold.
+            old = s(i).geometry;
+            g.supportM = min(old.supportM,g.supportM);
+            g.savingM = max(old.savingM,g.savingM);
+            g.gamma = min(old.gamma,g.gamma);
+            g.extraCurvatureM = min(old.extraCurvatureM,g.extraCurvatureM);
+        end
+        s(i).geometry = g;
+    end
 end
 
 function o = observerData(c)
@@ -94,7 +124,7 @@ function [s,domain] = heldModels(c,o)
     lateral = c.initialSpeed*sin(yaw)+dv;
     assert(yaw<c.angleBound && rate<c.rateBound && lower>5.4);
     assert(atan((lateral+max(v.lf,v.lr)*rate)/lower)+max(c.commandMax(1,:))<pi/2);
-    % Uniform entry and neutral tire secants (Appendix B).
+    % Check the neutral continuation used only for this straight replay.
     dc = sqrt(v.Iz/v.m);
     energy = hypot(c.initialSpeed+dv,dc*rate);
     transverse = hypot(lateral,dc*rate);
@@ -131,8 +161,6 @@ function [s,domain] = heldModels(c,o)
     b([1,2,5],:) = h^2/2*eye(3);
     b([3,4,6],:) = h*eye(3);
     s = repmat(struct('A',a),1,count);
-    zeta = zeros(6);
-    level = c.level;
     for i = 1:count
         center = c.ratioCenter(i);
         s(i).G = b*[0,accel;front*center,0;yawFront*center,0];
@@ -147,15 +175,28 @@ function [s,domain] = heldModels(c,o)
         s(i).residual = [dx;dy;dr];
         s(i).box = b*s(i).residual;
         s(i).past = a*o.projection-o.projection*o.transition;
-        % The held residual is enclosed by its coordinate box. Keep the
-        % IMU disks and past correction separate when evaluating support.
-        past = level*s(i).past*zeta*s(i).past';
+    end
+    s = updateCorrections(c,o,s,1,c.level,zeros(6,1));
+    for i = 1:count
+        % Design the gain using the initial enclosure for each hold.
+        s(i).E = sqrt(6)*diag(s(i).support(eye(6)));
+    end
+end
+
+function s = updateCorrections(c,o,s,start,level,zeta)
+    % The unobserved correction has zero width at the current time. Its
+    % Gramian grows with lead time, while the observed prefix shifts the center.
+    gram = zeros(6);
+    for i = start:numel(s)
+        a = s(i).A;
+        past = s(i).past;
         box = s(i).box;
-        s(i).support = @(rows) abs(rows)*box+readoutSupport(c,rows,i*h) ...
-            +readoutSupport(c,-rows*a,(i-1)*h)+sqrt(max(0,sum((rows*past).*rows,2)));
-        width = s(i).support(eye(6));
-        s(i).E = sqrt(6)*diag(width);
-        zeta = o.transition*zeta*o.transition'/o.decay+o.gram;
+        s(i).residualCenter = past*zeta;
+        shape = level*past*gram*past';
+        s(i).support = @(rows) abs(rows)*box+readoutSupport(c,rows,i*c.h) ...
+            +readoutSupport(c,-rows*a,(i-1)*c.h)+sqrt(max(0,sum((rows*shape).*rows,2)));
+        zeta = o.transition*zeta;
+        gram = o.transition*gram*o.transition'/o.decay+o.gram;
         level = o.decay*level+o.source;
     end
 end
@@ -221,7 +262,6 @@ function [result,handoff] = replay(c,o,s,plan,sign)
         sampledSupportM = c.support-hypot(c.targetLengthM,c.targetWidthM)/2+c.targetLengthM/2;
     end
     for i = 1:count
-        step = s(i);
         x(19:25) = 0;
         t = (i-1)*c.h;
         before = inspect(x,t,i-1,c,o,initial,velocity,noise,sign);
@@ -231,15 +271,18 @@ function [result,handoff] = replay(c,o,s,plan,sign)
         if i>1
             % Retain the previous solution only for independent checks.
             old = plan;
+            s = updateCorrections(c,o,s,i,x(18),before.zeta);
+            s = updateGeometry(c,o,s,i,x(7:12),x(18),x(15:16),x(17));
             plan = solvePcbfSuffix(c,o,s,i,before.measured,x(18),prior);
             oldMargin = old.radius(2)^2-quadratic(before.measured-old.z(:,2), ...
-                step.shape)-c.gamma*x(18);
+                s(i).shape)-c.gamma*x(18);
             shiftGain = checkSuffix(s(i:end),o,x(18),before.measured,old);
-            % The old shortfalls on unexecuted holds give a sharper upper
-            % bound than multiplying the previous optimum by the decay.
-            tailBoundM = max([0;(c.margin-old.clearanceM(2:end))'./plan.weights]);
-            assert(plan.slackM<=tailBoundM+1e-7 && tailBoundM<=c.slackFactor*old.slackM+1e-7);
+            tailClearanceM = min(old.clearanceM(2:end));
+            tailBoundM = max(0,c.margin-tailClearanceM);
+            assert(plan.minimumClearanceM>=tailClearanceM-1e-7 ...
+                && tailBoundM<=old.slackM+1e-7);
         end
+        step = s(i);
         error = before.measured-plan.z(:,1);
         command = plan.command;
         startLevel = x(18);
@@ -275,7 +318,7 @@ function [result,handoff] = replay(c,o,s,plan,sign)
         assert(norm(force,Inf)>0 && all(abs(force)<=step.box+1e-10));
         assert(norm(step.E\residual)<=1+1e-9);
         assert(abs(after.observerEnergy)<=x(18)+1e-10 && before.observerEnergy<=startLevel+1e-10);
-        assert(minGap>=c.margin-plan.slackM-1e-8);
+        assert(minGap>=plan.minimumClearanceM-1e-7);
         assert(max(abs(after.zeta-o.transition*before.zeta-response))<1e-10);
         assert(min(eig(innovation*o.gram-response*response'))>=-1e-12);
         shared = response+after.rotatedError;
@@ -315,8 +358,8 @@ function gain = checkSuffix(stages,o,level,measured,old)
     % of every later position and velocity row with the old centers.
     gain = Inf(4,1);
     for j = 1:numel(stages)
-        [rows,loss] = innovationPathProjection(stages(1:j),o,level,eye(4,6),o.variance);
-        center = old.z(1:4,j+2)+rows*(measured-old.z(:,2));
+        [rows,loss,shift] = innovationPathProjection(stages(1:j),o,level,eye(4,6),o.variance);
+        center = old.z(1:4,j+2)+rows*(measured-old.z(:,2))+shift;
         gain = min(gain,old.pathLoss(:,j+1)-abs(center-old.pathCenter(:,j+1))-loss);
     end
     assert(all(gain>=-1e-8),'A conditional projection weakened on the remaining interval.');

@@ -1,6 +1,6 @@
 function constraints = pcbfHoldCone(xM,yM,curvatureM,savingM,extraCurvatureM)
 %pcbfHoldCone Enforce the quadratic lower bound throughout one hold.
-% xM and yM include the disk support and weighted slack in m. The optional
+% xM and yM include the disk support and common distance threshold in m. The optional
 % savings and curvature increment in m refer to the same normal and hold.
     arguments
         xM (1,1)

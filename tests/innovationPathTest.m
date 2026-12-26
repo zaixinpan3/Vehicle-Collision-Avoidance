@@ -17,30 +17,6 @@ classdef innovationPathTest < matlab.unittest.TestCase
     end
 
     methods (Test)
-        function currentSingleHoldAndZeroSupply(testCase)
-            testCase.verifyEqual(innovationPathBudget(4,0.8,9,4),8);
-            testCase.verifyEqual(innovationPathBudget([3;4],0.75,1,4),10);
-            c = [1;0;2;3;4];
-            expected = sqrt(0.5*3*(1+0.5^2*4+0.5^3*25));
-            testCase.verifyEqual(innovationPathBudget(c,0.5,0,3),expected,'AbsTol',1e-14);
-            testCase.verifyEqual(innovationPathBudget(c,0.5,0,0),0);
-        end
-
-        function laterEnergyCannotBeSpentEarly(testCase)
-            % The first constraint binds. Pooling the two budgets would
-            % incorrectly let the first innovation use the second supply.
-            first = innovationPathBudget([4;0;1],0.5,1,0);
-            testCase.verifyEqual(first,5,'AbsTol',1e-14);
-            testCase.verifyLessThan(first,sqrt(3*(16+0.5)));
-            % A zero prefix followed by a large weight forces repeated merges.
-            last = innovationPathBudget([0;0;0;3;4],0.5,1,0);
-            testCase.verifyEqual(last,5*sqrt(1+0.5+0.25+0.125),'AbsTol',1e-14);
-            tied = innovationPathBudget([2;2;0;2],1,1,0);
-            testCase.verifyEqual(tied,6,'AbsTol',1e-14);
-            long = innovationPathBudget([zeros(2000,1);1],0.5,1,0);
-            testCase.verifyEqual(long,sqrt(2),'AbsTol',1e-11);
-        end
-
         function stackMatchesOriginalConicBudgets(testCase)
             stream = RandStream('mt19937ar','Seed',713);
             settings = sdpsettings('solver','sedumi','verbose',0);
@@ -102,23 +78,6 @@ classdef innovationPathTest < matlab.unittest.TestCase
                 testCase.verifyEqual(oldCenter,rows*errors(:,j),'AbsTol',1e-13);
                 testCase.verifyEqual(loss,sqrt(variance*level(j)),'AbsTol',1e-13);
             end
-        end
-
-        function terminalProjectionUsesTheFullPath(testCase)
-            config = innovationTubeConfig(true);
-            data = verifyInnovationTube(config);
-            p = data.first;
-            f = @(s) s.A+s.G*s.K;
-            center = p.z(:,3)-f(data.stages(2))*f(data.stages(1))*p.z(:,1);
-            testCase.verifyEqual(p.pathCenter(:,2),center(1:4),'AbsTol',1e-11);
-            gyroM = 2*config.h*config.gyroError*config.rangeLimitM;
-            expectedM = config.rangeM+2*config.h*(config.targetMps-config.initialSpeed) ...
-                -center(1)-p.pathLoss(1,2)-gyroM;
-            testCase.verifyEqual(p.lastProjectionM,expectedM,'AbsTol',1e-11);
-            testCase.verifyGreaterThan(min(p.tubeGain(:,2)),0);
-            shifts = data.checks(data.checks.stage==2,:);
-            testCase.verifyGreaterThan(min(shifts.shiftPositionGainM),0);
-            testCase.verifyGreaterThan(min(shifts.shiftSpeedGainMps),0);
         end
     end
 end

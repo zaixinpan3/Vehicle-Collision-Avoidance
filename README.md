@@ -12,7 +12,16 @@ certificate while preserving the previously feasible policy.
 - [paper](paper/README.md) contains the manuscript, figures, theory and [references](paper/reference/).
 - Local solver dependencies live in `solver/`.
 
-## Reproduce the paper's fixed-tube QP
+## Manuscript and companion solver
+
+The [paper](paper/README.md) maximizes the smallest certified clearance
+on the remaining holds. The [companion solver](scripts/solvePcbfSuffix.m)
+uses one conic program and accepts the terminal entry constraints from
+its caller. The [replay](scripts/pcbfExperiments.md) uses a straight
+target and a separate continuation check. The implementations below
+are independent of this formulation.
+
+## Fixed-tube QP comparison
 
 Run from the repository root with MATLAB, Control System Toolbox and
 Optimization Toolbox. Offline observer design uses YALMIP and SeDuMi on

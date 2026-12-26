@@ -1,8 +1,10 @@
-function [rows,loss] = innovationPathProjection(stages,observer,level,rows,variance)
+function [rows,loss,shift] = innovationPathProjection(stages,observer,level,rows,variance)
 %innovationPathProjection Condition each endpoint row on the current readout.
 % Input stages run from the decision through the hold before the endpoint.
-% Subtract rows*eCurrent + loss from the nominal projection. The gyro
-% allowance is separate. Rows may select position (m) or velocity (m/s).
+% Subtract rows*eCurrent + shift + loss from the nominal projection.
+% The third output separates the known signed shift from the symmetric
+% residual loss. With two outputs the shift is included in loss.
+% The gyro allowance is separate. Rows select position (m) or speed (m/s).
     arguments
         stages struct
         observer (1,1) struct
@@ -15,11 +17,19 @@ function [rows,loss] = innovationPathProjection(stages,observer,level,rows,varia
     coefficients = zeros(count,numel(stages)+1);
     coefficients(:,end) = sqrt(variance);
     loss = zeros(count,1);
+    shift = zeros(count,1);
+    hasCenter = isfield(stages,'residualCenter');
     for i = numel(stages):-1:1
         step = stages(i);
         coefficients(:,i) = vecnorm(rows*observer.correction,2,2);
+        if hasCenter
+            shift = shift+rows*step.residualCenter;
+        end
         loss = loss+step.support(rows);
         rows = rows*(step.A+step.G*step.K);
+    end
+    if nargout<3
+        loss = loss+shift;
     end
     for k = 1:count
         loss(k) = loss(k)+innovationPathBudget(coefficients(k,:)', ...

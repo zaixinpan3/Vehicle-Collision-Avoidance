@@ -1,18 +1,17 @@
 function plan = solvePcbfSuffix(c,o,s,start,measured,level,previous)
 %solvePcbfSuffix One control SOCP for the active holds start through numel(s).
-% For the synthetic Fiala maneuver in verifyInnovationTube. The held models,
-% gains, direction and terminal entry tests are certified at admission.
-% Live data are the corrected six-vector (m, m/s, rad, rad/s), observer
-% level and last command (rad, force ratio). Use zero after handoff.
+% Optimize the signed minimum gap (m) and report its shortfall separately.
+% The caller supplies the current forecasts in the common axes and affine
+% terminal entry rows. This replay uses longitudinal separating normals.
     count = numel(s)-start+1;
     assert(start>=1 && start==fix(start) && count>0,'pcbf:inactive', ...
         'A decision must be on an active hold before handoff.');
-    weights = pcbfSlackWeights(count,c.slackFactor);
-    % Freeze each row and its budget before creating any decision variables.
+    % Condition the projection rows before constructing the conic program.
     rows = zeros(4*count,6);
     pathLoss = zeros(4,count);
+    shift = zeros(4,count);
     for j = 1:count
-        [rows(4*j-3:4*j,:),pathLoss(:,j)] = innovationPathProjection( ...
+        [rows(4*j-3:4*j,:),pathLoss(:,j),shift(:,j)] = innovationPathProjection( ...
             s(start:start+j-1),o,level,eye(4,6),o.variance);
     end
     nominal = c.inputScale*sdpvar(2,count,'full');
@@ -25,11 +24,11 @@ function plan = solvePcbfSuffix(c,o,s,start,measured,level,previous)
     end
     center = [nodes{:}];
     radius = sdpvar(1,count+1,'full');
-    slack = max(c.margin,0.10)*sdpvar(1);
+    distanceM = sdpvar(1);
     initial = chol(s(start).shape,'lower')\(measured-center(:,1));
-    offset = reshape(rows*(measured-center(:,1)),4,count);
+    offset = shift+reshape(rows*(measured-center(:,1)),4,count);
     pathCenter = center(1:4,2:end)+offset;
-    constraints = [slack>=0, norm([initial;sqrt(c.gamma*level)])<=radius(1), ...
+    constraints = [norm([initial;sqrt(c.gamma*level)])<=radius(1), ...
         radius<=2, abs(center(:))<=2];
     last = previous;
     prior = zeros(2,1);
@@ -60,15 +59,17 @@ function plan = solvePcbfSuffix(c,o,s,start,measured,level,previous)
         estimate = forecast(i+1)-pathCenter(:,j);
         loss = pathLoss(:,j)+gyroAllowance(c,i+1);
         endpoints{j+1} = estimate(1)-loss(1);
-        demand = c.support+c.margin-weights(j)*slack;
+        demand = c.support+distanceM;
         geometry = step.geometry;
         constraints = [constraints,pcbfHoldCone(endpoints{j}-demand, ...
             endpoints{j+1}-demand,geometry.diskCurvatureM,geometry.savingM, ...
             geometry.extraCurvatureM)]; %#ok<AGROW>
     end
-    constraints = [constraints,abs(last)+prior<=c.commandStep, ...
-        endpoints{end}>=c.terminalSupportM+c.margin];
-    status = optimize(constraints,slack,sdpsettings('solver','sedumi','verbose',0));
+    % The clearance objective cannot relax the terminal condition.
+    terminal = struct('estimate',estimate,'loss',loss,'center',center(:,end), ...
+        'radius',radius(end),'last',last,'spread',prior);
+    constraints = [constraints,s(end).entryRows(c,terminal)];
+    status = optimize(constraints,-distanceM,sdpsettings('solver','sedumi','verbose',0));
     assert(status.problem==0,'jointTube:predict','%s',status.info);
     % Compare both signs of every path row with the joint tube on this plan.
     tubeGain = [s(start:end).axisScale].*value(radius(2:end))-abs(value(offset))-pathLoss;
@@ -84,11 +85,12 @@ function plan = solvePcbfSuffix(c,o,s,start,measured,level,previous)
         [clearanceM(j),lossM(j)] = pcbfHoldClearance(projectionM(j),projectionM(j+1), ...
             c.support,geometry.diskCurvatureM,geometry.savingM,geometry.extraCurvatureM);
     end
-    activeShortfallM = max((c.margin-clearanceM)./weights');
-    assert(abs(max(0,activeShortfallM)-value(slack))<1e-7,'Hold cone and minimum disagree.');
+    minimumClearanceM = min(clearanceM);
+    assert(abs(minimumClearanceM-value(distanceM))<1e-7,'Hold cone and minimum disagree.');
+    activeShortfallM = c.margin-minimumClearanceM;
     command = value(nominal(:,1))+s(start).K*(measured-value(center(:,1)));
-    plan = struct('command',command,'weights',weights, ...
-        'slackM',max(0,value(slack)),'z',value(center), ...
+    plan = struct('command',command,'minimumClearanceM',minimumClearanceM, ...
+        'slackM',max(0,activeShortfallM),'z',value(center), ...
         'nominal',value(nominal),'radius',value(radius),'lastProjectionM',projectionM(end), ...
         'projectionM',projectionM,'clearanceM',clearanceM,'interpolationLossM',lossM, ...
         'activeShortfallM',activeShortfallM, ...

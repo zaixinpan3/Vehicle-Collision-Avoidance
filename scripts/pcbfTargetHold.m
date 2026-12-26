@@ -1,12 +1,12 @@
 function geometry = pcbfTargetHold(c,normal,velocityMps,radiusMps,sideslipRad, ...
         egoBoundMps2,targetBoundMps2,startLeadS,rearSlipBoundMps,sideslipRateBoundRadps)
-%pcbfTargetHold Freeze the geometric coefficients for one physical hold.
-% The complex velocity disks and normal use the same admission axes.
+%pcbfTargetHold Compute the geometric coefficients for one physical hold.
+% The complex velocity disks and normal use the same projection axes.
 % egoBoundMps2 bounds minus the ego acceleration projection. targetBoundMps2
 % bounds the norm of the target acceleration at its center of mass.
-% sideslipRad is the admission interval from pcbfTargetHeading. Supply []
+% sideslipRad is the current interval from pcbfTargetHeading. Supply []
 % for disk coverage. For bounded deviations pass the lead to the hold start
-% in s and the same rear speed and sideslip rate bounds as at admission.
+% in s and the rear speed and sideslip rate bounds for this forecast.
     arguments
         c (1,1) struct
         normal (1,1) double {mustBeFinite,mustBeNonzero}

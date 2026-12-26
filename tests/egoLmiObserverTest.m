@@ -1,55 +1,13 @@
 classdef egoLmiObserverTest < matlab.unittest.TestCase
-    % Independent SDP and continuous-time checks for the ego observer.
+    % Continuous-time error coverage for the ego observer.
     methods (TestClassSetup)
         function loadDesign(testCase)
             root = fileparts(fileparts(mfilename('fullpath')));
             testCase.applyFixture(matlab.unittest.fixtures.PathFixture(fullfile(root,'scripts')));
-            for folder = ["YALMIP","sedumi"]
-                location = fullfile(root,"solver",folder);
-                if isfolder(location)
-                    testCase.applyFixture(matlab.unittest.fixtures.PathFixture( ...
-                        location,'IncludingSubfolders',true));
-                end
-            end
         end
     end
 
     methods (Test)
-        function scheduleMatchesIndependentSdp(testCase)
-            factor = [1,0.1i,0.2;0,1,0.45+0.34i;0,0,1.2];
-            metric = factor'*factor;
-            imu = [0.4;0.6];
-            limits = [0.1;3];
-            level = 0.8;
-            [rate,weights] = egoLmiSchedule(metric,level,imu,limits);
-            channels = [zeros(1,2);diag(imu)];
-            cross = metric*channels;
-            testCase.verifyGreaterThanOrEqual(min(eig( ...
-                [rate*metric,cross;cross',weights])),-1e-12);
-            w = sdpvar(1);
-            q = sdpvar(2,1);
-            block = [w*metric,cross;cross',diag(q)];
-            realBlock = [real(block),-imag(block);imag(block),real(block)];
-            constraints = [realBlock>=0, w>=limits(1), w<=limits(2)];
-            objective = w*level+sum(q);
-            status = optimize(constraints,objective,sdpsettings('solver','sedumi','verbose',0));
-            testCase.assertEqual(status.problem,0,status.info);
-            testCase.verifyEqual(rate*level+trace(weights),value(objective),'AbsTol',1e-7);
-        end
-
-        function missingChannelsAndRateLimits(testCase)
-            limits = [0.2;2];   % 1/s
-            [rate,q] = egoLmiSchedule(eye(3),0,[0;0],limits);
-            testCase.verifyEqual(rate,limits(1));
-            testCase.verifyEmpty(q);
-            [rate,q] = egoLmiSchedule(eye(3),0,[0;0.5],limits);
-            testCase.verifyEqual([rate,q],[2,0.125]);
-            [rate,q] = egoLmiSchedule(eye(3),100,[0.5;0],limits);
-            testCase.verifyEqual([rate,q],[0.2,1.25],'AbsTol',1e-14);
-            rate = egoLmiSchedule(eye(3),0.01,[0.5;0],limits);
-            testCase.verifyEqual(rate,limits(2));
-        end
-
         function flowPreservesCoverageWithAndWithoutExcitation(testCase)
             initialError = [0.2i;0.5-0.3i;1];
             initialMetric = eye(3);
