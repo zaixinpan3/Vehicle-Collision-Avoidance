@@ -165,11 +165,11 @@ Wabersich and Zeilinger \cite[Assumption~1]{WabersichZeilinger2023}
 assume a terminal barrier function. Under partial
 observation even a smaller observer ellipsoid can
 shift enough to weaken a clearance bound in one direction.
-For a given future time we show how to update the
-predicted correction using its measured prefix. The new
-set lies inside the old one even when successive observer
-ellipsoids are nonnested. This lets us use new motion
-and heading estimates while preserving a feasible plan.
+We show that, in each fixed direction, the measured
+innovation can move the predicted center by at most
+the decrease in its uncertainty bound. This single
+inequality controls both the observer correction and
+the predicted relative motion.
 
 We make three contributions.
 \begin{enumerate}
@@ -181,8 +181,10 @@ bound the initial velocity in body axes.
 increments gives a feedback signal with an explicit
 innovation input. A differential linear matrix
 inequality (LMI) makes the innovation power cancel
-in the joint storage derivative. An integral bound
-on each projection cannot weaken under conditioning.
+in the joint storage derivative. One conditioning
+inequality gives nested correction sets and nondecreasing
+lower projections. We characterize when intermediate
+energy constraints improve the directional bound.
 \item We interpolate the path of each target body point
 to certify continuous clearance between rotating rectangles.
 One nonnegative slack relaxes the clearance constraints
@@ -956,59 +958,112 @@ Indeed $y=z+e+C\zeta-\eta$. Substituting this identity
 in \eqref{eq:flowModel} and subtracting $C\dot\zeta+\dot z$
 gives \eqref{eq:errorFlow}.
 
-In real pairs write $\Phi(v)=e^{Nv}$ and
-$U(v)=G_o(v)^{1/2}\otimes I_2$. For the observer
-budget starting at $t$ abbreviate
-$B_{t,v}=a_o(v)\tau_o(t)+b_o(v)$ and
-$\mathcal J_{t,v}$ as in \eqref{eq:innovation}.
-
-\begin{lemma}[Conditioning the correction]\label{lem:refresh}
-For $t\le s\le\tau$ and $v=\tau-t$, define
-\begin{equation}\label{eq:refresh}
- \boxed{\mathcal A(\tau|t)=\Phi(v)\zeta(t)+
-       \sqrt{B_{t,v}}\,U(v)\mathbb B,}
+\subsection{Conditioning on the Observed Innovation}\label{sec:conditioning}
+Fix a future time $\tau$ and write $w_\tau(v)=a_o(\tau-v)$,
+$s_o=\epsilon_\rho^2+\bar s_d$. For a square-integrable real
+row $k(v)$ acting on $\nu_R(v)$ and $c\ge0$, set
+\begin{equation}\label{eq:kernelBudget}
+\begin{aligned}
+ U_t&=w_\tau(t)\tau_o(t)+s_o\int_t^\tau w_\tau(v)\,dv,\\
+ V_t&=c^2+\int_t^\tau\frac{\|k(v)\|_2^2}{w_\tau(v)}\,dv,\qquad
+ \Gamma_t(k,c)=\sqrt{U_tV_t}.
+\end{aligned}
 \end{equation}
-where $\mathbb B$ is a Euclidean unit ball of the
-required dimension. On the sensing domain,
-$\zeta(\tau)\in\mathcal A(\tau|s)\subseteq\mathcal A(\tau|t)$.
+Thus $U_t$ is the budget in Lemma~\ref{lem:budget} for
+$t_i=t$, $u=\tau-t$. The row $k$ and coefficient $c$
+measure sensitivity to the innovation and final error.
+\begin{lemma}[Conditioning in a fixed direction]\label{lem:conditioning}
+On any covered observation history, for $t\le s\le\tau$
+and the same $k,c$,
+\begin{equation}\label{eq:conditioning}
+ \boxed{\left|\int_t^s k(v)\nu_R(v)\,dv\right|+\Gamma_s
+ \le\Gamma_t .}
+\end{equation}
 \end{lemma}
 \begin{proof}
-Integrate \eqref{eq:correction} and use \eqref{eq:budget}.
-Write $d=s-t$, $l=\tau-s$ and $\mathcal G(v)=U(v)U(v)^\top$.
-Splitting the two integrals at $s$ gives
+Since $\|\nu_R\|_2=|\nu|$, \eqref{eq:observerDissipation} gives
 \[
-\begin{aligned}
- \mathcal G(v)&=\mathcal G(l)+\Phi(l)\mathcal G(d)\Phi(l)^\top/a_o(l),\\
- B_{t,v}&\ge B_{s,l}+a_o(l)\mathcal J_{t,d}.
-\end{aligned}
+ U_t-U_s=\int_t^s w_\tau(v)
+   \big(\|\nu_R(v)\|_2^2+\bar s_d-s_d(v)\big)\,dv .
 \]
-In direction $a$ the new support relative to the old
-center is at most
+Weighted Cauchy--Schwarz bounds the absolute integral
+in \eqref{eq:conditioning} by $\sqrt{(U_t-U_s)(V_t-V_s)}$.
+Adding $\sqrt{U_sV_s}$ and applying Cauchy--Schwarz in
+$\mathbb R^2$ gives $\sqrt{U_tV_t}$.
+\end{proof}
+\begin{proposition}[Exactness of the innovation bound]\label{prop:sharp}
+For $f\in L^2([t,\tau],\mathbb R^2)$ and $x\ge0$, the
+maximum of $\int_t^\tau kf\,dv+cx$ subject to
+\begin{equation}\label{eq:totalBudget}
+ x^2+\int_t^\tau w_\tau\|f\|_2^2\,dv\le U_t
+\end{equation}
+is $\Gamma_t$. Impose also, for every $t<q<\tau$,
+\begin{equation}\label{eq:prefixBudget}
+ \int_t^q w_\tau\|f\|_2^2\,dv\le A_q:=U_t-b_o(\tau-q).
+\end{equation}
+With $Q_q=V_t-V_q$, the supremum remains $\Gamma_t$
+if and only if
+\begin{equation}\label{eq:sharpCriterion}
+ \boxed{U_tQ_q\le A_qV_t\qquad(t<q<\tau).}
+\end{equation}
+\end{proposition}
+\begin{proof}
+For $V_t=0$ the loss vanishes. Otherwise Cauchy--Schwarz
+gives $\Gamma_t$, attained by
 \[
- \sqrt{\mathcal J_{t,d}}\|a\Phi(l)U(d)\|_2+
- \sqrt{B_{s,l}}\|aU(l)\|_2 .
+ (f(v),x)=\sqrt{U_t/V_t}\,(k(v)^\top/w_\tau(v),c).
 \]
-Weighted Cauchy--Schwarz bounds this by
-$\sqrt{B_{t,v}}\|aU(v)\|_2$, proving the inclusion.
+This pair spends $U_tQ_q/V_t$ by $q$, proving sufficiency.
+A violation strictly reduces the supremum even with
+that one constraint alone by \eqref{eq:oneCut} in
+Appendix~\ref{app:budget}.
+\end{proof}
+The physical pair $(\nu_R,\sqrt{\tau_o(\tau)})$ satisfies
+both bounds. Multiply the budget in \eqref{eq:budget}
+ending at $q$ by $w_\tau(q)$ and drop the nonnegative
+$w_\tau(q)\tau_o(q)$ to get \eqref{eq:prefixBudget}.
+Exactness concerns the energy constraints alone.
+Vehicle and sensor equations can restrict the pair further.
+
+\begin{corollary}[Observer correction]\label{cor:refresh}
+In real pairs put $\Phi(u)=e^{Nu}$,
+$\mathsf U(u)=G_o(u)^{1/2}\otimes I_2$ and $u=\tau-t$.
+For a Euclidean unit ball $\mathbb B$ define
+\begin{equation}\label{eq:refresh}
+ \mathcal A(\tau|t)=\Phi(u)\zeta(t)+
+       \sqrt{U_t}\,\mathsf U(u)\mathbb B .
+\end{equation}
+Then $\zeta(\tau)\in\mathcal A(\tau|s)\subseteq\mathcal A(\tau|t)$
+for $t\le s\le\tau$ on the sensing domain.
+\end{corollary}
+\begin{proof}
+For any real row $a$, take $k(v)=a\Phi(\tau-v)K_\nu$
+and $c=0$. By \eqref{eq:innovation} the support of
+\eqref{eq:refresh} is $a\Phi(u)\zeta(t)+\Gamma_t(k,0)$.
+By \eqref{eq:correction} its center projection changes
+by $\int_t^s k\nu_R\,dv$. Thus \eqref{eq:conditioning}
+bounds every new support by the old one. At $s=\tau$
+the set is the singleton $\{\zeta(\tau)\}$.
 \end{proof}
 
-Use the following sum for $\widetilde w$, suppressing
-the argument $\tau$ on time-dependent matrices and sets,
+For $w+\dot\eta-A\eta$ use
+$\mathcal W_\eta(\tau|t)=\mathcal W(\tau|t)\oplus
+\mathcal N'\oplus(-A)\mathcal N$ or a nested compact
+convex enclosure. Suppress the time argument $\tau$ on
+matrices and define
 \begin{equation}\label{eq:residualSet}
 \begin{aligned}
  \widetilde{\mathcal W}(\tau|t)
- &=\mathcal W(\tau|t)\oplus\mathcal N'\oplus(-A)\mathcal N\\
- &\quad\oplus(AC-CN)\mathcal A(\tau|t)
-       \oplus GK e_r[-\epsilon_r,\epsilon_r].
+ &=\mathcal W_\eta(\tau|t)\oplus(AC-CN)\mathcal A(\tau|t)\\
+ &\quad\oplus GK e_r[-\epsilon_r,\epsilon_r].
 \end{aligned}
 \end{equation}
-This set shrinks by inclusion at fixed $\tau$ as $t$
-increases. Bounds for individual terms may ignore
-correlations. Let $E_0\mathbb B$ enclose the first
-four terms at $t=0$. With $E=[E_0\ G]$ every residual
-has the form $E f$ with
-$\|f\|_2^2\le c_K=1+\epsilon_r^2\|K e_r\|_2^2$.
-This separates the choice of $E$ from that of $K$.
+By \eqref{eq:velocityUpdate} and Corollary~\ref{cor:refresh}
+these residual sets shrink by inclusion at fixed $\tau$.
+Let $E_0\mathbb B$ enclose the first two terms at $t=0$.
+With $E=[E_0\ G]$ every residual has the form $E f$
+with $\|f\|_2^2\le c_K=1+\epsilon_r^2\|K e_r\|_2^2$.
+Thus $E$ can be fixed before choosing $K$.
 
 \subsection{A Joint Dissipation Inequality}\label{sec:gainDesign}
 Fix $\gamma>0$ and a positive continuous $\sigma(\tau)$. For absolutely
@@ -1030,7 +1085,7 @@ implies
  \frac{d}{d\tau}\|e\|_P^2
  \le-\alpha_o\|e\|_P^2+\gamma|\nu|^2+\sigma c_K .
 \end{equation}
-For $s_o=\epsilon_\rho^2+\bar s_d$, the joint storage obeys
+The joint storage obeys
 \begin{equation}\label{eq:joint}
  \boxed{\begin{aligned}
  \mathcal V&=\|e\|_P^2+\gamma\tau_o,\\
@@ -1075,27 +1130,40 @@ subject to \eqref{eq:gain}. Evaluate $c_K$ for the resulting
 gain before certifying the maneuver.
 
 \subsection{From Joint Storage to Constraint Margins}
-At time $t$ let $\mathcal R_t$ be the closed interval
-hull of yaw rates $r(t)$ in the histories $\mathcal H(Z_t)$.
-It lies in $[r_m(t)\pm\epsilon_r]$. Retaining compatibility
-with the observed past is essential for the restriction
-argument below. The possible initial
-errors have interval hull along $e_r$ given by
+Only the yaw rate in $e(t)$ is unknown for given $z(t)$.
+For a closed interval $\mathcal R_t$ covering all compatible
+yaw rates use
 \[
  \mathcal E_t(z)=\widehat y(t)-z(t)+e_r(\mathcal R_t-r_m(t)).
 \]
-All other components of $e(t)$ are known for a given
-$z(t)$. Choose a common nonnegative envelope $S$ with
+\paragraph{Yaw rates consistent with the observed motion}
+For $t\le s$ let $\mathcal P_{s|t}$ be the set of endpoints
+of \eqref{eq:errorFlow} starting in $\mathcal E_t(z)$
+with the \emph{recorded} $\nu_R$ and residuals in
+$\widetilde{\mathcal W}(v|t)$ on $[t,s]$. Along the executed
+policy require
+\begin{equation}\label{eq:yawPrefix}
+ \mathcal E_s(z)\subseteq\overline{\operatorname{conv}}\,\mathcal P_{s|t}.
+\end{equation}
+The interval hull of yaw rates from $\mathcal H(Z_s)$
+suffices since each such history extends one at $t$.
+The current gyro band alone can admit rates unreachable
+from $\mathcal E_t(z)$. Appendix~\ref{app:yaw} gives a
+computable outer interval satisfying \eqref{eq:yawPrefix}.
+\paragraph{Initial inclusion}
+Fix $S(0)$ before planning and require
 \begin{equation}\label{eq:tube}
  \boxed{\begin{aligned}
  \dot S&=-\alpha_o S+\sigma c_K+\gamma s_o,\\
  \max_{e\in\mathcal E_t(z)}\|e\|_{P(t)}^2+\gamma\tau_o(t)&\le S(t).
  \end{aligned}}
 \end{equation}
-Fix $S(0)$ before planning. It suffices to check the two
-endpoints of $\mathcal E_t(z)$ by convexity. Theorem~\ref{thm:joint}
-then gives $\mathcal V(\tau)\le S(\tau)$ for $\tau\ge t$
-as long as the domains remain valid.
+It suffices to check the two endpoints by convexity.
+The proof of Theorem~\ref{thm:joint} applies to every
+path defining $\mathcal P_{s|t}$, since it uses only the
+residual bound and the measured innovation. Thus
+$\mathcal V(s)\le S(s)$ on this set. Convexity and
+\eqref{eq:yawPrefix} give the same initial inclusion at $s$.
 
 \paragraph{Operating constraints}
 Write $\sigma_{\mathcal A}(a)=\sup_{x\in\mathcal A}ax$.
@@ -1110,11 +1178,8 @@ K(e+e_r n_r)$, the error in $a y+l\omega_u$ is at most
 \end{aligned}
 \end{equation}
 We use $\sigma_{F\mathcal A}(a)=\sigma_{\mathcal A}(aF)$
-\cite[Secs.~2--3]{GirardLeGuernic2008}. For $v=\tau-t$,
-\[
- \sigma_{\mathcal A(\tau|t)}(a)=a\Phi(v)\zeta(t)+
-             \sqrt{B_{t,v}}\|aU(v)\|_2 .
-\]
+\cite[Secs.~2--3]{GirardLeGuernic2008}. Corollary~\ref{cor:refresh}
+gives the correction support.
 A sufficient condition for $a y+l\omega_u+p_v v(0)\le c_0$
 at $\tau$ is
 \begin{equation}\label{eq:stateRows}
@@ -1147,97 +1212,93 @@ Since $ae_r=0$, \eqref{eq:corrected} gives the identity
     =a e(\tau)+\sqrt{P_{o,d}\tau_o(\tau)} .
 \end{equation}
 
-\paragraph{Conditioning a projection on the observed motion}
-Let $\Psi(\tau,s)$ be the transition matrix of $F$ and
-$\mathsf r(s)=a\Psi(\tau,s)$. The support of
-\eqref{eq:residualSet} is denoted by $\mathfrak d_{s|t}$.
-The innovation and the final estimation error share
-the budget from Lemma~\ref{lem:budget}. Define
+\paragraph{Conditioning a projection}
+Let $\Psi(\tau,v)$ be the transition matrix of $F$,
+$\mathsf r(v)=a\Psi(\tau,v)$ and $\mathfrak d_{v|t}$ the
+support of \eqref{eq:residualSet} at $v$. In
+\eqref{eq:kernelBudget} take
 \begin{equation}\label{eq:pathBudget}
- \boxed{\begin{aligned}
- W_{t,\tau}&=P_{o,d}+
-  \int_t^\tau e^{\alpha_o(\tau-s)}\|\mathsf r(s)D_\nu\|_2^2\,ds,\\
- \mathcal B_{t,\tau}&=\sqrt{B_{t,\tau-t}W_{t,\tau}} .
- \end{aligned}}
+ k(v)=\mathsf r(v)D_\nu,\qquad c=\sqrt{P_{o,d}} .
 \end{equation}
-Use the projection
+The innovation and final error share $U_t$. Their unit
+supports combine in $V_t^{1/2}$ by a Firey $L_2$ sum
+\cite{Firey1962}. Define
 \begin{equation}\label{eq:endpointBound}
  \boxed{\begin{aligned}
  \mathcal L_{\tau|t}={}&\mathcal L^0_\tau
-       -\sigma_{\mathcal E_t(z)}(\mathsf r(t))-\mathcal B_{t,\tau}\\
-       &{}-\int_t^\tau\mathfrak d_{s|t}(\mathsf r(s))\,ds .
+       -\sigma_{\mathcal E_t(z)}(\mathsf r(t))-\Gamma_t(k,c)\\
+       &{}-\int_t^\tau\mathfrak d_{v|t}(\mathsf r(v))\,dv .
  \end{aligned}}
 \end{equation}
-Only $-a z(\tau)+\mathsf r(t)z(t)$ depends on the nominal
-trajectory. Write $\mathcal L_{\tau|t}(n)$ and
+For $\mu=\bar\omega-Kz$, \eqref{eq:policy} gives
+$\dot z=Fz+G\mu+g_0$. The only policy term is affine,
+\[
+ -az(\tau)+\mathsf r(t)z(t)
+ =-\int_t^\tau\mathsf r(v)(G\mu+g_0)\,dv .
+\]
+Write $\mathcal L_{\tau|t}(n)$ and
 $\mathcal L^v_{\tau|t}(n)$ for $d=0,1$, respectively.
 
-\begin{proposition}[Conditioning at arbitrary times]\label{prop:projection}
-For a covered motion under \eqref{eq:policy} and \eqref{eq:tube},
-define
-\[
- \mathcal L^{\rm tube}_\tau
-  =\mathcal L^0_\tau-
-  \sqrt{S(\tau)\left(a\Xi(\tau)a^\top+P_{o,d}/\gamma\right)} .
-\]
-For $t\le s\le\tau$ and the same policy restricted to
-$[s,T]$,
+\begin{corollary}[Relative projections]\label{cor:projection}
+For $t\le s\le\tau$ along a covered motion with
+\eqref{eq:yawPrefix} and the same policy restricted to $[s,T]$,
 \begin{equation}\label{eq:projectionOrder}
- \boxed{\mathcal L^{\rm tube}_\tau\le\mathcal L_{\tau|t}
-       \le\mathcal L_{\tau|s}\le\mathcal L_{\tau|\tau}
-       =\mathcal O_\tau .}
+ \boxed{\mathcal L_{\tau|t}\le\mathcal L_{\tau|s}
+     \le\mathcal L_{\tau|\tau}=\mathcal O_\tau .}
 \end{equation}
-\end{proposition}
+\end{corollary}
 \begin{proof}
-Consider \eqref{eq:errorFlow} on $[t,\tau]$ with initial
-error in $\mathcal E_t(z)$ and any measurable residual
-in \eqref{eq:residualSet}. Replace $\nu_R$ by $f$ and
-$\sqrt{\tau_o(\tau)}$ by $x\ge0$ subject only to
-\[
- x^2+\int_t^\tau a_o(\tau-v)\|f(v)\|_2^2\,dv
-                         \le B_{t,\tau-t}.
-\]
-The physical path is feasible by \eqref{eq:budget}.
-Variation of constants gives the initial and integral
-supports in \eqref{eq:endpointBound}. The supremum of
-\[
- \int_t^\tau\mathsf r(v)D_\nu f(v)\,dv+\sqrt{P_{o,d}}\,x
-\]
-is $\mathcal B_{t,\tau}$ by weighted Cauchy--Schwarz,
-with equality by aligning the weighted variables with
-their coefficients. The residual sets are measurable,
-compact and integrably bounded, so maximizing their
-linear projections pointwise gives the integral support.
-Thus \eqref{eq:endpointBound} subtracts the exact worst
-loss in \eqref{eq:projectionIdentity} for this relaxation.
-
-At time $s$, each yaw rate from a compatible history
-comes with a prefix on $[t,s]$. Prepend it to a relaxed
-continuation. The residual sets shrink by inclusion and
-\[
- B_{t,\tau-t}\ge a_o(\tau-s)\mathcal J_{t,s-t}
-                       +B_{s,\tau-s}.
-\]
-Hence the concatenation was feasible at $t$. Linear
-support is unchanged on taking the closed convex hull
-of the yaw rates. This proves the middle inequality.
-At $t=\tau$ the integrals vanish and $ae_r=0$, proving
-the equality.
-
-For the first inequality integrate \eqref{eq:trackingSupply}
-with $\|f\|_2^2$ in place of $|\nu|^2$. Adding $\gamma x^2$
-and using the same discounted budget gives
-$\|e(\tau)\|_{P(\tau)}^2+\gamma x^2\le S(\tau)$ even for
-the relaxed paths. Apply Cauchy--Schwarz to
-$ae(\tau)+\sqrt{P_{o,d}}\,x$.
+Variation of constants on $[t,s]$ and \eqref{eq:yawPrefix}
+give
+\begin{equation}\label{eq:prefixSupport}
+\begin{aligned}
+ \sigma_{\mathcal E_s(z)}(\mathsf r(s))
+ &\le\sigma_{\mathcal E_t(z)}(\mathsf r(t))+
+       \int_t^s k(v)\nu_R(v)\,dv\\
+ &\quad+\int_t^s\mathfrak d_{v|t}(\mathsf r(v))\,dv .
+\end{aligned}
+\end{equation}
+Add $\Gamma_s$ and the residual integral on $[s,\tau]$.
+By Lemma~\ref{lem:conditioning} and nesting of
+\eqref{eq:residualSet}, the total loss cannot increase.
+At $t=\tau$, $ae_r=0$ and $\Gamma_\tau=c\sqrt{\tau_o(\tau)}$.
+Now use \eqref{eq:projectionIdentity}.
 \end{proof}
 
-The two squared terms in $W_{t,\tau}$ are supports
-squared for a unit error ellipsoid and a unit weighted
-innovation ball. Sharing a quadratic budget combines
-them by a Firey $L_2$ sum \cite{Firey1962}. The relaxation
-uses only the total budget to $\tau$ and may admit
-innovations excluded by earlier energy bounds.
+\begin{corollary}[Comparison with the joint tube]\label{cor:tube}
+Under \eqref{eq:gain} and \eqref{eq:tube},
+\begin{equation}\label{eq:tubeOrder}
+ \mathcal L^{\rm tube}_\tau:=\mathcal L^0_\tau-
+ \sqrt{S(\tau)\big(a\Xi(\tau)a^\top+P_{o,d}/\gamma\big)}
+ \le\mathcal L_{\tau|t}.
+\end{equation}
+\end{corollary}
+\begin{proof}
+In \eqref{eq:errorFlow} allow independent initial errors
+in $\mathcal E_t(z)$, measurable residuals in
+\eqref{eq:residualSet} and pairs $(f,x)$ subject to
+\eqref{eq:totalBudget}, with $f$ replacing $\nu_R$.
+Variation of constants gives the supremum of
+$ae(\tau)+cx$ as the loss in \eqref{eq:endpointBound}.
+The three contributions are the initial support,
+$\Gamma_t$ from Proposition~\ref{prop:sharp} and the
+integral of the supports of the measurable compact
+residual sets. This family contains the physical path by
+\eqref{eq:budget}, so $\mathcal L_{\tau|t}\le\mathcal O_\tau$
+even before any update.
+
+Integrate \eqref{eq:trackingSupply} with $\|f\|_2^2$ in
+place of $|\nu|^2$. Adding $\gamma x^2$ and using
+\eqref{eq:totalBudget} and \eqref{eq:tube} gives
+$\|e(\tau)\|_{P(\tau)}^2+\gamma x^2\le S(\tau)$.
+Cauchy--Schwarz bounds the supremum by the square
+root in \eqref{eq:tubeOrder}.
+\end{proof}
+
+Using any one $q$ that violates \eqref{eq:sharpCriterion}
+strictly improves \eqref{eq:endpointBound}. Appendix~\ref{app:budget}
+retains this absolute time for the same projection
+without adding a policy variable.
 
 \subsection{Clearance Between Rotating Rectangles}\label{sec:endpoints}
 In the next two lemmas abbreviate the target half
@@ -1303,7 +1364,7 @@ and $\ell_i=b_i-a_i$. At time $t<b_i$, let
 \end{equation}
 For an endpoint in the past use its recorded heading
 bound. The left endpoint stays at $a_i$ even when
-$t$ lies inside $I_i$. By Proposition~\ref{prop:projection},
+$t$ lies inside $I_i$. By Corollary~\ref{cor:projection},
 this preserves or improves $L_0$. Fix the ego bounds
 $\Theta_i$ and $-\ip{n_i}{\ddot b}\le A_{n,i}$ on the
 region throughout $I_i$.
@@ -1458,7 +1519,7 @@ observers remain covered. Theorem~\ref{thm:joint} gives
 $\mathcal V\le S$ by comparison. Equations~\eqref{eq:margin}
 and \eqref{eq:stateRows} enforce the actuator limits and
 keep the state strictly inside the vehicle region.
-By \eqref{eq:projectionOrder} and \eqref{eq:sensingRows},
+By Corollary~\ref{cor:tube}, \eqref{eq:liveProjection} and \eqref{eq:sensingRows},
 the two signs of each axis give
 $|p^{(d)}|\le D_d-\delta_d$. These strict bounds persist
 at contact by continuity, a contradiction. This proves
@@ -1564,7 +1625,7 @@ many constraints.
 \section{Recursive Feasibility and Safety Guarantees}\label{sec:proofs}
 \begin{theorem}[Feasibility under restriction]\label{thm:shift}
 Suppose the hypotheses of Lemma~\ref{lem:prefix} and
-Assumption~\ref{ass:terminal} hold.
+Assumption~\ref{ass:terminal} hold. Require \eqref{eq:yawPrefix} for every compatible observation history.
 Let $(\pi,\xi)$ be feasible in \eqref{eq:barrier} at
 $t<T$. Follow $\pi$ until any $s\in[t,T]$. For every
 compatible $Z_s$, the pair $(\pi|_{[s,T]},\xi)$ remains
@@ -1584,15 +1645,13 @@ minimizing policies followed by $\kappa_f$ satisfies
 \end{equation}
 \end{theorem}
 \begin{proof}
-Every history compatible with $Z_s$ extends an admissible
-prefix from $Z_t$. Thus \eqref{eq:coverage} gives the
-initial inequality in \eqref{eq:tube} at $s$ for each
-compatible yaw rate. Convexity extends the inequality
-to $\mathcal R_s$. Lemma~\ref{lem:refresh} and
-\eqref{eq:velocityUpdate} can only reduce the margins
-in \eqref{eq:stateRows}. The sensing rows at the same
-future times are unchanged. The entry test persists
-by hypothesis, proving feasibility of the restriction.
+Lemma~\ref{lem:prefix} ensures coverage through $s$.
+Condition~\eqref{eq:yawPrefix} propagates the initial
+inclusion in \eqref{eq:tube} to $s$.
+Corollary~\ref{cor:refresh} and \eqref{eq:velocityUpdate}
+can only reduce the margins in \eqref{eq:stateRows}.
+The sensing rows are unchanged at each remaining time.
+The entry test persists by hypothesis.
 
 For $i\in\mathcal I(s)$ the endpoints in \eqref{eq:arcEnds}
 are unchanged in physical time. By \eqref{eq:projectionOrder}
@@ -1637,9 +1696,9 @@ interior of its finite domain.
 \begin{proof}
 The initial inequalities in \eqref{eq:tube} are norm
 bounds at the two endpoints. For each future projection
-the dependence of $\mathcal B_{t,\tau}$ on
-$r=\sqrt{\tau_o(t)}$ is a positive multiple of
-$\|(\sqrt{a_o(\tau-t)}r,\sqrt{b_o(\tau-t)})\|_2$.
+the loss $\Gamma_t$ in \eqref{eq:kernelBudget} is
+$\sqrt{V_t}\|(\sqrt{w_\tau(t)}r,\sqrt{b_o(\tau-t)})\|_2$
+for $r=\sqrt{\tau_o(t)}$.
 The initial support is a maximum of two affine
 functions. Hence \eqref{eq:endpointBound} is jointly
 concave when residual integrals are additive offsets.
@@ -1747,7 +1806,7 @@ $\mathcal L^v_{T|t}(\pm n)$ along both axes and
 \eqref{eq:stateRows} for $\theta,r,u$ to enforce the box.
 Require the target course set at $T$ to lie in the
 chosen interval. These bounds persist under restriction
-by Lemma~\ref{lem:refresh} and Proposition~\ref{prop:projection}.
+by Corollaries~\ref{cor:refresh} and~\ref{cor:projection}.
 
 \paragraph{Local feasibility}
 Assume a differentiable interior trim with strict slack
@@ -1983,9 +2042,69 @@ It shrinks with $\mathcal D_t$. Coordinate extrema give
 a box enclosure. A box with magnitude bounds $d_j$ in
 dimension $p$ is contained in the image of the unit
 ball by $\sqrt p\,\operatorname{diag}(d_j)$. The same
-construction applies to the first four terms of
+construction applies to the first two terms of
 \eqref{eq:residualSet}. Bound the full tire law over
 the region, including any transitions to saturation.
+\subsection{A Yaw-Rate Interval from the Measured History}\label{app:yaw}
+Use the same nested boxes for $\mathcal W_\eta$ in
+prediction, gain design and the following construction.
+A box based on $\mathcal D_0$ suffices but can be conservative.
+Put $J(v)=\mathcal W_\eta(v|v)$ and $\chi=y^\circ-e_r r$.
+The measured vector
+\[
+ j=(\dot{\check b},R a_m,r_m,0,0_2)-A\chi-g_0
+   =\dot\chi-G\omega_u-A\chi-g_0
+\]
+uses \eqref{eq:imuReadout} and requires no gyro derivative.
+Consider absolutely continuous candidate yaw rates $\varrho$
+satisfying
+\begin{equation}\label{eq:yawResidual}
+ \lvert r_m-\varrho\rvert\le\epsilon_r,\quad
+ j-Ae_r\varrho+e_r\dot\varrho\in J .
+\end{equation}
+The true rate qualifies since the residual for $y^\circ$
+is $w+\dot\eta-A\eta$. Intersect the gyro band with
+all rows of the inclusion except the yaw-rate row to
+obtain $I(v)=[I_-(v),I_+(v)]$. Use the readings at $v$
+in these algebraic rows and enforce the differential
+row almost everywhere.
+With $A_{rr}=e_r^\top A e_r$, put
+\[
+ m_r(v)=e^{-\int_0^v A_{rr}(u)\,du},\quad
+ [d_-,d_+]=m_r(J_r-j_r).
+\]
+Here $J_r$ and $j_r$ denote the yaw components. Thus
+$x=m_r\varrho$ lies in $m_r I$ and $\dot x\in[d_-,d_+]$.
+Put $D_\pm(v)=\int_0^v d_\pm(u)\,du$ and
+$L_\pm=m_r I_\pm-D_\pm$. Two running extrema give the
+exact interval $\mathcal R_s=[r_-(s),r_+(s)]$ for
+\eqref{eq:yawResidual},
+\begin{equation}\label{eq:yawInterval}
+ \boxed{\begin{aligned}
+ m_r(s)r_-(s)&=D_-(s)+\sup_{0\le v\le s} L_-(v),\\
+ m_r(s)r_+(s)&=D_+(s)+\inf_{0\le v\le s} L_+(v).
+ \end{aligned}}
+\end{equation}
+\begin{proof}
+Integration from each $v$ to $s$ gives necessity.
+Write $x_0=m_r r$ for the true path. For any
+$b\in m_r(s)\mathcal R_s$ with $b\ge x_0(s)$ take
+\[
+ x(v)=\max\left\{x_0(v),\, b-\int_v^s d_+(u)\,du\right\}.
+\]
+The second term is at most $m_r(v)I_+(v)$
+by \eqref{eq:yawInterval}. The maximum satisfies both
+bounds and the derivative inclusion almost everywhere.
+For $b\le x_0(s)$ take the minimum with the analogous
+curve using $d_-$. Thus each endpoint has a history.
+For any such $\varrho$, $\chi+e_r\varrho-C\zeta-z$ satisfies
+\eqref{eq:errorFlow} with gyro error $r_m-\varrho$ and first
+residual term in $J(v)\subseteq\mathcal W_\eta(v|t)$
+for $t\le v\le s$. Its value at $t$ belongs to
+$\mathcal E_t(z)$ by restriction. This proves
+\eqref{eq:yawPrefix} for the outer interval, even if
+some of its paths do not solve the tire equations.
+\end{proof}
 
 \subsection{Finite Sufficient Conditions for the Hard Rows}
 For a finite vector of nominal parameters $c$, each
@@ -2024,6 +2143,64 @@ Replacing $\dot f$ by $v$ costs at most $2d\epsilon s(1-s)$.
 The primitive of $v(t)-Mt$ is concave, giving the
 remaining term.
 \end{proof}
+\section{An Intermediate Innovation Budget}\label{app:budget}
+Fix $0<q<\tau$ in absolute time for a given $k,c,\tau$.
+For $t<q$ write $A=A_q$, $Q=Q_q$, $U=U_t$ and
+$V=V_t$. With \eqref{eq:totalBudget}
+and only the constraint \eqref{eq:prefixBudget} at $q$,
+the exact loss is
+\begin{equation}\label{eq:oneCut}
+ \boxed{\Gamma_t^{(q)}=
+ \begin{cases}
+ \sqrt{UV},& UQ\le AV,\\
+ \sqrt{AQ}+\sqrt{(U-A)(V-Q)},& UQ>AV .
+ \end{cases}}
+\end{equation}
+For $t\ge q$ set $\Gamma_t^{(q)}=\Gamma_t$.
+\begin{proof}
+Given an allowance $0\le z\le A$ for $[t,q]$, the
+two intervals contribute at most
+$\sqrt{Qz}+\sqrt{(V-Q)(U-z)}$. Both bounds are attained
+by alignment as in \eqref{eq:totalBudget}, including $cx$
+in the second interval. Zero coefficients allow unused
+energy. For $V>0$ the unrestricted maximizer $UQ/V$
+is clipped at $A$. If $UQ>AV$ the loss is strictly
+smaller than $\sqrt{UV}$, proving necessity in
+\eqref{eq:sharpCriterion}. The first case covers $V=0$.
+\end{proof}
+\paragraph{Conditioning}
+For $t<q$, expansion and minimization in $\lambda$ give
+\[
+ (\Gamma_t^{(q)})^2=\inf_{\lambda\ge1}
+ (\lambda A+U-A)(Q/\lambda+V-Q).
+\]
+Indeed the variable terms are $\lambda A(V-Q)$ and
+$(U-A)Q/\lambda$. Their sum is minimized at $\lambda=1$ if
+$UQ\le AV$, and otherwise has infimum twice their
+geometric mean. This includes zero factors by limits.
+For fixed $\lambda$, multiply $w_\tau$ in
+\eqref{eq:kernelBudget} by $\lambda$ before $q$ only.
+The resulting $U_t,V_t$ are the two factors above and
+are unchanged for $t\ge q$. The proof of
+Lemma~\ref{lem:conditioning} still applies. Crossing $q$
+adds $(\lambda-1)w_\tau(q)\tau_o(q)\ge0$ to the
+budget decrease. Taking the infimum over the same
+$\lambda\ge1$ at both times proves \eqref{eq:conditioning}
+for $\Gamma^{(q)}$. Thus using \eqref{eq:oneCut} in
+\eqref{eq:endpointBound} preserves \eqref{eq:projectionOrder}
+and \eqref{eq:tubeOrder}. Only the closed form is needed.
+\paragraph{Regularity}
+For $t<q$ and $r=\sqrt{\tau_o(t)}$ write $A=w_\tau(t)r^2+A_0$,
+$A_0\ge0$, and $b=U-A=b_o(\tau-q)$. Setting $z=\theta^2 A$
+gives
+\[
+ \Gamma_t^{(q)}=\max_{0\le\theta\le1}
+ \left\{\theta\sqrt{QA}+
+ \sqrt{(V-Q)((1-\theta^2)A+b)}\right\}.
+\]
+For fixed $\theta$ both terms are norms of affine
+functions of $r$. Their sum and its supremum are convex,
+so Proposition~\ref{prop:regular} still applies.
 
 \bibliographystyle{IEEEtran}
 \bibliography{references}

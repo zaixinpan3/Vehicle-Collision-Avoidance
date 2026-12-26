@@ -47,11 +47,14 @@ Terminal entry remains mandatory. Under the stated invariance conditions,
   the correction equation. The resulting signal drives the steering
   and force-ratio rates. Keeping the physical yaw rate in the error
   dynamics avoids differentiating the gyro noise.
-- Theorem 2 uses a differential LMI. The same innovation power enters
-  the tracking and estimation inequalities with opposite signs.
-  Their sum bounds a continuous tracking tube. An adjoint projection
-  of the error dynamics uses a single discounted integral to bound
-  each future relative position or velocity.
+- Lemma 3 bounds the innovation's effect along a fixed direction by
+  the decrease in the remaining uncertainty bound. Corollaries 1 and 2
+  apply it to the observer correction and relative motion. They compare
+  the same future time under the same feedback policy.
+- Theorem 2 uses a differential LMI. The innovation power enters the
+  tracking and estimation inequalities with opposite signs. Their sum
+  bounds a continuous tracking tube. Corollary 3 shows that conditioning
+  the projection gives at least the lower bound from this tube.
 - Theorem 3 interpolates the trajectory of each material point of the
   target rectangle. The prescribed normal and endpoints belong to the
   geometry of a curve segment. When the current time lies inside a
@@ -70,11 +73,20 @@ Terminal entry remains mandatory. Under the stated invariance conditions,
 
 ## Scope of the guarantees
 
-The prediction proof uses the interval hull of yaw rates compatible
-with the observation history. The gyro error bound alone need not
-preserve compatibility with an earlier prediction. The projection
-uses a single energy bound to the chosen future time, which can
-admit motions excluded by intermediate information.
+The directional loss is exact for a single discounted energy budget.
+It remains exact under all intermediate energy limits precisely when
+the maximizing innovation respects each limit. Appendix E gives a
+closed form for one additional limit at a fixed absolute time. This
+can reduce the loss without adding a policy variable. Even the full
+set of energy limits can admit paths excluded by the physical model.
+
+The yaw-rate interval must cover the true rate and preserve the error
+bounds from earlier observations. Appendix C computes an interval from
+the gyro history, the other measured state components and nested
+residual boxes. Two integrals and running extrema give the exact interval
+for this relaxation. The boxes can enlarge the uncertainty relative
+to the full vehicle equations. An isolated gyro reading does not in
+general preserve the earlier bounds.
 
 The control problem is convex for the stated affine family of
 nominal trajectories. A finite SOCP requires finite conic constraints
