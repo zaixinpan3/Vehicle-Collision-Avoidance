@@ -1,10 +1,11 @@
 # PCBF experiment notes
 
-The [manuscript](../paper/manuscript.tex) develops a clearance
-certificate for two rotating vehicles. The synthetic replay below
-uses a prescribed longitudinal normal and a separate terminal
-certificate for a straight target. Sections about independent
-implementations describe different controllers.
+The [manuscript](../paper/manuscript.tex) analyzes continuous
+actuator-rate feedback and a differential dissipation inequality.
+The MATLAB replay uses sampled commands, an energy budget on each
+hold and a coasting condition for a straight target. It shares the
+observer and rectangle geometry with the paper. Its numerical results
+apply only to the model and feedback law used in the replay.
 
 ## Verify the observer and joint tube
 

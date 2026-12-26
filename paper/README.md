@@ -1,13 +1,13 @@
 # State Estimation and Predictive Control Barrier Functions for Vehicle Collision Avoidance
 
 The [manuscript](manuscript.tex) studies a predictive control barrier
-function (PCBF) under partial observation. At sample \(m\) one
-second-order cone program maximizes the least certified clearance
-\(d_m^\star\) over the \(J-m\) remaining control intervals.
-The barrier \(h_m=[d_{\rm s}-d_m^\star]_+\) measures the shortfall
-in metres. After handoff the terminal policy must keep the gap at
-least \(d_{\rm s}\). Thus a positive \(\min(d_{\rm s},d_k^\star)\)
-at the first decision \(k\) certifies strict separation.
+function (PCBF) for continuous vehicle motion under partial observation.
+At time \(t\), the controller maximizes the smallest certified clearance
+\(d^\star(t,Z_t)\) on the remaining trajectory up to handoff at \(T\).
+The shortfall \(h=[d_{\rm s}-d^\star]_+\) is measured in metres.
+The terminal feedback guarantees \(d_{\rm s}\) from \(T\) onward
+under the stated invariance conditions. Thus \(h(0,Z_0)<d_{\rm s}\)
+certifies strict separation throughout.
 
 ## Reading guide
 
@@ -18,17 +18,17 @@ at the first decision \(k\) certifies strict separation.
   Appendix A derives a jerk bound from this model.
 - Section II-D defines signed clearance between two centered rectangles.
   Appendix A relates the exact distance over all compatible histories
-  to the sufficient condition of one normal per physical hold.
+  to the sufficient condition of a common normal over a trajectory segment.
 - Sections II and III bound relative motion and ego velocity. The ego
   observer discounts past GNSS fixes at a rate given by a two-channel
   LMI. Its closed form minimizes the instantaneous growth of every
-  squared projection radius within this family. Coverage at a sample
+  squared projection radius within this family. Coverage at any time
   requires an admissible prior and bounded errors. Appendix B gives an
   excitation condition for a uniform bound in state coordinates.
   The smallest body velocity disk uses the ego ellipsoid and unit heading
   constraint. Each pair of reflected heading slices supplies a diameter
   lower bound. Maximizing it gives the disk center and radius.
-- The [heading calculation](../scripts/pcbfTargetHeading.m) uses target
+- The algebraic heading calculation uses target
   course and sideslip. When the velocity disk excludes zero, it
   projects the joint velocity and acceleration errors along
   \(L_\lambda=(0,-\lambda,1)\) with \(\lambda=\hat a_{C,k}/\widehat V_k(0)\).
@@ -38,83 +38,50 @@ at the first decision \(k\) certifies strict separation.
   bound is exact for its disk. The resulting heading interval can be
   conservative because course and sideslip share the same velocity.
   Each update bounds future courses in the same axes. Subtracting
-  the sideslip interval gives a heading set at each prediction node.
-- Lemma 2 integrates the relative observer dissipation over a hold. The
-  energy used by the radar correction and the remaining error level share
-  one bound. The Gramian also bounds the correction for an arbitrary lead.
-- Section IV subtracts uniform ego motion and transports the relative
-  observer by the measured yaw. The measured acceleration terms cancel.
-  The corrected displacement and velocity are available directly from the
-  initial forecast and the live observer. Propagating the observed
-  correction also recovers the IMU increments.
-- The sampled tracking dynamics include the current correction and a
-  residual from earlier corrections. The latter includes
-  \((A_i C-C\Phi)\zeta_i\), IMU errors and the held vehicle residual.
-  Theorem 2 charges the current correction against exactly the energy
-  deducted by the relative observer. Time-varying metrics allow a finite
-  sequence of feasible LMIs even when an input matrix loses rank. The
-  resulting ellipsoids can grow and the hard tests can still fail.
-- For a fixed initial shape and weighted squared row margins, a backward
-  Riccati recursion computes candidate tracking gains. A forward pass
-  gives shapes attaining the trace lower bound. This solves the design
-  SDP when the input blocks and shapes are positive definite and the
-  extra constraints hold. Otherwise solve the constrained SDP.
-- Section IV conditions all position and velocity rows on the measured
-  tracking error and observer level. Appendix C evaluates the innovation
-  budget over the remaining holds, including the endpoint error.
-  Theorem 3 interpolates each target body point before taking a minimum.
-  The [hold calculation](../scripts/pcbfTargetHold.m) uses the two
-  endpoint headings. Sion's theorem combines the rectangle and disk
-  bounds with at most one [clearance cone](../scripts/pcbfHoldCone.m)
-  per hold.
-- Sections V and VI use an abstract invariant terminal set. Theorem 4
-  gives \(h_{m+1}\le h_m\). A future interval may limit the optimum
-  for several samples. The prescribed handoff time guarantees entry.
-  The shortfall is locally Lipschitz on the relative interior of the
-  stated parameter domain for fixed model and geometry.
-- Section VII constructs a sufficient terminal test using relative
-  position, relative velocity, target course in ego axes and ego yaw
-  rate. Local feedback uses radar position and measured yaw rate.
-  The one-hold checks cover continuous separation, operating limits,
-  input slew and robust return to the set. The target speed band and
-  acceleration bound must hold throughout continuation. Local stability
-  and robust entry require verification for the vehicle and sensors.
+  the sideslip interval gives a heading set at each future time.
+- Lemma 2 integrates the relative observer dissipation over any duration.
+  The radar correction and remaining estimation error share one
+  discounted innovation budget.
+- Section IV subtracts uniform ego motion. Transporting the relative
+  observer by the measured yaw cancels the measured acceleration in
+  the correction equation. The resulting signal drives the steering
+  and force-ratio rates. Keeping the physical yaw rate in the error
+  dynamics avoids differentiating the gyro noise.
+- Theorem 2 uses a differential LMI. The same innovation power enters
+  the tracking and estimation inequalities with opposite signs.
+  Their sum bounds a continuous tracking tube. An adjoint projection
+  of the error dynamics uses a single discounted integral to bound
+  each future relative position or velocity.
+- Theorem 3 interpolates the trajectory of each material point of the
+  target rectangle. The prescribed normal and endpoints belong to the
+  geometry of a curve segment. When the current time lies inside a
+  segment, its recorded left projection and future right projection
+  still bound the curve. The minimization only covers the remaining
+  part. Sion's theorem combines this bound with the disk bound in at
+  most one second-order cone per segment.
+- Sections V and VI use an abstract invariant terminal set. Restricting
+  an optimal feedback law from \(t\) to any later \(s\le T\) preserves
+  feasibility and gives \(h(s,Z_s)\le h(t,Z_t)\) along that law.
+  This comparison allows finite concatenations of optimal policies.
+- Section VII gives a differential invariance condition for a relative
+  state including both actuators. The terminal law uses relative
+  position, yaw rate and actuator feedback. It requires a certified
+  target speed band, acceleration bound, local stability and entry.
 
-## What changes at a sample
+## Scope of the guarantees
 
-The common axes, handoff time, held models, gains, tube matrices and
-one prescribed normal per physical hold give the remaining plan the
-same meaning at the next decision. All remaining nominal commands and
-the initial center are optimized again.
+The prediction proof uses the interval hull of yaw rates compatible
+with the observation history. The gyro error bound alone need not
+preserve compatibility with an earlier prediction. The projection
+uses a single energy bound to the chosen future time, which can
+admit motions excluded by intermediate information.
 
-1. Use the new ego velocity estimate and the IMU increment to refine
-   the initial velocity set. Transport each fresh target course forecast
-   to the common axes and intersect forecasts for the same future time.
-   Retain all connected components of the heading set.
-2. Recenter the future correction at the propagated observed correction.
-   The split Gramian and innovation budget prove nested correction
-   sets at a common future time. The raw observer ellipsoids can move.
-3. Recompute the residual supports and the path budget. Prepending
-   the realized transition shows that the feasible suffix retains or
-   improves every required projection. Both clearance quadratics
-   improve pointwise or stay unchanged.
-4. Maximize a single signed distance across the remaining holds.
-   Computing the shortfall afterwards distinguishes plans even when
-   all of them exceed the desired clearance.
+The control problem is convex for the stated affine family of
+nominal trajectories. A finite SOCP requires finite conic constraints
+for the parameter set and the operating and terminal conditions.
+Appendix C gives a conservative sufficient construction for the
+operating constraints. It requires uniform bounds over time.
 
-## Implementation scope
-
-The [companion solver](../scripts/solvePcbfSuffix.m) uses a terminal
-entry constraint supplied by its caller. The [synthetic replay](../scripts/verifyInnovationTube.m)
-uses a straight target, an initial ego velocity disk with IMU updates
-and a separate coasting certificate for that particular motion.
-It does not implement the local terminal feedback of Section VII.
-The [experiment notes](../scripts/pcbfExperiments.md) distinguish this
-calculation from the independent runtime controller. Numerical code
-uses ordinary floating-point arithmetic.
-
-The retained [path](../tests/innovationPathTest.m),
-[joint dissipation](../tests/innovationTubeTest.m),
-[continuous clearance](../tests/pcbfHoldTest.m) and
-[handoff](../tests/deadlinePcbfTest.m) checks concern the companion
-calculation. They provide no experimental guarantee for a physical vehicle.
+The [experiment notes](../scripts/pcbfExperiments.md) describe a
+separate MATLAB formulation. Its results do not validate the rate
+feedback law, differential LMI or terminal set in the manuscript.

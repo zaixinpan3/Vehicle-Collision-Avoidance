@@ -12,14 +12,14 @@ certificate while preserving the previously feasible policy.
 - [paper](paper/README.md) contains the manuscript, figures, theory and [references](paper/reference/).
 - Local solver dependencies live in `solver/`.
 
-## Manuscript and companion solver
+## Manuscript and numerical work
 
 The [paper](paper/README.md) maximizes the smallest certified clearance
-on the remaining holds. The [companion solver](scripts/solvePcbfSuffix.m)
-uses one conic program and accepts the terminal entry constraints from
-its caller. The [replay](scripts/pcbfExperiments.md) uses a straight
-target and a separate continuation check. The implementations below
-are independent of this formulation.
+over a continuous feedback trajectory with bounds on actuator rates.
+The [MATLAB solver](scripts/solvePcbfSuffix.m) and
+[replay](scripts/pcbfExperiments.md) use a separate control model and
+terminal condition. Their checks do not establish the continuous
+feedback guarantees in the paper.
 
 ## Fixed-tube QP comparison
 
