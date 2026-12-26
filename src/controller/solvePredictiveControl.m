@@ -21,9 +21,10 @@ function plan = solvePredictiveControl(d,reading,prior)
     arc = [center;[rate,zeros(2,1)]];
     operating = hard.map*arc;
     room = repmat(hard.room,1,count+1);
+    % Each column defines one successor cone in the joint storage metric.
     shift = d.factor*(center(:,2:end)-d.phi*center(:,1:end-1)-d.input*rate);
-    constraints = [entry,slackM>=0, ...
-        -d.centerRoom<=shift(:),shift(:)<=d.centerRoom, ...
+    successor = cone([repmat(d.returnRoom,1,count);shift]);
+    constraints = [entry,slackM>=0,successor, ...
         -room(:)<=operating(:),operating(:)<=room(:)];
     if any(finite)
         bound = repmat(limit(finite),1,count);
@@ -118,8 +119,8 @@ function plan = evaluatePlan(d,m,prior,c,p,weight,objectiveM)
     c(3:8,end) = 0;
     mismatch = c(:,2:end)-d.phi*c(:,1:end-1)-d.input*p;
     diagonal = d.phi*c(:,end)-c(:,end);
-    assert(all(abs(d.factor*[mismatch,diagonal])<=d.centerRoom,'all'),'pcbf:transition', ...
-        'Successor center is outside the certified translation box.');
+    assert(all(vecnorm(d.factor*[mismatch,diagonal],2,1)<=d.returnRoom), ...
+        'pcbf:transition','A successor shift exceeds the joint storage bound.');
     initial = eta*old+(1-eta)*m.vertices-c(:,1);
     assert(all(vecnorm(d.factor*initial)<=(1-eta)*sqrt(1-d.gamma*m.level)), ...
         'pcbf:entry','The returned center does not cover the entrance.');

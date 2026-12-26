@@ -47,7 +47,6 @@ function d = designPcbfSegment(c,cfg)
     endLevel = 1-source*(1-d.gamma-d.sigma/r.alpha);
     assert(endLevel>0 && endLevel<1,'pcbf:budget','Invalid joint storage bound.');
     d.returnRoom = 1-sqrt(endLevel);
-    d.centerRoom = d.returnRoom/sqrt(8);
     forcing = innovation/d.gamma+residual/d.sigma;
     shifted = closed+r.alpha/2*eye(8);
     d.shape = invariantShape(shifted,forcing,scale);

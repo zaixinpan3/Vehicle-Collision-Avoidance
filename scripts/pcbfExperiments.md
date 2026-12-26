@@ -56,8 +56,9 @@ the matrix inequality in physical coordinates.
 With the normalized radar supply and a unit entrance bound, integration
 gives \(S(t)=e^{-\alpha t}+(1-e^{-\alpha t})(\gamma+\sigma/\alpha)\).
 The end of this same estimate permits a center shift of
-\(\delta=1-\sqrt{S(T)}\) in the joint metric. Every segment uses an
-inscribed box of half width \(\delta/\sqrt 8\) in these coordinates.
+\(\delta=1-\sqrt{S(T)}\) in the joint metric. Each segment uses one
+second-order cone \(\|L(c'-z(T))\|_2\le\delta\), where \(L^\top L=P\).
+The solver checks the same norm for every transition and the extension.
 Hard state rows use the same tube on every subinterval with a derivative
 reserve to first contact. The nominal actuator path is affine. Bound
 it at both ends with the tube margin. The actual input is subject to
