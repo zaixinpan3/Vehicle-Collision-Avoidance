@@ -41,9 +41,8 @@ classdef nrmmContinuousObserver
                 'nrmmFlow:design','Regenerate the design after changing the sensor or model bounds.');
             r = cfg.flow.radar;
             e = cfg.flow.ego;
-            assert(isfield(r,'omegaMax') && r.omegaMax==cfg.curvatureMax*cfg.targetSpeedMax && ...
-                isfield(r,'vertexMargin') && r.vertexMargin>0 && r.duration==cfg.sampleTime, ...
-                'nrmmFlow:design','Admission requires the scheduled common-metric design.');
+            assert(isfield(r,'lmiMargin') && r.lmiMargin>0 && r.duration==cfg.sampleTime, ...
+                'nrmmFlow:design','Regenerate the fixed-chain design before admission.');
             assert(abs(x(1))<=cfg.rangeMax+cfg.radarError && ...
                 abs(x(2))<=cfg.relativeSpeedMax+rx(2), ...
                 'nrmmFlow:domain','Admission conflicts with the observer domain.');
@@ -75,12 +74,11 @@ classdef nrmmContinuousObserver
         end
 
         function [gram,s0] = innovationWindow(design,generator)
-            % One matched projection across all actions. Use the drift
-            % of the completed window, never the next command's drift.
+            % The acceleration state has zero nominal drift in the
+            % rotating chain. Its unknown inertial derivative is bounded.
             validateattributes(generator,{'double'},{'scalar','finite'});
-            assert(abs(real(generator))<=design.omegaMax && abs(imag(generator))<=3*design.omegaMax, ...
-                'nrmmFlow:generator','Generator outside the verified vertex family.');
-            a = [0 1 0;0 0 1;0 0 generator]+design.alpha/2*eye(3);
+            assert(generator==0,'nrmmFlow:generator','The observer uses the fixed third-order chain.');
+            a = diag([1 1],1)+design.alpha/2*eye(3);
             q = (design.gain*design.gain')/design.chi;
             % Upper-right block times exp(A'*h) integrates exp(Au)Q exp(A'u).
             block = expm(design.duration*[a q;zeros(3) -a']);
@@ -93,7 +91,7 @@ classdef nrmmContinuousObserver
 
         function state = step(state,frame,theta,i0,i1)
             cfg = state.cfg;
-            h = cfg.sampleTime;
+            h = frame.time-state.time;
             dt = frame.durations;
             count = numel(dt);
             if isfield(frame,'fixes')
@@ -111,6 +109,10 @@ classdef nrmmContinuousObserver
             assert(all(abs(a)<=cfg.imuAccelerationMax),'nrmmFlow:imu','IMU exceeds its declared domain.');
             old = onlineNrmmTrackingRuntime("ellipsoidOutput",state);
             r = cfg.flow.radar;
+            % Only the integrated window changes. Keep the common gain,
+            % shape and error bounds designed for the longest window.
+            r.duration = h;
+            r.reference = [1,h,h^2/2];
             e = cfg.flow.ego;
             % The common rotation preserves norms. Use a whole-hold upper
             % bound so an integration stage never assumes its own coverage.
@@ -118,25 +120,26 @@ classdef nrmmContinuousObserver
             speed = abs(state.x(2))+old.rx(2);
             range = abs(state.x(1))+old.rx(1)+h*speed+rate*h^2/2;
             er = cfg.yawRateError;
-            schedule = old.upcoming;
-            state.schedule = schedule;
+            jerk = cfg.flow.jerk;
+            state.schedule = struct('center',0,'bound',jerk,'duration',h, ...
+                'forward',old.speedLower>h*cfg.targetAccelerationMax);
             b = [er*min(range,cfg.rangeMax); ...
                 cfg.accelerationError+er*min(speed+h*rate,cfg.relativeSpeedMax);...
-                schedule.bound+er*cfg.flow.lc];
+                jerk+er*cfg.flow.lc];
             omega = supply(r,b);
             decay = exp(-r.alpha*h);
             budget = decay*state.tau-expm1(-r.alpha*h)*omega/r.alpha;
-            % The same generator drives injection, its free reference
-            % and the innovation Gramian on the entire completed hold.
-            drift = nrmmTargetParameters.transition(schedule.center,h);
+            % Both the uncorrected center and the innovation Gramian
+            % use the same nilpotent chain as the observer.
+            drift = [r.reference;0 1 h;0 0 1];
             state.freeCenter = exp(-1i*theta)*(drift*state.x-[i1;i0;0]);
-            [~,s0] = nrmmContinuousObserver.innovationWindow(r,schedule.center);
+            [~,s0] = nrmmContinuousObserver.innovationWindow(r,0);
             y = [state.x;state.zE;state.u;state.cPsi;state.sPsi;state.tau];
             options = odeset('RelTol',1e-9,'AbsTol',1e-12);
             tire = tireDomain(frame,old,cfg,dt,a);
             for j = 1:count
                 endpoint = complex(fixes([1 3],j),fixes([2 4],j));
-                input = struct('generator',schedule.center,'supply',omega,'mismatch',schedule.bound, ...
+                input = struct('supply',omega,'mismatch',jerk, ...
                     'rate',frame.yawRate(j),'a',a(j),'left',state.lastFix, ...
                     'right',endpoint,'dt',dt(j),'tire',tire,'cfg',cfg, ...
                     'translationScale',state.translationScale);
@@ -155,15 +158,6 @@ classdef nrmmContinuousObserver
             state.sPsi = real(y(9));
             state.egoTau = state.sPsi+2*abs(state.cPsi);
             state.tau = real(y(10));
-            % The executable stop extension includes a possible impulse in
-            % the stacked error and innovation norm. Preserve the same
-            % energy difference between the prior and posterior budgets.
-            if ~schedule.forward && old.speedLower<=h*cfg.targetAccelerationMax
-                jump = cfg.targetAccelerationMax*sqrt(r.w(3,3));
-                extra = 2*sqrt(budget)*jump+jump^2;
-                budget = budget+extra;
-                state.tau = state.tau+extra;
-            end
             state.p = state.tau*r.p;
             state.windowBudget = budget;
             correction = r.reference*(state.x-state.freeCenter);
@@ -201,7 +195,7 @@ function dy = flow(t,y,input)
     u = y(6:7);
     nu = radar-x(1);
     residual = position-z(1);
-    dx = [x(2);x(3)-input.a;input.generator*x(3)]-rotation*x+r.gain*nu;
+    dx = [x(2);x(3)-input.a;0]-rotation*x+r.gain*nu;
     dz = e.f*z+e.gain*position;
     du = e.f*u-rotation*u+[0;input.a];
     er = cfg.yawRateError;

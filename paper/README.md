@@ -48,33 +48,37 @@ enclosure the controller continues to plan over all \(N\) segments.
 - Lemma 2 integrates the relative observer dissipation over any duration.
   The radar correction and remaining estimation error share one
   discounted innovation budget.
-- Section IV subtracts uniform ego motion. Transporting the relative
-  observer by the measured yaw cancels the measured acceleration in
-  the correction equation. The resulting signal drives the steering
-  and force-ratio rates. Keeping the physical yaw rate in the error
-  dynamics avoids differentiating the gyro noise.
-- Lemma 3 bounds the innovation's effect along a fixed direction by
-  the decrease in the remaining uncertainty bound. Corollaries 1 and 2
-  apply it to the observer correction and relative motion. They compare
-  the same future time under the same feedback policy.
-- Theorem 2 uses a differential LMI. The innovation power enters the
-  tracking and estimation inequalities with opposite signs. Their sum
-  bounds a continuous tracking tube. Corollary 3 shows that conditioning
-  the projection gives at least the lower bound from this tube.
+- Section IV uses the relative position and velocity estimates, target
+  course in ego axes, yaw rate and actuator states in one feedback law.
+  The same coordinates also describe the next entrance. The initial
+  ego tangent cancels from the relative motion.
+- Theorem 2 uses one continuous storage inequality. The innovation
+  power appears with opposite signs in the two energy bounds. The
+  integral bounds tracking throughout a segment. Its value at the exit
+  permits a center shift of at most \(1-\sqrt{S(T)}\) in the same metric.
+- Lemma 3 bounds the effect of observed innovation by the reduction
+  in the remaining directional loss. Corollary 1 gives the resulting
+  ordering for a fixed closed-loop prediction. Corollary 2 proves that
+  observing an entrance preserves the uniform projection bounds. The
+  proof uses the error flow \(e^{(A+GK)t}\) throughout.
 - Section IV-G bounds each target corner with its own two endpoint
   projections and acceleration coefficient. Theorem 3 gives the
   smallest nonnegative quadratic coefficient covering all four bounds
   at fixed endpoint supports. For a positive maximum coefficient,
   the reduction is strict unless one corner attains all three maxima.
-  Proposition 6 evaluates the peak of the resulting quadratic on
-  the remaining arc. Its positive part is the required slack. The
+  On the remaining arc the positive part of the peak of the
+  resulting quadratic gives the required slack. The
   same interval inequality used to combine the four corner bounds
   gives a single second-order cone. For a zero coefficient only the
   endpoint inequalities are needed.
 - Section V defines a transition between enclosures. It covers the
   entire segment, including the motion of both rectangles and all
   admissible observations at the exit. Equating the exit and entrance
-  parameters at zero slack gives the terminal condition.
+  parameters at zero slack gives the terminal condition. Section V-C
+  gives the finite conic rows. A convex combination of the predicted
+  enclosure and the measured box permits recentering. At straight
+  trim the terminal nominal rate vanishes and live feedback stays
+  active. The same quadratic peak gives one affine extension row.
 - Section VI drops the executed segment and appends the terminal
   witness. Hence \(h_N(Z_{k+1})\le h_N(Z_k)\). Zero slack rules out
   overlap of the interiors but permits contact. Strict projection
@@ -85,13 +89,6 @@ enclosure the controller continues to plan over all \(N\) segments.
   For each retained arc keep the original endpoint supports fixed.
   Tighten the individual corner bounds before recomputing the
   coefficient so the required slack cannot increase.
-- Section VII constructs these enclosures in rotating ego axes. One
-  LMI accounts for the observer level, feedback error, innovation and
-  model residual over a segment. A convex combination of the predicted
-  enclosure and the measured box permits recentering. Conditioning the
-  first segment on the observed level can only improve its projections.
-  At straight trim the repeatable prediction has free relative position
-  and the same quadratic peak gives one affine projection inequality.
 
 ## Scope of the guarantees
 
@@ -102,13 +99,10 @@ closed form for one additional limit at a fixed absolute time. This
 can reduce the loss without adding a policy variable. Even the full
 set of energy limits can admit paths excluded by the physical model.
 
-The yaw-rate interval must cover the true rate and preserve the error
-bounds from earlier observations. Appendix C computes an interval from
-the gyro history, the other measured state components and nested
-residual boxes. Two integrals and running extrema give the exact interval
-for this relaxation. The boxes can enlarge the uncertainty relative
-to the full vehicle equations. An isolated gyro reading does not in
-general preserve the earlier bounds.
+The observer estimates of relative position and velocity enter the
+feedback directly. The course and yaw-rate readout errors contribute
+through \(GK\mathcal N\) at every time. Appendix C describes the
+pointwise residual bound and its use in the joint storage inequality.
 
 The fixed-length proof requires a common admissible family of segments
 and a zero-slack extension valid for all future starts under the same

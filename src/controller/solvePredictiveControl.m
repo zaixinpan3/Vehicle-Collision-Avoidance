@@ -1,7 +1,7 @@
 function plan = solvePredictiveControl(d,reading,prior)
 %solvePredictiveControl One fixed-length SOCP for all sensor histories.
 % Centers are deviations from d.trim. The two actuator states are continuous.
-% Only the first rate is evaluated. Future rates require future observations.
+% Rate decisions parameterize z. Feedback is evaluated on live observations.
     arguments
         d (1,1) struct
         reading (1,1) struct
@@ -21,13 +21,10 @@ function plan = solvePredictiveControl(d,reading,prior)
     arc = [center;[rate,zeros(2,1)]];
     operating = hard.map*arc;
     room = repmat(hard.room,1,count+1);
-    actuator = repmat(hard.actuatorRoom,1,count+1);
-    inputs = center(7:8,:);
     shift = d.factor*(center(:,2:end)-d.phi*center(:,1:end-1)-d.input*rate);
     constraints = [entry,slackM>=0, ...
         -d.centerRoom<=shift(:),shift(:)<=d.centerRoom, ...
-        -room(:)<=operating(:),operating(:)<=room(:), ...
-        -actuator(:)<=inputs(:),inputs(:)<=actuator(:)];
+        -room(:)<=operating(:),operating(:)<=room(:)];
     if any(finite)
         bound = repmat(limit(finite),1,count);
         selected = rate(finite,:);
@@ -35,9 +32,10 @@ function plan = solvePredictiveControl(d,reading,prior)
     end
     projection = d.normal'*center(1:2,:)+d.normal'*d.trim(1:2)-d.projectionM;
     constraints = [constraints,terminalSafeSet.diagonal(d,center(:,end),projection(end))];
+    [left,right,curvatureM] = endpointDeficits(d,reading,center,rate,projection);
     for j = 1:count
-        [left,right,curvatureM] = endpointDeficits(d,reading,projection,j);
-        constraints = [constraints,pcbfHoldCone(slackM-left,slackM-right,curvatureM)]; %#ok<AGROW>
+        constraints = [constraints,pcbfHoldCone(slackM-left(j),slackM-right(j), ...
+            curvatureM(j))]; %#ok<AGROW>
     end
     status = optimize(constraints,slackM,sdpsettings('solver','sedumi','verbose',0));
     assert(status.problem==0,'pcbf:noCertificate','%s',status.info);
@@ -88,17 +86,18 @@ function distance = entranceDistance(d,m,previous)
     end
 end
 
-function [left,right,curvatureM] = endpointDeficits(d,m,projection,j)
+function [left,right,curvatureM] = endpointDeficits(d,m,c,p,projection)
+    % Project z(T) itself on the observed arc. A future arc only knows
+    % its successor enclosure, whose center may differ from z(T).
     g = d.geometry;
-    leftM = projection(j);
-    rightM = projection(j+1)-d.rotationM;
-    curvatureM = g.curvatureM;
-    if j==1
-        % Condition each corner while keeping the original endpoint supports.
-        leftM = m.liveM;
-        rightM = rightM+d.projectionM-m.firstLossM;
-        curvatureM = pcbfCornerMajorant(g,m.geometry);
-    end
+    nominalEnd = d.phi*c(:,1)+d.input*p(:,1);
+    firstM = d.normal'*(nominalEnd(1:2)+d.trim(1:2))-m.firstLossM;
+    leftM = projection(1:d.steps);
+    rightM = projection(2:d.steps+1);
+    leftM(1) = m.liveM;
+    rightM(1) = firstM;
+    rightM = rightM-d.rotationM;
+    curvatureM = [pcbfCornerMajorant(g,m.geometry),repmat(g.curvatureM,1,d.steps-1)];
     left = g.egoSupportM+g.supportM(1)-leftM;
     right = g.egoSupportM+g.supportM(2)-rightM;
 end
@@ -111,11 +110,7 @@ function plan = evaluatePlan(d,m,prior,c,p,weight,objectiveM)
     if ~isempty(prior)
         old = prior.center;
     end
-    % Preserve an inherited endpoint exactly when the solver is at that face.
-    if ~isempty(prior) && eta>1-1e-8
-        eta = 1;
-        c(:,1) = old;
-    end
+    % Check the optimizer's entrance itself against the joint inclusion.
     c(3:8,end) = 0;
     mismatch = c(:,2:end)-d.phi*c(:,1:end-1)-d.input*p;
     diagonal = d.phi*c(:,end)-c(:,end);
@@ -126,7 +121,6 @@ function plan = evaluatePlan(d,m,prior,c,p,weight,objectiveM)
         'pcbf:entry','The returned center does not cover the entrance.');
     rows = d.hard;
     assert(all(abs(rows.map*[c;[p,zeros(2,1)]])<=rows.room,'all') && ...
-        all(abs(c(7:8,:))<=rows.actuatorRoom,'all') && ...
         all(abs(p)+d.rateMargin<=d.rateLimit,'all'), ...
         'pcbf:hardRows','A physical or sensing row failed verification.');
     projection = d.normal'*(c(1:2,:)+d.trim(1:2))-d.projectionM;
@@ -135,9 +129,9 @@ function plan = evaluatePlan(d,m,prior,c,p,weight,objectiveM)
     % Clipping to zero discards the distinction between contact and
     % strict separation. Retain the strict comparison on every row.
     strict = projection(end)>d.diagonalM;
+    [left,right,curvatureM] = endpointDeficits(d,m,c,p,projection);
     for j = 1:count
-        [left,right,curvatureM] = endpointDeficits(d,m,projection,j);
-        peakM = pcbfProjectionRequirement(left,right,curvatureM);
+        peakM = pcbfProjectionRequirement(left(j),right(j),curvatureM(j));
         arcSlackM(j) = max(0,peakM);
         strict = strict && peakM<0;
     end
@@ -146,10 +140,6 @@ function plan = evaluatePlan(d,m,prior,c,p,weight,objectiveM)
     % It never enters a body projection or the strict execution check.
     assert(abs(requiredM-objectiveM)<=1e-7 && all(isfinite(arcSlackM)), ...
         'pcbf:slack','The verified slack disagrees with the conic program.');
-    plan = struct('center',c,'nominalRate',p,'rate',[],'slackM',requiredM, ...
+    plan = struct('center',c,'nominalRate',p,'slackM',requiredM, ...
         'arcSlackM',arcSlackM,'strict',strict);
-    if ~strict, return; end
-    firstRate = p(:,1)+d.gain*(m.value-c(:,1));
-    assert(all(abs(firstRate)<=d.rateLimit),'pcbf:actuation','Rate limit exceeded.');
-    plan.rate = firstRate;
 end

@@ -20,61 +20,6 @@ classdef nrmmTargetParameters
             end
         end
 
-        function schedule = hold(box,o,cfg)
-            h = cfg.sampleTime;
-            schedule = struct('center',0,'bound',cfg.flow.jerk,'duration',h,'forward',false);
-            if ~all(isfinite(box),'all') || 1+h*box(1,1)<=0
-                return
-            end
-            schedule.forward = true;
-            scale = 1+h*box(1,:);
-            next = [box(1,:)./scale;productRange(box(2,:),scale)];
-            span = [min(box(:,1),next(:,1)) max(box(:,2),next(:,2))];
-            turn = cfg.flow.radar.omegaMax;
-            span(2,:) = [max(-turn,span(2,1)) min(turn,span(2,2))];
-            assert(all(span(:,1)<=span(:,2)),'nrmmFlow:parameters','Empty motion envelope.');
-            [center,delta] = nrmmTargetParameters.generatorDisk(span);
-            speed = min(cfg.targetSpeedMax,o.speed+o.rw+h*cfg.targetAccelerationMax);
-            amplitude = min(speed*norm(max(abs(span),[],2)), ...
-                hypot(cfg.targetAccelerationMax,speed*max(abs(span(2,:)))));
-            bound = delta*min(cfg.flow.lc,amplitude);
-            % Never combine the zero-center budget with a different center.
-            if bound<schedule.bound
-                schedule.center = center;
-                schedule.bound = bound;
-            end
-        end
-
-        function [center,radius] = generatorDisk(box)
-            % At fixed sigma both coefficients are monotone between omega
-            % endpoints and zero. At fixed omega include sigma=0,+/-omega.
-            low = box(1,1);
-            high = box(1,2);
-            turn = [box(2,:) max(box(2,1),min(0,box(2,2)))];
-            values = zeros(5,3);
-            for j = 1:3
-                w = turn(j);
-                candidates = [low high max(low,min(high,[0 w -w]))];
-                for k = 1:5
-                    values(k,j) = nrmmTargetParameters.generator(candidates(k),w);
-                end
-            end
-            lower = min(real(values(:)))+1i*min(imag(values(:)));
-            upper = max(real(values(:)))+1i*max(imag(values(:)));
-            center = (upper+lower)/2;
-            radius = abs(upper-lower)/2;
-        end
-
-        function g = generator(sigma,omega)
-            g = 1i*omega+2i*crossRatio(sigma,omega);
-        end
-
-        function transition = transition(generator,h)
-            % exp(h*(N + generator*E33)), including the straight limit.
-            x = h*generator;
-            transition = [1 h h^2*phi(x,2);0 1 h*phi(x,1);0 0 exp(x)];
-        end
-
         function [coef,loss] = heldMoment(schedule,time,lambda)
             % A single frozen generator and its matching model residual.
             validateattributes(time,{'double'},{'real','finite','nonnegative','<=',schedule.duration});
@@ -82,38 +27,6 @@ classdef nrmmTargetParameters
             x = schedule.center*time;
             coef = lambda*time.*phi(x,1)+time.^2.*phi(x,2);
             loss = schedule.bound*(lambda*time.^2.*phi(real(x),2)+time.^3.*phi(real(x),3));
-        end
-
-        function [coef,loss] = prediction(o,cfg,time,lambda)
-            % Each row pairs its own complex acceleration coefficient with
-            % its own residual in metres. An unavailable pair costs infinity.
-            base = time.*(lambda+time/2);
-            a = cfg.targetAccelerationMax;
-            k = cfg.curvatureMax;
-            vmax = min(cfg.targetSpeedMax,o.speed+o.rw)+a*time;
-            jerk = k*vmax.*hypot(k*vmax.^2,3*a);
-            within = time<=cfg.sampleTime;
-            jerk(within) = cfg.flow.jerk;
-            limit = hypot(a,k*vmax.^2);
-            limit(within) = min(limit(within),cfg.flow.lc);
-            coef = zeros(4,numel(time));
-            loss = inf(size(coef));
-            loss(1,:) = limit.*base;
-            coef(2,:) = base;
-            loss(2,:) = jerk.*(lambda*time.^2/2+time.^3/6) ...
-                +a*base.*(o.speedLower<=a*time);
-            box = o.parameterBox;
-            if all(isfinite(box),'all')
-                valid = 1+box(1,1)*time>0;
-                if any(valid)
-                    [coef(3,valid),err] = nrmmTargetParameters.moment(box,time(valid),lambda);
-                    loss(3,valid) = err*min(cfg.flow.lc,abs(o.x(3))+o.rx(3));
-                end
-            end
-            if o.upcoming.forward && any(within)
-                [coef(4,within),loss(4,within)] = ...
-                    nrmmTargetParameters.heldMoment(o.upcoming,time(within),lambda);
-            end
         end
 
         function lower = signedAcceleration(box,o,schedule,h,n,chord,limit)

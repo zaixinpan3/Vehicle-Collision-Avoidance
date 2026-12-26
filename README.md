@@ -3,6 +3,9 @@
 The [manuscript](paper/manuscript.tex) and the [MATLAB controller](src/controller/collisionAvoidanceController.m)
 use a fixed prediction length. At each decision, certify \(N\) feedback
 segments of duration \(T\), apply the first segment, and plan again.
+Each segment uses \(\dot u=\bar\omega+K(x_m-z)\), including the
+extension. The measured relative state \(x_m\) changes during the
+maneuver. Only the nominal profile is selected in advance.
 The only objective is to minimize one nonnegative slack \(\xi\) in
 metres. At every time the largest ego body projection may exceed the
 smallest target body projection along the chosen normal by at most
@@ -36,7 +39,7 @@ observer = nrmmContinuousDesign(bounds);
 prior.contract = rollingPcbfConfig(observer,N,relativePositionM,speedBandMps, ...
     halfWidth,courseBoundRad,normal,parameterRadius);
 block.ellipsoidPrior = prior;
-[command,uEnd,prediction,state] = collisionAvoidanceController(block,[],[],cfg,[]);
+[command,nominalEnd,prediction,state] = collisionAvoidanceController(block,[],[],cfg,[]);
 ~~~
 
 Set `N` once in [rollingPcbfConfig](src/config/rollingPcbfConfig.m).
@@ -48,16 +51,17 @@ estimated relative position (m), estimated relative velocity (m/s),
 target course (rad), ego yaw rate (rad/s), steering (rad) and force ratio.
 The optional four-element `parameterRadius` column bounds relative errors
 in front and rear tire stiffness and friction, in that order. The course
-error bound in rad must cover each entrance to the prediction.
+error bound in rad must cover the entire motion.
 
 ### Sensor and actuator data
 
-A `jointSensorBlock-v2` has `kind`, `time` in seconds, `actuatorInput`
+A `jointSensorBlock-v3` has `kind`, `time` in seconds, `actuatorInput`
 as a two-element [steering angle in rad, force ratio] column, and `samples`.
 Each synchronized reading has `time`, `position` (GNSS in metres),
 `relativePosition` (radar in metres), `acceleration` (IMU in m/s²),
-`yawRate` (rad/s) and logical `radarAvailable`. Planar readings are
-two-element columns. The final time equals the block time.
+`yawRate` (rad/s), logical `radarAvailable` and the measured `actuatorInput` at
+that same time. Planar readings are two-element columns. The last time
+and actuator input must agree with the block fields.
 
 The first block contains one reading and `ellipsoidPrior`. Supply complex
 centers `s,a` for relative velocity and target acceleration in ego axes,
@@ -69,25 +73,43 @@ radii `rs,ra,rb,rq`. Alternatively, `prior.preparation` can replace
 endpoint. Optional `prior.history` holds subsequent complete observer
 frames through the first controller reading.
 
-When `prediction.strict` is true, the first output specifies the actuator trajectory
-`command.initial + t*command.rate` for elapsed time from zero to
-`command.durationS`. Its rates are in rad/s and ratio/s. `uEnd` is the
-endpoint. Supply the next block with every reading since the preceding
-boundary, the executed rate in `executedRate`, and the actual endpoint in
-`actuatorInput`. Omit `ellipsoidPrior` and pass the returned state.
+### Applying the feedback
+
+A strict plan supplies `command.initialRate` in rad/s and ratio/s,
+and a live evaluator `command.rateAt`. The second controller output
+`nominalEnd` is the nominal actuator input at the end of this segment.
+The measured endpoint depends on the intervening observations.
+
+Pass the state explicitly. Start with a fresh observer design,
+an empty state and a new prior for
+`rollingPcbf-v5`. For each live synchronized reading, advance the
+same observer and evaluate the feedback at its timestamp. The following
+loop describes the data exchange for a segment with `M` readings
+after its entrance. The actuator interface supplies each new measurement
+and records the actual rate at the preceding timestamp.
 
 ~~~matlab
-[command,uEnd,prediction,state] = collisionAvoidanceController(nextBlock,[],[],cfg,state);
+observer = state.observer;
+rate = command.initialRate;
+for j = 1:M
+    % The actuator interface applies the feedback and reports its history.
+    nextBlock.executedRate(:,j) = reportedRate(:,j);
+    [rate,observer] = command.rateAt(observer,nextBlock.samples(j));
+end
+nextBlock.time = nextBlock.samples(end).time;
+nextBlock.actuatorInput = nextBlock.samples(end).actuatorInput;
+nextBlock.kind = "jointSensorBlock-v3";
+[command,nominalEnd,prediction,state] = collisionAvoidanceController(nextBlock,[],[],cfg,state);
 ~~~
 
-The controller checks the reported trajectory against the command.
-Start with an empty controller state when migrating to `rollingPcbf-v4`.
-It stores the ego rectangle support, the target corner projections
-and their common interpolation coefficient for the predicted arc.
-The sensor block format remains `jointSensorBlock-v2`. Passing
-the fifth argument explicitly keeps a stream independent of the persistent
-state used when that argument is omitted. There is one policy optimizer,
-[solvePredictiveControl](src/controller/solvePredictiveControl.m).
+Each call uses only data received through that reading. The final
+reading is at the next decision time. Omit `ellipsoidPrior` from
+`nextBlock` and keep the original entrance `state` for the controller
+to replay the readings. The controller checks the reported rates and
+actuator changes. These checks cover the provided records only.
+The [solver](src/controller/solvePredictiveControl.m) runs once per
+decision. The evaluator uses the selected gain and nominal trajectory
+without further optimization.
 
 ## Interpretation
 
@@ -100,10 +122,11 @@ bounds. Zero slack allows equality at contact.
 `prediction.strict` requires strict separation in every projection
 test, including the repeatable extension. If this check fails, the
 controller returns the diagnostic prediction, empty `command` and
-`uEnd`, and the unchanged state. A boundary minimizer can fail this
+`nominalEnd`, and an empty state. A boundary minimizer can fail this
 check even when another minimizer is strict. Invalid inputs, hard
 constraint violations and solver failures raise errors.
 
 The theory assumes observer coverage, persistent motion bounds,
 a repeatable extension and timely execution. Vehicle calibration,
-numerical certification and real-time performance remain open.
+numerical certification, fidelity between readings and real-time
+performance remain open.

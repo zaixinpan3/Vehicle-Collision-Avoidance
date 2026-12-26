@@ -1,29 +1,21 @@
-function [command,predictedInput,prediction,controllerState] = ...
+function [command,nominalEnd,prediction,controllerState] = ...
         collisionAvoidanceController(block,targetEstimate,reference,cfg,previousState)
-%collisionAvoidanceController Apply the first continuous actuator profile.
-% A jointSensorBlock-v2 supplies time (s), actuatorInput [rad; force ratio]
-% and synchronized radar, IMU and GNSS samples. At admission also supply
-% ellipsoidPrior.contract from rollingPcbfConfig and a covering prior.
-% At subsequent boundaries report the executed rate [rad/s; ratio/s].
-% Execute command.initial + t*command.rate for 0 <= t <= durationS.
-% predictedInput is its endpoint. No later command is open loop.
-% An uncertified plan returns its slack but no actuator outputs.
-    persistent lastState
-    if nargin<2, targetEstimate = []; end
-    if nargin<3, reference = []; end
-    if nargin<4, cfg = []; end
-    usePersistent = nargin<5;
-    if usePersistent, previousState = lastState; end
-    if ischar(block) || isstring(block)
-        assert(isequal(string(block),"resetNominalTrajectory"), ...
-            'pcbf:action','Unknown controller action.');
-        lastState = [];
-        command = []; predictedInput = []; prediction = []; controllerState = [];
-        return
+%collisionAvoidanceController Certify and issue one relative feedback law.
+% Pass the returned state explicitly at the next decision. A jointSensorBlock-v3
+% contains synchronized observations and measured actuator inputs [rad; ratio].
+% Start at command.initialRate [rad/s; ratio/s]. For each live measurement call
+% [rate,observer] = command.rateAt(observer,sample) using controllerState.observer
+% at the entrance. nominalEnd is the nominal input at T, not an issued endpoint.
+% A failed strictness check returns only the diagnostic prediction.
+    arguments
+        block (1,1) struct
+        targetEstimate = []
+        reference = []
+        cfg = []
+        previousState = []
     end
     assert(isempty(targetEstimate) && isempty(reference),'pcbf:interface', ...
         'Use raw observations. No external target estimate or route objective is accepted.');
-    assert(isstruct(block) && isscalar(block),'pcbf:block','Expected a sensor block.');
     cfg = collisionAvoidanceControllerConfig(cfg);
     if isempty(previousState)
         assert(isfield(block,'ellipsoidPrior'),'collisionAvoidanceController:missingInitialInformation', ...
@@ -39,13 +31,13 @@ function [command,predictedInput,prediction,controllerState] = ...
         inherited = [];
     else
         assert(isstruct(previousState) && isfield(previousState,'kind') && ...
-            isequal(previousState.kind,"rollingPcbf-v4") && isequaln(previousState.configuration,cfg) ...
+            isequal(previousState.kind,"rollingPcbf-v5") && isequaln(previousState.configuration,cfg) ...
             && ~isfield(block,'ellipsoidPrior'),'pcbf:history', ...
             'The state must come from the same fixed-horizon design.');
         segment = previousState.segment;
         contract = previousState.contract;
         y = validateBlock(block,contract.observer);
-        observer = advanceObserver(previousState,block,y);
+        observer = checkExecution(previousState,block);
         inherited = previousState.successor;
     end
     o = onlineNrmmTrackingRuntime("ellipsoidOutput",observer);
@@ -56,48 +48,48 @@ function [command,predictedInput,prediction,controllerState] = ...
         'arcSlackM',plan.arcSlackM,'strict',plan.strict,'certificate',plan);
     if ~plan.strict
         command = [];
-        predictedInput = [];
-        controllerState = previousState;
+        nominalEnd = [];
+        controllerState = [];
         return
     end
-    command = struct('initial',block.actuatorInput,'rate',plan.rate,'durationS',segment.h);
-    predictedInput = command.initial+command.durationS*command.rate;
-    lower = [-cfg.outputFeedback.steeringMaximum;cfg.actuation.brakingRatioMinimum];
-    upper = [cfg.outputFeedback.steeringMaximum;cfg.actuation.brakingRatioMaximum];
-    assert(all([command.initial,predictedInput]>=lower & [command.initial,predictedInput]<=upper,'all'), ...
-        'pcbf:actuation','Actuator path exceeds the command box.');
-    % Every issued plan has zero slack. Only the successor center is needed.
-    controllerState = struct('kind',"rollingPcbf-v4",'configuration',cfg, ...
+    policy = struct('startS',block.time,'design',segment,'contract',contract, ...
+        'center',plan.center(:,1),'nominalRate',plan.nominalRate(:,1));
+    [rate,~] = feedbackRate(policy,0,reading.value);
+    command = struct('initial',block.actuatorInput,'initialRate',rate, ...
+        'nominalRate',policy.nominalRate,'durationS',segment.h, ...
+        'rateAt',@(state,sample) feedbackStep(policy,state,sample));
+    finish = segment.phi*policy.center+segment.input*policy.nominalRate;
+    nominalEnd = segment.trim(7:8)+finish(7:8);
+    controllerState = struct('kind',"rollingPcbf-v5",'configuration',cfg, ...
         'contract',contract,'segment',segment,'observer',observer, ...
-        'successor',struct('center',plan.center(:,2)), ...
-        'command',command,'actuatorEndpoint',predictedInput);
-    if usePersistent, lastState = controllerState; end
+        'successor',struct('center',plan.center(:,2)),'command',command);
 end
 
 function last = validateBlock(block,o)
     assert(all(isfield(block,{'kind','time','actuatorInput','samples'})) && ...
-        isequal(string(block.kind),"jointSensorBlock-v2") && ...
+        isequal(string(block.kind),"jointSensorBlock-v3") && ...
         isstruct(block.samples) && ~isempty(block.samples) && isvector(block.samples), ...
-        'pcbf:block','Expected jointSensorBlock-v2 with synchronized readings.');
-    validateattributes(block.time,{'double'},{'scalar','finite','real'});
-    validateattributes(block.actuatorInput,{'double'},{'size',[2 1],'finite','real'});
-    for j = 1:numel(block.samples)
-        y = block.samples(j);
-        assert(islogical(y.radarAvailable) && isscalar(y.radarAvailable) && y.radarAvailable, ...
-            'pcbf:sensing','Every observation must include the tracked target.');
-        validateattributes(y.time,{'double'},{'scalar','finite','real'});
-        validateattributes(y.yawRate,{'double'},{'scalar','finite','real'});
-        for name = ["position","acceleration","relativePosition"]
-            validateattributes(y.(name),{'double'},{'size',[2 1],'finite','real'});
-        end
-        if isfield(y,'radarPositionErrorMeters') && ~isempty(y.radarPositionErrorMeters)
-            validateattributes(y.radarPositionErrorMeters,{'double'}, ...
-                {'scalar','finite','nonnegative','<=',o.radarError});
-        end
-    end
+        'pcbf:block','Expected jointSensorBlock-v3 with synchronized readings.');
+    validateattributes(block.time,{'double'},{'scalar','real','finite'});
+    validateattributes(block.actuatorInput,{'double'},{'size',[2 1],'real','finite'});
     last = block.samples(end);
-    assert(last.time==block.time && all(diff([block.samples.time])>0), ...
-        'pcbf:time','Require strictly increasing synchronized time stamps.');
+    validateSample(last,o);
+    assert(last.time==block.time && isequal(last.actuatorInput,block.actuatorInput), ...
+        'pcbf:time','The final observation must match the block time and actuator input.');
+end
+
+function validateSample(y,o)
+    assert(isstruct(y) && isscalar(y) && isequal(y.radarAvailable,true), ...
+        'pcbf:sensing','Every observation must include the tracked target.');
+    validateattributes(y.time,{'double'},{'scalar','finite','real'});
+    validateattributes(y.yawRate,{'double'},{'scalar','finite','real'});
+    for name = ["position","acceleration","relativePosition","actuatorInput"]
+        validateattributes(y.(name),{'double'},{'size',[2 1],'real','finite'});
+    end
+    if isfield(y,'radarPositionErrorMeters') && ~isempty(y.radarPositionErrorMeters)
+        validateattributes(y.radarPositionErrorMeters,{'double'}, ...
+            {'scalar','finite','nonnegative','<=',o.radarError});
+    end
 end
 
 function observer = initializeObserver(prior,y)
@@ -121,35 +113,79 @@ function observer = initializeObserver(prior,y)
     end
 end
 
-function observer = advanceObserver(state,block,frame)
-    assert(isfield(block,'executedRate') && isequal(state.command.rate,block.executedRate) ...
-        && isequal(state.actuatorEndpoint,block.actuatorInput) && ...
-        block.samples(1).time>state.observer.time,'pcbf:execution', ...
-        'The reported actuator trajectory or sensor history disagrees with the preceding segment.');
-    frame.durations = diff([state.observer.time,block.samples.time]);
-    frame.yawRate = [block.samples.yawRate];
-    frame.acceleration = [block.samples.acceleration];
-    frame.fixes = [[block.samples.position];[block.samples.relativePosition]];
-    % The optional tire cue assumes one constant input, so it cannot be
-    % inferred from just the endpoint of a changing actuator trajectory.
-    if isfield(frame,'tire'), frame = rmfield(frame,'tire'); end
-    observer = onlineNrmmTrackingRuntime("ellipsoidStep",state.observer,frame);
+function observer = checkExecution(state,block)
+    % Replay exactly the live readouts. Each column records the rate at
+    % the start of the corresponding measurement interval.
+    d = state.segment;
+    observer = state.observer;
+    timeTol = 32*eps(max(1,abs(block.time)));
+    assert(abs(block.time-observer.time-d.h)<=timeTol, ...
+        'pcbf:period','The observations must cover exactly one prediction segment.');
+    validateattributes(block.executedRate,{'double'}, ...
+        {'size',[2,numel(block.samples)],'real','finite'});
+    rate = state.command.initialRate;
+    u = state.command.initial;
+    for j = 1:numel(block.samples)
+        y = block.samples(j);
+        assert(isequal(rate,block.executedRate(:,j)), ...
+            'pcbf:execution','The reported rate disagrees with the issued feedback.');
+        dt = y.time-observer.time;
+        % The nominal rate plus its feedback bound limits every increment.
+        bound = abs(state.command.nominalRate)+d.rateMargin;
+        assert(dt>0 && all(abs(y.actuatorInput-u)<=dt*bound), ...
+            'pcbf:execution','The actuator increment exceeds the certified rate envelope.');
+        [rate,observer] = state.command.rateAt(observer,y);
+        u = y.actuatorInput;
+    end
 end
 
-function m = relativeReading(o,y,u,c,d)
-    assert(o.resolved && o.upcoming.forward && o.tau>=0 && o.tau<=d.levelCap ...
+function [rate,observer] = feedbackStep(policy,observer,y)
+    % Advance only through the new reading. No future fix is used.
+    d = policy.design;
+    validateSample(y,policy.contract.observer);
+    elapsedS = y.time-policy.startS;
+    assert(observer.time>=policy.startS && observer.time<y.time && ...
+        elapsedS<=d.h+32*eps(max(1,abs(y.time))) && ...
+        isequaln(observer.cfg,policy.contract.observer), ...
+        'pcbf:time','Use the current observer and a later reading inside the segment.');
+    frame = struct('time',y.time,'durations',y.time-observer.time, ...
+        'position',y.position,'relativePosition',y.relativePosition, ...
+        'yawRate',y.yawRate,'acceleration',y.acceleration);
+    [observer,o] = onlineNrmmTrackingRuntime("ellipsoidStep",observer,frame);
+    value = measuredState(o,y.yawRate,y.actuatorInput,policy.contract,d);
+    [rate,nominal] = feedbackRate(policy,elapsedS,value);
+    assert(all(abs(value(7:8)-nominal(7:8))<=sqrt(diag(d.shape(7:8,7:8)))), ...
+        'pcbf:execution','Measured actuator input left the certified tube.');
+end
+
+function [rate,nominal] = feedbackRate(policy,elapsedS,value)
+    d = policy.design;
+    flow = expm(elapsedS*d.generator);
+    nominal = flow(1:8,:)*[policy.center;policy.nominalRate];
+    rate = policy.nominalRate+d.gain*(value-nominal);
+    assert(all(isfinite(rate)) && all(abs(rate)<=d.rateLimit), ...
+        'pcbf:actuation','Feedback exceeds the rate limits.');
+end
+
+function value = measuredState(o,yawRate,u,c,d)
+    assert(o.resolved && o.tau>=0 && o.tau<=d.levelCap ...
         && o.courseError<=d.readout(1) && o.speedLower<=c.speedMps(2) ...
         && o.speed+o.rw>=c.speedMps(1) && abs(o.course)<=c.halfWidth(5)+o.courseError, ...
         'pcbf:observation','The readout is outside the certified observer or target domain.');
+    value = [real(o.x(1));imag(o.x(1));real(o.x(2));imag(o.x(2));o.course;yawRate;u]-d.trim;
+end
+
+function m = relativeReading(o,y,u,c,d)
     m.level = o.tau;
-    m.value = [real(o.x(1));imag(o.x(1));real(o.x(2));imag(o.x(2));o.course;y.yawRate;u]-d.trim;
+    m.value = measuredState(o,y.yawRate,u,c,d);
     m.vertices = repmat(m.value,1,4);
     m.vertices(5:6,:) = m.vertices(5:6,:)+[o.courseError;d.readout(2)].*[-1 -1 1 1;-1 1 -1 1];
     m.liveM = d.normal'*[real(o.x(1));imag(o.x(1))]-o.rx(1);
     f = d.first;
     budget = (1-f.source)*o.tau+f.source;
-    conditionalM = f.propagatedM*sqrt(1-d.gamma*o.tau)+f.residualM+f.innovationM*sqrt(budget);
-    m.firstLossM = min(d.projectionM,conditionalM+d.shiftM);
+    m.firstLossM = f.propagatedM*sqrt(1-d.gamma*o.tau)+f.residualM+f.innovationM*sqrt(budget);
+    assert(m.firstLossM+d.returnRoom*norm([d.normal;zeros(6,1)]'/d.factor)<=d.projectionM, ...
+        'pcbf:projection','The conditioned projection violates the storage bound.');
     heading = pcbfTargetHeading(o.v,o.rv,o.x(2),o.x(3),o.p,c.observer.rearDistance);
     slip = [max(o.sideslip(1),heading.sideslipIntervalRad(1)), ...
         min(o.sideslip(2),heading.sideslipIntervalRad(2))];

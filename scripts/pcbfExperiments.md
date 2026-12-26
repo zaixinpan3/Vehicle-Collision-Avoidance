@@ -1,12 +1,12 @@
 # Fixed-horizon PCBF implementation
 
-[Section VII](../paper/manuscript.tex) gives the relative-coordinate
+[Sections IV and V](../paper/manuscript.tex) give the relative-coordinate
 construction used at the [sensor entry](../src/controller/collisionAvoidanceController.m).
 The [setup and field definitions](../README.md#controller-entry) describe
 how to pass an observer prior and continue one stream. The horizon is
 fixed by `contract.steps` for that stream. The terminal condition is
 part of every optimization. At each decision the controller issues
-only the first actuator profile.
+the first feedback policy for evaluation at live readings.
 
 ## Design before the first decision
 
@@ -22,9 +22,17 @@ target motion model, tire uncertainty and separating direction apply
 to every segment including any appended extension. A finite forecast
 alone cannot justify their validity on an unbounded run. The band must
 contain the true target speed at all times. The observer must remain
-able to resolve the course and certify forward motion. The estimator
-can use a scheduled third-row acceleration model. The segment design
-uses its first two equations and a uniform acceleration error bound.
+able to resolve the course and certify forward motion.
+
+[Observer design](../src/estimator/nrmmContinuousDesign.m) applies
+one projection LMI to the three radar coordinates and the two ego
+translation coordinates. It selects a metric for each observer before
+admission. In the rotating axes the target acceleration has zero
+nominal covariant derivative. The jerk bound enters the error supply
+on every interval. The correction, its Gramian and the uncorrected
+reference all use the same third-order chain. Removing the local
+acceleration model can increase the uncertainty on turns. Regenerate
+the observer design before starting a stream.
 
 The [affine enclosure](../src/estimator/nrmmJointEnclosure.m) bounds the
 nonlinear tire forces with common uncertainty generators. Preserve the
@@ -36,21 +44,25 @@ segment model is \(\sqrt\chi\,\nu\), and its injection is divided by
 \(\sqrt\chi\). With this normalization the source is bounded by \(\alpha\)
 and \(b_o(T)=1-e^{-\alpha T}\).
 
-A Schur complement LMI finds a feedback gain unless `contract.gain`
-is specified. Both paths require the same spectral and joint storage
-checks. The feedback acts on the measured entrance state. The nominal
-rate and its correction determine an affine actuator trajectory.
-The design uses a Lyapunov equation to bound the uncertainty for this
-fixed gain. If the resulting joint norm at exit is bounded by
-\(1-\delta\), then shifting the predicted center by at most
-\(\delta\) in the same metric still gives a valid enclosure. The
-optimizer uses an inscribed box of half width \(\delta/\sqrt 8\)
-in metric coordinates. This freedom is present on every segment.
-Admission also requires the inflated state and
-actuator bounds to fit the local domain. On each subinterval the
-derivative allowance covers motion up to a possible first boundary
-contact. Tight domains and large noise or residual bounds may make
-this construction infeasible.
+In [the segment design](designPcbfSegment.m) a continuous LMI
+selects \(K\) so that \(F+\alpha I/2\) is Hurwitz, where
+\(F=A+GK\). Actuator-rate correction uses the current readout
+\(x_m(t)\) throughout the trajectory. The pointwise uncertainty
+contains the nonlinear residual and \(GK\mathcal N\), with the course
+and gyro errors bounded at every time. A continuous Lyapunov equation
+gives the shape \(\Xi\) for this same gain. The implementation checks
+the matrix inequality in physical coordinates.
+
+With the normalized radar supply and a unit entrance bound, integration
+gives \(S(t)=e^{-\alpha t}+(1-e^{-\alpha t})(\gamma+\sigma/\alpha)\).
+The end of this same estimate permits a center shift of
+\(\delta=1-\sqrt{S(T)}\) in the joint metric. Every segment uses an
+inscribed box of half width \(\delta/\sqrt 8\) in these coordinates.
+Hard state rows use the same tube on every subinterval with a derivative
+reserve to first contact. The nominal actuator path is affine. Bound
+it at both ends with the tube margin. The actual input is subject to
+the feedback correction throughout. Tight domains and large uncertainty
+can make the design infeasible.
 
 ## One optimization per decision
 
@@ -68,16 +80,19 @@ The first segment uses the measured left projection and the current
 observer level in the right projection. It refines the bounds for each
 target corner at the original endpoint supports. Future segments cover
 every compatible start.
-The conditional right projection pays for the allowable translation
-and is used only when it improves the uniform projection. A change
-of axes costs at most the range bound times the lesser of
+The observed arc uses the nominal endpoint \(z(T)\) directly. The
+initial error propagates under \(e^{FT}\). Both the residual and
+innovation Gramians integrate the same shifted closed-loop flow.
+The storage inequality ensures that this bound covers at least the
+uniform projection after allowing for the permitted center translation.
+A change of axes costs at most the range bound times the lesser of
 two and the maximum accumulated yaw in radians. On every segment
 [pcbfHoldCone](pcbfHoldCone.m) enforces the rectangular projection
 inequality with at most one second-order cone. The normal is fixed
 in the entrance axes of each segment.
 
 At the last center, [terminalSafeSet.diagonal](../src/controller/terminalSafeSet.m)
-sets the six nonposition deviations to zero. The final two position
+sets the six nonposition deviations to zero. The two relative position
 coordinates remain free. The ordinary operating rows include this
 center with zero nominal rate and the same feedback gain. Both
 endpoint projections have the same translation term. Their difference
@@ -104,13 +119,22 @@ values and no command. A numerical solver may return a boundary point
 even if strict minimizers exist. The proof assumes exact feasibility
 and a minimizer for the optimal-value claim.
 
-## Scope
+## Execution and scope
 
-The SOCP uses a particular finite family of rate profiles and one
-common shape. The more general differential tracking result in
-Section IV describes the effect of conditioning within a segment.
-The code uses the integrated storage inequality of Section VII for
-the rolling certificate. The [offline gain study](verifyInnovationTube.m)
+The [sensor entry](../src/controller/collisionAvoidanceController.m)
+returns `initialRate` and a `rateAt` evaluator for the first policy.
+Every synchronized reading advances the observer over the elapsed time
+since the preceding reading. The nominal profile uses \(e^{At}\) and
+its input integral. The evaluator subtracts this nominal state from
+the current readout and applies the same \(K\) used in the certificate.
+At the next boundary the controller replays this history from the
+entrance observer. It checks the reported rates, the actuator increments
+and the measured actuator tube at the supplied times.
+
+The continuous proof assumes the feedback is realized throughout the
+trajectory. Finite sensor records cannot establish that condition by
+themselves. A deployment must bound reconstruction, timing, integration
+and actuation errors. The [offline gain study](verifyInnovationTube.m)
 compares local matrices only. It provides no vehicle feasibility or
 runtime results for this controller. Computations use floating-point
 arithmetic without directed rounding. No vehicle-specific validation

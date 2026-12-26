@@ -71,9 +71,10 @@ function [state,out,increment] = localEllipsoidStep(state,frame)
     cfg = state.cfg;
     validateattributes(frame.time,{'double'},{'scalar','real','finite','>',state.time});
     h = frame.time-state.time;
-    assert(abs(h-cfg.sampleTime)<=32*eps(max(1,abs(frame.time))), ...
-        'nrmmEllipsoid:period','The gain schedule requires its design period.');
-    h = cfg.sampleTime;
+    % The common metric and sensor reconstruction bounds cover every
+    % shorter interval. A live reading ends the current integration.
+    assert(h<=cfg.sampleTime+32*eps(max(1,abs(frame.time))), ...
+        'nrmmEllipsoid:period','Observation interval exceeds the design window.');
     [theta,i0,i1] = localPreintegrate(frame,h,state.time);
     state = nrmmContinuousObserver.step(state,frame,theta,i0,i1);
     out = localEllipsoidOutput(state);
@@ -112,7 +113,6 @@ function out = localEllipsoidOutput(state)
     end
     out.resolved = out.speedLower > 0;
     out.parameterBox = nrmmTargetParameters.observe(out,cfg);
-    out.upcoming = nrmmTargetParameters.hold(out.parameterBox,out,cfg);
     out.ratio = NaN;
     out.ratioRadius = NaN;
     out.course = NaN;

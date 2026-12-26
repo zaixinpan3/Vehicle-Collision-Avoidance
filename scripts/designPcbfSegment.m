@@ -1,5 +1,5 @@
 function d = designPcbfSegment(c,cfg)
-%designPcbfSegment Certify a common relative-coordinate transition.
+%designPcbfSegment Certify one continuous relative feedback for every arc.
 % Coordinates below are deviations from a straight trim in current ego axes.
 % The controller uses the same maps for every prediction and the diagonal.
     arguments
@@ -23,47 +23,50 @@ function d = designPcbfSegment(c,cfg)
     model = relativeEnclosure(c,cfg,d.trim);
     assert(~any(model.a(:,1:2),'all'),'pcbf:trim', ...
         'The nominal equilibrium must permit free relative translation.');
-    [d.phi,d.input,gram] = flowMaps(model,h,r.alpha);
-    % Normalize innovation by sqrt(chi). The normalized source is at most alpha.
-    % Its total supply on a segment is 1-exp(-alpha*h).
-    source = -expm1(-r.alpha*h);
-    d.gamma = 0.25/c.levelCap;
-    d.lambda = 1-source/2;
-    supply = 0.99*(1-d.lambda-d.gamma*source);
-    d.returnRoom = 1-sqrt(d.lambda+d.gamma*source+supply);
-    % Inscribe a box in the spare joint norm. Passing a center inside
-    % this box preserves the exit certificate and all shifted rows.
-    d.centerRoom = d.returnRoom/sqrt(8);
-    assert(supply>0 && d.lambda<1,'pcbf:budget','Insufficient joint storage budget.');
+    % Nominal propagation is independent of the readout. The error
+    % transition below includes feedback at every time in the segment.
+    d.generator = [model.a,model.b;zeros(2,10)];
+    nominal = expm(h*d.generator);
+    d.phi = nominal(1:8,1:8);
+    d.input = nominal(1:8,9:10);
+    assert(~isfield(c,'gain'),'pcbf:gain','Supply the operating domain without a gain override.');
     scale = diag(c.halfWidth);
-    if isfield(c,'gain')
-        validateattributes(c.gain,{'double'},{'real','finite','size',[2 8]});
-        d.gain = c.gain;
-    else
-        d.gain = feedbackGain(d.phi,d.input,d.lambda,scale);
-    end
-    closed = d.phi+d.input*d.gain;
+    d.gain = feedbackGain(model,r.alpha,scale);
+    closed = model.a+model.b*d.gain;
     noise = d.gain(:,5:6)*diag(d.readout);
-    % Bound the integral of the residual box using a positive comparison flow.
-    % The same two entrance errors affect the entire arc through input*noise.
-    box = diag(integralBox(model,h));
-    factors = [box,d.input*noise];
-    active = any(factors~=0,1);
-    residual = nnz(active)*(factors*factors');
-    forcing = gram/d.gamma+residual/supply;
-    d.shape = invariantShape(closed,d.lambda,forcing,scale);
+    % Bound w_b+G*K*n_b pointwise. Each nonzero column contributes
+    % one coordinate of the unit box. Use the same E in both Gramians.
+    box = [diag(model.w),model.b*noise];
+    box = box(:,any(box~=0,1));
+    residual = size(box,2)*(box*box');
+    innovation = model.d*model.d';
+    % nu is normalized by sqrt(chi), so the radar supply is at most alpha.
+    d.gamma = 0.25/c.levelCap;
+    d.sigma = 0.99*(1-d.gamma)*r.alpha;
+    source = -expm1(-r.alpha*h);
+    endLevel = 1-source*(1-d.gamma-d.sigma/r.alpha);
+    assert(endLevel>0 && endLevel<1,'pcbf:budget','Invalid joint storage bound.');
+    d.returnRoom = 1-sqrt(endLevel);
+    d.centerRoom = d.returnRoom/sqrt(8);
+    forcing = innovation/d.gamma+residual/d.sigma;
+    shifted = closed+r.alpha/2*eye(8);
+    d.shape = invariantShape(shifted,forcing,scale);
     d.factor = chol(d.shape,'lower')\eye(8);
     d.rateMargin = sqrt(sum((d.gain*d.shape).*d.gain,2))+sum(abs(noise),2);
     assert(all(d.rateLimit>=d.rateMargin),'pcbf:rate','The tube exceeds the rate limits.');
-    d.hard = regionRows(d,model,c.halfWidth,cfg.outputFeedback.validationSubsteps,r.alpha);
+    d.hard = regionRows(d,model,c.halfWidth,cfg.outputFeedback.validationSubsteps);
     d.geometry = geometryBounds(c,cfg,d,model);
     n = [d.normal;zeros(6,1)];
     d.projectionM = sqrt(n'*d.shape*n+r.p(1,1)/d.gamma);
-    d.shiftM = d.returnRoom*sqrt(n'*d.shape*n);
-    % Keep the three directional factors separate on the observed segment.
-    d.first = struct('propagatedM',sqrt(n'*closed*d.shape*closed'*n), ...
-        'residualM',norm(n'*factors,1),'innovationM',sqrt(n'*gram*n+r.p(1,1)), ...
-        'source',source);
+    % The three directional terms share the closed-loop flow.
+    psi = expm(h*closed);
+    radarGram = weightedGram(shifted,innovation,h);
+    residualGram = weightedGram(shifted,residual,h);
+    d.first = struct('propagatedM',norm(n'*psi/d.factor), ...
+        'residualM',sqrt((source/r.alpha)*(n'*residualGram*n)), ...
+        'innovationM',sqrt(n'*radarGram*n+r.p(1,1)),'source',source);
+    assert(isreal([d.first.propagatedM,d.first.residualM,d.first.innovationM]), ...
+        'pcbf:gramian','Invalid continuous projection factors.');
     d.rotationM = min(2,h*c.halfWidth(6))*model.rangeM;
     % Both endpoints on the diagonal have the same center projection.
     g = d.geometry;
@@ -132,72 +135,61 @@ function model = relativeEnclosure(c,cfg,trim)
     model.derivative = abs(model.a)*width+model.w+vecnorm(model.d,2,2)*innovation;
 end
 
-function [phi,input,gram] = flowMaps(m,t,alpha)
-    % Exact linear maps and discounted innovation Gramian by block exponentials.
-    flow = expm(t*[m.a,m.b;zeros(2,10)]);
-    phi = flow(1:8,1:8);
-    phi(:,1:2) = eye(8,2);
-    input = flow(1:8,9:10);
-    f = m.a+alpha*eye(8)/2;
-    pair = expm(t*[f,m.d*m.d';zeros(8),-f']);
-    gram = pair(1:8,9:16)*pair(1:8,1:8)';
+function gram = weightedGram(shifted,source,h)
+    % Integral of exp((F+alpha*I/2)*v)*source*exp((F+alpha*I/2)'*v).
+    flow = expm(h*[shifted source;zeros(8) -shifted']);
+    gram = flow(1:8,9:16)*flow(1:8,1:8)';
     gram = (gram+gram')/2;
 end
 
-function box = integralBox(m,t)
-    comparison = abs(m.a)-diag(abs(diag(m.a)))+diag(diag(m.a));
-    flow = expm(t*[comparison,m.w;zeros(1,9)]);
-    box = flow(1:8,end);
-end
-
-function k = feedbackGain(phi,input,lambda,scale)
-    % A contraction LMI in normalized coordinates, with fixed physical gain
-    % recovery before enclosing its observation error.
-    a = scale\phi*scale;
-    b = scale\input;
+function k = feedbackGain(model,alpha,scale)
+    % In normalized state coordinates make F+alpha*I/2 Hurwitz.
+    a = scale\model.a*scale+alpha/2*eye(8);
+    b = scale\model.b;
     x = sdpvar(8,8,'symmetric');
     y = sdpvar(2,8,'full');
     slack = sdpvar(1);
     f = a*x+b*y;
-    constraints = [trace(x)==8, x>=slack*eye(8), ...
-        [lambda*x,f;f',x]>=slack*eye(16)];
+    constraints = [trace(x)==8,x>=slack*eye(8),f+f'<=-slack*eye(8)];
     status = optimize(constraints,-slack,sdpsettings('solver','sedumi','verbose',0));
-    assert(status.problem==0 && value(slack)>0,'pcbf:gain','No contracting segment gain.');
+    assert(status.problem==0 && value(slack)>0,'pcbf:gain','No certified continuous gain.');
     k = (value(y)/value(x))/scale;
 end
 
-function shape = invariantShape(closed,lambda,forcing,scale)
-    f = (scale\closed*scale)/sqrt(lambda);
-    assert(max(abs(eig(f)))<1,'pcbf:gain','The recovered gain fails the spectral condition.');
+function shape = invariantShape(shifted,forcing,scale)
+    % Continuous Lyapunov equation for the recovered gain. Check the
+    % differential inequality in physical coordinates before prediction.
+    f = scale\shifted*scale;
+    assert(max(real(eig(f)))<0,'pcbf:gain','The shifted feedback matrix must be Hurwitz.');
     rhs = scale\forcing/scale+1e-10*eye(8);
-    x = reshape((eye(64)-kron(f,f))\rhs(:),8,8);
+    op = kron(eye(8),f)+kron(f,eye(8));
+    x = reshape(-(op\rhs(:)),8,8);
     shape = scale*((x+x')/2)*scale;
-    gap = shape-closed*shape*closed'/lambda-forcing;
+    gap = -shifted*shape-shape*shifted'-forcing;
     assert(all(isfinite(shape),'all') && min(eig((gap+gap')/2))>0, ...
-        'pcbf:storage','The recovered shape fails the joint storage inequality.');
+        'pcbf:storage','The differential storage inequality failed.');
 end
 
-function rows = regionRows(d,m,width,count,alpha)
-    % Bound the flow at the left of every subinterval, then reserve the
-    % full possible drift to first contact. Actuators interpolate linearly.
+function rows = regionRows(d,m,width,count)
+    % Reserve motion up to first contact on each subinterval. The
+    % actuator tube follows the nominal line between z(0) and z(T).
     index = 1:6;
-    rows.map = zeros(6*count,10);
-    rows.room = zeros(6*count,1);
+    rows.map = zeros(6*count+4,10);
+    rows.room = zeros(6*count+4,1);
     duration = d.h/count;
+    room = width-sqrt(diag(d.shape))-1e-9*width;
     for j = 1:count
-        t = (j-1)*duration;
-        [phi,input,gram] = flowMaps(m,t,alpha);
-        f = phi+input*d.gain;
-        budget = 1-d.gamma*expm1(-alpha*t);
-        tube = sqrt(max(0,budget*diag(f*d.shape*f'+gram/d.gamma)));
+        flow = expm((j-1)*duration*d.generator);
         selector = 6*(j-1)+index;
-        image = integralBox(m,t)+abs(input*d.gain(:,5:6))*d.readout;
-        room = width-tube-image-duration*m.derivative;
-        rows.map(selector,:) = [phi(index,:),input(index,:)];
-        rows.room(selector) = room(index)-1e-9*width(index);
+        rows.map(selector,:) = flow(index,:);
+        rows.room(selector) = room(index)-duration*m.derivative(index);
     end
-    rows.actuatorRoom = width(7:8)-sqrt(diag(d.shape(7:8,7:8)))-1e-9*width(7:8);
-    assert(all([rows.room;rows.actuatorRoom]>0),'pcbf:region', ...
+    actuators = 7:8;
+    start = eye(8,10);
+    finish = [d.phi,d.input];
+    rows.map(end-3:end,:) = [start(actuators,:);finish(actuators,:)];
+    rows.room(end-3:end) = repmat(room(actuators),2,1);
+    assert(all(rows.room>0),'pcbf:region', ...
         'The joint enclosure and continuous drift reserve must fit the local region.');
 end
 
