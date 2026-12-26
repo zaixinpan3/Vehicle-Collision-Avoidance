@@ -1,7 +1,7 @@
 function constraints = pcbfHoldCone(xM,yM,curvatureM,savingM,extraCurvatureM)
-%pcbfHoldCone Enforce the quadratic lower bound throughout one hold.
-% xM and yM include the disk support and common distance threshold in m. The optional
-% savings and curvature increment in m refer to the same normal and hold.
+%pcbfHoldCone Enforce the projection inequality throughout one arc.
+% Both endpoints include the common slack minus the disk and ego
+% supports in metres. The savings and curvature use the same normal.
     arguments
         xM (1,1)
         yM (1,1)

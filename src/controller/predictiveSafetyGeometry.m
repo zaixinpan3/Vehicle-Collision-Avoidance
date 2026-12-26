@@ -353,7 +353,7 @@ classdef predictiveSafetyGeometry
             desired=w+tau*preferred;
             center=x(1:2)+armE-target(1:2)-armT;
             half=[cfg.vehicle.length;cfg.vehicle.width]/2;
-            margin=cfg.outputFeedback.clearanceMeters+inflation;
+            margin=inflation;
             signs=[1,1,-1,-1;1,-1,1,-1];
             e=E*(half.*signs);t=T*(target(8:9).*signs);
             if isempty(velocityOffsets) && target(4)*sin(target(6))~=0

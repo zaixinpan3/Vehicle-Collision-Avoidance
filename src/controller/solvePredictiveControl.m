@@ -37,8 +37,7 @@ function plan = solvePredictiveControl(d,reading,prior)
     constraints = [constraints,terminalSafeSet.diagonal(d,center(:,end),projection(end))];
     for j = 1:count
         [left,right,g] = endpoints(d,reading,projection,j);
-        demand = d.desiredM+g.supportM-slackM;
-        constraints = [constraints,pcbfHoldCone(left-demand,right-demand, ...
+        constraints = [constraints,pcbfHoldCone(left-g.supportM+slackM,right-g.supportM+slackM, ...
             g.diskCurvatureM,g.savingM,g.extraCurvatureM)]; %#ok<AGROW>
     end
     status = optimize(constraints,slackM,sdpsettings('solver','sedumi','verbose',0));
@@ -134,19 +133,26 @@ function plan = evaluatePlan(d,m,prior,c,p,weight,objectiveM)
         'pcbf:hardRows','A physical or sensing row failed verification.');
     projection = d.normal'*(c(1:2,:)+d.trim(1:2))-d.projectionM;
     assert(projection(end)>=d.diagonalM,'pcbf:extension','No zero-slack repeatable segment.');
-    clearanceM = zeros(1,count);
+    arcSlackM = zeros(1,count);
+    % Clipping to zero discards the distinction between contact and
+    % strict separation. Retain the strict comparison on every row.
+    strict = projection(end)>d.diagonalM;
     for j = 1:count
         [left,right,g] = endpoints(d,m,projection,j);
-        clearanceM(j) = pcbfHoldClearance(left,right,g.supportM, ...
+        requiredLeftM = pcbfProjectionRequirement(right-left,g.supportM, ...
             g.diskCurvatureM,g.savingM,g.extraCurvatureM);
+        arcSlackM(j) = max(0,requiredLeftM-left);
+        strict = strict && left>requiredLeftM;
     end
-    requiredM = max([0,d.desiredM-clearanceM]);
-    assert(abs(requiredM-objectiveM)<=1e-7 && all(isfinite(clearanceM)) ...
-        && min(clearanceM)>=d.floorM,'pcbf:clearance','Unverified clearance or slack.');
-    assert(isempty(prior) || requiredM<=prior.slackM, ...
-        'pcbf:increase','The verified safety deficit increased.');
+    requiredM = max(arcSlackM);
+    % The numerical tolerance compares two evaluations of the objective.
+    % It never enters a body projection or the strict execution check.
+    assert(abs(requiredM-objectiveM)<=1e-7 && all(isfinite(arcSlackM)), ...
+        'pcbf:slack','The verified slack disagrees with the conic program.');
+    plan = struct('center',c,'nominalRate',p,'rate',[],'slackM',requiredM, ...
+        'arcSlackM',arcSlackM,'strict',strict);
+    if ~strict, return; end
     firstRate = p(:,1)+d.gain*(m.value-c(:,1));
     assert(all(abs(firstRate)<=d.rateLimit),'pcbf:actuation','Rate limit exceeded.');
-    plan = struct('center',c,'nominalRate',p,'rate',firstRate,'slackM',requiredM, ...
-        'clearanceM',clearanceM,'extensionMarginM',projection(end)-d.diagonalM);
+    plan.rate = firstRate;
 end

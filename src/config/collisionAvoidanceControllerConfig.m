@@ -32,7 +32,6 @@ function cfg=localDefaults()
     % give 3.13 lock-to-lock turns / 16.2 ratio, about 34.8 deg each side.
     % This is an equivalent-angle estimate, not an actuator calibration.
     cfg.outputFeedback=struct('noiseBounds',[.04;.03;.0015;.04], ...
-        'clearanceMeters',.1,'clearanceReserveMeters',0, ...
         'steeringMaximum',deg2rad(35),'steeringRateMaximum',Inf, ...
         'validationSubsteps',4);
     % A finite steering-rate bound requires an explicitly supplied actuator contract.
@@ -122,18 +121,10 @@ function localValidate(cfg)
     validateattributes(of.steeringRateMaximum,{'double'},{'scalar','real','nonnan','positive'});
     assert(of.steeringMaximum<pi/2,'steeringMaximum must be below pi/2.');
     validateattributes(of.validationSubsteps,{'double'},{'scalar','integer','finite','>=',4});
-    validateattributes(of.clearanceMeters,{'double'},{'scalar','real','finite','nonnegative'});
-    if of.clearanceMeters==0
-        localInvalid('Tube PCBF planning requires a positive clearanceMeters.');
-    end
-    validateattributes(of.clearanceReserveMeters,{'double'},{'scalar','real','finite','nonnegative'});
     validateattributes(of.noiseBounds,{'double'},{'size',[4,1],'real','finite','nonnegative'});
     validateattributes(cfg.referenceSpeed,{'double'},{'scalar','real','finite','positive'});
     validateattributes(cfg.controller.sampleTime,{'double'},{'scalar','real','finite','positive'});
-    % Bound the admitted horizon and clearance scale.
     validateattributes(cfg.controller.maximumHorizonSteps,{'double'},{'scalar','integer','positive','finite'});
-    validateattributes(cfg.controller.maximumHorizonSteps*(of.clearanceMeters+of.clearanceReserveMeters), ...
-        {'double'},{'finite','positive'});
     validateattributes(cfg.nonlinear.integrationStep,{'double'},{'scalar','real','finite','positive'});
     validateattributes(cfg.planner.velocityResponseSeconds,{'double'},{'scalar','real','finite','positive'});
     validateattributes(cfg.planner.wallRate,{'double'},{'scalar','real','finite','positive'});

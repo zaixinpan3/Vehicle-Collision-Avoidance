@@ -56,11 +56,12 @@ this construction infeasible.
 
 [solvePredictiveControl](../src/controller/solvePredictiveControl.m)
 chooses \(N+1\) enclosure centers, \(N\) nominal rate vectors and
-one common clearance slack. The entrance test uses the four vertices
-of the course and gyro intervals. After the first decision a scalar
-weight permits recentering. Weight one recovers the predicted successor,
-even if the new measured box extends beyond it. An empty intersection
-of the box and the predicted enclosure is an inconsistency. The check
+one common nonnegative projection slack in metres. The entrance test
+uses the four vertices of the course and gyro intervals. After the
+first decision a scalar weight permits recentering. Weight one
+recovers the predicted successor even if the new measured box extends
+beyond it. An empty intersection of the box and the predicted
+enclosure is an inconsistency. The check
 projects onto the two-dimensional box in the joint metric.
 
 The first segment uses the measured left projection, its current
@@ -71,24 +72,32 @@ and is used only when it improves the uniform projection. A change
 of axes costs at most the range bound times the lesser of
 two and the maximum accumulated yaw in radians. On every segment
 [pcbfHoldCone](pcbfHoldCone.m) combines the disk and material-point
-inequalities in at most one clearance cone. The normal is fixed in
+inequalities in at most one second-order cone. The normal is fixed in
 the entrance axes of each segment.
 
 At the last center, [terminalSafeSet.diagonal](../src/controller/terminalSafeSet.m)
 sets the six nonposition deviations to zero. The final two position
 coordinates remain free. The ordinary operating rows include this
 center with zero nominal rate and the same feedback gain. Both
-endpoint projections have the same translation term, so evaluating
-the continuous bound at zero translation supplies the constant for
-one affine terminal inequality. This constraint receives no slack.
-The terminal witness can therefore be eliminated from the SOCP.
+endpoint projections have the same translation term. Their difference
+is fixed, so one affine projection inequality suffices for the
+zero-slack extension. The SOCP eliminates the terminal witness.
 
-The returned center transitions, hard rows, clearance, terminal
-extension and nonincrease of the verified deficit are checked before
-a command is released. The accepted deficit may use only the configured
-reserve. Solver failure or a violated guard gives no command. The proof
-assumes exact feasibility and a minimizer for the optimal-value claim.
-Numerical acceptance alone cannot establish those hypotheses.
+[pcbfProjectionRequirement](pcbfProjectionRequirement.m) computes the
+required left projection for a given endpoint difference. It checks the
+endpoints, the vertices of the two quadratics and their crossings.
+For each arc the solver records the positive part of the requirement
+minus the available projection. The largest entry is the returned
+common slack. A numerical tolerance compares this result to the solver
+objective. It plays no role in the separation inequalities.
+
+After checking the transitions and hard rows, the controller releases a
+command only if every left projection strictly exceeds its requirement,
+including on the extension. A zero optimum alone can permit contact.
+For a non-strict solution the caller receives the diagnostic slack
+values and no command. A numerical solver may return a boundary point
+even if strict minimizers exist. The proof assumes exact feasibility
+and a minimizer for the optimal-value claim.
 
 ## Scope
 

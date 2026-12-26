@@ -13,8 +13,6 @@ function d = designPcbfSegment(c,cfg)
     d.h = h;
     d.steps = c.steps;
     d.normal = c.normal/norm(c.normal);
-    d.desiredM = cfg.outputFeedback.clearanceMeters+cfg.outputFeedback.clearanceReserveMeters;
-    d.floorM = cfg.outputFeedback.clearanceMeters;
     d.rateLimit = [cfg.outputFeedback.steeringRateMaximum;cfg.model.brakingRatioRateMaximum];
     d.levelCap = c.levelCap;
     d.readout = [c.courseErrorRad;o.yawRateError];
@@ -67,9 +65,9 @@ function d = designPcbfSegment(c,cfg)
         'residualM',norm(n'*factors,1),'innovationM',sqrt(n'*gram*n+r.p(1,1)), ...
         'source',source);
     d.rotationM = min(2,h*c.halfWidth(6))*model.rangeM;
-    % Both endpoints of a self-returning segment translate by the same amount.
+    % On the diagonal the endpoint difference is fixed by the change of axes.
     g = d.geometry;
-    d.diagonalM = d.desiredM-pcbfHoldClearance(0,-d.rotationM,g.supportM, ...
+    d.diagonalM = pcbfProjectionRequirement(-d.rotationM,g.supportM, ...
         g.diskCurvatureM,g.savingM,g.extraCurvatureM);
 end
 

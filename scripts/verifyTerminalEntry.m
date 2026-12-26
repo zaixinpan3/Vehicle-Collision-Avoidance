@@ -11,11 +11,10 @@ function entry = verifyTerminalEntry()
     geometry = @(n,halfAngleRad) pcbfDiskSupport(n,cfg.vehicle,0,halfAngleRad, ...
         cfg.target.defaultLength,cfg.target.defaultWidth);
     [supportM,entry.targetRadiusM] = geometry(normal,entry.yawHalfWidthRad);
-    thresholdM = supportM+cfg.outputFeedback.clearanceMeters;
     chi = [1;0];
     minimumProjectionMps = chi*entry.speedBoundMps;
     approachM = sqrt(1-chi.^2)*entry.transverseBoundMps/entry.decayPerS;
-    reserveM = 6-thresholdM-approachM;
+    reserveM = 6-supportM-approachM;
     assert(all(reserveM>0));
     entry.conditions = table(normal,minimumProjectionMps,approachM,supportM,reserveM);
 
@@ -24,8 +23,7 @@ function entry = verifyTerminalEntry()
     slow.approachM = coastApproachBound(slow.energyMps,1,0,slow.minimumRatePerS);
     slow.separationM = 20;
     slow.supportM = geometry(1,slow.yawHalfWidthRad);
-    slow.reserveM = slow.separationM-slow.supportM-cfg.outputFeedback.clearanceMeters ...
-        -slow.approachM;
+    slow.reserveM = slow.separationM-slow.supportM-slow.approachM;
     assert(slow.minimumRatePerS>0 && slow.reserveM>0);
     entry.stationary = slow;
 end

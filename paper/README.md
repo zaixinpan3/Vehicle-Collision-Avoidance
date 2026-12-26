@@ -4,9 +4,10 @@ The [manuscript](manuscript.tex) studies an output-feedback predictive
 control barrier function (PCBF) for two moving vehicles. Each plan
 covers \(N\) continuous feedback segments of duration \(T\). The next
 plan starts one segment later and again covers \(NT\) seconds.
-The objective \(h_N(Z)\) is the smallest common nonnegative relaxation
-of the prescribed distance \(d_{\rm s}\), in metres. Every feasible
-policy meeting that distance has zero cost.
+The PCBF value \(h_N(Z)\) is the smallest nonnegative slack \(\xi\)
+shared by all body projection inequalities in the window. In metres,
+\(\xi\) bounds how far the largest ego projection may exceed the
+smallest target projection along the chosen normal.
 
 The terminal condition certifies that one more segment can be appended.
 It sets no arrival time for the vehicle. Even inside a repeatable
@@ -19,9 +20,9 @@ enclosure the controller continues to plan over all \(N\) segments.
   assumes constant tangential acceleration and sideslip at the center
   of mass on the modeled interval. The yaw rate depends on speed.
   Appendix A derives a jerk bound from this model.
-- Section II-D defines signed clearance between two centered rectangles.
-  Appendix A relates the exact distance over all compatible histories
-  to the sufficient condition of a common normal over a trajectory segment.
+- Sections II-C and II-D require the closed rectangles to be disjoint.
+  Appendix A explains why a common separating normal is sufficient
+  over all compatible motions and can be conservative.
 - Sections II and III bound relative motion and ego velocity. The ego
   observer discounts past GNSS fixes at a rate given by a two-channel
   LMI. Its closed form minimizes the instantaneous growth of every
@@ -58,30 +59,30 @@ enclosure the controller continues to plan over all \(N\) segments.
   tracking and estimation inequalities with opposite signs. Their sum
   bounds a continuous tracking tube. Corollary 3 shows that conditioning
   the projection gives at least the lower bound from this tube.
-- Theorem 3 interpolates the trajectory of each material point of the
-  target rectangle. The prescribed normal and endpoints belong to the
-  geometry of a curve segment. When the current time lies inside a
-  segment, its recorded left projection and future right projection
-  still bound the curve. The minimization only covers the remaining
-  part. Sion's theorem combines this bound with the disk bound in at
-  most one second-order cone per segment.
+- Theorem 3 interpolates the projection of each material point of the
+  target rectangle. On an arc in progress, it uses the recorded left
+  endpoint and the predicted right endpoint. At each remaining time
+  either the disk or the material point test suffices. The largest
+  required relaxation over the arc is convex in the two projections.
+  Sion's theorem gives at most one second-order cone per arc.
 - Section V defines a transition between enclosures. It covers the
   entire segment, including the motion of both rectangles and all
   admissible observations at the exit. Equating the exit and entrance
   parameters at zero slack gives the terminal condition.
-- Section VI drops the executed segment and appends a witness for the
-  terminal condition. This proves \(h_N(Z_{k+1})\le h_N(Z_k)\) at
-  successive decisions. The within-segment guarantee is
-  \(g(t)\ge d_{\rm s}-h_N(Z_0)\) for all \(t\ge0\). Thus a positive
-  initial deficit smaller than the prescribed distance still gives
-  strict separation. No convergence rate is required.
+- Section VI drops the executed segment and appends the terminal
+  witness. Hence \(h_N(Z_{k+1})\le h_N(Z_k)\). Zero slack rules out
+  overlap of the interiors but permits contact. Strict projection
+  inequalities throughout the plan and its witness certify disjoint
+  closed bodies. If a strict plan exists, every relative interior
+  point of the convex set of zero-slack plans is strict. Shifting
+  preserves strictness. Positive slack gives no such guarantee.
 - Section VII constructs these enclosures in rotating ego axes. One
   LMI accounts for the observer level, feedback error, innovation and
   model residual over a segment. A convex combination of the predicted
   enclosure and the measured box permits recentering. Conditioning the
   first segment on the observed level can only improve its projections.
   At straight trim the repeatable prediction has free relative position
-  and its clearance test reduces to one affine inequality.
+  and its projection test reduces to one affine inequality.
 
 ## Scope of the guarantees
 

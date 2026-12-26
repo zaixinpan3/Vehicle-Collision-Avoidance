@@ -6,11 +6,12 @@ source and solver folders on the path.
 - [designPcbfSegment](designPcbfSegment.m) constructs the common prediction
   and repeatable extension from a relative operating domain.
 - [prepareCollisionAvoidanceController](prepareCollisionAvoidanceController.m)
-  calls the same controller with an explicit empty state and discards its
-  command. Pass an empty second argument.
+  calls the controller with an explicit empty state, reports the slack
+  and strictness, and discards any command. Pass an empty second argument.
 - [pcbfTargetHeading](pcbfTargetHeading.m) and [pcbfTargetHold](pcbfTargetHold.m)
   supply the target geometry. [pcbfHoldCone](pcbfHoldCone.m) builds the
-  conic row and [pcbfHoldClearance](pcbfHoldClearance.m) evaluates it.
+  conic row. [pcbfProjectionRequirement](pcbfProjectionRequirement.m)
+  evaluates the required left projection for the entire arc.
 - [verifyInnovationTube](verifyInnovationTube.m) and [verifyPcbfSynthesis](verifyPcbfSynthesis.m)
   are offline gain studies. Their six-coordinate matrices cannot be passed
   to the eight-coordinate segment design.

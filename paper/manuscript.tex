@@ -33,27 +33,25 @@ bicycle model we prove that the innovation power enters
 the tracking and estimation bounds with opposite signs
 and cancels in their sum.
 A discounted energy budget then bounds relative
-position throughout a maneuver. We certify clearance between
-two rotating rectangles by interpolating each target
-body point. At constant sideslip its path is a fixed
-complex affine image of the path of the center of mass.
-This relation and algebraic heading bounds at the
-endpoints yield a clearance bound that remains valid
-when the closest corner changes. One cone per arc
-combines it with the circumscribed disk bound.
-A single nonnegative slack measures the relaxation
-needed to certify a prescribed clearance. Its minimum
-defines a predictive control barrier in metres.
-We link a fixed number of continuous feedback segments
-through sets of possible observer and vehicle states.
-The terminal test asks whether the last set admits a
-segment that returns to it with zero slack. This segment
-extends the prediction after each new observation.
-The controller always executes the first segment of a
-new plan. We prove recursive feasibility and a
-nonincreasing barrier at successive decisions. An initial
-slack below the prescribed clearance guarantees uniform
-strict separation throughout the motion.
+position throughout a maneuver. We relax the projection
+inequalities for two rotating vehicle bodies with a
+single nonnegative slack. Its minimum over a fixed
+number of feedback segments defines a predictive control
+barrier. To bound the slack throughout each segment,
+we interpolate the motion of each target body point.
+At constant sideslip its path is a fixed complex affine
+image of the path of the center of mass. Endpoint heading
+bounds and a disk cover then give one second-order cone
+per arc, even when the supporting corner changes.
+A segment that maps the last predicted set into itself
+at zero slack extends the prediction after each new
+observation. We prove recursive feasibility and
+nonincrease of the optimal slack. Zero slack excludes
+overlap of the interiors but permits contact. Whenever
+a strictly separating plan exists, every relative
+interior point of the convex set of zero-slack plans
+also gives strict separation. This property persists
+under the prediction shift.
 \end{abstract}
 
 \begin{IEEEkeywords}
@@ -167,7 +165,7 @@ use an invariant terminal set and a local controller.
 Wabersich and Zeilinger \cite[Assumption~1]{WabersichZeilinger2023}
 assume a terminal barrier function. Under partial
 observation even a smaller observer ellipsoid can
-shift enough to weaken a clearance bound in one direction.
+shift enough to weaken a projection bound in one direction.
 We show that, in each fixed direction, the measured
 innovation can move the predicted center by at most
 the decrease in its uncertainty bound. This single
@@ -195,11 +193,11 @@ inequality gives nested correction sets and nondecreasing
 lower projections. We characterize when intermediate
 energy constraints improve the directional bound.
 \item We interpolate the path of each target body point
-to certify continuous clearance between rotating rectangles.
+to bound the projection slack of rotating rectangles.
 We keep the number of predicted segments fixed.
 We characterize the terminal set by a segment that
 returns its entrance set to itself. Appending it after
-each shift preserves the clearance slack for every
+each shift preserves feasibility at the same slack for every
 compatible observation. The terminal certificate
 places no arrival time on the actual vehicle.
 \end{enumerate}
@@ -261,7 +259,7 @@ Both constants $A_C$ and $\beta_C$ may be unknown.
 The point acceleration identity below needs only
 constant sideslip and the first two equations.
 With independently valid acceleration and jerk
-bounds, translation and disk clearance need no
+bounds, translation and the disk bound need no
 sideslip model.
 In ego axes let $\rho=\bar q(p_C-p_E)$, $w=\bar q\dot p_C$
 and $s=w-v$. The inertial derivative
@@ -322,29 +320,28 @@ $R_C=\sqrt{(a_C^B)^2+(b_C^B)^2}$. The disk
 $p_C+R_C\mathbb B_2$ covers the target at every heading,
 where $\mathbb B_d$ is the closed Euclidean unit ball.
 
-Let $g(t)$ be the signed distance between the two
-rectangles, positive for separation, zero at contact and
-negative for overlap. We require
+Let $\mathcal F_E=p_E+q\mathcal B_E$ and
+$\mathcal F_C=p_C+q_C\mathcal B_C$. The objective of
+collision avoidance is
 \begin{equation}\label{eq:goal}
- \boxed{g(t)>0\qquad\text{for all }t\ge0 .}
+ \boxed{\mathcal F_E(t)\cap\mathcal F_C(t)=\varnothing
+                       \qquad(t\ge0).}
 \end{equation}
-By Assumption~\ref{ass:extent}, positive $g$ is a lower
-bound on physical separation.
+The rectangles include their boundaries. Thus contact
+also violates \eqref{eq:goal}.
 
 \paragraph{Problem}
-Fix an integer $N\ge1$, a segment duration
-$0<T\le\bar T$ and a prescribed distance $d_{\rm s}>0$
-in metres. At $t_k=kT$ seek a causal feedback policy on
+Fix an integer $N\ge1$ and a duration $0<T\le\bar T$.
+At $t_k=kT$ seek a causal feedback policy on
 \begin{equation}\label{eq:horizon}
  \boxed{[t_k,t_{k+N}],\qquad t_{k+N}-t_k=NT .}
 \end{equation}
-Minimize the common nonnegative relaxation of
-$g\ge d_{\rm s}$ throughout this window. All operating
-limits and the requirement of a safe extension remain
-hard. Apply the first segment and renew the prediction.
-We seek conditions under which this procedure remains
-feasible and satisfies \eqref{eq:goal} indefinitely.
-Write $[x]_+=\max\{0,x\}$.
+Minimize a single nonnegative slack $\xi$ shared by all
+body projection inequalities in this window. Keep the
+operating and terminal constraints hard. Apply the first
+segment and renew the prediction. We seek conditions
+for recursive feasibility, nonincrease of the optimal
+slack and strict separation. Write $[x]_+=\max\{0,x\}$.
 
 \subsection{Information and Separation}\label{sec:geometry}
 Within each segment use local time $[0,T]$ and the
@@ -352,12 +349,16 @@ ego axes at its start as common axes. Put
 $p=\overline{q(0)}(p_C-p_E)$, $\theta=\psi_E-\psi_E(0)$
 and $\phi=\psi_C-\psi_E(0)$. Write
 $h_j(n,\psi)=\max_{z\in\mathcal B_j}\ip n{e^{\ii\psi}z}$.
-By the support formula for signed distance,
-\begin{equation}\label{eq:distance}
- g(t)=\max_{|n|=1}\{\ip n p-h_E(n,\theta)-h_C(-n,\phi)\}.
+For a unit normal $n$ impose
+\begin{equation}\label{eq:projectionRow}
+ \boxed{h_E(n,\theta)+h_C(-n,\phi)\le \ip n p+\xi.}
 \end{equation}
-Any one direction gives a lower bound. Replacing
-$h_C(-n,\phi)$ by $R_C$ also gives a lower bound.
+This compares the largest ego projection with the
+smallest target projection. The slack in metres relaxes
+their ordering. At $\xi=0$ the interiors are disjoint.
+Strict inequality at zero slack separates the closed
+bodies. Either test remains sufficient if $R_C$ replaces
+$h_C(-n,\phi)$.
 
 Let $Z$ collect the observation and input history,
 estimates, feedback memory and certified bounds.
@@ -366,7 +367,7 @@ and $\mathcal H(Z,\pi)$ for their continuations under a
 causal policy $\pi$. For the geometric bounds, cover
 each segment by finitely many closed arcs $I_i=[a_i,b_i]$
 of positive length, $I_i\subseteq[0,T]$. Prescribe one unit normal $n_i$
-on each $I_i$. The arcs only partition the clearance calculation.
+on each $I_i$. The arcs only partition the projection tests.
 The actuator state remains continuous. Appendix~\ref{app:motion}
 relates this projection to exact separation.
 
@@ -1132,7 +1133,7 @@ By the Schur complement
 For a bounded gain and integrable forcing, equality
 with $\Xi(0)\succ0$ preserves positivity by variation
 of constants. The shape can grow over a maneuver.
-Feasibility of the LMI alone does not certify clearance.
+The body projections require a separate check.
 
 For a mixed state and rate row $(a,l)$ the following
 LMI bounds the squared directional gain by $t_{a,l}$,
@@ -1317,7 +1318,7 @@ strictly improves \eqref{eq:endpointBound}. Appendix~\ref{app:budget}
 retains this absolute time for the same projection
 without adding a policy variable.
 
-\subsection{Clearance Between Rotating Rectangles}\label{sec:endpoints}
+\subsection{Projection Slack for Rotating Rectangles}\label{sec:endpoints}
 In the next two lemmas abbreviate the target half
 dimensions by $a=a_C^B$, $b=b_C^B$ and set $l=l_{r,C}$.
 
@@ -1385,93 +1386,88 @@ $t$ lies inside $I_i$. By Corollary~\ref{cor:projection},
 this preserves or improves $L_0$. Fix the ego bounds
 $\Theta_i$ and $-\ip{n_i}{\ddot b}\le A_{n,i}$ on the
 region throughout $I_i$.
-With $s=(\tau-a_i)/\ell_i$, put
+Write $\Delta L=L_1-L_0$, $s=(\tau-a_i)/\ell_i$ and
 \[
-\begin{gathered}
- \widetilde L_r=L_r-T_r^*,\qquad
- \widetilde C=\tfrac12\ell_i^2[A_{n,i}+\Gamma_C\bar a_C]_+,\\
- Q(s;x,y,C)=(1-s)x+sy-Cs(1-s)-H_{E,i}.
-\end{gathered}
+ \widetilde C=\tfrac12\ell_i^2[A_{n,i}+\Gamma_C\bar a_C]_+ .
 \]
+Neither endpoint bound decreases under conditioning.
 
-\begin{theorem}[Continuous clearance from endpoint headings]\label{thm:interval}
+\begin{theorem}[Projection over a continuous arc]\label{thm:interval}
 Suppose the region, endpoint projections and heading
 arcs cover the motion on $I_i$ at their stated times.
-Under the hypotheses of Lemma~\ref{lem:rigid},
-\[
- g(\tau)\ge Q_1(s):=Q(s;\widetilde L_0,\widetilde L_1,\widetilde C).
-\]
-For $C\ge0$, $\min_{s\in[0,1]}Q(s;x,y,C)$ equals
-\begin{equation}\label{eq:arcClearance}
- \boxed{B_i(x,y,C)=\min(x,y)-H_{E,i}-
-             \frac{[C-|y-x|]_+^2}{4C},}
+Under Lemma~\ref{lem:rigid}, the following inequality
+suffices for \eqref{eq:projectionRow} at $\tau$ along $n_i$,
+\begin{equation}\label{eq:pointRow}
+\begin{aligned}
+ L_0+\xi&\ge Q_1(s),\\
+ Q_1(s)&=H_{E,i}+(1-s)T_0^*+sT_1^*\\
+       &\quad-s\Delta L+\widetilde C s(1-s).
+\end{aligned}
 \end{equation}
-with zero fraction at $C=0$.
+Strict inequality at $\xi=0$ separates the bodies.
 \end{theorem}
 \begin{proof}
-Fix one normal for both endpoints. For each $z$ use
+For each $z\in\mathcal B_C$ put
 $f_z(\tau)=\ip{n_i}{p(\tau)+e^{\ii\phi(\tau)}z}$.
-At each endpoint $f_z(\tau_r)\ge L_r-T_r^*$.
-By \eqref{eq:rigid}, almost everywhere
+Then $f_z(\tau_r)\ge L_r-T_r^*$. By \eqref{eq:rigid},
 \[
  f_z''=\ip{n_i}{\overline{q(0)}(1+\zeta_Cz)\ddot p_C-\ddot b}
-       \le A_{n,i}+\Gamma_C\bar a_C .
+       \le A_{n,i}+\Gamma_C\bar a_C
 \]
-Lemma~\ref{lem:chord} at $\epsilon=0$ gives $f_z(\tau)\ge Q_1(s)+H_{E,i}$
-for every $z$. Taking the minimum at each $\tau$ gives
-the claim by \eqref{eq:distance}, even if the corner changes.
-For $C>0$ the minimum lies $[C-|y-x|]_+/(2C)$
-of the way from the lower endpoint. This gives
-\eqref{eq:arcClearance}. For $C=0$ use the lower endpoint.
+almost everywhere. Lemma~\ref{lem:chord} gives
+$f_z(\tau)+\xi\ge H_{E,i}+L_0+\xi-Q_1(s)$.
+Apply \eqref{eq:pointRow} and minimize over $z$.
+The conclusion holds even if the supporting corner
+changes within the arc.
 \end{proof}
 
-\paragraph{Combining the two bounds}
-Interpolating the center projection and subtracting
-the disk radius gives
+\paragraph{Combining the two projection tests}
+Applying the same interpolation to the target center
+and using the disk gives another sufficient right side,
 \[
 \begin{aligned}
- C_0&=\tfrac12 \ell_i^2[A_{n,i}+\bar a_C]_+,\\
- g(\tau)&\ge Q_0(s):=Q(s;L_0-R_C,L_1-R_C,C_0).
+ C_0&=\tfrac12\ell_i^2[A_{n,i}+\bar a_C]_+,\\
+ Q_0(s)&=H_{E,i}+R_C-s\Delta L+C_0s(1-s).
 \end{aligned}
 \]
 Write $d_r=R_C-T_r^*\ge0$ and $\delta C=\widetilde C-C_0\ge0$.
-The gain at time $s$ is exactly
+Then
 \[
- Q_1(s)-Q_0(s)=(1-s)d_0+s d_1-\delta C\,s(1-s).
+ Q_0(s)-Q_1(s)=(1-s)d_0+s d_1-\delta C\,s(1-s).
 \]
-Thus $\min_s Q_1-\min_s Q_0\ge\min(d_0,d_1)-\delta C/4$.
-At fixed endpoints the additional loss is at most
-$\delta C/4\le \ell_i^2(\Gamma_C-1)\bar a_C/8$ under
-Lemma~\ref{lem:rigid}.
+At each time either projection test suffices.
 
-\begin{proposition}[Clearance on any remaining arc]\label{prop:envelope}
-Set $s_t=[t-a_i]_+/\ell_i$, $U_r=L_r-R_C+\lambda_g d_r$
-and $C=C_0+\lambda_g\delta C$. Define
-\[
- X_g=(1-s_t)U_0+s_t U_1-Cs_t(1-s_t),\quad
- C'=(1-s_t)^2C .
-\]
-For a fixed policy $\pi$, the lower bound on $g$ over
-$I_i\cap[t,T]$ given by
+\begin{proposition}[Least slack for the two tests]\label{prop:envelope}
+Let $s_t=[t-a_i]_+/\ell_i$ and define the required
+left projection and the corresponding slack by
 \begin{equation}\label{eq:envelope}
- \boxed{b_{i|t}(\pi)=\min_{s_t\le s\le1}\max\{Q_0(s),Q_1(s)\}}
+ \boxed{\begin{aligned}
+ A_{i|t}(\Delta L)&=\max_{s_t\le s\le1}\min\{Q_0(s),Q_1(s)\},\\
+ \xi_{i|t}(\pi)&=[A_{i|t}(\Delta L)-L_0]_+ .
+ \end{aligned}}
 \end{equation}
-is concave and nondecreasing in $(L_0,L_1)$. It meets
-a threshold $c$ if and only if some $\lambda_g\in[0,1]$
-satisfies $B_i(X_g,U_1,C')\ge c$.
+The least nonnegative slack passing at least one test
+at each remaining time is $\xi_{i|t}$. It is convex and
+nonincreasing in the endpoint projections. For any
+$\xi\ge0$, $\xi_{i|t}\le\xi$ if and only if some
+$\lambda_g\in[0,1]$ satisfies
+\begin{equation}\label{eq:mixture}
+ (1-\lambda_g)Q_0(s)+\lambda_gQ_1(s)\le L_0+\xi
+ \quad(s_t\le s\le1).
+\end{equation}
+Strict separation is certified if $L_0>A_{i|t}(\Delta L)$.
 \end{proposition}
 \begin{proof}
-The mixture $(1-\lambda_g)Q_0(s)+\lambda_gQ_1(s)$ is
-continuous, convex in $s$ and affine in $\lambda_g$.
-Sion's minimax theorem \cite[Th.~3.4]{Sion1958} permits
-exchanging the minimum and maximum. By compactness
-one mixture then suffices for the entire arc.
-Substituting $s=s_t+(1-s_t)v$ gives $Q(v;X_g,U_1,C')$.
-Apply \eqref{eq:arcClearance} to obtain the threshold test.
-Both quadratics contain the same
-term $(1-s)L_0+sL_1$, so their maximum is affine and
-nondecreasing in the projections for fixed $s$. Taking
-the minimum in $s$ gives concavity and monotonicity.
+Subtracting $L_0$ from either test gives the same
+dependence $-(1-s)L_0-sL_1$ on the projections.
+Taking their pointwise minimum preserves this affine
+dependence. Taking the maximum over $s$ and zero proves
+the slack formula and its two properties. The mixture
+is concave in $s$, affine in $\lambda_g$ and continuous.
+Sion's theorem \cite[Th.~3.4]{Sion1958} exchanges
+maximization in $s$ and minimization in $\lambda_g$.
+Compactness gives one minimizing mixture on the entire
+arc. This also proves the strict version.
 \end{proof}
 
 Set $\lambda_g=1$ whenever
@@ -1479,12 +1475,12 @@ Set $\lambda_g=1$ whenever
  \delta C\le(\sqrt{d_0}+\sqrt{d_1})^2 .
 \end{equation}
 Indeed for $0<s<1$ the infimum of
-$(Q_1-Q_0)/(s(1-s))=d_0/s+d_1/(1-s)-\delta C$
+$(Q_0-Q_1)/(s(1-s))=d_0/s+d_1/(1-s)-\delta C$
 is $(\sqrt{d_0}+\sqrt{d_1})^2-\delta C$ by
 Cauchy--Schwarz and limits. Thus \eqref{eq:dominance}
-is equivalent to $Q_1\ge Q_0$ throughout. If both $d_r$
+is equivalent to $Q_1\le Q_0$ throughout. If both $d_r$
 vanish or the heading model is unavailable, use only
-$b_{i|t}=\min_{s_t\le s\le1} Q_0(s)$ with valid translation bounds.
+$A_{i|t}=\max_{s_t\le s\le1} Q_0(s)$ with valid translation bounds.
 
 \subsection{Coverage of the Continuous Motion}
 Choose a compact operating region defined by affine
@@ -1501,7 +1497,7 @@ $d=0,1$, $n\in\mathcal N_{\rm ax}$ and every $\tau\in[t,T]$,
 \end{equation}
 Using the tube here leaves the hard rows independent
 of future innovations. The sharper \eqref{eq:endpointBound}
-is used for clearance.
+controls the slack in \eqref{eq:envelope}.
 \begin{assumption}[Models and information]\label{ass:coverage}
 The closed-loop dynamics admit unique absolutely
 continuous trajectories up to domain exit. The actuator
@@ -1523,11 +1519,14 @@ Under Assumptions~\ref{ass:sensors} and~\ref{ass:coverage},
 start with covered observers and a compatible history
 through $t$ within the sensing domain. A policy satisfying
 \eqref{eq:tube}, \eqref{eq:stateRows} and \eqref{eq:sensingRows}
-under the stated region conditions gives, for every
-compatible continuation,
+under the stated region conditions gives
+$\mathcal V(\tau)\le S(\tau)$ for every compatible
+continuation on $[t,T]$. On each remaining arc with
+$b_i>t$ it also gives
 \begin{equation}\label{eq:coverage}
- \mathcal V(\tau)\le S(\tau),\qquad
- g(\tau)\ge b_{i|t}(\pi),\quad \tau\in I_i\cap[t,T],\ b_i>t .
+ h_E(n_i,\theta)+h_C(-n_i,\phi)
+ \le \ip{n_i}p+\xi_{i|t}(\pi)
+ \quad(\tau\in I_i\cap[t,T]).
 \end{equation}
 \end{lemma}
 \begin{proof}
@@ -1565,21 +1564,17 @@ compatible start in $\mathcal E(c)$.
 \begin{enumerate}
 \item the operating, actuator and sensing limits hold
 throughout $[0,T]$,
-\item every clearance arc has a lower bound
-$b_i\ge d_{\rm s}-\xi$,
+\item each arc satisfies $\xi_{i|0}(\pi)\le\xi$
+with the same $\xi\ge0$,
 \item the endpoint belongs to $\mathcal E(c')$ in the
 next ego axes for all disturbances and observations.
 \end{enumerate}
 \end{definition}
-In the last condition the bounds stored in $Z^+$ include
-the predicted enclosure $\mathcal E(c')$. Intersecting it
-with new information gives
-$\mathcal X(Z^+)\subseteq\mathcal E(c')$, even if a fresh
-estimate alone would extend outside that enclosure.
-On the first segment we may condition the tests on $Z$
-if every unconditional certificate remains feasible.
-In this case the first transition need only hold for
-$\mathcal X(Z)$, including every possible successor.
+Intersect new information with $\mathcal E(c')$ so
+$\mathcal X(Z^+)\subseteq\mathcal E(c')$ even for
+nonnested observations. On the first segment one may
+certify all starts in $\mathcal X(Z)$ if conditioning
+preserves all bounds and strict inequalities.
 
 Lemma~\ref{lem:prefix} supplies the first two tests.
 Enforce them uniformly over each entrance set,
@@ -1595,15 +1590,13 @@ Its zero-slack diagonal
 is nonempty. Every certificate remains available at its
 physical time when it moves one place forward in the plan.
 The diagonal certificate is valid at every later start
-under the same uncertainty assumptions.
+under the same uncertainty assumptions, preserving
+any strict projection inequalities.
 \end{assumption}
-Thus the terminal set is a set of enclosure parameters.
-The feedback may vary with observations inside the set.
-The return in \eqref{eq:terminalAssumption} is an
-inclusion of sets. An individual vehicle trajectory
-need not return to its starting point.
+The return is an inclusion of enclosures. The vehicle
+can move within the enclosure under feedback.
 
-\subsection{One clearance slack}
+\subsection{One slack for the entire prediction}
 Let $\mathcal C(Z)$ be a certified set of initial
 parameters $c$ with $\mathcal X(Z)\subseteq\mathcal E(c)$.
 It must admit the preceding prediction's first successor
@@ -1620,48 +1613,38 @@ jointly.
  &c_N\in\mathcal C_f .
  \end{aligned}}
 \end{equation}
-Take $h_N=+\infty$ for infeasibility. A witness for
-\eqref{eq:terminalAssumption} may be eliminated or
-included in the same program. Only the $N$ predicted
-segments use the slack. All plans satisfying the
-prescribed distance have the same cost of zero.
-Execute $\pi_0$ for duration $T$, record $c_1$ and
-repeat \eqref{eq:barrier}, including when $c_0\in\mathcal C_f$.
+Set $h_N=+\infty$ for infeasibility. Include the
+terminal witness or eliminate it. Positive slack
+can reflect conservatism in the projection bounds.
 
 \paragraph{Convexity}
-Use closed convex tests for initial inclusion and segment
-propagation, with compact parameter domains. Fix the
-gains, directions and bounds used for each segment.
-Allow nominal trajectories affine in the decisions.
-In \eqref{eq:endpointBound} the support of an affine
-translation is affine. More generally, lower projections
-may be concave by using hypograph variables. Thus
-Proposition~\ref{prop:envelope} gives convex clearance
-constraints. The diagonal is obtained by equating the
-two enclosure parameters and setting the slack to zero.
-Projection preserves convexity. Restricting the slack
-by any feasible value gives compactness and attainment
-whenever the problem is feasible.
+Fix the gains, directions and geometric bounds.
+Use compact parameter domains, closed convex hard
+constraints and continuous concave endpoint projections.
+Proposition~\ref{prop:envelope} gives convex slack rows.
+Equating the enclosure parameters at zero slack gives
+a convex diagonal. Bounding $\xi$ by any feasible
+value ensures attainment.
 
-For each $i$ apply Proposition~\ref{prop:envelope}
-at threshold $d_{\rm s}-\xi$. Set
+To implement \eqref{eq:mixture}, put
 \[
- x=X_g-H_{E,i}-d_{\rm s}+\xi,\quad
- y=U_1-H_{E,i}-d_{\rm s}+\xi .
+\begin{aligned}
+ U_r&=L_r-R_C+\lambda_g d_r,\qquad C=C_0+\lambda_g\delta C,\\
+ X_g&=(1-s_t)U_0+s_t U_1-Cs_t(1-s_t),\\
+ x&=X_g-H_{E,i}+\xi,\quad y=U_1-H_{E,i}+\xi .
+\end{aligned}
 \]
-The arc
-constraint is equivalent to the existence of
-$\lambda_g\in[0,1]$ with
-$(1-v)x+vy\ge C'v(1-v)$ for all $v\in[0,1]$. As in
-\eqref{eq:dominance}, this means $x,y\ge0$ and
-$C'\le(\sqrt x+\sqrt y)^2$. Equivalently impose
+Set $C'=(1-s_t)^2C$. Substituting $s=s_t+(1-s_t)v$
+gives $(1-v)x+vy\ge C'v(1-v)$ for every $v\in[0,1]$.
+As in \eqref{eq:dominance}, this is equivalent to
+$x,y\ge0$ and $C'\le(\sqrt x+\sqrt y)^2$.
+One second-order cone suffices,
 \begin{equation}\label{eq:arcCone}
  \boxed{\omega_i\ge[C'-x-y]_+,\quad
  \|(x-y,\omega_i)\|_2\le x+y .}
 \end{equation}
 Indeed the cone gives $x,y\ge0$ and $\omega_i^2\le4xy$.
-Use the affine projection variables in $x,y,C'$. Thus each geometric
-constraint needs at most one second-order cone.
+For the diagonal set $\xi=0$.
 
 The hard constraints apply at every time. With finite
 conic descriptions of the hard rows, inclusions and
@@ -1672,73 +1655,102 @@ a representation the convex problem can have infinitely
 many constraints.
 
 \section{Recursive Feasibility and Safety}\label{sec:proofs}
-\begin{theorem}[Fixed prediction length]\label{thm:shift}
-Suppose that the sensor and model bounds in
-Assumptions~\ref{ass:sensors} and~\ref{ass:coverage}
-hold, all segment certificates satisfy
-Definition~\ref{def:segment}, initial inclusion admits
-the predicted successor, and Assumption~\ref{ass:terminal}
-holds. For any feasible solution of \eqref{eq:barrier},
-executing $\pi_0$ gives, for every compatible $Z^+$,
+\begin{theorem}[Nonincrease of the common slack]\label{thm:shift}
+Suppose Assumptions~\ref{ass:sensors},
+\ref{ass:coverage} and~\ref{ass:terminal} hold, each
+segment satisfies Definition~\ref{def:segment}, and
+initial inclusion admits the predicted successor.
+For every feasible plan of \eqref{eq:barrier}, executing
+$\pi_0$ gives, for every compatible $Z^+$,
 \begin{equation}\label{eq:replacement}
- \boxed{h_N(Z^+)\le\xi,\qquad
-       g(t_k+\tau)\ge d_{\rm s}-\xi\quad(0\le\tau\le T).}
+ \boxed{h_N(Z^+)\le\xi .}
 \end{equation}
-Consequently, from any feasible $Z_0$, successive
-minimizers give
-\begin{equation}\label{eq:actualGap}
- \boxed{\begin{aligned}
- h_N(Z_{k+1})&\le h_N(Z_k),\\
- \inf_{t\ge0}g(t)&\ge d_{\rm s}-h_N(Z_0).
- \end{aligned}}
+Successive minimizers thus satisfy
+\begin{equation}\label{eq:slackOrder}
+ \boxed{0\le h_N(Z_{k+1})\le h_N(Z_k).}
 \end{equation}
+The zero set $\mathcal S_N=\{Z:h_N(Z)=0\}$ is
+invariant. Along these zero-slack plans the interiors
+of the vehicle covers remain disjoint for all time.
 \end{theorem}
 \begin{proof}
-The first segment gives the clearance bound and
-$c_1\in\mathcal C(Z^+)$. Choose a witness $\pi_f$ for
-$c_N\in\mathcal C_f$. The next candidate is
+The first segment gives $c_1\in\mathcal C(Z^+)$.
+Choose a witness $\pi_f$ for $c_N\in\mathcal C_f$.
+Keep $\xi$ and take
 \begin{equation}\label{eq:shift}
  \boxed{\begin{aligned}
  c^+&=(c_1,\ldots,c_N,c_N),\\
  \pi^+&=(\pi_1,\ldots,\pi_{N-1},\pi_f).
  \end{aligned}}
 \end{equation}
-The retained segments cover every start in their
-original enclosures. They use the same rule for choosing
-axes at each start and the same feedback rules.
-The new first segment may use a tighter conditional
-test. The added segment has zero deficit, hence admits $\xi$,
-and its exit satisfies the same terminal test. There
-are exactly $N$ segments, also for $N=1$ when only the
-witness remains. This proves \eqref{eq:replacement}.
-For a minimizing solution set $\xi=h_N(Z_k)$ and
-iterate. Since $T>0$, the executed segments cover
-$[0,\infty)$, giving \eqref{eq:actualGap}.
+Every retained segment covers the possible starts
+in its original enclosure. Conditioning the new first
+segment preserves each bound $\xi_{i|0}\le\xi$.
+The appended segment needs zero slack and admits
+the same extension. There are $N$ segments, including
+for $N=1$ when only the witness remains. Minimizing
+over the next plans gives \eqref{eq:replacement}.
+Take $\xi=h_N(Z_k)$ to obtain \eqref{eq:slackOrder}.
+For $\xi=0$, \eqref{eq:coverage} gives the unrelaxed
+projection ordering on every executed segment.
 \end{proof}
 
-\paragraph{What conditioning preserves}
-Within a segment the same certificate also covers
-every remaining portion of the executed policy.
-In Section~\ref{sec:errors}, \eqref{eq:yawPrefix} preserves
-\eqref{eq:tube}, and the margins in \eqref{eq:stateRows}
-cannot increase. For a geometric arc in progress,
-\eqref{eq:projectionOrder} improves or preserves both
-endpoint bounds, including the recorded left one.
-The minimum in \eqref{eq:envelope} is taken over a
-smaller interval. Thus conditioning preserves the
-slack on the remaining portion. The diagonal supplies
-the additional future segment required by
-\eqref{eq:shift}.
+\paragraph{Conditioning within a segment}
+Equation~\eqref{eq:yawPrefix} preserves \eqref{eq:tube}
+and the margins in \eqref{eq:stateRows} cannot increase.
+For a remaining arc, \eqref{eq:projectionOrder} preserves
+or improves both projections, including the recorded
+left one. Each test in \eqref{eq:envelope} after
+subtracting $L_0$ can only decrease at a fixed time,
+and the remaining interval shrinks. Consequently
+\[
+ \xi_{i|s}(\pi)\le\xi_{i|t}(\pi)\qquad(t\le s<b_i).
+\]
+Strict projection inequalities persist as well.
 
-The zero set $\mathcal S_N=\{Z:h_N(Z)=0\}$ is invariant
-at successive decisions. Every sublevel below $d_{\rm s}$
-guarantees strict separation in continuous time.
-The last prediction time advances by $T$ at every
-decision. The proof imposes no deadline for reaching
-a particular physical state and introduces no change of
-control mode. Membership of the actual state in a
-repeatable enclosure is allowed. For $N=1$ the executed
-segment itself must end in such an enclosure.
+\subsection{Strict separation at zero slack}
+At contact the projections can coincide. Thus membership
+in $\mathcal S_N$ alone does not imply \eqref{eq:goal}.
+Let $\mathcal P_0(Z)$ be the set of zero-slack plans,
+including a terminal witness. Call a plan strict if
+every arc, including those of the witness, satisfies
+\begin{equation}\label{eq:strictProjection}
+ \boxed{L_0>A_{i|0}(L_1-L_0).}
+\end{equation}
+Write $\mathcal S_N^{\rm sep}$ for information states
+admitting such a plan.
+\begin{proposition}[Selection among minimizers]\label{prop:strict}
+Under the hypotheses of Theorem~\ref{thm:shift},
+the first segment of any strict plan keeps the
+successor in $\mathcal S_N^{\rm sep}$.
+In the finite convex formulation, every point in the
+relative interior of $\mathcal P_0(Z)$ is strict whenever
+a strict plan exists.
+\end{proposition}
+\begin{proof}
+Strictness survives the shift \eqref{eq:shift} because
+the witness can be used both for the appended segment
+and for the next extension. For the second claim fix
+a strict plan $p_*$ and a relative interior plan $p$.
+If $p\ne p_*$ the line from $p_*$ to $p$ extends past
+$p$ within the convex set. Hence $p$ is a convex
+combination of $p_*$ and another feasible plan, with
+positive weight on $p_*$. Each left side minus right
+side in \eqref{eq:strictProjection} is concave by the
+argument of Proposition~\ref{prop:envelope} before
+taking the positive part. It is nonnegative throughout
+the set and positive at $p_*$. It is therefore positive
+at $p$.
+\end{proof}
+At each decision select a strict zero-slack plan,
+execute its first segment, retain $c_1$ and solve
+again, even inside a repeatable enclosure. By
+\eqref{eq:pointRow} and the disk test the closed
+rectangles are disjoint throughout each segment.
+Since $T>0$, this proves \eqref{eq:goal} indefinitely.
+A numerical minimizer may lie on the boundary, so
+check \eqref{eq:strictProjection} before execution.
+A zero objective alone cannot justify that step.
 
 \subsection{Regularity of the Predictive Barrier}\label{sec:regularity}
 \begin{proposition}\label{prop:regular}
@@ -1750,8 +1762,9 @@ Then $h_N$ is convex in $d$ and locally Lipschitz on
 the relative interior of its finite domain.
 \end{proposition}
 \begin{proof}
-Monotonicity and concavity in Proposition~\ref{prop:envelope}
-give jointly convex deficit constraints. The diagonal
+The arc slack is convex and nonincreasing in each
+projection by Proposition~\ref{prop:envelope}. Its
+composition with the concave projections is convex. The diagonal
 is fixed. Partial minimization in \eqref{eq:barrier}
 gives the result.
 \end{proof}
@@ -1863,8 +1876,8 @@ gain impose the LMI
 \begin{proposition}[A common segment and extension test]\label{prop:terminal}
 Under \eqref{eq:terminalInclusion}, the map
 \eqref{eq:segmentMap} preserves \eqref{eq:boundarySet}
-on the verified domain. If the hard rows and continuous
-clearance pass on the entire segment, this gives a
+on the verified domain. If the hard rows and all arc
+slack inequalities hold, this gives a
 certified transition. With $c'=c$ and zero slack it
 certifies \eqref{eq:terminalAssumption} at that $c$.
 \end{proposition}
@@ -1908,14 +1921,13 @@ Cauchy--Schwarz in \eqref{eq:boundarySet} and
 If $|r|\le r_+$, valid projections in the entrance
 axes are $L_0=\ell_n(c)$ and
 $L_1=\ell_n(c')-D\min\{2,Tr_+\}$. The last term
-bounds rotation. Write $\mathfrak b(x,y)$ for
-\eqref{eq:envelope} on $[0,T]$ at projections $x,y$
-and fixed geometry. Both quadratics translate with
-the endpoints. At $c'=c$ clearance thus requires only
+bounds rotation. For a single arc $I_i=[0,T]$ and
+fixed geometry, $c'=c$ fixes $\Delta L$ independently
+of $c$. The zero-slack diagonal therefore requires only
 \begin{equation}\label{eq:diagonalRow}
- \boxed{\ell_n(c)\ge d_{\rm s}-
-  \mathfrak b(0,-D\min\{2,Tr_+\}).}
+ \boxed{\ell_n(c)\ge A_{i|0}(-D\min\{2,Tr_+\}).}
 \end{equation}
+A strict witness satisfies this row strictly.
 At straight trim with zero nominal actuator rate and
 a translation-invariant equilibrium, impose the trim
 equalities, the operating rows and this affine row at
@@ -1992,22 +2004,24 @@ and residual bounds require independent verification.
 \appendices
 \section{Separation and Target Motion}\label{app:motion}
 
-\paragraph{Exact separation on a trajectory segment}
-Form the union over $\xi\in\mathcal H(Z,\pi)$, $t\in I_i$,
+\paragraph{Separation over compatible histories}
+Form the union over $\omega\in\mathcal H(Z,\pi)$
+and $t\in I_i$,
 \[
- \mathcal U_i=\bigcup_{\xi,t}\big(e^{\ii\theta_\xi(t)}\mathcal B_E
- \oplus(-e^{\ii\phi_\xi(t)}\mathcal B_C)-p_\xi(t)\big).
+ \mathcal U_i=\bigcup_{\omega,t}
+ \big(e^{\ii\theta_\omega(t)}\mathcal B_E\oplus
+ (-e^{\ii\phi_\omega(t)}\mathcal B_C)-p_\omega(t)\big).
 \]
-Each pair of points shares a time and history. Thus
-clearance of at least $d>0$ throughout is equivalent to
-$\operatorname{dist}(0,\mathcal U_i)\ge d$
-\cite{GilbertJohnsonKeerthi1988}. Requiring one normal
-replaces $\mathcal U_i$ by $K=\overline{\operatorname{conv}}\,
-\mathcal U_i$ since half-spaces are closed and convex.
-For $x_*=\operatorname{proj}_K(0)\ne0$ the projection
-inequality $\ip{x_*}{x-x_*}\ge0$ on $K$ gives a separating
-normal $-x_*/|x_*|$. Section~\ref{sec:endpoints} checks
-the prescribed normal directly.
+The two points share a time and history. The covers
+are disjoint throughout all these motions exactly when
+$0\notin\mathcal U_i$ \cite{GilbertJohnsonKeerthi1988}.
+A common weak projection row bounds $\ip n x$ by $\xi$
+on $K=\overline{\operatorname{conv}}\mathcal U_i$.
+A sufficient condition for strict separation is
+$0\notin K$. Indeed, for $x_*=\operatorname{proj}_K(0)$,
+$\ip{x_*}{x-x_*}\ge0$ on $K$ and $n=-x_*/|x_*|$
+gives $\ip n x<0$. A fixed normal or convexification
+can exclude disjoint motions.
 
 \paragraph{Target jerk}
 With $u_C=e^{\ii(\psi_C+\beta_C)}$ and $\omega_C=\dot\psi_C$,

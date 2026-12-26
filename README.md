@@ -3,16 +3,18 @@
 The [manuscript](paper/manuscript.tex) and the [MATLAB controller](src/controller/collisionAvoidanceController.m)
 use a fixed prediction length. At each decision, certify \(N\) feedback
 segments of duration \(T\), apply the first segment, and plan again.
-The objective is one nonnegative slack in metres against a prescribed
-safety distance. Every feasible plan meeting that distance has zero cost.
+The only objective is to minimize one nonnegative slack \(\xi\) in
+metres. At every time the largest ego body projection may exceed the
+smallest target body projection along the chosen normal by at most
+\(\xi\). The same slack applies to all \(N\) segments.
 
 The terminal test uses the same transition as the other segments.
 It asks whether a zero-slack policy can return the final relative
 enclosure to itself. Dropping the first segment and appending that
 policy yields a feasible plan of length \(N\) for every compatible
-observation. Only the first successor enclosure and the certified
-slack carry over with the observer and actuator history. There is no
-deadline, countdown or switch to a terminal driving mode.
+observation. For each issued plan, the controller retains the first
+successor enclosure with the observer and actuator history. Planning
+continues over all \(N\) segments even inside a repeatable enclosure.
 
 - [Paper guide](paper/README.md) covers the continuous-time derivation and assumptions.
 - [Implementation notes](scripts/pcbfExperiments.md) describe the segment design and limits.
@@ -67,7 +69,7 @@ radii `rs,ra,rb,rq`. Alternatively, `prior.preparation` can replace
 endpoint. Optional `prior.history` holds subsequent complete observer
 frames through the first controller reading.
 
-The first output specifies the actuator trajectory
+When `prediction.strict` is true, the first output specifies the actuator trajectory
 `command.initial + t*command.rate` for elapsed time from zero to
 `command.durationS`. Its rates are in rad/s and ratio/s. `uEnd` is the
 endpoint. Supply the next block with every reading since the preceding
@@ -79,7 +81,8 @@ boundary, the executed rate in `executedRate`, and the actual endpoint in
 ~~~
 
 The controller checks the reported trajectory against the command.
-The v2 interface replaces the v1 input and saved plan formats. Passing
+Start with an empty state when migrating to the new `rollingPcbf-v2`
+format. The sensor block format remains `jointSensorBlock-v2`. Passing
 the fifth argument explicitly keeps a stream independent of the persistent
 state used when that argument is omitted. There is one policy optimizer,
 [solvePredictiveControl](src/controller/solvePredictiveControl.m).
@@ -87,11 +90,18 @@ state used when that argument is omitted. There is one policy optimizer,
 ## Interpretation
 
 `prediction.timesS` contains \(N+1\) absolute times.
-`prediction.pcbfValue` is the verified nonnegative deficit in metres.
-The requested distance is `clearanceMeters + clearanceReserveMeters`.
-The runtime retains `clearanceMeters` as a positive acceptance floor, so
-a zero reserve requires zero deficit. A rejected contract, observation,
-optimization result or execution record raises an error and provides no
-certified command. The theory assumes a valid observer, persistent motion
-bounds, feasible extension and timely execution. Vehicle calibration,
+`prediction.arcSlackM` lists the nonnegative slack required by each
+arc of the returned plan. Their maximum, `prediction.pcbfValue`, is
+the common slack in metres. A positive value can reflect conservative
+bounds. Zero slack allows equality at contact.
+
+`prediction.strict` requires strict separation in every projection
+test, including the repeatable extension. If this check fails, the
+controller returns the diagnostic prediction, empty `command` and
+`uEnd`, and the unchanged state. A boundary minimizer can fail this
+check even when another minimizer is strict. Invalid inputs, hard
+constraint violations and solver failures raise errors.
+
+The theory assumes observer coverage, persistent motion bounds,
+a repeatable extension and timely execution. Vehicle calibration,
 numerical certification and real-time performance remain open.
