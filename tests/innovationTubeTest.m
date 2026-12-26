@@ -38,16 +38,5 @@ classdef innovationTubeTest < matlab.unittest.TestCase
                 testCase.verifyGreaterThan(norm(stage.past,'fro'),0);
             end
         end
-
-        function innovationCancelsDuringNonlinearTracking(testCase)
-            t = testCase.data.checks;
-            testCase.verifyGreaterThan(min(t.innovation),0);
-            testCase.verifyGreaterThan(min(t.correction),0);
-            testCase.verifyLessThan(max(t.identityError),1e-8);
-            testCase.verifyGreaterThan(min(t.observerReserve),0);
-            testCase.verifyGreaterThan(min(t.trackingReserve),0);
-            testCase.verifyGreaterThan(min(t.jointReserve),0);
-            testCase.verifyGreaterThan(min(t.tubeReserve),0);
-        end
     end
 end

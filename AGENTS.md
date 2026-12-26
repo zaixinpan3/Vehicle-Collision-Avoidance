@@ -98,38 +98,12 @@ theorem from the properties established for the executable controller.
 The local Zotero library is a valuable source of research papers. Consider it
 alongside other literature sources when looking for papers.
 
-## Build and Test
-
-Run all tests from the repository root:
-
-```bash
-matlab -batch "results = runtests('tests'); assertSuccess(results)"
-```
-
-Run the online estimator tests only:
-
-```bash
-matlab -batch "results = runtests('tests/onlineNrmmTrackingRuntimeTest.m'); assertSuccess(results)"
-```
-
-Run the synthetic research scenario:
-
-```bash
-matlab -batch "addpath('scripts'); runOnlineNrmmComplexManeuverScenario('Plot', false);"
-```
-
 ## Coding Style
 
 Use 4-space indentation. MATLAB functions, local helpers, variables, and config
 fields use lower camel case (`referenceSpeed`, `localTestConfig`). Test methods
 should read as behavior statements. Prefer compact structured data with explicit
 units for vehicle, sensor, and timing values.
-
-## Testing Guidelines
-
-Add or update `matlab.unittest` coverage in `tests/` for controller, observer,
-runtime, or target-tracking changes. Keep tests behavior-focused and avoid
-asserting internal plumbing that is not part of the research algorithm.
 
 ## Commit and PR Notes
 

@@ -10,6 +10,7 @@
 \newtheorem{theorem}{Theorem}
 \newtheorem{corollary}{Corollary}
 \theoremstyle{definition}
+\newtheorem{definition}{Definition}
 \newtheorem{remark}{Remark}
 \newtheorem{assumption}{Assumption}
 \newcommand{\ii}{\mathrm{i}}
@@ -43,14 +44,16 @@ combines it with the circumscribed disk bound.
 A single nonnegative slack measures the relaxation
 needed to certify a prescribed clearance. Its minimum
 defines a predictive control barrier in metres.
-Conditioning on the observed motion preserves the
-remaining policy with the same slack. We prove
-recursive feasibility and show that the barrier cannot
-increase along a minimizing policy. An initial slack
-below the prescribed clearance guarantees strict
-separation under a terminal invariance condition.
-We give a test for this condition using relative
-position, yaw rate and actuator feedback.
+We link a fixed number of continuous feedback segments
+through sets of possible observer and vehicle states.
+The terminal test asks whether the last set admits a
+segment that returns to it with zero slack. This segment
+extends the prediction after each new observation.
+The controller always executes the first segment of a
+new plan. We prove recursive feasibility and a
+nonincreasing barrier at successive decisions. An initial
+slack below the prescribed clearance guarantees uniform
+strict separation throughout the motion.
 \end{abstract}
 
 \begin{IEEEkeywords}
@@ -170,6 +173,12 @@ innovation can move the predicted center by at most
 the decrease in its uncertainty bound. This single
 inequality controls both the observer correction and
 the predicted relative motion.
+K\"ohler et al.~\cite[Assumption~7]{KohlerMullerAllgower2021}
+impose terminal invariance on a nominal state and two
+error bounds. A safe continuation must also fit our
+feedback family and uncertainty bounds. We require
+the last predicted set to admit one more segment
+certified by the same inequalities. This closes the prediction after every shift.
 
 We make three contributions.
 \begin{enumerate}
@@ -187,12 +196,12 @@ lower projections. We characterize when intermediate
 energy constraints improve the directional bound.
 \item We interpolate the path of each target body point
 to certify continuous clearance between rotating rectangles.
-One nonnegative slack relaxes the clearance constraints
-up to handoff. Restricting any feasible policy to a
-remaining interval preserves its slack. This gives
-recursive feasibility and a nonincreasing predictive
-barrier. We give a test for terminal invariance in
-relative coordinates.
+We keep the number of predicted segments fixed.
+We characterize the terminal set by a segment that
+returns its entrance set to itself. Appending it after
+each shift preserves the clearance slack for every
+compatible observation. The terminal certificate
+places no arrival time on the actual vehicle.
 \end{enumerate}
 
 \section{Vehicle Dynamics and Measurements}\label{sec:systemDesign}
@@ -240,7 +249,7 @@ and $\beta_C\in(-\pi/2,\pi/2)$ sideslip at $O_C$.
 We restrict attention to moving targets with
 $V_C(t)\ge V_{\min}>0$ throughout.
 With $l_{r,C}>0$ the distance from $O_C$ to the rear
-axle, the kinematic model on a maneuver is
+axle, the local kinematic model is
 \begin{equation}\label{eq:targetBicycle}
  \begin{aligned}
  \dot p_C&=V_C e^{\ii(\psi_C+\beta_C)},&
@@ -305,7 +314,7 @@ In body axes the vehicle covers are rectangles
 $\mathcal B_j=[-a_j^B,a_j^B]+\ii[-b_j^B,b_j^B]$
 centered at the respective centers of mass, $j=E,C$.
 Their positive half dimensions bound the vehicles
-throughout the maneuver and after handoff.
+throughout the motion.
 \end{assumption}
 The radar error in \eqref{eq:sensorBounds} includes the
 error in locating the target center of mass. Put
@@ -323,17 +332,23 @@ By Assumption~\ref{ass:extent}, positive $g$ is a lower
 bound on physical separation.
 
 \paragraph{Problem}
-Fix a handoff time $0<T\le\bar T$ and a safety distance
-$d_{\rm s}>0$ in metres. At any $t<T$, seek a causal
-feedback policy that certifies $g(\tau)\ge d_{\rm s}$
-throughout $[t,T]$ and permits safe continuation from
-$T$. If necessary, find the smallest common relaxation
-of the clearance requirement before handoff. The
-operating limits and terminal condition remain hard.
+Fix an integer $N\ge1$, a segment duration
+$0<T\le\bar T$ and a prescribed distance $d_{\rm s}>0$
+in metres. At $t_k=kT$ seek a causal feedback policy on
+\begin{equation}\label{eq:horizon}
+ \boxed{[t_k,t_{k+N}],\qquad t_{k+N}-t_k=NT .}
+\end{equation}
+Minimize the common nonnegative relaxation of
+$g\ge d_{\rm s}$ throughout this window. All operating
+limits and the requirement of a safe extension remain
+hard. Apply the first segment and renew the prediction.
+We seek conditions under which this procedure remains
+feasible and satisfies \eqref{eq:goal} indefinitely.
 Write $[x]_+=\max\{0,x\}$.
 
 \subsection{Information and Separation}\label{sec:geometry}
-Use the ego axes at time zero as common axes. Put
+Within each segment use local time $[0,T]$ and the
+ego axes at its start as common axes. Put
 $p=\overline{q(0)}(p_C-p_E)$, $\theta=\psi_E-\psi_E(0)$
 and $\phi=\psi_C-\psi_E(0)$. Write
 $h_j(n,\psi)=\max_{z\in\mathcal B_j}\ip n{e^{\ii\psi}z}$.
@@ -349,11 +364,10 @@ estimates, feedback memory and certified bounds.
 Write $\mathcal H(Z)$ for compatible physical histories
 and $\mathcal H(Z,\pi)$ for their continuations under a
 causal policy $\pi$. For the geometric bounds, cover
-$[0,T]$ by finitely many closed intervals $I_i=[a_i,b_i]$
+each segment by finitely many closed arcs $I_i=[a_i,b_i]$
 of positive length, $I_i\subseteq[0,T]$. Prescribe one unit normal $n_i$
-on each $I_i$. This cover concerns only the projection
-in \eqref{eq:distance}. The feedback evolves continuously
-across all interval boundaries. Appendix~\ref{app:motion}
+on each $I_i$. The arcs only partition the clearance calculation.
+The actuator state remains continuous. Appendix~\ref{app:motion}
 relates this projection to exact separation.
 
 \section{State Estimation and Uncertainty Bounds}\label{sec:estimator}
@@ -817,11 +831,14 @@ $\arg\hat q_k+\hat\phi_k$ estimates $\psi_C$ within
 $\min\{\pi,\Delta_k+\arcsin\epsilon_q\}$ by \eqref{eq:egoRead}.
 
 \section{An Innovation-Driven Tracking Tube}\label{sec:errors}
-Take $t_k=0$ as the origin of the maneuver. Each
-prediction uses the same axes and initial tangent.
+We first certify one segment. Translate its start $t_k$
+to local time zero. The displacement, angle increments
+and innovation correction start at zero in these axes.
+The observers, their error levels and the actuator state
+continue through the change of coordinates.
 
 \subsection{Displacement Relative to Uniform Motion}
-In the axes of Section~\ref{sec:geometry}, for
+In the axes of Section~\ref{sec:geometry}, at
 $t=t_k+\tau$ define
 \begin{equation}\label{eq:increment}
  \boxed{b(\tau)=\bar q_k[p_E(t)-p_E(t_k)]-\tau v_k.}
@@ -885,10 +902,10 @@ Let $R=e^{\ii\check\theta}$ and define
 \]
 The term $-R a_m$ in \eqref{eq:observerFlow} cancels
 $\ddot{\check b}$. In real coordinate pairs put
-$N=N_3\otimes I_2$, $K_\nu=K_o\otimes I_2$ and
+$N_R=N_3\otimes I_2$, $K_\nu=K_o\otimes I_2$ and
 $\nu_R=R\nu$. Then
 \begin{equation}\label{eq:correction}
- \dot\zeta=N\zeta+K_\nu\nu_R,\qquad \zeta(0)=0 .
+ \dot\zeta=N_R\zeta+K_\nu\nu_R,\qquad \zeta(0)=0 .
 \end{equation}
 Let $C(x_1,x_2,x_3)=(x_1,x_2,0,0,0_2)$. The measured
 feedback signal $\widehat y=y^\circ-C\zeta+e_r n_r$ is
@@ -936,7 +953,7 @@ field of \eqref{eq:tubeState} by
 Here $G$ injects the two actuator rates. Appendix~\ref{app:vehicle}
 bounds the residual over $\mathcal D_t$ and the tire
 parameters. The matrices, offset and feedback gain are
-bounded functions of absolute time shared by all plans.
+fixed functions of local time on the segment.
 Use a nominal state $z$, nominal rate $\bar\omega$ and
 the feedback law
 \begin{equation}\label{eq:policy}
@@ -951,7 +968,7 @@ With $F=A+GK$ and $D_\nu=-CK_\nu$ we obtain
 \begin{equation}\label{eq:errorFlow}
  \boxed{\begin{aligned}
  \dot e&=F e+D_\nu\nu_R+\widetilde w,\\
- \widetilde w&=w+\dot\eta-A\eta+(AC-CN)\zeta+GK e_r n_r .
+ \widetilde w&=w+\dot\eta-A\eta+(AC-CN_R)\zeta+GK e_r n_r .
  \end{aligned}}
 \end{equation}
 Indeed $y=z+e+C\zeta-\eta$. Substituting this identity
@@ -1026,7 +1043,7 @@ Exactness concerns the energy constraints alone.
 Vehicle and sensor equations can restrict the pair further.
 
 \begin{corollary}[Observer correction]\label{cor:refresh}
-In real pairs put $\Phi(u)=e^{Nu}$,
+In real pairs put $\Phi(u)=e^{N_R u}$,
 $\mathsf U(u)=G_o(u)^{1/2}\otimes I_2$ and $u=\tau-t$.
 For a Euclidean unit ball $\mathbb B$ define
 \begin{equation}\label{eq:refresh}
@@ -1054,7 +1071,7 @@ matrices and define
 \begin{equation}\label{eq:residualSet}
 \begin{aligned}
  \widetilde{\mathcal W}(\tau|t)
- &=\mathcal W_\eta(\tau|t)\oplus(AC-CN)\mathcal A(\tau|t)\\
+ &=\mathcal W_\eta(\tau|t)\oplus(AC-CN_R)\mathcal A(\tau|t)\\
  &\quad\oplus GK e_r[-\epsilon_r,\epsilon_r].
 \end{aligned}
 \end{equation}
@@ -1501,7 +1518,7 @@ of $I_i$ remain valid. Each model used to certify a
 segment stays available on that segment.
 \end{assumption}
 
-\begin{lemma}[Coverage up to terminal entry]\label{lem:prefix}
+\begin{lemma}[Coverage on a segment]\label{lem:prefix}
 Under Assumptions~\ref{ass:sensors} and~\ref{ass:coverage},
 start with covered observers and a compatible history
 through $t$ within the sensing domain. A policy satisfying
@@ -1530,69 +1547,101 @@ endpoints. Apply Theorem~\ref{thm:interval} and
 Proposition~\ref{prop:envelope}.
 \end{proof}
 
-\section{Predictive Control Barrier Function}\label{sec:control}
-\subsection{Information and Terminal Safety}
-Let $\mathcal F_s(Z,\pi)$ be the information states
-possible after duration $s$ under a causal policy $\pi$,
-including all compatible disturbances and observations.
-Admissibility means that the policy respects the
-physical, actuator and sensing limits for all such
-motions. A compatible history at a later time restricts
-to a compatible history at every earlier time.
+\section{A Fixed-Horizon Predictive Barrier}\label{sec:control}
+\subsection{Connecting continuous feedback segments}
+The next observer output is unknown when a policy is
+chosen. Let $\mathcal X(Z)$ contain the possible boundary
+states given information $Z$. Include
+the actuator state and all observer variables needed to
+start the next segment. Omitted variables must
+be covered uniformly over the admissible histories.
+Write $\mathcal E(c)$ for a nonempty set in a family
+indexed by a parameter $c$, expressed in the ego axes at
+each boundary.
+\begin{definition}[Certified segment]\label{def:segment}
+Write $c\xrightarrow{\pi,\xi}c'$ when a causal feedback
+segment $\pi$ has the following certificates for every
+compatible start in $\mathcal E(c)$.
+\begin{enumerate}
+\item the operating, actuator and sensing limits hold
+throughout $[0,T]$,
+\item every clearance arc has a lower bound
+$b_i\ge d_{\rm s}-\xi$,
+\item the endpoint belongs to $\mathcal E(c')$ in the
+next ego axes for all disturbances and observations.
+\end{enumerate}
+\end{definition}
+In the last condition the bounds stored in $Z^+$ include
+the predicted enclosure $\mathcal E(c')$. Intersecting it
+with new information gives
+$\mathcal X(Z^+)\subseteq\mathcal E(c')$, even if a fresh
+estimate alone would extend outside that enclosure.
+On the first segment we may condition the tests on $Z$
+if every unconditional certificate remains feasible.
+In this case the first transition need only hold for
+$\mathcal X(Z)$, including every possible successor.
 
-\begin{assumption}[Terminal safe set]\label{ass:terminal}
-There exist a nonempty set $\mathcal Z_f$ and an
-admissible feedback law $\kappa_f$ such that for every
-$Z\in\mathcal Z_f$ and duration $s\ge0$,
+Lemma~\ref{lem:prefix} supplies the first two tests.
+Enforce them uniformly over each entrance set,
+accounting for rotation into the next axes.
+Section~\ref{sec:terminal} gives a direct construction.
+\begin{assumption}[Repeatable extension]\label{ass:terminal}
+Use a common relation at all positions of the prediction.
+Its zero-slack diagonal
 \begin{equation}\label{eq:terminalAssumption}
- \boxed{\mathcal F_s(Z,\kappa_f)\subseteq\mathcal Z_f,\qquad
- g\ge d_{\rm s}\text{ on }\mathcal Z_f .}
+ \boxed{\mathcal C_f=\{c:\exists\,\pi_f,\quad
+                c\xrightarrow{\pi_f,0}c\}}
 \end{equation}
-The clearance requirement covers all compatible states.
+is nonempty. Every certificate remains available at its
+physical time when it moves one place forward in the plan.
+The diagonal certificate is valid at every later start
+under the same uncertainty assumptions.
 \end{assumption}
-The actuator state is part of the information at entry.
-Both laws act on its derivative, so $u$ is continuous
-at $T$.
+Thus the terminal set is a set of enclosure parameters.
+The feedback may vary with observations inside the set.
+The return in \eqref{eq:terminalAssumption} is an
+inclusion of sets. An individual vehicle trajectory
+need not return to its starting point.
 
-\subsection{A Single Slack for Collision Avoidance}
-Use a compact convex parameter set for nominal solutions
-$(z,\bar\omega)$ of \eqref{eq:policy} on $[0,T]$, affine in
-their parameters. For instance, take $z(0)$ and the
-coefficients of a polynomial rate as parameters. At $t$
-use only the restriction to $[t,T]$. In particular, the
-current nominal state need not equal a measured state.
-Using the same parameters at a later time represents
-the same remaining policy.
-Let $\Pi_t^f(Z_t)$ consist of these restrictions satisfying
-the hard conditions of Lemma~\ref{lem:prefix} and a
-closed convex sufficient test
-for $\mathcal F_{T-t}(Z_t,\pi)\subseteq\mathcal Z_f$.
-Require the test to persist under tighter bounds for
-the same policy, as in Section~\ref{sec:terminal}.
+\subsection{One clearance slack}
+Let $\mathcal C(Z)$ be a certified set of initial
+parameters $c$ with $\mathcal X(Z)\subseteq\mathcal E(c)$.
+It must admit the preceding prediction's first successor
+for every compatible observation. At initial admission
+there is no such predecessor. We give a conic inclusion
+test below. Choose the segment policies and enclosures
+jointly.
 
-Let $\mathcal I(t)=\{i:b_i>t\}$ index the arcs that
-extend beyond $t$. Use one slack $\xi$ in metres,
 \begin{equation}\label{eq:barrier}
  \boxed{\begin{aligned}
- h(t,Z_t)=\min_{\pi,\xi}\quad &\xi\\
- \mathrm{s.t.}\quad &\pi\in\Pi_t^f(Z_t),\qquad \xi\ge0,\\
- &d_{\rm s}-b_{i|t}(\pi)\le\xi,\quad i\in\mathcal I(t).
+ h_N(Z)=\min_{c,\pi,\xi}\quad&\xi\\
+ \mathrm{s.t.}\quad &c_0\in\mathcal C(Z),\quad \xi\ge0,\\
+ &c_j\xrightarrow{\pi_j,\xi}c_{j+1},\quad 0\le j<N,\\
+ &c_N\in\mathcal C_f .
  \end{aligned}}
 \end{equation}
-All feasible policies that certify $d_{\rm s}$ on
-every remaining arc attain the same cost of zero.
-For $\Pi_t^f(Z_t)=\varnothing$ put $h=+\infty$.
-Set $h=0$ on $\mathcal Z_f$ from $T$ onward.
+Take $h_N=+\infty$ for infeasibility. A witness for
+\eqref{eq:terminalAssumption} may be eliminated or
+included in the same program. Only the $N$ predicted
+segments use the slack. All plans satisfying the
+prescribed distance have the same cost of zero.
+Execute $\pi_0$ for duration $T$, record $c_1$ and
+repeat \eqref{eq:barrier}, including when $c_0\in\mathcal C_f$.
 
 \paragraph{Convexity}
-Each endpoint projection is affine in the policy
-parameters by \eqref{eq:endpointBound} and \eqref{eq:arcEnds}.
-By Proposition~\ref{prop:envelope}, each constraint on
-$\xi$ is convex. The least feasible slack for a given
-policy is the largest of zero and the finitely many
-deficits $d_{\rm s}-b_{i|t}(\pi)$. This function is
-continuous, so a minimizer exists on every nonempty
-compact feasible policy set.
+Use closed convex tests for initial inclusion and segment
+propagation, with compact parameter domains. Fix the
+gains, directions and bounds used for each segment.
+Allow nominal trajectories affine in the decisions.
+In \eqref{eq:endpointBound} the support of an affine
+translation is affine. More generally, lower projections
+may be concave by using hypograph variables. Thus
+Proposition~\ref{prop:envelope} gives convex clearance
+constraints. The diagonal is obtained by equating the
+two enclosure parameters and setting the slack to zero.
+Projection preserves convexity. Restricting the slack
+by any feasible value gives compactness and attainment
+whenever the problem is feasible.
 
 For each $i$ apply Proposition~\ref{prop:envelope}
 at threshold $d_{\rm s}-\xi$. Set
@@ -1611,215 +1660,334 @@ $C'\le(\sqrt x+\sqrt y)^2$. Equivalently impose
  \|(x-y,\omega_i)\|_2\le x+y .}
 \end{equation}
 Indeed the cone gives $x,y\ge0$ and $\omega_i^2\le4xy$.
-All three terms $x,y,C'$ are affine. Thus each geometric
+Use the affine projection variables in $x,y,C'$. Thus each geometric
 constraint needs at most one second-order cone.
 
 The hard constraints apply at every time. With finite
-conic descriptions of these constraints and of the
-parameter set, \eqref{eq:barrier} is one
+conic descriptions of the hard rows, inclusions and
+policy family, \eqref{eq:barrier} is one
 second-order cone program (SOCP). Appendix~\ref{app:vehicle}
 gives a sufficient finite description. Without such
 a representation the convex problem can have infinitely
 many constraints.
 
-\section{Recursive Feasibility and Safety Guarantees}\label{sec:proofs}
-\begin{theorem}[Feasibility under restriction]\label{thm:shift}
-Suppose the hypotheses of Lemma~\ref{lem:prefix} and
-Assumption~\ref{ass:terminal} hold. Require \eqref{eq:yawPrefix} for every compatible observation history.
-Let $(\pi,\xi)$ be feasible in \eqref{eq:barrier} at
-$t<T$. Follow $\pi$ until any $s\in[t,T]$. For every
-compatible $Z_s$, the pair $(\pi|_{[s,T]},\xi)$ remains
-feasible if $s<T$, and $Z_T\in\mathcal Z_f$ at handoff.
-Consequently $h(s,Z_s)\le\xi$. For any minimizer,
+\section{Recursive Feasibility and Safety}\label{sec:proofs}
+\begin{theorem}[Fixed prediction length]\label{thm:shift}
+Suppose that the sensor and model bounds in
+Assumptions~\ref{ass:sensors} and~\ref{ass:coverage}
+hold, all segment certificates satisfy
+Definition~\ref{def:segment}, initial inclusion admits
+the predicted successor, and Assumption~\ref{ass:terminal}
+holds. For any feasible solution of \eqref{eq:barrier},
+executing $\pi_0$ gives, for every compatible $Z^+$,
 \begin{equation}\label{eq:replacement}
- \boxed{h(s,Z_s)\le h(t,Z_t).}
+ \boxed{h_N(Z^+)\le\xi,\qquad
+       g(t_k+\tau)\ge d_{\rm s}-\xi\quad(0\le\tau\le T).}
 \end{equation}
-Starting at time zero, any finite concatenation of
-minimizing policies followed by $\kappa_f$ satisfies
+Consequently, from any feasible $Z_0$, successive
+minimizers give
 \begin{equation}\label{eq:actualGap}
- \boxed{g(\tau)\ge
- \begin{cases}
- d_{\rm s}-h(0,Z_0),&0\le\tau<T,\\
- d_{\rm s},&\tau\ge T .
- \end{cases}}
+ \boxed{\begin{aligned}
+ h_N(Z_{k+1})&\le h_N(Z_k),\\
+ \inf_{t\ge0}g(t)&\ge d_{\rm s}-h_N(Z_0).
+ \end{aligned}}
 \end{equation}
 \end{theorem}
 \begin{proof}
-Lemma~\ref{lem:prefix} ensures coverage through $s$.
-Condition~\eqref{eq:yawPrefix} propagates the initial
-inclusion in \eqref{eq:tube} to $s$.
-Corollary~\ref{cor:refresh} and \eqref{eq:velocityUpdate}
-can only reduce the margins in \eqref{eq:stateRows}.
-The sensing rows are unchanged at each remaining time.
-The entry test persists by hypothesis.
-
-For $i\in\mathcal I(s)$ the endpoints in \eqref{eq:arcEnds}
-are unchanged in physical time. By \eqref{eq:projectionOrder}
-both lower projections can only increase, including
-when $t\le a_i<s$. The target supports and point
-acceleration bound cannot increase. Hence both
-quadratics in \eqref{eq:envelope} improve pointwise or
-stay unchanged, and the minimum is over a smaller
-interval. Since $\mathcal I(s)\subseteq\mathcal I(t)$,
-every remaining arc satisfies
-\[
- d_{\rm s}-b_{i|s}(\pi|_{[s,T]})
- \le d_{\rm s}-b_{i|t}(\pi)\le\xi .
-\]
-The same slack is feasible, so $h(s,Z_s)\le\xi$.
-At $s=T$ the hard entry condition gives $h(T,Z_T)=0$.
-Taking $\xi=h(t,Z_t)$ proves \eqref{eq:replacement}.
-By Lemma~\ref{lem:prefix}, the executed portion has
-$g\ge d_{\rm s}-\xi$. Apply \eqref{eq:replacement} at
-each policy replacement and Assumption~\ref{ass:terminal}
-after handoff to obtain \eqref{eq:actualGap}.
+The first segment gives the clearance bound and
+$c_1\in\mathcal C(Z^+)$. Choose a witness $\pi_f$ for
+$c_N\in\mathcal C_f$. The next candidate is
+\begin{equation}\label{eq:shift}
+ \boxed{\begin{aligned}
+ c^+&=(c_1,\ldots,c_N,c_N),\\
+ \pi^+&=(\pi_1,\ldots,\pi_{N-1},\pi_f).
+ \end{aligned}}
+\end{equation}
+The retained segments cover every start in their
+original enclosures. They use the same rule for choosing
+axes at each start and the same feedback rules.
+The new first segment may use a tighter conditional
+test. The added segment has zero deficit, hence admits $\xi$,
+and its exit satisfies the same terminal test. There
+are exactly $N$ segments, also for $N=1$ when only the
+witness remains. This proves \eqref{eq:replacement}.
+For a minimizing solution set $\xi=h_N(Z_k)$ and
+iterate. Since $T>0$, the executed segments cover
+$[0,\infty)$, giving \eqref{eq:actualGap}.
 \end{proof}
 
-The set $\mathcal S_{\rm PB}=\{(t,Z):h(t,Z)=0\}$ is
-forward invariant under every minimizing policy.
-By \eqref{eq:actualGap}, $h(0,Z_0)<d_{\rm s}$ suffices for
-uniform strict separation. Feasibility alone does not
-exclude contact.
+\paragraph{What conditioning preserves}
+Within a segment the same certificate also covers
+every remaining portion of the executed policy.
+In Section~\ref{sec:errors}, \eqref{eq:yawPrefix} preserves
+\eqref{eq:tube}, and the margins in \eqref{eq:stateRows}
+cannot increase. For a geometric arc in progress,
+\eqref{eq:projectionOrder} improves or preserves both
+endpoint bounds, including the recorded left one.
+The minimum in \eqref{eq:envelope} is taken over a
+smaller interval. Thus conditioning preserves the
+slack on the remaining portion. The diagonal supplies
+the additional future segment required by
+\eqref{eq:shift}.
+
+The zero set $\mathcal S_N=\{Z:h_N(Z)=0\}$ is invariant
+at successive decisions. Every sublevel below $d_{\rm s}$
+guarantees strict separation in continuous time.
+The last prediction time advances by $T$ at every
+decision. The proof imposes no deadline for reaching
+a particular physical state and introduces no change of
+control mode. Membership of the actual state in a
+repeatable enclosure is allowed. For $N=1$ the executed
+segment itself must end in such an enclosure.
 
 \subsection{Regularity of the Predictive Barrier}\label{sec:regularity}
 \begin{proposition}\label{prop:regular}
-Fix $t<T$, model, gains, geometry and the affine terminal
-test of Section~\ref{sec:terminal}. Treat the initial
-interval endpoints of $y^\circ(t)-C\zeta(t)$, the radius
-$\sqrt{\tau_o(t)}$, the additive row offsets and recorded
-past projections as parameters. For fixed coefficient rows
-and a finite conic representation of the remaining
-hard constraints, $h$ is jointly convex in
-these parameters and locally Lipschitz on the relative
-interior of its finite domain.
+With fixed segment data and convex parameter domains,
+suppose the initial inclusion and hard rows are jointly
+convex in the decisions and data vector $d$, and the
+endpoint lower projections are jointly concave.
+Then $h_N$ is convex in $d$ and locally Lipschitz on
+the relative interior of its finite domain.
 \end{proposition}
 \begin{proof}
-The initial inequalities in \eqref{eq:tube} are norm
-bounds at the two endpoints. For each future projection
-the loss $\Gamma_t$ in \eqref{eq:kernelBudget} is
-$\sqrt{V_t}\|(\sqrt{w_\tau(t)}r,\sqrt{b_o(\tau-t)})\|_2$
-for $r=\sqrt{\tau_o(t)}$.
-The initial support is a maximum of two affine
-functions. Hence \eqref{eq:endpointBound} is jointly
-concave when residual integrals are additive offsets.
-The monotone concave function in \eqref{eq:envelope}
-preserves concavity. Thus $d_{\rm s}-b_{i|t}(\pi)\le\xi$
-defines a jointly convex constraint for every $i$.
-Partial minimization of $\xi$ in \eqref{eq:barrier}
-gives a convex value function, hence local Lipschitz
-continuity on the relative interior of its finite domain.
+Monotonicity and concavity in Proposition~\ref{prop:envelope}
+give jointly convex deficit constraints. The diagonal
+is fixed. Partial minimization in \eqref{eq:barrier}
+gives the result.
 \end{proof}
 
-This result concerns the stated parameters at fixed
-time. It asserts neither continuity at feasibility
-boundaries nor regularity of an arbitrary map from
-sensor histories to those parameters.
+For fixed coefficient rows these data can include
+additive offsets and the initial observer radius
+$r_0=\sqrt{\tau_o(t)}$, since $\Gamma_t$ is
+$\sqrt{V_t}\|(\sqrt{w_\tau(t)}r_0,\sqrt{b_o(\tau-t)})\|_2$.
+The claim does not extend to data multiplying decision
+variables, changes of model or the boundary of feasibility.
 
-\section{Terminal Feedback in Relative Coordinates}\label{sec:terminal}
-The ego radar frame turns with the vehicle. Keeping the
-target ahead in these axes allows its inertial course to
-change after handoff.
+\section{A Repeatable Prediction in Relative Coordinates}\label{sec:terminal}
+We now construct one relation for both the prediction
+and its diagonal. A vehicle can advance along the road
+while its relative state remains in the same set.
+The key is to carry the observer level with the relative
+state across segments. This avoids accumulating errors
+from a single inertial origin.
 
-\subsection{A Relative Motion Model}
-For this construction let the target speed remain in
-a certified compact band $\mathcal V_f\subset(0,\infty)$
-and $|a_C|\le a_f$ after $T$. These are continuation
-assumptions. A finite jerk forecast does not establish
-them. Write $\alpha=\arg w$ on a local lift. Eliminate
-$v$ by $v=V_C e^{\ii\alpha}-s$. For the state
-$x=(\rho,s,\alpha,r,u)$ the dynamics are
+\subsection{An observer state in the rotating axes}
+Assume a certified target speed band
+$[V_-,V_+]\subset(0,\infty)$ and bounded target
+acceleration over all continuations used here. A finite
+jerk forecast alone does not imply these conditions.
+Let $\alpha=\arg w$ on a common local lift and
+$x=(\hat\rho,\hat s,\alpha,r,u)$ in real pairs.
+Recover $v=V_C e^{\ii\alpha}-s$. Writing $K_{o,j}$
+for entries of $K_o$, \eqref{eq:observerFlow} gives
 \begin{equation}\label{eq:relativeTerminal}
- \boxed{\begin{aligned}
- \dot\rho&=s-\ii r\rho,&
- \dot s&=a_C-a_E-\ii r s,\\
- \dot\alpha&=\Imag(a_C/w)-r,&
- \dot r&=f_r(v,r,u),\\
- \dot u&=\omega_u .
- \end{aligned}}
+\begin{aligned}
+ \dot{\hat\rho}&=\hat s-\ii r_m\hat\rho+K_{o,1}\nu,\\
+ \dot{\hat s}&=\hat a_C-a_m-\ii r_m\hat s+K_{o,2}\nu,\\
+ \dot\alpha&=\Imag(a_C/w)-r,\qquad
+ \dot r=f_r(v,r,u),\quad \dot u=\omega_u .
+\end{aligned}
 \end{equation}
-Use \eqref{eq:chain} and $\dot w=a_C-\ii r w$, with
-$a_E,f_r$ from \eqref{eq:egoDynamics}.
+Use the measured vector $x_m=x+n_b$ with errors only
+in course and yaw rate. Bound $n_b$ by a fixed box using
+\eqref{eq:velocityDisk} and \eqref{eq:sensorBounds}.
+The course bound must hold at all segment entrances.
+A common speed band over unbounded time excludes
+persistent nonzero tangential acceleration. Use the
+bicycle model only over intervals on which its
+assumptions hold. Changes must respect the global
+acceleration and jerk bounds.
+Assume $\tau_o\le\bar\tau_o$ initially with
+$\bar\tau_o\ge s_o/\alpha_o$. Lemma~\ref{lem:budget}
+preserves this cap. On a compact local domain enclose
+\eqref{eq:relativeTerminal} by
+\begin{equation}\label{eq:relativeEnclosure}
+ \dot x=A_bx+G_b\omega_u+g_b+D_b\nu+w_b .
+\end{equation}
+The first two block rows of $D_b$ are $K_{o,j}I_2$ and
+the others vanish. Bound $w_b$ uniformly, using
+\eqref{eq:rowRadius} for $s-\hat s$ and $\hat a_C-a_C$.
+For the first two components, \eqref{eq:corrected}
+recovers exactly $R\hat\rho,R\hat s$ by subtracting
+the first two readout components from the tangent
+forecasts.
+Working directly in rotating axes keeps both components
+available when the next segment starts.
 
-\subsection{A Differential Invariance Test}
-Let $x_*=(p_*,0,0,0,u_*)$ be a straight trim at a
-reference target speed $V_0$, with $p_*>0$ real.
-Write $e_f=x-x_*$, $C_f e_f=(\rho-p_*,r,u-u_*)$
-in real coordinates. Consider the rate feedback
+\subsection{Closure of the joint storage}
+Take a fixed shape $X_b\succ0$, $P_b=X_b^{-1}$ and
+$0<\gamma\bar\tau_o<1$. Write
+\begin{equation}\label{eq:boundarySet}
+ \boxed{\mathcal E(c)=\{(x,\tau_o):
+   \|x-c\|_{P_b}^2+\gamma\tau_o\le1,\,
+   0\le\tau_o\le\bar\tau_o\}.}
+\end{equation}
+On one segment use an affine dependence on the
+measured entrance,
 \begin{equation}\label{eq:terminalPolicy}
- \omega_u=K_f(C_f e_f+n),\qquad n=(v_o,n_r,0_2).
+ \omega_u(v)=p_b(v)+K_b(v)(x_m(0)-c),\qquad 0\le v\le T .
 \end{equation}
-Use the error bounds in \eqref{eq:sensorBounds}.
-For $P_f\succ0$ choose an ellipsoid $\mathcal P=
-\{e_f:\|e_f\|_{P_f}\le R_f\}$, $R_f>0$. Verify the
-operating, sensing and angle limits on $\mathcal P$
-for the full speed band, including $u$ and all rates
-in \eqref{eq:terminalPolicy}. Also require
-\begin{equation}\label{eq:terminalFace}
- \Real\rho\ge a_E^B+R_C+d_{\rm s}.
+The profile $p_b$ is affine in its parameters and the
+gain is fixed. Let $\Phi_b(T,v)$ denote the transition
+of $A_b$. With $e=x(0)-c$, write
+\begin{equation}\label{eq:segmentMap}
+\begin{aligned}
+ c'&=\Phi_b(T,0)c+\int_0^T\Phi_b(T,v)(G_bp_b+g_b)\,dv,\\
+ F_b&=\Phi_b(T,0)+\int_0^T\Phi_b(T,v)G_b K_b\,dv,\\
+ x(T)-c'&=F_b e+D_T d+E_T f .
+\end{aligned}
 \end{equation}
+Enclose the integral of $\Phi_b(T,v)(w_b+G_bK_bn_b)$
+in $E_T\mathbb B$, so $\|f\|_2\le1$. Set
+\[
+ D_T D_T^\top=\int_0^T
+ \frac{\Phi_b(T,v)D_bD_b^\top\Phi_b(T,v)^\top}{a_o(T-v)}\,dv .
+\]
+Weighted Cauchy--Schwarz in every direction places
+the innovation integral in
+$D_T\sqrt{\mathcal J_{0,T}}\,\mathbb B$.
+Thus $\|d\|_2^2+\tau_o(T)\le a_o(T)\tau_o(0)+b_o(T)$.
+This is the same cancellation as in \eqref{eq:joint}
+integrated over one segment.
 
-Write the closed-loop field as
-$\dot e_f=F_f e_f+w_f$, where $F_f$ is the nominal
-linearization. Bound $w_f$ on a neighborhood of $\mathcal P$, including
-the nonlinear remainder, target motion, parameter
-uncertainty and measurement errors. For some
-$\lambda_f>0$ require
+Choose $a_o(T)\le\lambda_b<1$, $\sigma_b>0$ with
+$\lambda_b+\gamma b_o(T)+\sigma_b\le1$. For a fixed
+gain impose the LMI
 \begin{equation}\label{eq:terminalInclusion}
- \boxed{\begin{aligned}
- F_f^\top P_f+P_f F_f&\preceq-2\lambda_f P_f,\\
- \sup\|w_f\|_{P_f}&\le\lambda_f R_f .
- \end{aligned}}
+ \boxed{X_b\succeq
+ \frac{F_bX_b F_b^\top}{\lambda_b}
+ +\frac{D_TD_T^\top}{\gamma}
+ +\frac{E_TE_T^\top}{\sigma_b}.}
 \end{equation}
 
-\begin{proposition}[Terminal feedback]\label{prop:terminal}
-Suppose the preceding bounds are valid. Let $\mathcal Z_f$
-consist of information states for which all compatible
-motions satisfy the continuation assumptions and
-$e_f\in\mathcal P$ at the present time. When nonempty,
-this set and \eqref{eq:terminalPolicy} satisfy
-Assumption~\ref{ass:terminal}.
+\begin{proposition}[A common segment and extension test]\label{prop:terminal}
+Under \eqref{eq:terminalInclusion}, the map
+\eqref{eq:segmentMap} preserves \eqref{eq:boundarySet}
+on the verified domain. If the hard rows and continuous
+clearance pass on the entire segment, this gives a
+certified transition. With $c'=c$ and zero slack it
+certifies \eqref{eq:terminalAssumption} at that $c$.
 \end{proposition}
 \begin{proof}
-For $V_f=\|e_f\|_{P_f}^2$, \eqref{eq:terminalInclusion}
-and $2R_f\sqrt{V_f}\le R_f^2+V_f$ give
+Apply \eqref{eq:terminalInclusion} to the block map in
+\eqref{eq:segmentMap}. Its scaled operator norm gives
 \[
- \dot V_f\le-\lambda_f(V_f-R_f^2).
+ \|x(T)-c'\|_{P_b}^2\le\lambda_b\|e\|_{P_b}^2+
+                 \gamma\|d\|_2^2+\sigma_b\|f\|_2^2 .
 \]
-Comparison in this neighborhood proves invariance. The projection along
-the instantaneous ego axis in \eqref{eq:terminalFace}
-separates the ego rectangle and the target disk by at
-least $d_{\rm s}$. Every later compatible history is an
-extension of one covered at entry.
+Adding $\gamma\tau_o(T)$ bounds the sum by
+$\lambda_b+\gamma b_o(T)+\sigma_b\le1$.
+The observer cap persists. Equality of the centers
+therefore permits the same certificate to be repeated.
 \end{proof}
-
-\paragraph{Entry}
-Choose a terminal box for $(p,\dot p,\theta,r,u)$ in
-the common axes and an interval for the course of
-$V_F=\overline{q(0)}\dot p_C$. Verify on their product
-that, on the chosen lift,
+\paragraph{Continuous constraints}
+Check the full operating region and sensor limits,
+including the physical errors allowed by the cap.
+For a box with componentwise field bound $m_b$,
+apply \eqref{eq:segmentMap} at any $v\le T$. Let $c_v$,
+$F_v,D_v,E_v$ be the corresponding quantities. A
+row $l$ has deviation from $l c_v$ at most
 \[
- (e^{-\ii\theta}p,e^{-\ii\theta}\dot p,
-       \arg V_F-\theta,r,u)\in x_*+\mathcal P .
+ \sqrt{(1+\gamma b_o(v))\big(\|lF_vX_b^{1/2}\|_2^2
+             +\|lD_v\|_2^2/\gamma\big)}+\|lE_v\|_2
 \]
-Use $\mathcal L_{T|t}(\pm n)$ and
-$\mathcal L^v_{T|t}(\pm n)$ along both axes and
-\eqref{eq:stateRows} for $\theta,r,u$ to enforce the box.
-Require the target course set at $T$ to lie in the
-chosen interval. These bounds persist under restriction
-by Corollaries~\ref{cor:refresh} and~\ref{cor:projection}.
+by $\|e\|_{P_b}^2+\gamma\|d\|_2^2\le1+\gamma b_o(v)$.
+For a cover by subintervals $[v,v+\delta]$, add
+$\delta|l|m_b$ to the left endpoint bound and impose a
+positive reserve. This rules out a first boundary contact.
+Check rates by support in \eqref{eq:terminalPolicy}.
+When actuator paths are affine, their two endpoint
+bounds suffice, since their evolution is independent
+of the residual and innovation. For a unit normal
+$n$, let $a$ extract $\ip n{\hat\rho}$ from $x$. Put
+\begin{equation}\label{eq:terminalFace}
+ \ell_n(c)=ac-\sqrt{aX_ba^\top+P_{o,0}/\gamma}.
+\end{equation}
+Cauchy--Schwarz in \eqref{eq:boundarySet} and
+\eqref{eq:rowRadius} give $\ip n\rho\ge\ell_n(c)$.
+If $|r|\le r_+$, valid projections in the entrance
+axes are $L_0=\ell_n(c)$ and
+$L_1=\ell_n(c')-D\min\{2,Tr_+\}$. The last term
+bounds rotation. Write $\mathfrak b(x,y)$ for
+\eqref{eq:envelope} on $[0,T]$ at projections $x,y$
+and fixed geometry. Both quadratics translate with
+the endpoints. At $c'=c$ clearance thus requires only
+\begin{equation}\label{eq:diagonalRow}
+ \boxed{\ell_n(c)\ge d_{\rm s}-
+  \mathfrak b(0,-D\min\{2,Tr_+\}).}
+\end{equation}
+At straight trim with zero nominal actuator rate and
+a translation-invariant equilibrium, impose the trim
+equalities, the operating rows and this affine row at
+$c_N$. Both position coordinates remain free.
+\paragraph{Conditioning the first segment}
+Use the live projection $\ip{n}{\hat\rho}-\sqrt{\tau_o(0)P_{o,0}}$
+on the left. On the right let
+$t_o=\tau_o(0)$ and $B=a_o(T)t_o+b_o(T)$.
+Before deducting the same rotation loss, replace the
+square root in $\ell_n(c')$ by
+\begin{equation}\label{eq:firstLoss}
+\begin{aligned}
+ m(t_o)={}&\sqrt{1-\gamma t_o}\,\|a F_b X_b^{1/2}\|_2
+        +\|a E_T\|_2\\
+ &+\sqrt{B(\|aD_T\|_2^2+P_{o,0})}.
+\end{aligned}
+\end{equation}
+The three terms bound the initial deviation, residual
+and joint innovation loss by \eqref{eq:segmentMap}
+and Lemma~\ref{lem:budget}. The actual directional
+residual support may replace $\|a E_T\|_2$. Since
+\[
+ \lambda_b(1-\gamma t_o)+\sigma_b+\gamma B\le1,
+\]
+weighted Cauchy--Schwarz and \eqref{eq:terminalInclusion}
+give
+\[
+ m(t_o)\le\sqrt{a X_b a^\top+P_{o,0}/\gamma}.
+\]
+At entry $a(x-c)=a(x_m-c)$ so the live bound
+dominates $\ell_n(c)$ as well.
 
-\paragraph{Local feasibility}
-Assume a differentiable interior trim with strict slack
-in \eqref{eq:terminalFace} and a gain making $F_f$ Hurwitz.
-A Lyapunov equation gives $P_f,\lambda_f$ satisfying
-the first inequality in \eqref{eq:terminalInclusion}.
-The nominal remainder is $o(R_f)$ uniformly on the
-ellipsoid of radius $2R_f$. Choose $R_f$ small and then restrict the
-speed band about $V_0$ and the bounds on acceleration,
-parameter errors and noise so the second inequality
-also applies. Continuity preserves strict operating
-limits. Existence of such a gain and reachability of
-the resulting set require separate verification.
+\paragraph{Choice of the next center}
+Proposition~\ref{prop:terminal} bounds the joint norm at
+exit by $1-\delta=\sqrt{\lambda_b+\gamma b_o(T)+\sigma_b}$.
+The triangle inequality
+therefore permits any next center $\bar c$ with
+$\|\bar c-c'\|_{P_b}\le\delta$. About $\bar c$, use the
+smaller of the loss in \eqref{eq:terminalFace} and
+$m(t_o)+\delta\sqrt{aX_ba^\top}$ by Cauchy--Schwarz.
+
+\paragraph{Initial inclusion with new observations}
+Only $\alpha$ and $r$ in $x$ need intervals. Let $v_l$
+be the vertices of the measured box and
+$R=\sqrt{1-\gamma\tau_o}$ for the observed level.
+For the previous predicted center $c^-$ require some
+$0\le\eta\le1$ such that for every $l$,
+\begin{equation}\label{eq:bridge}
+ \boxed{\|\eta c^-+(1-\eta)v_l-c_0\|_{P_b}
+                         \le(1-\eta)R .}
+\end{equation}
+At admission set $\eta=0$ and omit the prior term.
+For every compatible $x$, the box gives the same
+inequality with $v_l$ replaced by $x$. Adding
+$\eta\|x-c^-\|_{P_b}\le\eta R$ proves the initial
+inclusion. The endpoint $\eta=1$ always accepts
+$c_0=c^-$. Thus a single conic constraint per vertex
+allows recentering while preserving the shifted plan.
+Proposition~\ref{prop:regular} does not imply joint
+convexity in the measured vertices and $\eta$.
+
+\paragraph{Feasibility of the construction}
+For fixed $F_b$ with spectral radius below
+$\sqrt{\lambda_b}$, a Lyapunov equation with a positive
+definite reserve gives a solution of
+\eqref{eq:terminalInclusion}. It must still fit the local
+domain. One can search for a gain first by imposing
+$F_b X F_b^\top\prec\lambda_b X$ via a Schur complement
+with variables $X\succ0$ and $K_b X$, then bound $E_T$
+for the recovered gain. The trim must pass the hard rows and
+\eqref{eq:diagonalRow}. The speed band, course accuracy
+and residual bounds require independent verification.
 
 \appendices
 \section{Separation and Target Motion}\label{app:motion}

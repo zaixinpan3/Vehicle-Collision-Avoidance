@@ -1,16 +1,108 @@
-# PCBF experiment notes
+# Fixed-horizon PCBF implementation
 
-The [manuscript](../paper/manuscript.tex) analyzes continuous
-actuator-rate feedback and a differential dissipation inequality.
-The MATLAB replay uses sampled commands, an energy budget on each
-hold and a coasting condition for a straight target. It shares the
-observer and rectangle geometry with the paper. Its numerical results
-apply only to the model and feedback law used in the replay.
+[Section VII](../paper/manuscript.tex) gives the relative-coordinate
+construction used at the [sensor entry](../src/controller/collisionAvoidanceController.m).
+The [setup and field definitions](../README.md#controller-entry) describe
+how to pass an observer prior and continue one stream. The horizon is
+fixed by `contract.steps` for that stream. The terminal condition is
+part of every optimization. At each decision the controller issues
+only the first actuator profile.
 
-## Verify the observer and joint tube
+## Design before the first decision
 
-Run from the repository root with MATLAB, Optimization Toolbox,
-YALMIP and SeDuMi. Adjust the solver paths if installed elsewhere.
+[designPcbfSegment](designPcbfSegment.m) uses the observer estimates
+of relative position and velocity, the true relative target course,
+ego yaw rate, and both actuator states. The eight real coordinates
+are deviations from a straight, speed-matched trim. Course and yaw
+rate are measured with bounded error. A position translation changes
+neither the nominal trim nor the two actuator rates.
+
+The speed band, sensing bounds, local operating box, course error,
+target motion model, tire uncertainty and separating direction apply
+to every segment including any appended extension. A finite forecast
+alone cannot justify their validity on an unbounded run. The band must
+contain the true target speed at all times. The observer must remain
+able to resolve the course and certify forward motion. The estimator
+can use a scheduled third-row acceleration model. The segment design
+uses its first two equations and a uniform acceleration error bound.
+
+The [affine enclosure](../src/estimator/nrmmJointEnclosure.m) bounds the
+nonlinear tire forces with common uncertainty generators. Preserve the
+eight state columns, charge the remaining terms to the residual, and use
+block exponentials for the state, actuator-rate input and discounted
+innovation Gramian. The [radar observer](../src/estimator/nrmmContinuousObserver.m)
+charges \(\chi|\nu|^2\) to its level. Thus the disturbance in the
+segment model is \(\sqrt\chi\,\nu\), and its injection is divided by
+\(\sqrt\chi\). With this normalization the source is bounded by \(\alpha\)
+and \(b_o(T)=1-e^{-\alpha T}\).
+
+A Schur complement LMI finds a feedback gain unless `contract.gain`
+is specified. Both paths require the same spectral and joint storage
+checks. The feedback acts on the measured entrance state. The nominal
+rate and its correction determine an affine actuator trajectory.
+The design uses a Lyapunov equation to bound the uncertainty for this
+fixed gain. If the resulting joint norm at exit is bounded by
+\(1-\delta\), then shifting the predicted center by at most
+\(\delta\) in the same metric still gives a valid enclosure. The
+optimizer uses an inscribed box of half width \(\delta/\sqrt 8\)
+in metric coordinates. This freedom is present on every segment.
+Admission also requires the inflated state and
+actuator bounds to fit the local domain. On each subinterval the
+derivative allowance covers motion up to a possible first boundary
+contact. Tight domains and large noise or residual bounds may make
+this construction infeasible.
+
+## One optimization per decision
+
+[solvePredictiveControl](../src/controller/solvePredictiveControl.m)
+chooses \(N+1\) enclosure centers, \(N\) nominal rate vectors and
+one common clearance slack. The entrance test uses the four vertices
+of the course and gyro intervals. After the first decision a scalar
+weight permits recentering. Weight one recovers the predicted successor,
+even if the new measured box extends beyond it. An empty intersection
+of the box and the predicted enclosure is an inconsistency. The check
+projects onto the two-dimensional box in the joint metric.
+
+The first segment uses the measured left projection, its current
+observer level in the right projection and the tighter valid bounds
+on target geometry. Future segments cover every compatible start.
+The conditional right projection pays for the allowable translation
+and is used only when it improves the uniform projection. A change
+of axes costs at most the range bound times the lesser of
+two and the maximum accumulated yaw in radians. On every segment
+[pcbfHoldCone](pcbfHoldCone.m) combines the disk and material-point
+inequalities in at most one clearance cone. The normal is fixed in
+the entrance axes of each segment.
+
+At the last center, [terminalSafeSet.diagonal](../src/controller/terminalSafeSet.m)
+sets the six nonposition deviations to zero. The final two position
+coordinates remain free. The ordinary operating rows include this
+center with zero nominal rate and the same feedback gain. Both
+endpoint projections have the same translation term, so evaluating
+the continuous bound at zero translation supplies the constant for
+one affine terminal inequality. This constraint receives no slack.
+The terminal witness can therefore be eliminated from the SOCP.
+
+The returned center transitions, hard rows, clearance, terminal
+extension and nonincrease of the verified deficit are checked before
+a command is released. The accepted deficit may use only the configured
+reserve. Solver failure or a violated guard gives no command. The proof
+assumes exact feasibility and a minimizer for the optimal-value claim.
+Numerical acceptance alone cannot establish those hypotheses.
+
+## Scope
+
+The SOCP uses a particular finite family of rate profiles and one
+common shape. The more general differential tracking result in
+Section IV describes the effect of conditioning within a segment.
+The code uses the integrated storage inequality of Section VII for
+the rolling certificate. The [offline gain study](verifyInnovationTube.m)
+compares local matrices only. It provides no vehicle feasibility or
+runtime results for this controller. Computations use floating-point
+arithmetic without directed rounding. No vehicle-specific validation
+or timing guarantee is asserted here.
+
+## Observer and geometry utilities
 
 The [ego schedule](./egoLmiSchedule.m) evaluates the closed form using
 the current information matrix, level, IMU error bounds and rate limits.
@@ -96,345 +188,3 @@ target acceleration bound. The two added terms in the interpolation
 coefficient account for sideslip rate and rear lateral speed. No
 derivative of rear lateral velocity is needed. The acceleration and
 jerk bounds for the center must remain valid under the deviations.
-
-The [solver](./solvePcbfSuffix.m) indexes these quantities by physical
-hold. Its baseline support includes the disk, so the [cone](./pcbfHoldCone.m)
-adds the savings to the endpoint margins. If neither bound dominates,
-one scalar mixes both margins and their acceleration allowances.
-The [clearance evaluator](./pcbfHoldClearance.m) minimizes the upper
-envelope using endpoints, stationary points and crossings. The
-interpolation loss is measured from the lower of the two adjusted
-endpoints. The terminal row always uses the disk.
-
-Set `c.constantSideslipCertified` to true only when the model holds
-through handoff. The straight replay has zero target acceleration and
-jerk. At every decision it uses the relative observer and IMU increments
-to reconstruct a current target velocity disk, including the uncertainty
-in yaw transport. It then keeps the smaller of the valid target support
-and acceleration bounds for each physical endpoint and interval.
-The manuscript intersects the underlying angle sets, which can give
-tighter bounds. The default replay uses the disk.
-
-## Disk baseline
-
-Run the [joint check](./verifyInnovationTube.m) with its
-[parameters](../src/config/innovationTubeConfig.m) from the repository root.
-
-```matlab
-addpath('src/config','src/controller','scripts')
-addpath(genpath('solver/YALMIP'),genpath('solver/sedumi'))
-report = verifyInnovationTube();
-disp(report.checks)
-disp(report.heading)
-```
-
-The [solver](./solvePcbfSuffix.m) minimizes one nonnegative slack in metres
-shared by all remaining clearance constraints. Each decision updates the initial
-inclusion, correction centers, residual supports and innovation budgets.
-The normal, gain and model refer to the same physical hold after a
-shift. The caller supplies the terminal entry rows on the last stage.
-They receive the final projection, uncertainty, nominal center, radius
-and last command box. The current replay supplies the separately
-verified straight-target coasting test. That test has no role in the
-general shift theorem. The local feedback proposal in Section VII
-requires its own invariant set and vehicle-specific validation.
-
-Both holds last 10 ms. The symmetric nonlinear Fiala vehicle initially
-travels at 6 m/s up to a 0.01 m/s error. The target travels straight at
-6.5 m/s. The nominal initial range is 5.10 m. Position and velocity
-errors share the initial relative observer level. The run assumes a
-covered ego velocity disk. The separate ego tests check its observer.
-
-The [gain design](./designJointTube.m) minimizes the normalized trace
-of each successor shape and input correction. The backward pass uses
-the fixed row weights. The forward pass includes the same additive
-reserve as the SDP. Check the full LMI in physical coordinates for
-each recovered gain. The maneuver
-solver takes the square root of the joint storage bound as its conic
-variable. The first nominal center is free. Substituting the later
-centers removes redundant dynamics equalities. The solver checks the command
-boxes, slew, sensing rows, both clearance endpoints and terminal
-separation. The physical acceleration and yaw acceleration bounds
-cover the operating domain and terminal energy for every allowed
-command over the two holds. The synthetic target measures 4.6 m by
-1.8 m and is tracked at its center. The resulting 2.469818 m radius
-is fixed on both holds and throughout the coast. With ego yaw bounded
-by 0.018 rad on the holds and 0.15 rad on the coast, the two forward
-supports are 4.785644 m and 4.878486 m. The baseline keeps the larger
-allowances of 5 m and 4.93 m. The target speed covers the maximum entry
-energy speed.
-
-Two RK4 replays reverse the signs of the velocity, radar and inertial
-errors. Each integrates the nonlinear vehicle, the rotating relative
-observer, IMU increments, the innovation energy and the correction
-response. `identityError` checks the sampled tracking equation.
-The observer, tracking and joint reserves measure slack in their
-respective dissipation inequalities. At every update after the
-first, `shiftReserve` checks the old center against the new measurement.
-The replay retains the old plan for independent checks. Each decision
-uses one SOCP. The largest nonnegative deficit on the unexecuted
-holds bounds the next slack from above. Once the slack reaches zero,
-the replay checks that it stays zero within solver tolerance.
-At handoff the report gives time, clearance reserve and energy speed.
-
-For each future node, the [projection](./innovationPathProjection.m)
-returns the propagated row, symmetric loss and signed shift from the
-observed correction. With two outputs, the loss includes the signed
-shift. The [allocation](./innovationPathBudget.m) respects all prefix
-budgets and reserves energy for the final observer error. The
-[hold evaluator](./pcbfHoldClearance.m) checks the minimum over each
-continuous interval. The returned plan records these bounds in
-`clearanceM` and the required relaxation in `slackM`. The solver
-checks the shared slack against the deficits computed from these bounds.
-
-The [path](../tests/innovationPathTest.m) and
-[handoff](../tests/deadlinePcbfTest.m) checks cover both projection signs,
-the conic budget, suffix feasibility and hard terminal entry. No
-timings or numerical performance results are asserted for this revision.
-
-## Check the collision body
-
-The [disk tests](../tests/pcbfTargetDiskTest.m) run independently of
-the online controller. Both covers use the respective centers of mass.
-The [combined support](./pcbfDiskSupport.m) takes the ego yaw interval
-in radians and vehicle dimensions in metres. Half the diagonal of the
-target rectangle gives \(R_C\). For each
-unit direction \(n\), the [footprint routine](./pcbfFootprintSupport.m)
-maximizes over the ego corners and yaw interval. Adding \(R_C n\) to
-the maximizing point gives a support point for the body difference.
-The observer uncertainty enters through the position sets alone.
-
-Pass this point to the [hold support](./pcbfCollisionSupport.m) with
-both endpoint points along \(-n\) and the relative acceleration
-point along \(n\). The routine returns the support in metres, the point
-attaining it and the fraction of the hold at which it is attained.
-
-## Compare gain synthesis and verify handoff
-
-Run the [comparison](./verifyPcbfSynthesis.m) with the paths above.
-
-```matlab
-audit = verifyPcbfSynthesis();
-disp([audit.direct.objective,audit.direct.lowerBound,audit.reference.objective])
-disp([audit.riccatiS,audit.sdpS,audit.terminalReserveM])
-disp(audit.checks)
-disp(audit.handoff)
-disp(audit.disk.domain)
-disp(audit.disk.first.slackM)
-disp(audit.disk.handoff)
-```
-
-The default vehicle has mass 1650 kg, unequal axle distances, tire
-friction 0.85 and passive road load. The sensing errors, command boxes,
-10 ms holds and straight target remain synthetic. The initial range
-estimate is 5.27 m. Both calculations use the continuous
-Fiala model in the paper. The independent controller blends models
-at low speed.
-
-Both gain solvers use a fixed initial shape, a normalized additive
-reserve of \(10^{-5}I\) and eigenvalue limits \([10^{-6},50]\).
-These limits are design choices. The SDP uses a shared input block
-\(T\succeq Y\Xi^{-1}Y^\top\) in the weighted trace. Setting it tight
-recovers the minimum row cost for fixed gains and shapes. The
-comparison reports the objective values and median synthesis times.
-The two calls to the replay use the same maneuver and different
-footprint allowances. The reported sampled gaps bound neither the
-exact continuous minimum nor the real-time execution cost.
-
-## Check conditional terminal entry
-
-Run the [entry check](./verifyTerminalEntry.m) with the repository's
-default vehicle, tire and road load parameters.
-
-```matlab
-addpath('src/config','src/controller','scripts')
-entry = verifyTerminalEntry();
-disp(entry.conditions)
-disp(entry.stationary)
-```
-
-The check uses the paper's continuous Fiala model for all positive
-longitudinal speeds. The runtime has a separate low-speed model.
-The tests assume a previous command of zero, the default ego rectangle,
-a 2.581182 m target disk, a 0.1 m clearance requirement and absolute
-entry yaw at most 0.01 rad. The tire secants give a lower bound on
-transverse decay.
-
-The two rows of `conditions` use 6 m projected separation, longitudinal
-speed within 0.05 m/s of 15 m/s and transverse energy speed at most
-0.15 m/s. Both work with passive road load. They require target speed
-projections of at least 16 m/s ahead or 0 m/s behind throughout the coast.
-
-The `stationary` check has a stationary target ahead at 20 m,
-longitudinal speed within 0.05 m/s of 1 m/s and transverse energy speed
-at most 0.015 m/s. On \(0<v_x\le V_+=1.2\) m/s, rolling resistance
-uses a concave hyperbolic tangent with transition speed \(v_s\).
-Its secant gives
-\(\mu_f=g c_{\rm rr}\tanh(V_+/v_s)/V_+\) with rolling coefficient
-\(c_{\rm rr}\). The remaining load terms are nonnegative. With the
-default parameters, \(\mu_f\) is about 0.08042 per second. The
-[approach bound](./coastApproachBound.m) is about 13.06 m, leaving
-about 1.75 m after footprints and clearance. This upper bound can be
-conservative at higher speeds. The tests compare it with quadrature,
-check the remaining integral after a shift and cover zero road load.
-
-Each condition requires a target projection guarantee for the entire
-coast. Finite jerk bounds alone cannot establish that guarantee. These
-checks establish compatibility of entry bounds under the paper model.
-Reachability from a particular sensor history requires separate verification.
-
-## Separate directional feedback calculation
-
-This separate baseline uses IMU increments, directional supports and
-the uniform interpolation deduction.
-It is independent of the joint observer and tracking test above.
-
-The [tracking calculation](./verifyLmiTracking.m) uses the
-[SI settings](../src/config/lmiTrackingConfig.m) and
-[directional gain design](./designDirectionalGains.m).
-
-```matlab
-addpath('src/config','src/controller','scripts')
-addpath(genpath('solver/YALMIP'),genpath('solver/sedumi'))
-[region,replay,models,history] = verifyLmiTracking();
-disp(history)
-disp(region)
-disp([min(replay{:,:}); max(replay{:,:})])
-```
-
-The script uses two 30 ms holds. The initial ego velocity lies in a
-disk of radius 0.01 m/s centered at 6 m/s along the reference axis.
-The target travels at \(6-d\) m/s along that axis. The initial relative
-position lies in a disk of radius 0.02 m centered at \(5+G\) m. The
-combined footprint allowance is 5 m.
-
-The first command has zero correction. One LMI selects the second gain.
-Its objective uses six terminal state rows, two command rows and a
-quadratic penalty for changing the gain. The three columns of `history`
-give the weighted sum of supports, the penalty for this update and the
-updated hold index (zero at initialization). The script recomputes the
-supports from the resulting gain before checking descent.
-
-Each call to `models(i).support(rows)` projects the
-requested rows through the entire sequence up to the end of hold \(i\).
-The tests check these supports independently by propagating the yaw-rate
-interval, model residual boxes and IMU error sets forward.
-
-The script returns one row in `region`. For \(0\le d\le0.35\) m/s and
-\(0\le G\le1\) m, the zero-slack conditions are
-
-\[
- d\le d_{\max},\qquad
- G\ge\max_{i=0,1,2}\{g_i+ihd\}.
-\]
-
-Here \(h\) is in seconds. `gapOffsetsM` contains the three \(g_i\)
-in metres and `closingMaxMps` gives \(d_{\max}\) in m/s. The speed
-row ensures \(E(T)\le 6-d\). The projected gap cannot decrease after
-handoff, and the final active row already covers terminal separation.
-The lowest admissible force ratios minimize all longitudinal rows.
-Independent LPs check the resulting admission boundary.
-
-At \(G=0.43\) m and \(d=0.20\) m/s the directional bounds admit the maneuver.
-The 32 RK4 runs (1 ms steps) integrate the full Fiala bicycle and IMU
-increments at the lower initial position bound, combining both gyro
-signs with four axial velocity errors and four axial acceleration errors.
-Front tire saturation occurs in each run. The tests check the sampled
-gap, input corrections, slew limits and final energy speed. The script
-also checks the assumptions of the continuous enclosures for these holds.
-The settings are synthetic, with zero road load and a fixed target
-course and speed.
-The experiment has no real-time, road-test or complete sensing claim.
-It does not modify the runtime controller.
-
-## Separate MATLAB experiment
-
-The script uses earlier observers, a fixed handoff node, a chord
-envelope and an input-tracking QP. The results below do not test the
-ego observer LMI, tracked disk geometry, IMU increment feedback,
-directional gain design or shrinking-horizon barrier.
-
-Use MATLAB with Control System Toolbox and Optimization Toolbox from the
-repository root. Put YALMIP and SeDuMi on the MATLAB path or under
-`solver/YALMIP` and `solver/sedumi`. The paired runs use the same ten encounters, first with
-exact data and then with bounded disturbances, with the ego observer off
-and on. The second call doubles the readout allowances for the same data.
-
-```matlab
-addpath('scripts')
-[trials,holds,tube] = verifyRetainedPcbf();
-[wideTrials,wideHolds,wideTube] = verifyRetainedPcbf(2);
-disp(tube.observer.relative.gain)
-disp(tube.observer.ego.gain)
-disp(tube.observer.relative.designRadius)
-disp(1000*mean(trials{~trials.ego,{'currentRadius','handoffRadius'}}))
-disp(trials(trials.trial=="lead30",:))
-disp(holds(holds.trial=="crossMiddle" & holds.disturbed & ~holds.ego,:))
-disp([tube.correction wideTube.correction])
-results = runtests('tests/retainedPcbfTest.m');
-assertSuccess(results)
-```
-
-- [Configuration](../src/config/retainedPcbfConfig.m) fixes the sensor
-  bounds, 10 m/s trim, operating box and eight 50 ms holds.
-  `retainedMotionObserver.design(c,c.observerRates)` solves one small
-  LMI problem per chain and candidate energy decay rate in inverse
-  seconds. It rounds the recovered metric and disturbance weights to
-  nine significant digits before verifying the LMI in physical units,
-  recovering the gain and scoring the forecast rows. It caches the
-  design for matching inputs. Repeat the design if the
-  domain, horizon, history length or sensor limits change.
-- [Simulation](./verifyRetainedPcbf.m) integrates the nonlinear
-  plant and [observers](../src/estimator/retainedMotionObserver.m).
-  Only sensor-derived quantities and design data enter the controller.
-  A trial with zero holds failed admission. The `direct` and `egoOnly`
-  columns report target projections in metres along the first normal
-  before subtracting the ego and footprint bounds.
-- `currentRadius` and `handoffRadius` are the relative position supports
-  at admission for leads of 0 and 0.4 s, excluding future jerk and ego
-  errors. The twenty histories give mean radii of 0.355 and 2.744 mm.
-  The 3.770 mm design bound covers every lead and the scaled velocity
-  rows under the stated model and six-second history. The ego design
-  radius describes a translation objective. Heading accuracy still
-  depends on excitation.
-- [Geometry](../src/controller/predictiveSafetyGeometry.m) builds the
-  fixed invariant polytope and active chord envelope.
-  [The solver](../src/controller/solvePredictiveControl.m) accepts
-  `"retained"` with a one-based index, the observer snapshot and readout,
-  previous command, requested command and previous state. Supply the
-  design and unit normals at admission. The next call uses those frozen
-  settings. The QP uses the first applied input as a coordinate and
-  recovers the corresponding nominal input by the feedback law.
-  After the eighth hold only the neutral command remains.
-- In `holds` compare `tailClearance` with the following row's
-  `shiftClearance` within a trial. Both describe the same remaining
-  plan in metres. The new data may raise its lower bound. The selected
-  plan's `clearance` can be smaller and must remain strictly positive.
-  On the last hold `tailClearance` covers the entire neutral coast.
-- `qpFlag` records the solver exit flag. If a solution is unavailable,
-  `verifiedSeed` at admission and `retained` at later nodes identify a
-  complete plan checked against the current rows. The tolerance on
-  operating constraints never relaxes the sign check on clearance.
-
-## Scope
-
-Eight of ten encounters pass admission in each mode. At the original
-allowances the minimum plan certificate was 4.59 mm across 256 holds.
-The minimum sampled gap was 22.03 mm. All 224 shifts remained feasible.
-With doubled allowances all 256 solves again returned verified plans.
-The smallest certificate was 4.13 mm. The ego refinement changes no
-admission in these runs. At a 30 m lead, the direct projection
-restores the initial range but cannot establish enough room for an entire
-neutral coast if the target slows down. The fixed tube consumes 51.2% of
-the steering deviation at the stated readout bounds and 87.1% when doubled.
-
-The example uses known tire parameters, a narrow operating box, very
-small synthetic measurement errors and prescribed separating normals.
-It assumes straight target motion with zero sideslip and arbitrary
-positive subsequent speed. Sampled clearance
-checks and floating-point solves do not establish real-time capability,
-formal numerical guarantees or admission frequency in traffic.
-
-The raw `collisionAvoidanceController` interface retains its own scheduled
-observer, arc forecasts and finite-horizon propagation. It is separate
-from the fixed-tube experiment.

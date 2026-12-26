@@ -31,97 +31,6 @@ classdef predictiveSafetyGeometry
         end
 
 
-        function tube = fixedTube(c)
-            % One straight trim, fixed inertial frame, known tire parameters.
-            cfg = c.cfg;
-            v = c.speed;
-            input = [0;nonlinearBicycleModel.roadLoad(v,cfg)/sum( ...
-                nonlinearBicycleModel.tireParameters(cfg).longitudinalForceScale)];
-            center = [0;v;0;0];
-            span = [c.stateWidth;c.inputWidth];
-            symbols = diag(span);
-            x = nrmmSet(center,symbols(1:4,:));
-            u = nrmmSet(input,symbols(5:6,:));
-            cosine = cos(x(1));
-            sine = sin(x(1));
-            vx = cosine*x(2)+sine*x(3);
-            vy = -sine*x(2)+cosine*x(3);
-            [body,acc] = nrmmJointEnclosure([0;0;x(1);vx;vy;x(4)],u,nrmmSet(zeros(4,1)),cfg);
-            f = [x(2);x(3);x(4);cosine*acc(1)-sine*acc(2); ...
-                sine*acc(1)+cosine*acc(2);body(6)];
-            [lo,hi] = bounds([x(1);vx;vy;x(4)]);
-            domain = [lo hi];
-            roll = terminalSafeSet.rollingBounds(domain,zeros(4,1),cfg);
-            assert(~isempty(roll) && norm(abs(acc.center)+radius(acc))<=c.egoAcceleration && ...
-                abs(input(1))+span(5)<=cfg.outputFeedback.steeringMaximum && ...
-                abs(input(2))+span(6)<=1 && c.h*c.steps<=c.gyroWindowSeconds, ...
-                'retainedPcbf:domain','Check acceleration, inputs, alignment and entry domain.');
-            % Exact ZOH of the affine field and a comparison system for
-            % its residual box. Also enclose motion between mesh points.
-            map = f.generator./span.';
-            a = [zeros(6,2) map(:,1:4)];
-            field = [a map(:,5:6) f.center-map*[center;input];zeros(3,9)];
-            comparison = abs(a)-diag(abs(diag(a)))+diag(diag(a));
-            dt = c.h/c.mesh;
-            flow = expm(dt*field);
-            growth = expm(dt*[comparison f.remainder;zeros(1,7)]);
-            full = flow^c.mesh;
-            bound = growth^c.mesh;
-            phi = full(1:6,1:6);
-            gamma = full(1:6,7:8);
-            disturbance = bound(1:6,7);
-            [~,p] = dlqr(phi,gamma,diag([1 1 2 .3 .3 .3].^2),.04*eye(2));
-            gain = -(gamma.'*p*gamma)\(gamma.'*p*phi);
-            closed = phi+gamma*gain;
-            factor = chol(p);
-            contraction = norm(factor*closed/factor);
-            assert(contraction<1,'retainedPcbf:metric','The tracking map must contract.');
-            % E = intersection of |F^j e| <= r - sum_{a<j} support(F^a D).
-            % The first p-1 inclusions telescope. Verify the last one directly.
-            rows = zeros(6*c.tubeDepth,6);
-            loss = zeros(size(rows,1),1);
-            power = eye(6);
-            total = zeros(6,1);
-            radiusNeeded = c.readout;
-            for j=1:c.tubeDepth
-                idx = 6*(j-1)+(1:6);
-                rows(idx,:) = power;
-                loss(idx) = total;
-                total = total+abs(power*gamma*gain)*c.readout+abs(power)*disturbance;
-                power = power*closed;
-                radiusNeeded = max(radiusNeeded,total+abs(power)*c.readout);
-            end
-            excess = max(0,total+abs(power)*radiusNeeded-radiusNeeded)+1e-10;
-            r = radiusNeeded+(eye(6)-abs(power))\excess;
-            room = repmat(r,c.tubeDepth,1)-loss;
-            assert(all(abs(rows)*c.readout<=room) && all(total+abs(power)*r<=r), ...
-                'retainedPcbf:tube','Readout or robust invariance test failed.');
-            % Pre-tightened local state faces at every mesh point.
-            guard = zeros(4*c.mesh,9);
-            limit = zeros(4*c.mesh,1);
-            transition = eye(9);
-            errorMap = eye(7);
-            rate = abs(f.center)+radius(f);
-            for j=1:c.mesh
-                idx = 4*(j-1)+(1:4);
-                g = transition(3:6,:);
-                guard(idx,:) = g;
-                guard(idx,9) = g(:,9)-center;
-                margin = abs(g(:,1:6)+g(:,7:8)*gain)*r+abs(g(:,7:8)*gain)*c.readout;
-                limit(idx) = c.stateWidth-margin-errorMap(3:6,7)-dt*rate(3:6)-c.resolution;
-                transition = flow*transition;
-                errorMap = growth*errorMap;
-            end
-            correction = abs(gain)*(r+c.readout);
-            assert(all(limit>0) && all(correction<c.inputWidth) && all(r(3:6)<c.stateWidth), ...
-                'retainedPcbf:tube','The fixed tube consumes the operating region.');
-            tube = struct('map',full(1:6,:),'gain',gain,'metric',p,'contraction',contraction, ...
-                'faces',[rows;-rows],'room',[room;room],'radius',r,'disturbance',disturbance, ...
-                'guard',guard,'limit',limit,'correction',correction,'input',input, ...
-                'roll',roll,'center',center,'acceleration',rate(4:5),'domain',domain);
-        end
-
-
         function margin = tubeSupport(rows,widths)
             % Ordinary blocks are unit balls. In a feedback tube each
             % four-column block is a pair of planar radar projections.
@@ -177,32 +86,6 @@ classdef predictiveSafetyGeometry
             joint = t*(budget-2*s)+p./(4*t)+arc(a+2*c*t)-center;
             bound = max(0,min(bound,min(joint,[],2)));
             margin = max(0,margin-disk.*max(0,1-bound/state.velocityRadius));
-        end
-
-        function [total,peak,remaining] = planCost(plan)
-            % M pre-handoff interval shortfalls in meters, indexed in the original frame.
-            active = plan.shortfall(plan.first:end);
-            remaining = numel(active);
-            total = sum(active);
-            peak = max([0;active(:)]);
-        end
-
-        function weights = deadlineWeights(count,remaining)
-            % Columns are holds, rows are left and right endpoint weights.
-            nodes = [0:count-1;1:count];
-            weights = max(remaining-nodes,0)/max(remaining,1);
-        end
-
-        function score = planScore(plan)
-            % Least initial concession (m) for the remaining affine chords.
-            deficits = plan.endpointShortfall(:,plan.first:end);
-            w = predictiveSafetyGeometry.deadlineWeights(size(deficits,2),plan.deadlineSteps);
-            if any(deficits(w==0)>0)
-                score = Inf;
-                return
-            end
-            active = w>0;
-            score = max([0;reshape(deficits(active)./w(active),[],1)]);
         end
 
         function [gain,metric,rho] = incrementalFeedback(phi,gamma,next,q,r)

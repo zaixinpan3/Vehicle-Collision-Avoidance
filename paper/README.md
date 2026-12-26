@@ -1,13 +1,16 @@
 # State Estimation and Predictive Control Barrier Functions for Vehicle Collision Avoidance
 
-The [manuscript](manuscript.tex) studies a predictive control barrier
-function (PCBF) for continuous vehicle motion under partial observation.
-At time \(t\), one nonnegative slack relaxes the prescribed distance
-\(d_{\rm s}\) on the remaining trajectory up to handoff at \(T\).
-The barrier \(h(t,Z_t)\) is the least feasible slack in metres.
-Every feasible policy meeting the prescribed distance has zero cost.
-Terminal entry remains mandatory. Under the stated invariance conditions,
-\(h(0,Z_0)<d_{\rm s}\) guarantees strict separation throughout.
+The [manuscript](manuscript.tex) studies an output-feedback predictive
+control barrier function (PCBF) for two moving vehicles. Each plan
+covers \(N\) continuous feedback segments of duration \(T\). The next
+plan starts one segment later and again covers \(NT\) seconds.
+The objective \(h_N(Z)\) is the smallest common nonnegative relaxation
+of the prescribed distance \(d_{\rm s}\), in metres. Every feasible
+policy meeting that distance has zero cost.
+
+The terminal condition certifies that one more segment can be appended.
+It sets no arrival time for the vehicle. Even inside a repeatable
+enclosure the controller continues to plan over all \(N\) segments.
 
 ## Reading guide
 
@@ -62,14 +65,23 @@ Terminal entry remains mandatory. Under the stated invariance conditions,
   still bound the curve. The minimization only covers the remaining
   part. Sion's theorem combines this bound with the disk bound in at
   most one second-order cone per segment.
-- Sections V and VI use an abstract invariant terminal set. Restricting
-  a feasible feedback law from \(t\) to any later \(s<T\) preserves
-  its slack. Along a minimizing policy, \(h(s,Z_s)\le h(t,Z_t)\).
-  This comparison extends to finite concatenations of minimizing policies.
-- Section VII gives a differential invariance condition for a relative
-  state including both actuators. The terminal law uses relative
-  position, yaw rate and actuator feedback. It requires a certified
-  target speed band, acceleration bound, local stability and entry.
+- Section V defines a transition between enclosures. It covers the
+  entire segment, including the motion of both rectangles and all
+  admissible observations at the exit. Equating the exit and entrance
+  parameters at zero slack gives the terminal condition.
+- Section VI drops the executed segment and appends a witness for the
+  terminal condition. This proves \(h_N(Z_{k+1})\le h_N(Z_k)\) at
+  successive decisions. The within-segment guarantee is
+  \(g(t)\ge d_{\rm s}-h_N(Z_0)\) for all \(t\ge0\). Thus a positive
+  initial deficit smaller than the prescribed distance still gives
+  strict separation. No convergence rate is required.
+- Section VII constructs these enclosures in rotating ego axes. One
+  LMI accounts for the observer level, feedback error, innovation and
+  model residual over a segment. A convex combination of the predicted
+  enclosure and the measured box permits recentering. Conditioning the
+  first segment on the observed level can only improve its projections.
+  At straight trim the repeatable prediction has free relative position
+  and its clearance test reduces to one affine inequality.
 
 ## Scope of the guarantees
 
@@ -88,12 +100,19 @@ for this relaxation. The boxes can enlarge the uncertainty relative
 to the full vehicle equations. An isolated gyro reading does not in
 general preserve the earlier bounds.
 
-The control problem is convex for the stated affine family of
-nominal trajectories. A finite SOCP requires finite conic constraints
-for the parameter set and the operating and terminal conditions.
-Appendix C gives a conservative sufficient construction for the
-operating constraints. It requires uniform bounds over time.
+The fixed-length proof requires a common admissible family of segments
+and a zero-slack extension valid for all future starts under the same
+assumptions. Repeating an enclosure allows motion within it. With
+\(N=1\) that enclosure already bounds the first exit. The construction
+requires a persistent target speed band, a valid course error bound,
+and a feasible local domain. Bounds on jerk over a finite window alone
+do not establish these conditions.
 
-The [experiment notes](../scripts/pcbfExperiments.md) describe a
-separate MATLAB formulation. Its results do not validate the rate
-feedback law, differential LMI or terminal set in the manuscript.
+Fixed gains, directions, affine policies and finite conic descriptions
+give one second-order cone program. The regularity result applies only
+under the stated joint convexity conditions. In particular, varying
+measured vertices multiply the recentering variable.
+
+The [MATLAB notes](../scripts/pcbfExperiments.md) document the
+relative-coordinate realization of Section VII and the assumptions
+that still need to be established for any particular vehicle.

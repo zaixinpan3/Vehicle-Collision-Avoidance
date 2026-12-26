@@ -1,5 +1,5 @@
 function entry = verifyTerminalEntry()
-%verifyTerminalEntry Check a family of zero-input entries for the paper model.
+%verifyTerminalEntry Offline coasting comparison for the bicycle model.
 % Use the default vehicle parameters with the continuous Fiala law down
 % to positive speed. Assume the previous command is zero, a center track
 % and a separate target projection guarantee for the whole coast.

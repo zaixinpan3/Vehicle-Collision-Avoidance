@@ -31,13 +31,10 @@ function cfg=localDefaults()
     % Nominal simulation road-wheel limit: 2021 Pacifica Hybrid OEM data
     % give 3.13 lock-to-lock turns / 16.2 ratio, about 34.8 deg each side.
     % This is an equivalent-angle estimate, not an actuator calibration.
-    cfg.outputFeedback=struct('nlpMaximumIterations',50,'nlpTolerance',1e-7, ...
-        'noiseBounds',[.04;.03;.0015;.04], ...
+    cfg.outputFeedback=struct('noiseBounds',[.04;.03;.0015;.04], ...
         'clearanceMeters',.1,'clearanceReserveMeters',0, ...
-        'trackingPositionMeters',1,'steeringMaximum',deg2rad(35),'steeringRateMaximum',Inf, ...
-        'maximumSolveSeconds',.1,'initializationSolveSeconds',.1, ...
+        'steeringMaximum',deg2rad(35),'steeringRateMaximum',Inf, ...
         'validationSubsteps',4);
-    % Both search deadlines cover the whole controller call.
     % A finite steering-rate bound requires an explicitly supplied actuator contract.
     cfg.controller=struct('sampleTime',.05,'maximumHorizonSteps',1200);
     cfg.nonlinear=struct('integrationStep',.05);
@@ -121,15 +118,10 @@ end
 
 function localValidate(cfg)
     of=cfg.outputFeedback;
-    validateattributes(of.nlpMaximumIterations,{'double'},{'scalar','integer','finite','positive'});
-    validateattributes(of.nlpTolerance,{'double'},{'scalar','finite','positive'});
     validateattributes(of.steeringMaximum,{'double'},{'scalar','real','finite','positive'});
     validateattributes(of.steeringRateMaximum,{'double'},{'scalar','real','nonnan','positive'});
-    validateattributes(of.maximumSolveSeconds,{'double'},{'scalar','real','positive'});
-    validateattributes(of.initializationSolveSeconds,{'double'},{'scalar','real','finite','positive'});
     assert(of.steeringMaximum<pi/2,'steeringMaximum must be below pi/2.');
     validateattributes(of.validationSubsteps,{'double'},{'scalar','integer','finite','>=',4});
-    validateattributes(of.trackingPositionMeters,{'double'},{'scalar','real','finite','positive'});
     validateattributes(of.clearanceMeters,{'double'},{'scalar','real','finite','nonnegative'});
     if of.clearanceMeters==0
         localInvalid('Tube PCBF planning requires a positive clearanceMeters.');
