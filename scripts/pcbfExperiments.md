@@ -94,13 +94,14 @@ with the fixed normal. [pcbfHoldCone](pcbfHoldCone.m) enforces one
 inequality per target corner, with at most four second-order cones
 per arc and one slack for the whole plan.
 
+The controller uses the construction in Appendix F of the manuscript.
 At the last center, [terminalSafeSet.diagonal](../src/controller/terminalSafeSet.m)
 sets the six nonposition deviations to zero. The two relative position
 coordinates remain free. The ordinary operating rows include this
 center with zero nominal rate and the same feedback gain. Both
 endpoint projections have the same translation term. Their difference
 is fixed, so one affine projection inequality suffices for the
-zero-slack extension. The SOCP eliminates the terminal witness.
+zero-slack extension. The SOCP checks membership in the terminal set.
 
 For each corner \(z\), [pcbfProjectionRequirement](pcbfProjectionRequirement.m)
 takes its two endpoint deficits \(u,v\) and its coefficient \(C_z\)

@@ -40,10 +40,11 @@ mass. Interpolating each corner gives four second-order cones
 per arc for the rotating rectangles. We minimize one
 nonnegative projection slack over a fixed horizon. New
 observations preserve the bounds of the shifted plan.
-Appending a repeatable segment at zero slack preserves
-feasibility and makes the optimal slack nonincreasing. Selecting a relative interior point of the
-optimal set forces any positive slack to decrease strictly
-within one horizon. On a compact invariant domain with a
+Under robust terminal invariance at zero slack, the
+shift preserves feasibility and the optimal slack cannot
+increase. In the convex formulation, selecting a relative
+interior point of the optimal set forces any positive
+slack to decrease strictly within one horizon. On a compact invariant domain with a
 continuous value and closed transition graphs away from zero,
 the information state converges uniformly to the zero-slack
 set. Strict projection inequalities certify separation of
@@ -169,10 +170,12 @@ budget controls the observer correction and the error
 of the closed-loop prediction.
 K\"ohler et al.~\cite[Assumption~7]{KohlerMullerAllgower2021}
 impose terminal invariance on a nominal state and two
-error bounds. A safe continuation must also fit our
-feedback family and uncertainty bounds. We require
-the last predicted set to admit one more segment
-certified by the same inequalities. This closes the prediction after every shift.
+error bounds. Here the terminal set consists of
+parameters of predicted enclosures. We assume that
+a terminal law can extend each such enclosure by one
+admissible segment at zero slack and keep its successor
+in the set. This is the only terminal property used
+in the feasibility proof.
 
 We make three contributions.
 \begin{enumerate}
@@ -944,7 +947,7 @@ is at most $D\min\{2,r_+\tau\}$. Consequently,
               -\delta_R(\tau)\le \ip n{p(\tau)}
 \end{equation}
 by \eqref{eq:rowRadius} and $a n_b=0$. Define
-\begin{equation}\label{eq:terminalFace}
+\begin{equation}\label{eq:enclosureProjection}
  \ell_n(c)=a c-\sqrt{a\Xi a^\top+p_o/\gamma}.
 \end{equation}
 Cauchy--Schwarz in \eqref{eq:boundarySet} yields
@@ -1260,7 +1263,7 @@ there. For sensing require throughout the region
  \end{aligned}
 \end{equation}
 Use \eqref{eq:stateRows} over $[0,T]$ with positive
-reserves on the state faces. Section~\ref{sec:terminal}
+reserves on the state faces. Section~\ref{sec:finiteRows}
 gives finite sufficient tests.
 \begin{assumption}[Models and information]\label{ass:coverage}
 The closed loop has unique absolutely continuous
@@ -1269,8 +1272,8 @@ known and Assumption~\ref{ass:extent} holds. The speed
 band, readout bounds and lift in Section~\ref{sec:errors}
 hold for all compatible motions on the certified domain.
 The heading bounds at each arc endpoint and the
-coefficients $C_z$ cover all such motions, including
-the repeatable extension. Appendix~\ref{app:motion}
+coefficients $C_z$ cover all such motions on every
+certified segment. Appendix~\ref{app:motion}
 bounds the effect of yaw law errors. The first entrance
 lies inside the sensing and operating domains. All
 model and disturbance bounds remain valid on their
@@ -1324,33 +1327,37 @@ Intersect new information with $\mathcal E(c')$ so
 $\mathcal X(Z^+)\subseteq\mathcal E(c')$. At the observed
 entrance the projection bounds can use $\mathcal X(Z)$
 by Corollary~\ref{cor:tube}. All future segments cover
-the full predicted enclosure.
+the full predicted enclosure. Keep the data of each
+retained segment at its physical time, allowing only
+updates that preserve its certificates.
 
-The terminal relation covers the full enclosure.
-\begin{assumption}[Repeatable extension]\label{ass:terminal}
-Use \eqref{eq:policy} throughout the prediction.
-Its zero-slack diagonal
+\begin{assumption}[Robust terminal invariance]\label{ass:terminal}
+There exist a nonempty terminal set $\mathcal C_f$ of
+enclosure centers and an admissible terminal law
+$\kappa_f$ such that at every possible terminal time,
 \begin{equation}\label{eq:terminalAssumption}
- \boxed{\mathcal C_f=\{c:\exists\,\pi_f,\quad
-                c\xrightarrow{\pi_f,0}c\}}
+ \boxed{\forall c\in\mathcal C_f\quad
+   \exists\,c'\in\mathcal C_f:\quad
+       c\xrightarrow{\kappa_f(c),\,0}c'.}
 \end{equation}
-is nonempty. Every certificate remains available at its
-physical time when it moves one place forward in the plan.
-The diagonal certificate is valid at every later start
-under the same uncertainty assumptions, preserving
-any strict projection inequalities.
+One choice of $c'$ must cover all exits from
+$\mathcal E(c)$ under $\kappa_f(c)$ for every compatible
+observation history.
 \end{assumption}
-The return is an inclusion of enclosures. The vehicle
-can move within the enclosure under feedback.
+By Definition~\ref{def:segment}, the law respects
+the hard limits, requires zero slack on every arc and
+ends in $\mathcal E(c')$. It supplies the extra segment
+in the feasibility proof.
+Appendix~\ref{app:terminal} gives a construction.
 
 \subsection{One slack for the entire prediction}
 Let $\mathcal C(Z)$ be a certified set of initial
 parameters $c$ with $\mathcal X(Z)\subseteq\mathcal E(c)$.
 It must admit the preceding prediction's first successor
 for every compatible observation. At initial admission
-there is no such predecessor. Section~\ref{sec:terminal} gives a conic inclusion
-test. Choose the segment policies and enclosures
-jointly.
+there is no such predecessor. Section~\ref{sec:finiteRows}
+gives a conic inclusion test. Choose the $N$ policies
+and $N+1$ centers jointly.
 
 \begin{equation}\label{eq:barrier}
  \boxed{\begin{aligned}
@@ -1360,34 +1367,32 @@ jointly.
  &c_N\in\mathcal C_f .
  \end{aligned}}
 \end{equation}
-Set $h_N=+\infty$ for infeasibility. Include the
-terminal witness or eliminate it. Positive slack
-can reflect conservatism in the projection bounds.
+Set $h_N=+\infty$ for infeasibility and assume finite
+minima are attained. The only terminal constraint is
+$c_N\in\mathcal C_f$. At each decision apply the first
+policy and solve again over $N$ segments. Positive
+slack can reflect conservative projection bounds.
 
-\paragraph{Convexity}
-Fix the gains, directions and geometric bounds.
-Use compact parameter domains, closed convex hard
-constraints and continuous concave endpoint projections.
-Proposition~\ref{prop:arcSlack} gives convex slack rows.
-Equating the enclosure parameters at zero slack gives
-a convex diagonal. Bounding $\xi$ by any feasible
-value ensures attainment.
+\paragraph{Convexity and attainment}
+Fix the gains, directions and geometric bounds. Suppose
+the hard constraints, including $c_N\in\mathcal C_f$,
+are closed and convex, and the endpoint projections are
+continuous and concave in the plan. Proposition~\ref{prop:arcSlack}
+then gives convex slack rows. Compact plan domains and
+any feasible upper bound on $\xi$ ensure attainment.
+No convexity of the map $\kappa_f$ is required.
 
 With affine endpoint projections, \eqref{eq:arcCone}
 uses at most four cones per arc. For concave projections
 use lower bounds in their hypographs, since increasing
 either projection can only relax all four rows.
-Set $\xi=0$ on the diagonal.
 
-The hard constraints apply at every time. With finite
-conic descriptions of the hard rows, inclusions and
-policy family, \eqref{eq:barrier} is one
-second-order cone program (SOCP). Section~\ref{sec:terminal}
-gives a sufficient finite description. Without such
-a representation the convex problem can have infinitely
-many constraints.
+If the policy domains, hard constraints, projection
+hypographs and terminal set have finite second-order
+cone representations, \eqref{eq:barrier} is one
+second-order cone program (SOCP).
 
-\subsection{Finite constraints for the common law}\label{sec:terminal}
+\subsection{Finite constraints for the prediction segments}\label{sec:finiteRows}
 Take one arc per segment and a constant nominal
 rate vector $\bar\omega$ on that arc. The applied rate
 in \eqref{eq:policy} still varies with the readout.
@@ -1423,44 +1428,6 @@ Subtract the sideslip interval from the course interval
 for each endpoint. Apply Lemma~\ref{lem:headingSupport}
 and retain the corner bounds as in Section~\ref{sec:proofs}.
 
-\paragraph{The diagonal at straight trim}
-Use deviations from straight travel at matched speed
-for all nonposition coordinates. Keep $\hat\rho$ in
-physical coordinates. Let $g_0=0$ and the position
-columns of $A$ vanish. With the six nonposition
-entries of $c_N$ zero and $\bar\omega=0$ we have
-$z(\tau)=c_N$. Thus \eqref{eq:successor} holds with
-$c'=c_N$ while feedback $K(x_m-c_N)$ remains active.
-For the uniform bounds $L_0=\ell_n(c_N)$ and
-$L_1=L_0-\delta_R(T)$,
-Proposition~\ref{prop:arcSlack} reduces the four
-corner inequalities to one affine terminal row,
-\begin{equation}\label{eq:diagonalRow}
- \boxed{\begin{aligned}
- \ell_n(c_N)&\ge H_{E,i}+D_f,\\
- D_f&=\max_{z\in\mathcal V_C}\mathfrak m_{C_z}
-        (T_{0,z},T_{1,z}+\delta_R(T)).
- \end{aligned}}
-\end{equation}
-Indeed the same $H_{E,i}-\ell_n(c_N)$ is added to
-both endpoints of every quadratic. The other terms
-are fixed before optimization.
-
-\paragraph{Feasibility of the extension}
-Let $\mathcal C_{\rm op}$ be the compact set of trim
-centers satisfying the operating, sensing and actuator
-tests above. If this set is nonempty, a strict trim
-witness exists exactly when
-\[
- \sigma_{\mathcal C_{\rm op}}(a)>
- H_{E,i}+D_f+\sqrt{a\Xi a^\top+p_o/\gamma}.
-\]
-This follows by substituting \eqref{eq:terminalFace}
-in \eqref{eq:diagonalRow}. For a box the left side
-is a sum of coordinate supports. If such a center is
-admissible at the initial entrance and the same data
-apply throughout, repetition gives a strict plan for any $N$.
-
 \paragraph{Initial inclusion with new observations}
 Only $\alpha$ and $r$ in $x$ need intervals. Let $v_l$
 be the vertices of the measured box and
@@ -1480,17 +1447,6 @@ $c_0=c^-$. Thus a single conic constraint per vertex
 allows recentering while preserving the shifted plan.
 Proposition~\ref{prop:regular} does not imply joint
 convexity in the measured vertices and $\eta$.
-
-\paragraph{Scope}
-The speed band, readout accuracy and local domain
-must hold throughout all continuations used in the
-extension. The course must admit a common lift. Even though $\mathcal E(c)$ only lists
-$x,\tau_o$, the sensor, target and observer bounds must
-cover every compatible history. In particular a finite
-jerk bound alone cannot guarantee the speed band for
-all future times. Positive definiteness of $\Xi$ alone
-does not establish feasibility of the hard rows or
-nonemptiness of the diagonal.
 
 \section{Recursive Feasibility, Recovery, and Safety}\label{sec:proofs}
 \subsection{Feasibility under a shift}
@@ -1514,25 +1470,28 @@ of the vehicle covers remain disjoint for all time.
 \end{theorem}
 \begin{proof}
 The first segment gives $c_1\in\mathcal C(Z^+)$.
-Choose a witness $\pi_f$ for $c_N\in\mathcal C_f$.
+Since $c_N\in\mathcal C_f$, Assumption~\ref{ass:terminal}
+gives $c_{N+1}\in\mathcal C_f$ with
+$c_N\xrightarrow{\kappa_f(c_N),0}c_{N+1}$.
 Keep $\xi$ and take
 \begin{equation}\label{eq:shift}
  \boxed{\begin{aligned}
- c^+&=(c_1,\ldots,c_N,c_N),\\
- \pi^+&=(\pi_1,\ldots,\pi_{N-1},\pi_f).
+ c^+&=(c_1,\ldots,c_N,c_{N+1}),\\
+ \pi^+&=(\pi_1,\ldots,\pi_{N-1},\kappa_f(c_N)).
  \end{aligned}}
 \end{equation}
-Every retained segment covers the possible starts
-in its original enclosure. Conditioning the new first
-segment preserves each bound $\xi_{i|0}\le\xi$ by
+Each retained segment keeps its physical time and
+covers its original enclosure. The appended segment
+satisfies every hard constraint
+and needs zero slack. Conditioning the new first
+segment preserves its arc bounds by
 Corollary~\ref{cor:tube} and the corner update below.
-The appended segment needs zero slack and admits
-the same extension. There are $N$ segments, including
-for $N=1$ when only the witness remains. Minimizing
-over the next plans gives \eqref{eq:replacement}.
-Take $\xi=h_N(Z_k)$ to obtain \eqref{eq:slackOrder}.
-For $\xi=0$, \eqref{eq:coverage} gives the unrelaxed
-projection ordering on every executed segment.
+For $N=1$ this first segment is the appended one.
+The new final center belongs to $\mathcal C_f$. Minimizing
+gives \eqref{eq:replacement}, and taking $\xi=h_N(Z_k)$
+gives \eqref{eq:slackOrder}. At $\xi=0$,
+\eqref{eq:coverage} gives the unrelaxed projection
+ordering on every executed segment.
 \end{proof}
 
 \paragraph{Conditioning within a segment}
@@ -1559,9 +1518,9 @@ that the last segment requiring the full slack must
 then move closer to the start of the prediction.
 
 In the finite convex formulation let $\mathbf p$ collect
-the centers, policies and terminal witness. Write
-$\mathcal P(Z)$ for the plans satisfying all hard
-constraints, including zero slack on the witness.
+the centers and the $N$ segment policies. Write
+$\mathcal P(Z)$ for the plans satisfying the hard
+constraints, including $c_N\in\mathcal C_f$.
 For the arcs $\mathcal I_j$ of segment $j$, put
 \begin{equation}\label{eq:segmentNeed}
  r_j(Z,\mathbf p)=\max_{i\in\mathcal I_j}\xi_{i|0}(\pi_j),
@@ -1715,20 +1674,34 @@ slack is positive. During those segments the projection
 bounds alone give no separation guarantee.
 
 Zero slack permits contact. Call a plan strict if
-on every arc of the plan and its terminal witness,
+each of its arcs satisfies
 \begin{equation}\label{eq:strictProjection}
  \boxed{\max_{z\in\mathcal V_C}\mathfrak m_{C_z}
-                  (u_{0,z},u_{1,z})<0 .}
+                  (u_{0,z},u_{1,z})<0}
 \end{equation}
-If a strict plan exists, it is optimal. Each arc peak
-in \eqref{eq:strictProjection} is convex and nonpositive
-on the optimal set. Lemma~\ref{lem:active} then makes
-each peak strictly negative at
-$\mathbf p^\circ(Z)$. The shift \eqref{eq:shift}
-preserves strictness and reuses the strict witness.
-Induction and Theorem~\ref{thm:interval} therefore give
-\eqref{eq:goal} for all continuous time from any
-initial information admitting a strict plan.
+and its terminal center admits a continuation in
+$\mathcal C_f$ satisfying the same strict inequalities
+on all subsequent segments. Assumption~\ref{ass:terminal}
+alone ensures only nonpositive peaks.
+
+Suppose a strict plan $\mathbf p_s$ exists. It is
+optimal. By the segment argument in Lemma~\ref{lem:active},
+\[
+ \mathbf p^\circ(Z)=\lambda\mathbf p_s+(1-\lambda)\mathbf p_0,
+ \qquad 0<\lambda\le1,
+\]
+for some optimizer $\mathbf p_0$. Assumption~\ref{ass:terminal}
+gives $\mathbf p_0$ a zero-slack continuation. Combine
+the two continuations with the same weights. At each
+future time use common projection data and the convex
+constraints of Section~\ref{sec:control}. The combined
+tail stays feasible in $\mathcal C_f$. Every arc peak
+is strictly negative by convexity and $\lambda>0$.
+Thus $\mathbf p^\circ(Z)$ is strict. Shifting and
+appending the first segment of this tail leaves a
+strict plan for every compatible observation. Induction
+and Theorem~\ref{thm:interval} prove \eqref{eq:goal}
+for all continuous time.
 
 \appendices
 \section{Separation and Target Motion}\label{app:motion}
@@ -1990,7 +1963,7 @@ componentwise over this domain, including saturation.
 For the course equation, $|\Imag(a_C/w)|\le\bar a_C/V_-$.
 The first two rows of the relative observer impose
 no bound on the derivative of a measurement error.
-To obtain $m$ for Section~\ref{sec:terminal}, also use
+To obtain $m$ for Section~\ref{sec:finiteRows}, also use
 $|\nu|\le\epsilon_\rho+\sqrt{\bar\tau_o(P_o)_{11}}$.
 
 Let $B_n$ map the unit box to the readout error box
@@ -2042,7 +2015,8 @@ such sequence. For fixed coefficient rows, convexity
 gives a second way to check continuity.
 
 \begin{proposition}\label{prop:regular}
-With fixed segment data and convex parameter domains,
+With fixed segment data, a fixed convex terminal set
+and convex parameter domains,
 suppose the initial inclusion and hard rows are jointly
 convex in the decisions and data vector $d$, and the
 endpoint lower projections are jointly concave.
@@ -2052,9 +2026,9 @@ the relative interior of its finite domain.
 \begin{proof}
 The arc slack is convex and nonincreasing in each
 projection by Proposition~\ref{prop:arcSlack}. Its
-composition with the concave projections is convex. The diagonal
-is fixed. Partial minimization in \eqref{eq:barrier}
-gives the result.
+composition with the concave projections is convex.
+Partial minimization in \eqref{eq:barrier} gives the
+result.
 \end{proof}
 For fixed coefficient rows these data can include
 the precomputed projection losses as additive offsets.
@@ -2087,6 +2061,85 @@ give the same vector of segment requirements. Indeed,
 continuity of $h_N$ makes every subsequential limit
 of selected plans optimal at $Z$. By compactness the
 requirement vectors then converge to that common value.
+
+\section{Construction of a Terminal Set and Control Law}\label{app:terminal}
+\subsection{A sufficient condition at a fixed center}
+Use the full entrance enclosure and bounds valid at
+every future start. Consider the set
+\begin{equation}\label{eq:diagonal}
+ \mathcal C_{\rm diag}=\{c:\exists\,\pi,\quad
+                        c\xrightarrow{\pi,0}c\}.
+\end{equation}
+If this set is nonempty, take $\mathcal C_f=\mathcal C_{\rm diag}$
+and let $\kappa_f(c)$ select any certifying policy.
+Equation~\eqref{eq:terminalAssumption} follows with $c'=c$.
+The entrance and exit enclosures coincide even though
+the vehicle can move. Any nonempty subset of
+$\mathcal C_{\rm diag}$ inherits this property. A policy
+certifying \eqref{eq:strictProjection} can be repeated
+to give a strict continuation.
+
+\subsection{A conic construction at straight trim}
+Use the one-arc family of Section~\ref{sec:finiteRows}.
+Measure the six nonposition coordinates as deviations
+from straight travel at matched speed and keep
+$\hat\rho$ in physical coordinates. Suppose $g_0=0$
+and the two position columns of $A$ vanish. Take
+centers $c$ with zero nonposition entries. Choose
+$\kappa_f(c)$ to set $\bar\omega(\tau)=0$ in
+\eqref{eq:policy}. Since $Ac=0$, this gives
+\[
+ z(\tau)=c,\qquad \omega_u(\tau)=K(x_m(\tau)-c).
+\]
+The feedback remains active and \eqref{eq:successor}
+holds with $c'=c$.
+
+Let $\mathcal C_{\rm op}$ be the compact set of these
+centers satisfying all operating, sensing and actuator
+tests for the full enclosure. Fix the normal $n$ and
+the geometric bounds uniformly over this family.
+Corollary~\ref{cor:tube} gives the endpoint bounds
+$L_0=\ell_n(c)$ and $L_1=\ell_n(c)-\delta_R(T)$.
+The same $H_{E,i}-\ell_n(c)$ enters both endpoints
+of every corner quadratic. By \eqref{eq:arcPeak} the
+largest peak is $H_{E,i}+D_f-\ell_n(c)$, where
+\[
+ D_f=\max_{z\in\mathcal V_C}\mathfrak m_{C_z}
+        (T_{0,z},T_{1,z}+\delta_R(T)).
+\]
+Thus one affine inequality suffices to select the
+terminal centers,
+\begin{equation}\label{eq:diagonalRow}
+ \boxed{\mathcal C_f=\{c\in\mathcal C_{\rm op}:
+                   \ell_n(c)\ge H_{E,i}+D_f\}.}
+\end{equation}
+If nonempty, this subset of $\mathcal C_{\rm diag}$
+satisfies Assumption~\ref{ass:terminal} with the law
+above. Any finite conic description of $\mathcal C_{\rm op}$
+needs just this additional row.
+
+\paragraph{Nonemptiness and strict separation}
+For nonempty $\mathcal C_{\rm op}$, substituting
+\eqref{eq:enclosureProjection} in \eqref{eq:diagonalRow}
+gives $\mathcal C_f\ne\varnothing$ exactly when
+\[
+ \sigma_{\mathcal C_{\rm op}}(a)\ge
+ H_{E,i}+D_f+\sqrt{a\Xi a^\top+p_o/\gamma}.
+\]
+The maximum is attained by compactness. Replacing
+$\ge$ by $>$ characterizes existence of a strict
+continuation at a fixed center in this trim family.
+If that center is admissible initially, repeating its
+segment also gives a strict plan for every $N$.
+
+\paragraph{Scope}
+The speed band, readout accuracy, common course lift
+and local model bounds must hold at every repetition
+for all compatible histories, including the variables
+omitted from $\mathcal E(c)$. A finite jerk bound alone
+cannot ensure the speed band indefinitely. The storage
+inequality alone does not establish nonemptiness of
+\eqref{eq:diagonalRow}.
 
 \bibliographystyle{IEEEtran}
 \bibliography{references}

@@ -11,13 +11,12 @@ metres. At every time the largest ego body projection may exceed the
 smallest target body projection along the chosen normal by at most
 \(\xi\). The same slack applies to all \(N\) segments.
 
-The terminal test uses the same transition as the other segments.
-It asks whether a zero-slack policy can return the final relative
-enclosure to itself. Dropping the first segment and appending that
-policy yields a feasible plan of length \(N\) for every compatible
-observation. For each issued plan, the controller retains the first
-successor enclosure with the observer and actuator history. Planning
-continues over all \(N\) segments even inside a repeatable enclosure.
+The paper assumes a terminal set and a law that appends one
+zero-slack segment with its successor in the same set. This keeps
+the shifted plan feasible for every compatible observation. The
+MATLAB controller uses the construction in Appendix F. It retains
+the first successor enclosure with the observer and actuator history
+and continues to plan over all \(N\) segments.
 
 - [Paper guide](paper/README.md) covers the continuous-time derivation and assumptions.
 - [Implementation notes](scripts/pcbfExperiments.md) describe the segment design and limits.
@@ -130,6 +129,6 @@ check even when another minimizer is strict. Invalid inputs, hard
 constraint violations and solver failures raise errors.
 
 The theory assumes observer coverage, persistent motion bounds,
-a repeatable extension and timely execution. Vehicle calibration,
+robust terminal invariance and timely execution. Vehicle calibration,
 numerical certification, fidelity between readings and real-time
 performance remain open.

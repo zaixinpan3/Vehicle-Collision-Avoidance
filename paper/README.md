@@ -9,9 +9,10 @@ shared by all body projection inequalities in the window. In metres,
 \(\xi\) bounds how far the largest ego projection may exceed the
 smallest target projection along the chosen normal.
 
-The terminal condition certifies that one more segment can be appended.
-It sets no arrival time for the vehicle. Even inside a repeatable
-enclosure the controller continues to plan over all \(N\) segments.
+The only terminal constraint in the optimization is
+\(c_N\in\mathcal C_f\). Assumption 4 gives a law that can extend
+the prediction by one admissible segment at zero slack to another
+center in the set. The vehicle has no terminal arrival deadline.
 
 ## Reading guide
 
@@ -36,7 +37,7 @@ enclosure the controller continues to plan over all \(N\) segments.
   Each update bounds future courses in the same axes. Subtracting
   a nonempty sideslip interval gives a heading set at each endpoint.
   Both endpoint bounds must cover every compatible motion, including
-  those used to certify the repeatable extension.
+  those covered by the terminal law.
 - Lemma 2 integrates the relative observer dissipation over any duration.
   The radar correction and remaining estimation error share one
   discounted innovation budget.
@@ -63,20 +64,15 @@ enclosure the controller continues to plan over all \(N\) segments.
   taking the maximum. Each arc needs at most four second-order cones,
   all using the same slack. Each corner with zero curvature coefficient
   needs only two endpoint inequalities.
-- Section V defines a transition between enclosures. It covers the
-  entire segment, including the motion of both rectangles and all
-  admissible observations at the exit. Equating the exit and entrance
-  parameters at zero slack gives the terminal condition. Section V-C
-  gives the finite conic rows. A convex combination of the predicted
-  enclosure and the measured box permits recentering. At straight
-  trim the terminal nominal rate vanishes and live feedback stays
-  active. The largest of the four precomputed corner peaks yields
-  one affine terminal row. A support inequality characterizes strict
-  feasibility for the specified trim family.
-- Section VI-A shifts a feasible plan and appends the zero-slack
-  witness. Theorem 4 gives \(h_N(Z_{k+1})\le h_N(Z_k)\) for any
-  minimizing plan. Each corner keeps its own two endpoint bounds
-  and acceleration coefficient.
+- Section V defines a certified transition between enclosures.
+  The terminal law must work for the full predicted enclosure.
+  One successor enclosure must cover every compatible exit.
+  Section V-C gives finite constraints for the prediction segments
+  and a conic entrance test that allows recentering.
+- Section VI-A shifts a feasible plan and appends the terminal
+  policy at \(c_N\). Its successor \(c_{N+1}\) can be any certified
+  center in \(\mathcal C_f\). Theorem 4 gives
+  \(h_N(Z_{k+1})\le h_N(Z_k)\) for any minimizing plan.
 - Section VI-B selects a relative interior point of the full optimal
   plan set at every decision. While the optimal slack stays positive
   and unchanged, the last segment that needs the full slack moves
@@ -88,14 +84,19 @@ enclosure the controller continues to plan over all \(N\) segments.
   update relation away from zero slack. Appendix E gives sufficient
   conditions. These properties require separate verification for
   a given model and selection rule.
+- Appendix F constructs a terminal set and law for the vehicle
+  model. It derives the affine terminal constraint used by the
+  MATLAB controller and distinguishes the conditions for a
+  nonempty set and a strictly separating continuation.
 
 ## Scope of the guarantees
 
 Recovery gives no deadline for reaching zero slack. Positive slack
 gives no separation guarantee. At zero slack the interiors remain
-disjoint, but contact is possible. Section VI-D shows that if a
-strict plan exists, the same relative interior selection preserves
-strict separation of the closed rectangles for all time.
+disjoint, but contact is possible. Section VI-D proves strict
+separation when a strict plan with a strict continuation exists.
+The proof uses convexity of the segment constraints and terminal
+set with common projection data at each future time.
 
 The recovery proof assumes the selected policy is executed even at
 positive slack. The current MATLAB solver does not enforce relative
@@ -108,19 +109,14 @@ feedback directly. The course and yaw-rate readout errors contribute
 through \(GK\mathcal N\) at every time. Appendix C describes the
 pointwise residual bound and its use in the joint storage inequality.
 
-The fixed-length proof requires a common admissible family of segments
-and a zero-slack extension valid for all future starts under the same
-assumptions. Repeating an enclosure allows motion within it. With
-\(N=1\) that enclosure already bounds the first exit. The construction
-requires a persistent target speed band, a valid course error bound,
-and a feasible local domain. Bounds on jerk over a finite window alone
-do not establish these conditions.
-
-Fixed gains, directions, affine policies and finite conic descriptions
-give one second-order cone program. The joint convexity argument
-in Appendix E applies to fixed coefficient rows. In the entrance
-constraint, varying measured vertices multiply the recentering
-variable, so continuity in these data needs its own justification.
+The shift uses robust terminal invariance. The convex formulation
+additionally requires a convex terminal set. A single second-order
+cone program requires a finite conic description of membership and
+the other constraints. The terminal control law only enters the proof.
+The joint convexity argument in Appendix E applies to fixed coefficient
+rows. In the entrance constraint, measured vertices multiply the
+recentering variable, so continuity in these data needs separate
+justification.
 
 The [MATLAB notes](../scripts/pcbfExperiments.md) describe the
 implementation and its numerical assumptions separately.
