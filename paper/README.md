@@ -23,24 +23,16 @@ enclosure the controller continues to plan over all \(N\) segments.
 - Sections II-C and II-D require the closed rectangles to be disjoint.
   Appendix A explains why a common separating normal is sufficient
   over all compatible motions and can be conservative.
-- Sections II and III bound relative motion and ego velocity. The ego
-  observer discounts past GNSS fixes at a rate given by a two-channel
-  LMI. Its closed form minimizes the instantaneous growth of every
-  squared projection radius within this family. Coverage at any time
-  requires an admissible prior and bounded errors. Appendix B gives an
-  excitation condition for a uniform bound in state coordinates.
-  The smallest body velocity disk uses the ego ellipsoid and unit heading
-  constraint. Each pair of reflected heading slices supplies a diameter
-  lower bound. Maximizing it gives the disk center and radius.
-- The algebraic heading calculation uses target
-  course and sideslip. The velocity disk must exclude zero. Project
-  the joint velocity and acceleration errors along
-  \(L_\lambda=(0,-\lambda,1)\) with \(\lambda=\hat a_{C,k}/\widehat V_k(0)\).
-  The real relative shape gives the same radius for the conjugate row.
-  Intersecting the ratio and cross product bounds can only narrow the
-  curvature interval. Both need just the two extreme speeds. The course
-  bound is exact for its disk. The resulting heading interval can be
-  conservative because course and sideslip share the same velocity.
+- Sections II and III bound relative motion and ego velocity.
+  Appendix B derives the ego LMI schedule, proves coverage and uses
+  the unit heading constraint to obtain the smallest body velocity
+  disk consistent with the ego ellipsoid.
+- The target heading is the course minus the sideslip angle. The
+  velocity disk must exclude zero. The row \(L_\lambda=(0,-\lambda,1)\)
+  with \(\lambda=\hat a_{C,k}/\widehat V_k(0)\) projects the joint
+  velocity and acceleration error before division. Evaluating the
+  curvature bounds at the extreme speeds suffices. The heading interval
+  can be conservative because course and sideslip share the same velocity.
   Each update bounds future courses in the same axes. Subtracting
   a nonempty sideslip interval gives a heading set at each endpoint.
   Both endpoint bounds must cover every compatible motion, including
@@ -61,16 +53,16 @@ enclosure the controller continues to plan over all \(N\) segments.
   ordering for a fixed closed-loop prediction. Corollary 2 proves that
   observing an entrance preserves the uniform projection bounds. The
   proof uses the error flow \(e^{(A+GK)t}\) throughout.
-- Section IV-G bounds each target corner with its own two endpoint
-  projections and acceleration coefficient. Theorem 3 gives the
-  smallest nonnegative quadratic coefficient covering all four bounds
-  at fixed endpoint supports. For a positive maximum coefficient,
-  the reduction is strict unless one corner attains all three maxima.
-  On the remaining arc the positive part of the peak of the
-  resulting quadratic gives the required slack. The
-  same interval inequality used to combine the four corner bounds
-  gives a single second-order cone. For a zero coefficient only the
-  endpoint inequalities are needed.
+- Section IV-D bounds the change of axes by rotating the four vertices
+  of the estimated position box. Section IV-F bounds each column of
+  the disturbance box separately in the projected direction. The
+  weight is \(I_\tau=(1-e^{-\alpha_o\tau})/\alpha_o\). The joint LMI
+  still uses the Euclidean enclosure of the full disturbance box.
+- Section IV-G follows the same target corner at both endpoints and
+  in the acceleration bound. Theorem 3 interpolates each corner before
+  taking the maximum. Each arc needs at most four second-order cones,
+  all using the same slack. Each corner with zero curvature coefficient
+  needs only two endpoint inequalities.
 - Section V defines a transition between enclosures. It covers the
   entire segment, including the motion of both rectangles and all
   admissible observations at the exit. Equating the exit and entrance
@@ -78,26 +70,22 @@ enclosure the controller continues to plan over all \(N\) segments.
   gives the finite conic rows. A convex combination of the predicted
   enclosure and the measured box permits recentering. At straight
   trim the terminal nominal rate vanishes and live feedback stays
-  active. The same quadratic peak gives one affine extension row.
+  active. The largest of the four precomputed corner peaks yields
+  one affine terminal row. A support inequality characterizes strict
+  feasibility for the specified trim family.
 - Section VI drops the executed segment and appends the terminal
   witness. Hence \(h_N(Z_{k+1})\le h_N(Z_k)\). Zero slack rules out
   overlap of the interiors but permits contact. Strict projection
   inequalities throughout the plan and its witness certify disjoint
-  closed bodies. If a strict plan exists, every relative interior
-  point of the convex set of zero-slack plans is strict. Shifting
-  preserves strictness. Positive slack gives no such guarantee.
-  For each retained arc keep the original endpoint supports fixed.
-  Tighten the individual corner bounds before recomputing the
-  coefficient so the required slack cannot increase.
+  closed bodies. On each retained arc the two endpoint bounds and
+  the acceleration coefficient tighten independently for each corner.
+  Appendix E covers selection among zero-slack plans and regularity.
 
 ## Scope of the guarantees
 
-The directional loss is exact for a single discounted energy budget.
-It remains exact under all intermediate energy limits precisely when
-the maximizing innovation respects each limit. Appendix E gives a
-closed form for one additional limit at a fixed absolute time. This
-can reduce the loss without adding a policy variable. Even the full
-set of energy limits can admit paths excluded by the physical model.
+Positive slack gives no strict separation guarantee. If a strict
+plan exists, every relative interior point of the convex set of
+zero-slack plans is strict. Shifting preserves strictness.
 
 The observer estimates of relative position and velocity enter the
 feedback directly. The course and yaw-rate readout errors contribute

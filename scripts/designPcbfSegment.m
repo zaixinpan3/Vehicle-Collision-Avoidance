@@ -34,8 +34,8 @@ function d = designPcbfSegment(c,cfg)
     d.gain = feedbackGain(model,r.alpha,scale);
     closed = model.a+model.b*d.gain;
     noise = d.gain(:,5:6)*diag(d.readout);
-    % Bound w_b+G*K*n_b pointwise. Each nonzero column contributes
-    % one coordinate of the unit box. Use the same E in both Gramians.
+    % Keep individual box columns for projections. The joint LMI uses
+    % the Euclidean enclosure of the same pointwise residual.
     box = [diag(model.w),model.b*noise];
     box = box(:,any(box~=0,1));
     residual = size(box,2)*(box*box');
@@ -58,20 +58,35 @@ function d = designPcbfSegment(c,cfg)
     d.geometry = geometryBounds(c,cfg,d,model);
     n = [d.normal;zeros(6,1)];
     d.projectionM = sqrt(n'*d.shape*n+r.p(1,1)/d.gamma);
-    % The three directional terms share the closed-loop flow.
+    % A single adjoint Gramian evaluates both the innovation energy
+    % and the contribution from each column of the residual box.
     psi = expm(h*closed);
-    radarGram = weightedGram(shifted,innovation,h);
-    residualGram = weightedGram(shifted,residual,h);
+    gram = weightedGram(shifted',n*n',h);
+    response = sum(box.*(gram*box),1);
+    radarEnergy = trace(model.d'*gram*model.d);
+    assert(all(response>=0) && radarEnergy>=0,'pcbf:gramian','Invalid directional energies.');
     d.first = struct('propagatedM',norm(n'*psi/d.factor), ...
-        'residualM',sqrt((source/r.alpha)*(n'*residualGram*n)), ...
-        'innovationM',sqrt(n'*radarGram*n+r.p(1,1)),'source',source);
-    assert(isreal([d.first.propagatedM,d.first.residualM,d.first.innovationM]), ...
+        'residualM',sqrt(source/r.alpha)*sum(sqrt(response)), ...
+        'innovationM',sqrt(radarEnergy+r.p(1,1)),'source',source);
+    assert(all(isfinite([d.first.propagatedM,d.first.residualM,d.first.innovationM])), ...
         'pcbf:gramian','Invalid continuous projection factors.');
-    d.rotationM = min(2,h*c.halfWidth(6))*model.rangeM;
+    d.rotationM = rotationLoss(c.relativePositionM,c.halfWidth(1:2),d.normal,h*c.halfWidth(6));
     % Both endpoints on the diagonal have the same center projection.
     g = d.geometry;
-    d.diagonalM = g.egoSupportM+pcbfProjectionRequirement( ...
-        g.supportM(1),g.supportM(2)+d.rotationM,g.curvatureM);
+    d.diagonalM = g.egoSupportM+max(pcbfProjectionRequirement( ...
+        g.cornerSupportM(:,1),g.cornerSupportM(:,2)+d.rotationM,g.cornerCurvatureM));
+end
+
+function lossM = rotationLoss(centerM,halfWidthM,normal,angleRad)
+    % Worst projection decrease over the box of estimated positions.
+    % Rotate each vertex away from the normal, stopping at opposition.
+    vertices = centerM+halfWidthM.*[1 1 -1 -1;1 -1 1 -1];
+    along = normal'*vertices;
+    across = [-normal(2),normal(1)]*vertices;
+    angle = atan2(abs(across),along);
+    turn = min(angleRad,pi-angle);
+    % Difference of cosines without cancellation near zero yaw.
+    lossM = max(2*hypot(along,across).*sin(turn/2).*sin(angle+turn/2));
 end
 
 function validateContract(c,cfg)

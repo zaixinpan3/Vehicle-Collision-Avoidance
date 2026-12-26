@@ -26,7 +26,7 @@ function geometry = pcbfTargetHold(c,normal,courseRad,sideslipRad, ...
     betaMinRad = max(-pi/2,sideslipRad(1)-growthRad);
     betaMaxRad = min(pi/2,sideslipRad(2)+growthRad);
     headingRad = courseRad-[betaMaxRad;betaMinRad];
-    [geometry.supportM,~,geometry.cornerSupportM,cornerM] = pcbfFootprintSupport( ...
+    [~,~,geometry.cornerSupportM,cornerM] = pcbfFootprintSupport( ...
         -normal,c.targetLengthM/2,c.targetWidthM/2,mean(headingRad,1),diff(headingRad,1,1)/2);
 
     % The later sideslip interval covers the entire arc. Check both ends
@@ -38,7 +38,6 @@ function geometry = pcbfTargetHold(c,normal,courseRad,sideslipRad, ...
         min(betaMaxRad(2),max(betaMinRad(2),peakRad))];
     zetaPerM = 1i*exp(-1i*betaRad).*sin(betaRad)/lengthM;
     gamma = max(abs(1+cornerM.*zetaPerM),[],2);
-    geometry.gamma = max(gamma);
     pointBoundMps2 = gamma*targetBoundMps2;
     if sideslipRateBoundRadps>0
         validateattributes(c.speedBoundMps,{'double'},{'real','finite','positive','scalar'});
@@ -47,5 +46,4 @@ function geometry = pcbfTargetHold(c,normal,courseRad,sideslipRad, ...
     end
     geometry.cornerCurvatureM = 0.5*c.h^2*max(0,egoBoundMps2+pointBoundMps2) ...
         +2*c.h*abs(cornerM)*rearSlipBoundMps/lengthM;
-    geometry.curvatureM = pcbfCornerMajorant(geometry);
 end

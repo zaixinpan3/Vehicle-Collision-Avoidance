@@ -33,7 +33,7 @@ function plan = solvePredictiveControl(d,reading,prior)
     projection = d.normal'*center(1:2,:)+d.normal'*d.trim(1:2)-d.projectionM;
     constraints = [constraints,terminalSafeSet.diagonal(d,center(:,end),projection(end))];
     [left,right,curvatureM] = endpointDeficits(d,reading,center,rate,projection);
-    for j = 1:count
+    for j = 1:numel(curvatureM)
         constraints = [constraints,pcbfHoldCone(slackM-left(j),slackM-right(j), ...
             curvatureM(j))]; %#ok<AGROW>
     end
@@ -97,14 +97,18 @@ function [left,right,curvatureM] = endpointDeficits(d,m,c,p,projection)
     leftM(1) = m.liveM;
     rightM(1) = firstM;
     rightM = rightM-d.rotationM;
-    curvatureM = [pcbfCornerMajorant(g,m.geometry),repmat(g.curvatureM,1,d.steps-1)];
-    left = g.egoSupportM+g.supportM(1)-leftM;
-    right = g.egoSupportM+g.supportM(2)-rightM;
+    % One row per material corner, one column per segment. Each observed
+    % bound tightens its own row, including both endpoint supports.
+    supportsM = min(g.cornerSupportM,m.geometry.cornerSupportM);
+    firstCurvatureM = min(g.cornerCurvatureM,m.geometry.cornerCurvatureM);
+    curvatureM = [firstCurvatureM,repmat(g.cornerCurvatureM,1,d.steps-1)];
+    copies = ones(size(supportsM,1),1);
+    left = g.egoSupportM+[supportsM(:,1),repmat(g.cornerSupportM(:,1),1,d.steps-1)]-copies*leftM;
+    right = g.egoSupportM+[supportsM(:,2),repmat(g.cornerSupportM(:,2),1,d.steps-1)]-copies*rightM;
 end
 
 function plan = evaluatePlan(d,m,prior,c,p,weight,objectiveM)
     assert(all(isfinite([c(:);p(:);weight;objectiveM])),'pcbf:numerics','Nonfinite policy.');
-    count = d.steps;
     eta = max(0,min(1,weight));
     old = zeros(8,1);
     if ~isempty(prior)
@@ -125,21 +129,15 @@ function plan = evaluatePlan(d,m,prior,c,p,weight,objectiveM)
         'pcbf:hardRows','A physical or sensing row failed verification.');
     projection = d.normal'*(c(1:2,:)+d.trim(1:2))-d.projectionM;
     assert(projection(end)>=d.diagonalM,'pcbf:extension','No zero-slack repeatable segment.');
-    arcSlackM = zeros(1,count);
-    % Clipping to zero discards the distinction between contact and
-    % strict separation. Retain the strict comparison on every row.
-    strict = projection(end)>d.diagonalM;
     [left,right,curvatureM] = endpointDeficits(d,m,c,p,projection);
-    for j = 1:count
-        peakM = pcbfProjectionRequirement(left(j),right(j),curvatureM(j));
-        arcSlackM(j) = max(0,peakM);
-        strict = strict && peakM<0;
-    end
+    cornerPeakM = pcbfProjectionRequirement(left,right,curvatureM);
+    strict = projection(end)>d.diagonalM && all(cornerPeakM<0,'all');
+    arcSlackM = max(0,max(cornerPeakM,[],1));
     requiredM = max(arcSlackM);
     % The numerical tolerance compares two evaluations of the objective.
     % It never enters a body projection or the strict execution check.
     assert(abs(requiredM-objectiveM)<=1e-7 && all(isfinite(arcSlackM)), ...
         'pcbf:slack','The verified slack disagrees with the conic program.');
     plan = struct('center',c,'nominalRate',p,'slackM',requiredM, ...
-        'arcSlackM',arcSlackM,'strict',strict);
+        'cornerPeakM',cornerPeakM,'arcSlackM',arcSlackM,'strict',strict);
 end

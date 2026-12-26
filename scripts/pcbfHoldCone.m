@@ -1,7 +1,7 @@
 function constraints = pcbfHoldCone(xM,yM,curvatureM)
-%pcbfHoldCone Enforce the rectangular projection row on an entire arc.
-% Each endpoint margin is the projected center separation plus the
-% common slack minus both rectangle supports, in metres.
+%pcbfHoldCone Enforce the projection inequality for one target corner.
+% Each endpoint margin in metres includes the shared slack, the ego
+% support and this corner's projected offset at that endpoint.
     arguments
         xM (1,1)
         yM (1,1)

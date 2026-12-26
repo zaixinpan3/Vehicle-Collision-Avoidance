@@ -82,7 +82,7 @@ The measured endpoint depends on the intervening observations.
 
 Pass the state explicitly. Start with a fresh observer design,
 an empty state and a new prior for
-`rollingPcbf-v5`. For each live synchronized reading, advance the
+`rollingPcbf-v6`. For each live synchronized reading, advance the
 same observer and evaluate the feedback at its timestamp. The following
 loop describes the data exchange for a segment with `M` readings
 after its entrance. The actuator interface supplies each new measurement
@@ -114,6 +114,9 @@ without further optimization.
 ## Interpretation
 
 `prediction.timesS` contains \(N+1\) absolute times.
+`prediction.certificate.cornerPeakM` contains four signed projection
+peaks per arc in metres. Each row follows one target corner across the
+plan. The positive part of each column maximum gives the arc slack.
 `prediction.arcSlackM` lists the nonnegative slack required by each
 arc of the returned plan. Their maximum, `prediction.pcbfValue`, is
 the common slack in metres. A positive value can reflect conservative

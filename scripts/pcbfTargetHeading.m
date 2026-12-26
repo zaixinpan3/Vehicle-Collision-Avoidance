@@ -29,22 +29,18 @@ function h = pcbfTargetHeading(bodyVelocityMps,bodyRadiusMps,relativeVelocityMps
         'The velocity uncertainty must exclude zero to certify the target course.');
     h = struct('inertialRad',NaN,'inertialErrorRad',pi);
 
-    % The real shape gives the same radius for lambda and its conjugate.
+    % Project the joint velocity and acceleration error before division.
     lambdaPerS = targetAccelerationMps2/z;
     row = [0,-lambdaPerS,1];
     residualMps2 = sqrt(max(0,real(row*relativeShape*row'))) ...
         +abs(lambdaPerS)*bodyRadiusMps;
 
-    % Scale reciprocal speed by the disk center speed. Each column uses
-    % one endpoint and each row one sign. At zero radius both scales are 1.
-    speedScale = abs(z)./speedMps;
-    centerPerM = imag(lambdaPerS)/abs(z);
-    ratioErrorPerM = residualMps2/abs(z)^2;
-    crossErrorPerM = ratioErrorPerM+radiusMps*sqrt(relativeShape(3,3))/abs(z)^3;
-    ratioPerM = speedScale.*(centerPerM+[-1;1]*ratioErrorPerM.*speedScale);
-    crossPerM = (centerPerM+[-1;1]*crossErrorPerM).*speedScale.^3;
-    lowerPerM = max(min(ratioPerM(1,:)),min(crossPerM(1,:)));
-    upperPerM = min(max(ratioPerM(2,:)),max(crossPerM(2,:)));
+    % Both extremes occur at endpoints of the reciprocal speed interval.
+    reciprocal = 1./speedMps;
+    centerPerM = imag(lambdaPerS)*reciprocal;
+    radiusPerM = residualMps2*reciprocal.^2;
+    lowerPerM = min(centerPerM-radiusPerM);
+    upperPerM = max(centerPerM+radiusPerM);
 
     sineError = (rearSlipBoundMps+rearAxleDistanceM*sideslipRateBoundRadps)/speedMps(1);
     lower = max(-1,rearAxleDistanceM*lowerPerM-sineError);

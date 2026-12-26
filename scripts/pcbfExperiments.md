@@ -76,20 +76,22 @@ beyond it. An empty intersection of the box and the predicted
 enclosure is an inconsistency. The check
 projects onto the two-dimensional box in the joint metric.
 
-The first segment uses the measured left projection and the current
-observer level in the right projection. It refines the bounds for each
-target corner at the original endpoint supports. Future segments cover
-every compatible start.
-The observed arc uses the nominal endpoint \(z(T)\) directly. The
-initial error propagates under \(e^{FT}\). Both the residual and
-innovation Gramians integrate the same shifted closed-loop flow.
-The storage inequality ensures that this bound covers at least the
-uniform projection after allowing for the permitted center translation.
-A change of axes costs at most the range bound times the lesser of
-two and the maximum accumulated yaw in radians. On every segment
-[pcbfHoldCone](pcbfHoldCone.m) enforces the rectangular projection
-inequality with at most one second-order cone. The normal is fixed
-in the entrance axes of each segment.
+The observed arc uses the measured left projection, the nominal
+endpoint \(z(T)\) and the observed radar level. The initial error
+propagates under \(e^{FT}\). One adjoint Gramian gives the innovation
+term and the projected contribution of each residual column \(B_l\).
+For \(I_T=(1-e^{-\alpha T})/\alpha\) the residual loss in metres is
+\(\sqrt{I_T}\sum_l\sqrt{B_l^\top Z_a B_l}\). The storage inequality
+covers the resulting projection after the allowed center translation.
+Future arcs cover the full entrance enclosures.
+
+The position error disk is rotation invariant. For the estimated
+center, maximize the projection loss over the vertices of its
+operating box and the permitted yaw interval. At each vertex the
+largest loss occurs at the allowed orientation closest to opposition
+with the fixed normal. [pcbfHoldCone](pcbfHoldCone.m) enforces one
+inequality per target corner, with at most four second-order cones
+per arc and one slack for the whole plan.
 
 At the last center, [terminalSafeSet.diagonal](../src/controller/terminalSafeSet.m)
 sets the six nonposition deviations to zero. The two relative position
@@ -99,16 +101,18 @@ endpoint projections have the same translation term. Their difference
 is fixed, so one affine projection inequality suffices for the
 zero-slack extension. The SOCP eliminates the terminal witness.
 
-For a signed endpoint deficit \(u\) on the left and \(v\) on the
-right, [pcbfProjectionRequirement](pcbfProjectionRequirement.m)
-returns the maximum of the chord plus \(C_\star s(1-s)\) in metres.
-The maximum is the larger endpoint plus
-\([C_\star-|u-v|]_+^2/(4C_\star)\), with zero correction when
-\(C_\star=0\). The repeatable extension uses the same expression
-with the fixed rotation allowance added to the right endpoint.
-For each predicted arc, the solver records the positive part of
-the peak. The largest entry is the common slack. A numerical
-tolerance compares this result to the solver objective. It plays
+For each corner \(z\), [pcbfProjectionRequirement](pcbfProjectionRequirement.m)
+takes its two endpoint deficits \(u,v\) and its coefficient \(C_z\)
+in metres. The peak over the arc is
+\(\max(u,v)+[C_z-|u-v|]_+^2/(4C_z)\), with zero correction for
+\(C_z=0\). The extension uses the same calculation with the rotation
+loss added to the right endpoint. All four peaks enter the affine
+terminal row through their precomputed maximum.
+
+The solver records signed peaks in `prediction.certificate.cornerPeakM`.
+Each column corresponds to one arc. The positive part of its largest
+entry gives `prediction.arcSlackM` for that arc. A numerical tolerance
+compares the largest required slack with the solver objective. It plays
 no role in the separation inequalities.
 
 After checking the transitions and hard rows, the controller releases a
@@ -186,9 +190,9 @@ ratio \(\lambda=A/Z\) cancels the center in \(a_C-\lambda w\).
 The ellipsoid projection and ego velocity disk give a residual radius
 \(r_\lambda\) in m/s². With reciprocal speed \(t\), the curvature
 interval has endpoints \(t\,\mathrm{Im}(\lambda)\pm r_\lambda t^2\).
-The routine evaluates both extreme speeds using the dimensionless
-scale \(|Z|t\) and intersects the resulting hull with the cross product
-interval. Both expressions use the same residual radius. The target
+The lower endpoint is concave and the upper endpoint is convex
+in reciprocal speed. Evaluating both at the two extreme speeds
+therefore bounds the full range. The target
 velocity uncertainty must exclude zero. An unresolved course or
 inconsistent sideslip bounds raise an error.
 
@@ -226,22 +230,13 @@ endpoint along the opposite normal. Each row of `cornerSupportM`
 contains one target corner's left and right projections in metres.
 The corresponding entry of `cornerCurvatureM` uses that corner's
 maximum acceleration scale over the signed sideslip interval.
-`supportM` holds the original column maxima and `egoSupportM`
-holds the ego support over the entire arc.
+`egoSupportM` bounds the ego support over the entire arc.
 
-The [common coefficient](pcbfCornerMajorant.m) subtracts
-\((\sqrt{d_{0,z}}+\sqrt{d_{1,z}})^2\) from each corner coefficient,
-where each deficit measures how far the corner falls below the
-original support in metres. It takes the maximum over the four
-results and zero. The first segment may lower the individual
-projections and coefficients before this calculation. It keeps both
-original supports so the common coefficient can only decrease or stay
-unchanged. Pairing a smaller support with a coefficient derived for a
-larger support could invalidate the bound.
-
-The solver and the numerical check share the same endpoint deficits
-and the coefficient `curvatureM`. If the coefficient vanishes, the
-two endpoint inequalities suffice.
+The first arc uses the smaller of the uniform and observed bounds
+for each endpoint and coefficient of the same corner. The corner
+order is fixed by `pcbfFootprintSupport`. A tighter bound for one
+corner cannot increase its peak or change another corner's row.
+At zero curvature the two endpoint inequalities suffice.
 
 For the bounded deviations of Appendix A, pass the lead to the arc
 start in seconds followed by the rear lateral speed bound in m/s and
