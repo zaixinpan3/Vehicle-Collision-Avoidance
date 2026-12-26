@@ -77,7 +77,7 @@ classdef pcbfTargetDiskTest < matlab.unittest.TestCase
             combined = @(x) (v.length*cos(x)+v.width*sin(x))/2+radiusM;
             c.support = combined(c.angleBound)+1e-12;
             c.terminalSupportM = combined(c.terminalYawRad)+1e-12;
-            report = verifyInnovationTube(c,true);
+            report = verifyInnovationTube(c);
             testCase.verifyEqual(report.domain.targetRadiusM,radiusM,'AbsTol',1e-13);
             testCase.verifyEqual(report.domain.holdSupportM,c.support,'AbsTol',2e-12);
             entry = verifyTerminalEntry();

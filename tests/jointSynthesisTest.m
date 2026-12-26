@@ -1,5 +1,5 @@
 classdef jointSynthesisTest < matlab.unittest.TestCase
-    % Direct solution of the gain LMIs and the fresh-frame lower bound.
+    % Direct solution of the gain LMIs and the remaining control intervals.
     methods (TestClassSetup)
         function setupPaths(testCase)
             root = fileparts(fileparts(mfilename('fullpath')));
@@ -60,39 +60,19 @@ classdef jointSynthesisTest < matlab.unittest.TestCase
             testCase.verifyEqual(d.objective,2+2*(0.01+0.01/p.lambda),'AbsTol',1e-7);
         end
 
-        function upperAndLowerBoundsScreenOnlyDominatedFrames(testCase)
-            % Exactly representable tie at a positive slack, in m.
-            f = struct('marginM',0.25,'supportM',5,'holdS',0.5, ...
-                'accelerationMps2',8,'projectionM',5,'lowerGuardM',0);
-            plan = struct('slackM',0.25,'upperM',0.25);
-            [chosen,ran,lower] = selectPcbfFrame(plan,f,@() error('Unnecessary solve.'));
-            testCase.verifyFalse(ran);
-            testCase.verifyEqual(lower,plan.slackM);
-            testCase.verifyEqual(chosen,plan);
-            f.lowerGuardM = 0.01;
-            [~,ran] = selectPcbfFrame(plan,f,@() struct('slackM',Inf));
-            testCase.verifyTrue(ran);
-            f.projectionM = 6;
-            [chosen,ran,lower] = selectPcbfFrame(plan,f,@() struct('slackM',0.125));
-            testCase.verifyTrue(ran);
-            testCase.verifyEqual(lower,0);
-            testCase.verifyEqual(chosen.slackM,0.125);
-        end
-
-        function vehiclePassesLimitsAndMatchesBothSolves(testCase)
+        function vehiclePassesLimitsAndContractsTheSlack(testCase)
             c = innovationTubeConfig(true);
             for distanceM = [0,0.10]
                 c.rangeM = c.support+0.10+distanceM;
-                r = verifyInnovationTube(c,true);
+                r = verifyInnovationTube(c);
                 testCase.verifyEqual(r.design.method,"Riccati");
                 testCase.verifyGreaterThan(r.minimumEigenvalue,0);
                 testCase.verifyGreaterThanOrEqual(r.design.minimum,c.shapeFloor);
                 testCase.verifyLessThanOrEqual(r.design.maximum,c.shapeCeiling);
                 testCase.verifyGreaterThanOrEqual(r.first.lastProjectionM,c.margin+c.terminalSupportM);
-                trial = r.frames;
-                testCase.verifyEqual(trial.solvedFresh,repmat(distanceM==0,2,1));
-                testCase.verifyEqual(trial.chosenM,min(trial.inheritedM,trial.freshM),'AbsTol',1e-7);
-                testCase.verifyLessThanOrEqual(trial.lowerM,trial.freshM+1e-7);
+                t = r.checks;
+                testCase.verifyEqual(t.remainingHolds,[2;1;2;1]);
+                testCase.verifyLessThanOrEqual(t.slackM(2:2:end),t.slackM(1:2:end)/2+1e-7);
             end
         end
     end

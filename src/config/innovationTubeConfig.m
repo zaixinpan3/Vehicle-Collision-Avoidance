@@ -15,6 +15,7 @@ function c = innovationTubeConfig(useDefaultVehicle)
         c.support = 5.17;                % m, fixed upper bound for both holds
     end
     c.h = 0.01;                         % s
+    c.slackFactor = 0.5;                % fixed for the maneuver, dimensionless
     c.plant.controller.sampleTime = c.h;
     c.rangeM = c.support+0.10;            % m, initial observer center
     c.radarErrorM = 0.002;              % m

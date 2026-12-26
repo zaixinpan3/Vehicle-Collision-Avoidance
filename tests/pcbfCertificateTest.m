@@ -1,5 +1,5 @@
 classdef pcbfCertificateTest < matlab.unittest.TestCase
-    % Directional forecasts, the inherited certificate and terminal entry.
+    % Directional forecasts, certificate decrease and terminal entry.
     properties
         data
         parameters
@@ -88,34 +88,6 @@ classdef pcbfCertificateTest < matlab.unittest.TestCase
             testCase.verifyGreaterThan(min(t.positionReserveM),0);
             testCase.verifyGreaterThan(min(t.speedReserveMps),0);
             testCase.verifyLessThanOrEqual(t.slackM(t.stage==2),t.slackM(t.stage==1)/2+1e-7);
-        end
-
-        function selectedFrameControlsTheNextCertificate(testCase)
-            % Columns are shortfalls in m for competing feasible policies.
-            % The first column has a positive inherited optimum. A fresh
-            % zero-slack plan can make the controller value jump to zero.
-            for n = [1,2,5,20]
-                weights = (n:-1:1)'/n;
-                costs = [0.2*ones(n,1),0.1*weights,-0.01*ones(n,1)];
-                slack = @(rows) max([zeros(1,size(rows,2));rows./weights],[],1);
-                certificate = slack(costs(:,1));
-                for available = {1,[1,2],[1,2,3]}
-                    plans = costs(:,available{1});
-                    [value,index] = min(slack(plans));
-                    suffix = [plans(2:end,index);0];
-                    if n>1
-                        suffix(1) = suffix(1)-0.002;
-                    end
-                    nextCertificate = slack(suffix);
-                    testCase.verifyLessThanOrEqual(value,certificate);
-                    testCase.verifyLessThanOrEqual(nextCertificate,(1-1/n)*value+1e-14);
-                    if value==0 || n==1
-                        testCase.verifyEqual(nextCertificate,0);
-                    end
-                end
-                testCase.verifyGreaterThan(certificate,0);
-                testCase.verifyEqual(min(slack(costs)),0);
-            end
         end
 
         function terminalEntriesRequireDifferentTargetProjections(testCase)

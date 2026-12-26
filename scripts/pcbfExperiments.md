@@ -74,17 +74,18 @@ results = runtests({'tests/egoLmiObserverTest.m','tests/innovationTubeTest.m', .
     'tests/pcbfCertificateTest.m','tests/conditionalPcbfTest.m', ...
     'tests/innovationPathTest.m','tests/pcbfHoldTest.m', ...
     'tests/pcbfTargetHeadingTest.m','tests/pcbfTargetDiskTest.m', ...
-    'tests/pcbfCollisionBodyTest.m','tests/jointSynthesisTest.m'});
+    'tests/pcbfCollisionBodyTest.m','tests/jointSynthesisTest.m', ...
+    'tests/deadlinePcbfTest.m','tests/directionalCertificateTest.m'});
 assertSuccess(results)
 ```
 
-The [geometric weights](./pcbfSlackWeights.m) use the full horizon,
-including any terminal holds. By default the shift factor is \(1-1/N\).
-For one hold the only weight is one. Passing a factor such as
-\(\exp(-\kappa h)\) fixes the decay rate in physical time. For two holds
-the default geometric and linear profiles are identical. The
-[conditional tests](../tests/conditionalPcbfTest.m) compare them for
-several horizons and include a strictly cheaper late shortfall.
+The [solver](./solvePcbfSuffix.m) takes the remaining stages, the
+current corrected measurement, the observer level and the previous
+command. It uses [geometric weights](./pcbfSlackWeights.m) starting
+at one on the current hold. The decay factor `c.slackFactor` is fixed
+at admission. For the two-hold case the weights are first \((1,1/2)\)
+and then \((1)\). The [conditional tests](../tests/conditionalPcbfTest.m)
+also compare geometric and linear weights over longer horizons.
 
 Both holds last 10 ms. The symmetric nonlinear Fiala vehicle initially
 travels at 6 m/s up to a 0.01 m/s error. The target travels straight at
@@ -116,11 +117,23 @@ errors. Each integrates the nonlinear vehicle, the rotating relative
 observer, IMU increments, the innovation energy and the correction
 response. `identityError` checks the sampled tracking equation.
 The observer, tracking and joint reserves measure slack in their
-respective dissipation inequalities. `shiftReserve` applies at the
-second decision only. It checks the old center against the new
-measurement. The inherited SOCP then reoptimizes without receiving
-the old decisions. The final stage of that prediction uses the
-certified coast. The replay exercises the inherited branch alone.
+respective dissipation inequalities. At every update after the
+first, `shiftReserve` checks the old center against the new measurement.
+The replay retains the old plan for independent checks. Each decision
+uses a single SOCP without the old plan as input. `tailBoundM` is the
+maximum of zero and the previous plan's remaining shortfalls divided
+by the new weights. It bounds the new optimum from above. At handoff,
+`report.handoff` gives the time, projected clearance reserve and ego
+energy speed for each history.
+
+The [handoff tests](../tests/deadlinePcbfTest.m) also split the original
+two holds into four 5 ms holds with a fixed decay factor of 0.75.
+The histories share their first decision. Profiling `verifyInnovationTube`
+with this configuration gave seven calls each to `solvePcbfSuffix` and
+`optimize`. The largest ratio of consecutive optimal slacks was 0.712.
+Both histories reached handoff at 20 ms with at least 45.5 mm of reserve.
+Separate tests check a single hold, infeasible terminal entry and convexity
+of both the innovation budget and optimal slack in the stated parameters.
 
 The current rows use the transported observer. At every future node
 the [projection](./innovationPathProjection.m) carries the current
@@ -137,8 +150,8 @@ lower bound with the same weighted slack at both endpoints. After the
 solve the [closed form](./pcbfHoldClearance.m) independently evaluates
 the minimum. In `report.first`, `projectionM` contains the common-axis
 node bounds, `interpolationLossM` gives the deduction per hold and
-`clearanceM` includes that deduction and the swept footprint. Recompute
-the maximum weighted shortfall before comparing frames. The terminal
+`clearanceM` includes that deduction and the swept footprint. The solver
+checks the optimal slack against the maximum weighted shortfall. The terminal
 entry condition stays hard.
 
 The [hold tests](../tests/pcbfHoldTest.m) compare 10,000 endpoint pairs
@@ -153,7 +166,7 @@ the last two in metres per second. `tubeGain` compares with the tube
 at the same nominal decisions and radii. In `report.checks` the position
 and speed gains compare the first prediction with that tube, and the
 reserves compare it with the next observer bound. `shiftPositionGainM`
-and `shiftSpeedGainMps` compare the old terminal forecast with the one
+and `shiftSpeedGainMps` compare each old future forecast with the one
 conditioned on the executed hold, keeping the nominal suffix fixed
 before reoptimization. Each comparison uses the worse sign on each
 axis. The common gyro allowance cancels.
@@ -170,9 +183,7 @@ The [certificate tests](../tests/pcbfCertificateTest.m) compare the
 direct support and ellipsoid coefficients over 10,000 directions
 on each hold. They also integrate the correction kernel for 500
 synthetic innovations with known discounted energy at zero measured
-yaw. A separate linear-weight baseline tests the effect of a fresh
-optimum on the next inherited certificate, including a zero optimum
-and a positive current certificate.
+yaw. The tests also check both sensing signs and terminal entry.
 
 These are floating-point checks on a short synthetic maneuver.
 They do not establish performance in traffic or validate a complete
@@ -205,7 +216,7 @@ independent endpoint and ego yaw sets may admit combinations that no
 single physical trajectory realizes. A support point of this cover need
 not come from a realizable trajectory.
 
-## Compare gain synthesis and frame selection
+## Compare gain synthesis and verify handoff
 
 Run the [comparison](./verifyPcbfSynthesis.m) with the paths above.
 
@@ -214,16 +225,16 @@ audit = verifyPcbfSynthesis();
 disp([audit.direct.objective,audit.direct.lowerBound,audit.reference.objective])
 disp([audit.riccatiS,audit.sdpS,audit.terminalReserveM])
 disp(audit.checks)
-disp(audit.frames)
+disp(audit.handoff)
 disp(audit.disk.domain)
 disp(audit.disk.first.slackM)
-disp(audit.disk.frames)
+disp(audit.disk.handoff)
 ```
 
 The default vehicle has mass 1650 kg, unequal axle distances, tire
 friction 0.85 and passive road load. The sensing errors, command boxes,
-10 ms holds and straight target remain synthetic. The two initial
-range estimates are 5.27 and 5.37 m. Both paths use the continuous
+10 ms holds and straight target remain synthetic. The initial range
+estimate is 5.27 m. Both calculations use the continuous
 Fiala model in the paper. The independent controller blends models
 at low speed.
 
@@ -238,17 +249,9 @@ input cost block. The two reported synthesis times are medians after
 warmup over 100 direct calls and five SDP calls, including YALMIP
 assembly for the latter.
 
-At the second decision the [screen](./selectPcbfFrame.m) compares the
-recomputed inherited shortfall with the current fresh observation in
-the new body axes. The fresh lower bound uses only the current endpoint.
-Adding \(M_i h^2/8\) could discard a better plan when the next endpoint
-is at least \(M_i h^2/2\) higher. The fresh velocity disk allows for acceleration
-and rotation over the executed hold. The comparison widens each
-side by \(10^{-7}\) m before taking positive parts. This is a numerical
-check. Certified screening would require verified one-sided bounds.
-The audit solves every skipped SOCP separately outside `decisionS`.
-Times include the inherited solve and, when requested, fresh synthesis
-and optimization. The replay continues with the inherited law.
+The first call covers two holds. At the second decision each history
+has one hold left. The optimal slack drops from 34.219 mm to 15.584 mm
+and 13.931 mm respectively. Each is below the shifted bound of 17.110 mm.
 `gapAboveBoundM` compares sampled separation along the fixed direction
 with the plan guarantee. `terminalReserveM` measures slack in the
 initial terminal projection row. Neither measures exact worst-case
@@ -265,26 +268,15 @@ hold has weight one half. The change in optimal slack is specific to
 these inputs. Across the four holds at this range the sampled directional
 gaps exceeded the plan bounds by 15.05 to 40.22 mm.
 
-| Initial range estimate | Fresh solves needed | Agreement with exhaustive minimum |
-| --- | --- | --- |
-| 5.27 m | 2 of 2 | Within \(10^{-7}\) m |
-| 5.37 m | 0 of 2 | Both values zero |
-
 The additional disk check repeats the 5.27 m case with the same motion,
 observer and input data. The 4.8 m by 1.9 m target has a centered track
 and radius 2.581182 m. Using the ego yaw bounds replaces the fixed
 allowances of 5.17 m and 5.13 m by 4.997892 m and 5.096199 m. The initial
-slack is zero to \(10^{-7}\) m. Both inherited decisions pass screening.
+slack is zero to \(10^{-7}\) m.
 The improvement comes from tightening the ego supports. Both calculations
 already cover arbitrary target orientation. For a target with known axes,
 the disk adds 0.181182 m longitudinally and 1.631182 m laterally relative
 to the centered target rectangle.
-
-One local run gave median gain synthesis times of 0.057 ms for the
-recursion and 87.2 ms for the SDP. The four feedback decisions took
-87 to 505 ms, all above the 10 ms hold. Timing depends on the host
-and solver. The two ranges exercise different optimization problems,
-so their timings do not isolate the effect of skipping a solve.
 
 ## Check conditional terminal entry
 
@@ -396,7 +388,7 @@ course and speed.
 The experiment has no real-time, road-test or complete sensing claim.
 It does not modify the runtime controller.
 
-## Reproduce the nonnested observation example
+## Independent fixed-horizon LP comparison
 
 This independent LP baseline retains the uniform interpolation deduction
 to isolate the effect of retaining forecasts.
@@ -427,9 +419,8 @@ Run the [fixed-horizon tests](../tests/fixedHorizonPcbfTest.m)
 from the repository root with MATLAB and Optimization Toolbox. They check
 the table, infeasible terminal entry, \(N=1\), a signed grid of stage
 shortfalls and the feasibility boundary for cheaper, tied and more
-expensive fresh policies. The boundary comparison concerns the
-controller optimum. The inherited certificate during feedback uses
-only the value in the inherited frame.
+expensive alternatives. This separate LP comparison is independent of
+the shrinking-horizon SOCP and its barrier value.
 
 ```matlab
 results = runtests('tests/fixedHorizonPcbfTest.m');
@@ -441,7 +432,7 @@ assertSuccess(results)
 The script uses earlier observers, a fixed handoff node, a chord
 envelope and an input-tracking QP. The results below do not test the
 ego observer LMI, tracked disk geometry, IMU increment feedback,
-directional gain design or fixed-horizon barrier.
+directional gain design or shrinking-horizon barrier.
 
 Use MATLAB with Control System Toolbox and Optimization Toolbox from the
 repository root. Put YALMIP and SeDuMi on the MATLAB path or under

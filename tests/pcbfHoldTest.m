@@ -1,5 +1,5 @@
 classdef pcbfHoldTest < matlab.unittest.TestCase
-    % Scalar interpolation, the control cone and fresh-frame screening.
+    % Scalar interpolation and the control cone.
     properties (TestParameter)
         % Left and right margins (m), M*h^2/2 (m), weight, optimal slack (m).
         holdData = struct( ...
@@ -65,18 +65,9 @@ classdef pcbfHoldTest < matlab.unittest.TestCase
         end
 
         function currentEndpointCannotChargeAnInteriorLoss(testCase)
-            % C = 1 m. The right projection can reach 6 m, so the worst
-            % instant is the left endpoint. Charging C/4 would skip a win.
-            fresh = struct('projectionM',5,'supportM',5,'marginM',0.25, ...
-                'holdS',0.5,'accelerationMps2',8,'lowerGuardM',0);
-            old = struct('upperM',0.375,'slackM',0.375);
-            gapM = pcbfHoldClearance(5,6,5,1);
-            [chosen,solved,lowerM] = selectPcbfFrame(old,fresh, ...
-                @() struct('slackM',fresh.marginM-gapM));
-            testCase.verifyTrue(solved);
-            testCase.verifyEqual(lowerM,0.25);
-            testCase.verifyEqual(chosen.slackM,lowerM);
-            testCase.verifyLessThan(chosen.slackM,old.slackM);
+            [gapM,lossM] = pcbfHoldClearance(5,6,5,1);
+            testCase.verifyEqual(gapM,0);
+            testCase.verifyEqual(lossM,0);
         end
     end
 end

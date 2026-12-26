@@ -1,11 +1,11 @@
 # State Estimation and Predictive Control Barrier Functions for Vehicle Collision Avoidance
 
-The [manuscript](manuscript.tex) studies a fixed-horizon predictive control
-barrier function (PCBF) under partial observation. At each update, minimize
-one nonnegative slack \(\xi\) with \(w_0=1\) and \(w_j=(1-1/N)^j\)
-for \(1\le j<N\). The policy must
-satisfy the hard constraints and place **every** terminal information state
-in \(\mathcal Z_f\). The terminal test has no slack.
+The [manuscript](manuscript.tex) studies a predictive control barrier
+function (PCBF) under partial observation. At admission choose the
+handoff time \(t_J\). At each sample \(m<J\), solve one second-order
+cone program for the \(J-m\) remaining holds. Its optimal clearance
+shortfall \(h_m\) is the barrier value in metres. Every possible terminal
+information state must belong to \(\mathcal Z_f\), even for positive slack.
 
 ## Reading guide
 
@@ -72,20 +72,16 @@ in \(\mathcal Z_f\). The terminal test has no slack.
   direction, (55) is the negative support of this cover. Conditioning
   shrinks the cover for a fixed future interval and the same retained
   plan. The argument imposes no nesting on consecutive observer ellipsoids.
-- Section V assumes an admissible terminal policy that meets the stage
-  requirement without slack and preserves its information set for every
-  successor. The information state includes the previous input, so slew
-  into the terminal law is part of admissibility. Geometric weights are
-  the largest satisfying \(w_{j+1}\le(1-1/N)w_j\). With all other rows
-  fixed, replacing linear weights preserves the zero sets and cannot
-  increase either value.
-- Section VI separates the controller optimum \(V_m^\star\) from the
-  certificate \(h_{c,m}\). With \(q_N=1-1/N\), every successor satisfies
-  \(V_{m+1}^\star\le h_{c,m+1}\le q_N V_m^\star\le q_N h_{c,m}\).
-  Both zero sets are robustly invariant. A zero controller optimum
-  gives a zero certificate within one step. If \(h_{c,0}<d_{\rm s}\),
-  the gap is at least \(d_{\rm s}-h_{c,0}>0\). Decay from larger
-  initial values alone cannot exclude contact.
+- Section V assumes a terminal policy that preserves its safe set under
+  every admissible successor and guarantees the prescribed clearance.
+  The information state includes the previous input, so the switch must
+  respect slew limits. Fix \(0<\vartheta<1\) at admission and allow
+  shortfall \(\vartheta^{i-m}\xi\) on hold \(i\) in (61).
+- Section VI proves \(h_{m+1}\le\vartheta h_m\) and entry at \(J\).
+  For \(h_k<d_{\rm s}\), the gap on hold \(m\) is at least
+  \(d_{\rm s}-\vartheta^{m-k}h_k>0\). From handoff onward it is at
+  least \(d_{\rm s}\). Decrease alone cannot exclude contact from an
+  arbitrary initial value.
 - Section VII requires \(\langle n_f,V_F\rangle\ge\chi V_+\) throughout
   the zero-input continuation. Here \(V_+\) bounds ego energy speed and
   \(\chi\) bounds the positive projection of the ego body axis. Target
@@ -112,15 +108,17 @@ adding the disk excludes zero, the direction from its closest point to
 zero maximizes certified separation for that reference plan. Subtracting
 \(R_C\) preserves the maximizing direction. Freeze it before solving.
 
-The decision node is \(m\). A frame initialized at \(k\) fixes the axes,
-initial observer data, ego velocity disk, model regions, ego yaw intervals,
-target radius, directions, tube matrices and terminal tests through \(J=k+N\).
+Choose the admission axes, initial observer data, ego velocity disk,
+model regions, ego yaw intervals, target radius, directions, tube
+matrices and terminal tests once for the maneuver. Each physical hold
+keeps its data until execution. At \(m\), update the corrected feedback
+signal, observer level and previous input.
 The initial center at \(m\) is free. The square root of the joint level
 makes both its initial inclusion and its propagation second-order cones.
 For each endpoint, propagate its row backwards through the fixed feedback
 matrices. Appendix D merges adjacent blocks to evaluate the innovation
 allowance in \(O(j-m)\) work for node \(j\). With a bounded number of rows
-per node the preprocessing costs \(O(N^2)\). The endpoint projections
+per node the preprocessing costs \(O((J-m)^2)\). The endpoint projections
 are affine in the nominal decisions. The terminal row (69) uses the
 fixed transverse allowance \(\sqrt{1-\chi^2}\,\bar v_\perp/\lambda_\perp\).
 
@@ -132,34 +130,30 @@ clearance and adding the weighted slack, the two endpoint margins
 Equation (63) uses one auxiliary scalar and one cone per active hold
 with \(C>0\). At \(C=0\) two affine inequalities suffice.
 
-During feedback solve in the inherited frame first. For an available
-fresh frame the current shortfall \([d_{\rm s}+H_{m,m}-\mathcal O_m(n_m)]_+\)
-lower bounds its optimum. The current endpoint alone cannot imply a
-positive interpolation loss. If the inherited
-optimum is at most this bound, keep that optimizer. Otherwise solve the
-fresh SOCP too and take a minimizer. Each program uses one slack and
-\(N\) stages. The inherited frame uses the invariant law from \(J\) through
-\(m+N\). A fresh frame can defer handoff. The independent runtime
-controller is unchanged.
+The [solver](../scripts/solvePcbfSuffix.m) reoptimizes the remaining
+commands and initial center at every sample. The joint dissipation
+inequality gives the next initial cone. Prepending the observed
+transition to any admissible suffix gives a path allowed by the previous
+budgets. Thus the old suffix passes the hard tests and each of its
+clearance bounds holds or improves. Every surviving term in (62) loses
+a factor \(\vartheta\). At \(J\) the maximum is zero and the terminal
+policy takes over. The solver never needs the previous plan. The proof
+requires the same handoff time throughout the maneuver.
 
-Preserve the selected frame, yaw integral, observer state and last
-applied input. The next observation satisfies the shifted initial
-cone. Prepending the observed transition to any admissible suffix gives
-a path allowed by the previous budgets. Thus every retained sensing,
-clearance and terminal projection can only improve for the same nominal
-suffix. The shifted decisions serve only to prove feasibility.
-
-Use the fresh optimum at initialization, the inherited optimum during
-feedback and zero at handoff. These values are already available.
-With discrete mode and frame age, continuity of the relevant optimum
-on each part of the domain suffices for certificate continuity. The
-controller optimum can jump when a fresh frame becomes infeasible.
+For a fixed decision time and design data, the innovation budget is
+convex and nondecreasing in the square root of the observer level.
+The optimal slack is jointly convex in this parameter, the corrected
+feedback signal and the last input under the stated terminal tests.
+Local Lipschitz continuity holds on the relative interior of its finite
+domain. The result gives no regularity guarantee at arbitrary boundaries.
 
 ## Verification
 
-The [synthesis tests](../tests/jointSynthesisTest.m) compare the direct
-gains with the constrained SDP, exercise both fallback conditions and
-check the frame selection against solving both programs.
+The [handoff tests](../tests/deadlinePcbfTest.m) verify one and four
+holds, the shifted slack bound, hard terminal entry and convexity in
+the live data. The [synthesis tests](../tests/jointSynthesisTest.m)
+compare the gains with the constrained SDP, exercise both fallback
+conditions and check slack decrease on two holds.
 The [heading tests](../tests/pcbfTargetHeadingTest.m) check the
 [algebraic estimate](../scripts/pcbfTargetHeading.m), its error bounds
 and the jerk formula. The
@@ -171,8 +165,8 @@ position error, signed clearance and terminal entry. The
 the shared energy budget, conditioning and the [hold support](../scripts/pcbfCollisionSupport.m)
 against the scalar formula. The [hold tests](../tests/pcbfHoldTest.m) compare the
 [closed form](../scripts/pcbfHoldClearance.m) with the minimizing time,
-solve the [cone constraints](../scripts/pcbfHoldCone.m) and test the
-fresh-frame screen when the interpolation loss vanishes.
+solve the [cone constraints](../scripts/pcbfHoldCone.m) and check
+when the interpolation loss vanishes.
 The [conditional prediction tests](../tests/conditionalPcbfTest.m)
 check geometric weights and the first prediction.
 The [path tests](../tests/innovationPathTest.m)
@@ -188,10 +182,9 @@ The [ego tests](../tests/egoLmiObserverTest.m) check the ego LMI and
 error flow. The [body velocity tests](../tests/egoBodyVelocityDiskTest.m)
 check the [disk calculation](../scripts/egoBodyVelocityDisk.m) against
 conditional disks and lift both ends of a diameter to the full ellipsoid.
-The [barrier tests](../tests/fixedHorizonPcbfTest.m) and
-[directional tests](../tests/directionalCertificateTest.m) also check
-the slack weights, controller value at a feasibility boundary and
-terminal inequalities independently.
+The [directional tests](../tests/directionalCertificateTest.m) check
+the support calculation and terminal inequalities independently.
+The companion calculations are separate from the runtime controller.
 Run from the repository root with MATLAB and Optimization Toolbox.
 Put YALMIP and SeDuMi on the MATLAB path or under `solver/YALMIP`
 and `solver/sedumi`.
@@ -202,7 +195,7 @@ results = runtests({'tests/conditionalPcbfTest.m','tests/pcbfCertificateTest.m',
     'tests/pcbfTargetHeadingTest.m','tests/pcbfTargetDiskTest.m', ...
     'tests/pcbfCollisionBodyTest.m','tests/jointSynthesisTest.m', ...
     'tests/egoLmiObserverTest.m','tests/egoBodyVelocityDiskTest.m', ...
-    'tests/fixedHorizonPcbfTest.m','tests/directionalCertificateTest.m'});
+    'tests/deadlinePcbfTest.m','tests/directionalCertificateTest.m'});
 assertSuccess(results)
 ```
 
