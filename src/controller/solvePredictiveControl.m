@@ -36,10 +36,8 @@ function plan = solvePredictiveControl(d,reading,prior)
     projection = d.normal'*center(1:2,:)+d.normal'*d.trim(1:2)-d.projectionM;
     constraints = [constraints,terminalSafeSet.diagonal(d,center(:,end),projection(end))];
     for j = 1:count
-        [left,right,g] = endpoints(d,reading,projection,j);
-        offsetM = slackM-g.totalDiskSupportM;
-        constraints = [constraints,pcbfHoldCone(left+offsetM,right+offsetM, ...
-            g.diskCurvatureM,g.savingM,g.extraCurvatureM)]; %#ok<AGROW>
+        [left,right,curvatureM] = endpointDeficits(d,reading,projection,j);
+        constraints = [constraints,pcbfHoldCone(slackM-left,slackM-right,curvatureM)]; %#ok<AGROW>
     end
     status = optimize(constraints,slackM,sdpsettings('solver','sedumi','verbose',0));
     assert(status.problem==0,'pcbf:noCertificate','%s',status.info);
@@ -90,20 +88,19 @@ function distance = entranceDistance(d,m,previous)
     end
 end
 
-function [left,right,g] = endpoints(d,m,projection,j)
-    left = projection(j);
-    right = projection(j+1)-d.rotationM;
+function [left,right,curvatureM] = endpointDeficits(d,m,projection,j)
     g = d.geometry;
+    leftM = projection(j);
+    rightM = projection(j+1)-d.rotationM;
+    curvatureM = g.curvatureM;
     if j==1
-        % Joint inclusion implies the live bound dominates the planned left endpoint.
-        left = m.liveM;
-        % Conditioning on the measured observer level sharpens the
-        % forecast without changing any conic coefficient on a decision.
-        right = right+d.projectionM-m.firstLossM;
-        % Endpoint savings and the coefficient form a single majorant.
-        % Keep the savings fixed when conditioning the four corner bounds.
-        g.extraCurvatureM = pcbfCornerMajorant(g,m.geometry)-g.diskCurvatureM;
+        % Condition each corner while keeping the original endpoint supports.
+        leftM = m.liveM;
+        rightM = rightM+d.projectionM-m.firstLossM;
+        curvatureM = pcbfCornerMajorant(g,m.geometry);
     end
+    left = g.egoSupportM+g.supportM(1)-leftM;
+    right = g.egoSupportM+g.supportM(2)-rightM;
 end
 
 function plan = evaluatePlan(d,m,prior,c,p,weight,objectiveM)
@@ -139,11 +136,10 @@ function plan = evaluatePlan(d,m,prior,c,p,weight,objectiveM)
     % strict separation. Retain the strict comparison on every row.
     strict = projection(end)>d.diagonalM;
     for j = 1:count
-        [left,right,g] = endpoints(d,m,projection,j);
-        requiredLeftM = pcbfProjectionRequirement(right-left,g.totalDiskSupportM, ...
-            g.diskCurvatureM,g.savingM,g.extraCurvatureM);
-        arcSlackM(j) = max(0,requiredLeftM-left);
-        strict = strict && left>requiredLeftM;
+        [left,right,curvatureM] = endpointDeficits(d,m,projection,j);
+        peakM = pcbfProjectionRequirement(left,right,curvatureM);
+        arcSlackM(j) = max(0,peakM);
+        strict = strict && peakM<0;
     end
     requiredM = max(arcSlackM);
     % The numerical tolerance compares two evaluations of the objective.

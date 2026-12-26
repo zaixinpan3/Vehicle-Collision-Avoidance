@@ -89,13 +89,15 @@ function [s,domain] = heldModels(c,o)
     % All holds share the model yaw interval and the same normal.
     % Check the prescribed allowances against the actual geometry.
     assert(yaw+transverse/(dc*decay)<c.terminalYawRad);
-    support = @(angleRad) pcbfDiskSupport(1,v,0,angleRad,c.targetLengthM,c.targetWidthM);
-    [holdSupportM,targetRadiusM] = support(c.angleBound);
+    % The target in this straight replay is aligned with the longitudinal axis.
+    targetSupportM = pcbfFootprintSupport(-1,c.targetLengthM/2,c.targetWidthM/2,0,0);
+    support = @(angleRad) pcbfFootprintSupport(1,v.length/2,v.width/2,0,angleRad)+targetSupportM;
+    holdSupportM = support(c.angleBound);
     coastSupportM = support(c.terminalYawRad);
     assert(c.support>=holdSupportM && c.terminalSupportM>=coastSupportM, ...
-        'jointTube:footprint','The hold or coast allowance misses the target disk.');
+        'jointTube:footprint','The hold or coast allowance misses a rectangle projection.');
     domain = struct('energyMps',energy,'transverseMps',transverse,'decayPerS',decay, ...
-        'yawAccelRadps2',yawAccel,'yawRad',yaw,'targetRadiusM',targetRadiusM, ...
+        'yawAccelRadps2',yawAccel,'yawRad',yaw,'targetSupportM',targetSupportM, ...
         'holdSupportM',holdSupportM,'coastSupportM',coastSupportM);
     a = eye(6);
     a([1,2,5],[3,4,6]) = h*eye(3);

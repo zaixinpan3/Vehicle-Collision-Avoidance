@@ -81,8 +81,9 @@ boundary, the executed rate in `executedRate`, and the actual endpoint in
 ~~~
 
 The controller checks the reported trajectory against the command.
-Start with an empty controller state when migrating to `rollingPcbf-v3`.
-Earlier states lack the four corner bounds for the predicted arc.
+Start with an empty controller state when migrating to `rollingPcbf-v4`.
+It stores the ego rectangle support, the target corner projections
+and their common interpolation coefficient for the predicted arc.
 The sensor block format remains `jointSensorBlock-v2`. Passing
 the fifth argument explicitly keeps a stream independent of the persistent
 state used when that argument is omitted. There is one policy optimizer,

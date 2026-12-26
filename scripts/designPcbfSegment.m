@@ -65,10 +65,10 @@ function d = designPcbfSegment(c,cfg)
         'residualM',norm(n'*factors,1),'innovationM',sqrt(n'*gram*n+r.p(1,1)), ...
         'source',source);
     d.rotationM = min(2,h*c.halfWidth(6))*model.rangeM;
-    % On the diagonal the endpoint difference is fixed by the change of axes.
+    % Both endpoints on the diagonal have the same center projection.
     g = d.geometry;
-    d.diagonalM = pcbfProjectionRequirement(-d.rotationM,g.totalDiskSupportM, ...
-        g.diskCurvatureM,g.savingM,g.extraCurvatureM);
+    d.diagonalM = g.egoSupportM+pcbfProjectionRequirement( ...
+        g.supportM(1),g.supportM(2)+d.rotationM,g.curvatureM);
 end
 
 function validateContract(c,cfg)
@@ -203,18 +203,15 @@ end
 
 function g = geometryBounds(c,cfg,d,m)
     o = c.observer;
-    v = mean(c.speedMps);
     theta = d.h*c.halfWidth(6);
     n = complex(d.normal(1),d.normal(2));
     % Course in the entrance axes differs by at most the accumulated yaw.
-    course = c.halfWidth(5)+[0,theta];
-    radius = diff(c.speedMps)/2+2*v*sin(min(pi,course)/2);
+    halfAngleRad = c.halfWidth(5)+[0,theta];
     slip = asin(o.curvatureMax*o.rearDistance)*[-1,1];
     data = struct('targetLengthM',cfg.target.defaultLength, ...
-        'targetWidthM',cfg.target.defaultWidth,'h',d.h,'plant',cfg);
-    g = pcbfTargetHold(data,n,[v,v],radius,slip,m.accelerationMps2,o.flow.lc);
-    % Keep both target endpoint supports for conditioning the same arc.
-    g.totalDiskSupportM = pcbfDiskSupport(n,cfg.vehicle,0,theta,data.targetLengthM,data.targetWidthM);
+        'targetWidthM',cfg.target.defaultWidth,'h',d.h,'plant',cfg,'speedBoundMps',c.speedMps(2));
+    g = pcbfTargetHold(data,n,[-halfAngleRad;halfAngleRad],slip,m.accelerationMps2,o.flow.lc);
+    g.egoSupportM = pcbfFootprintSupport(n,cfg.vehicle.length/2,cfg.vehicle.width/2,0,theta);
     g.target = data;
     g.accelerationMps2 = m.accelerationMps2;
 end

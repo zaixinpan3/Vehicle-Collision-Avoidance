@@ -3,14 +3,18 @@ function entry = verifyTerminalEntry()
 % Use the default vehicle parameters with the continuous Fiala law down
 % to positive speed. Assume the previous command is zero, a center track
 % and a separate target projection guarantee for the whole coast.
+% The target rectangle keeps a fixed heading of zero in both cases.
     cfg = collisionAvoidanceControllerConfig();
     entry = checkEnvelope(cfg,cfg.referenceSpeed,16,0.15);
 
     % The original speed contracts work even with zero road load.
     normal = [1;-1];
-    geometry = @(n,halfAngleRad) pcbfDiskSupport(n,cfg.vehicle,0,halfAngleRad, ...
-        cfg.target.defaultLength,cfg.target.defaultWidth);
-    [supportM,entry.targetRadiusM] = geometry(normal,entry.yawHalfWidthRad);
+    egoSupport = @(n,halfAngleRad) pcbfFootprintSupport(n,cfg.vehicle.length/2, ...
+        cfg.vehicle.width/2,0,halfAngleRad);
+    targetSupport = @(n) pcbfFootprintSupport(-n,cfg.target.defaultLength/2, ...
+        cfg.target.defaultWidth/2,0,0);
+    entry.targetSupportM = targetSupport(normal);
+    supportM = egoSupport(normal,entry.yawHalfWidthRad)+entry.targetSupportM;
     chi = [1;0];
     minimumProjectionMps = chi*entry.speedBoundMps;
     approachM = sqrt(1-chi.^2)*entry.transverseBoundMps/entry.decayPerS;
@@ -22,7 +26,7 @@ function entry = verifyTerminalEntry()
     slow = checkEnvelope(cfg,1,1.2,0.015);
     slow.approachM = coastApproachBound(slow.energyMps,1,0,slow.minimumRatePerS);
     slow.separationM = 20;
-    slow.supportM = geometry(1,slow.yawHalfWidthRad);
+    slow.supportM = egoSupport(1,slow.yawHalfWidthRad)+targetSupport(1);
     slow.reserveM = slow.separationM-slow.supportM-slow.approachM;
     assert(slow.minimumRatePerS>0 && slow.reserveM>0);
     entry.stationary = slow;

@@ -66,10 +66,11 @@ enclosure the controller continues to plan over all \(N\) segments.
   smallest nonnegative quadratic coefficient covering all four bounds
   at fixed endpoint supports. For a positive maximum coefficient,
   the reduction is strict unless one corner attains all three maxima.
-  Proposition 6 combines this bound with the disk bound from the
-  center motion. One second-order cone per arc suffices for their
-  pointwise minimum. The same interval inequality gives the optimal
-  coefficient, the dominance test and the cone representation.
+  Proposition 6 evaluates the peak of the resulting quadratic on
+  the remaining arc. Its positive part is the required slack. The
+  same interval inequality used to combine the four corner bounds
+  gives a single second-order cone. For a zero coefficient only the
+  endpoint inequalities are needed.
 - Section V defines a transition between enclosures. It covers the
   entire segment, including the motion of both rectangles and all
   admissible observations at the exit. Equating the exit and entrance
@@ -90,7 +91,7 @@ enclosure the controller continues to plan over all \(N\) segments.
   enclosure and the measured box permits recentering. Conditioning the
   first segment on the observed level can only improve its projections.
   At straight trim the repeatable prediction has free relative position
-  and the same combined projection reduces to one affine inequality.
+  and the same quadratic peak gives one affine projection inequality.
 
 ## Scope of the guarantees
 

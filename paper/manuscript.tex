@@ -42,9 +42,9 @@ we interpolate each target corner separately. At constant
 sideslip each corner follows a complex affine image of
 the path of the center of mass. We derive the smallest
 nonnegative quadratic coefficient that covers all four
-bounds with fixed endpoint supports. One second-order
-cone per arc combines the resulting quadratic with
-a bound obtained by interpolating the center.
+bounds with fixed endpoint supports. The arc slack has
+a closed form and requires at most one second-order
+cone.
 A segment that maps the last predicted set into itself
 at zero slack extends the prediction after each new
 observation. We prove recursive feasibility and
@@ -195,10 +195,9 @@ inequality gives nested correction sets and nondecreasing
 lower projections. We characterize when intermediate
 energy constraints improve the directional bound.
 \item We pair each corner's endpoint projections with its
-acceleration bound. One interval inequality yields the
-least common quadratic coefficient for fixed endpoint
-supports, an exact comparison with the disk bound and
-a single cone for the required slack.
+acceleration bound. The same interval inequality gives
+the least common quadratic coefficient for fixed endpoint
+supports and an exact conic constraint on the arc slack.
 We keep the number of predicted segments fixed.
 We characterize the terminal set by a segment that
 returns its entrance set to itself. Appending it after
@@ -1398,9 +1397,8 @@ When constructing the arc fix $T_r^*=\max_{z\in\mathcal V_C}T_{r,z}$
 and write $d_{r,z}=T_r^*-T_{r,z}\ge0$.
 
 \paragraph{One interval inequality}
-For real $x,y,C$, the following equivalence will give
-the common coefficient, the comparison of bounds and
-the cone constraint.
+For real $x,y,C$, the following equivalence gives both
+the common coefficient and the conic constraint.
 \begin{equation}\label{eq:arcIdentity}
 \begin{aligned}
  &(1-s)x+sy\ge Cs(1-s)\quad(0\le s\le1)\\
@@ -1429,18 +1427,13 @@ corner attains $T_0^*$, $T_1^*$ and $\widetilde C$.
 
 Suppose the region, endpoint projections and heading
 arcs cover the motion on $I_i$. Under Lemma~\ref{lem:rigid},
-put
-\[
- C_D=\tfrac12\ell_i^2[A_{n,i}+\bar a_C]_+,\qquad
- B_D(s)=R_C+C_Ds(1-s).
-\]
-A sufficient condition for \eqref{eq:projectionRow}
+a sufficient condition for \eqref{eq:projectionRow}
 at $\tau$ along $n_i$ is
 \begin{equation}\label{eq:pointRow}
  \boxed{\begin{aligned}
  Q_{i|t}(s)&\le\xi,\\
- Q_{i|t}(s)&=H_{E,i}-(1-s)L_0-sL_1\\
- &\quad+\min\{B_D(s),B_\star(s)\}.
+ Q_{i|t}(s)&=H_{E,i}+(1-s)(T_0^*-L_0)\\
+ &\quad+s(T_1^*-L_1)+C_\star s(1-s).
  \end{aligned}}
 \end{equation}
 Strict inequality at $\xi=0$ separates the bodies.
@@ -1469,71 +1462,55 @@ almost everywhere. Lemma~\ref{lem:chord} now yields
 \[
  f_z(\tau)\ge(1-s)L_0+sL_1-B_z(s).
 \]
-At each $\tau$ the minimum over the rectangle occurs
-at a corner by affinity in $z$. Thus $B_\star$ bounds
-the loss even when the minimizing corner changes.
-Interpolating the center by the same lemma and using
-$h_C(-n_i,\phi)\le R_C$ gives the simultaneous disk
-bound $B_D$. Taking the smaller loss and using
-$h_E(n_i,\theta)\le H_{E,i}$ proves the claim.
-\end{proof}
-Since $T_r^*\le R_C$, applying \eqref{eq:arcIdentity} to
-$B_D-B_\star$ gives the exact comparison
-\begin{equation}\label{eq:arcDominance}
-\begin{aligned}
- &B_\star\le B_D\quad\text{on }[0,1]\\
- &\iff C_\star-C_D\le
-  \big(\sqrt{R_C-T_0^*}+\sqrt{R_C-T_1^*}\big)^2 .
-\end{aligned}
-\end{equation}
-This includes $C_\star\le C_D$. When $C_\star=0$,
-$Q_{i|t}$ is affine in $s$, so the two ends of any
-remaining interval suffice. In general, replacing
-$\widetilde C$ by $C_\star$ reduces the rectangular
-bound by $(\widetilde C-C_\star)s(1-s)$. The disk or
-an endpoint can still determine the required slack.
-
-\begin{proposition}[One cone for the remaining arc]\label{prop:arcSlack}
-Let $s_t=[t-a_i]_+/\ell_i$ for $t<b_i$. The least
-nonnegative slack satisfying \eqref{eq:pointRow} on
-the remaining arc is
-\begin{equation}\label{eq:envelope}
- \boxed{\xi_{i|t}(\pi)=\max_{s_t\le s\le1}[Q_{i|t}(s)]_+.}
-\end{equation}
-It is convex and nonincreasing in the endpoint
-projections. For $0\le\lambda_g\le1$, define
-$Q^{\lambda_g}$ by replacing the minimum in \eqref{eq:pointRow}
-with $(1-\lambda_g)B_D+\lambda_g B_\star$. Put
+At each $\tau$, affinity in $z$ puts the minimum over
+the target rectangle at a corner. Since $B_z\le B_\star$
+for all four corners,
 \[
-\begin{aligned}
- x&=\xi-Q^{\lambda_g}(s_t),\qquad y=\xi-Q^{\lambda_g}(1),\\
- C'&=(1-s_t)^2\big((1-\lambda_g)C_D+\lambda_g C_\star\big).
-\end{aligned}
+ \ip{n_i}{p}-h_C(-n_i,\phi)
+ \ge (1-s)L_0+sL_1-B_\star(s).
 \]
-For $\xi\ge0$, $\xi_{i|t}(\pi)\le\xi$ if and only if
-some $\lambda_g\in[0,1]$ and $\omega_i$ satisfy
+Using $h_E(n_i,\theta)\le H_{E,i}$ gives \eqref{eq:pointRow}
+even when the minimizing corner changes.
+\end{proof}
+
+\begin{proposition}[Slack on the remaining arc]\label{prop:arcSlack}
+For $C\ge0$ define
+\begin{equation}\label{eq:arcPeak}
+ \mathfrak m_C(u,v)=\max\{u,v\}
+ +\frac{[C-|u-v|]_+^2}{4C},
+\end{equation}
+with the last term zero at $C=0$. For $t<b_i$ let
+$s_t=[t-a_i]_+/\ell_i$, $u=Q_{i|t}(s_t)$, $v=Q_{i|t}(1)$
+and $C'=(1-s_t)^2C_\star$. The least nonnegative slack
+on the remaining arc is
+\begin{equation}\label{eq:envelope}
+ \boxed{\xi_{i|t}(\pi)=\max_{s_t\le s\le1}[Q_{i|t}(s)]_+
+       =[\mathfrak m_{C'}(u,v)]_+.}
+\end{equation}
+It is convex and nonincreasing in the two endpoint
+projections. For $\xi\ge0$, put $x=\xi-u$, $y=\xi-v$.
+Then $\xi_{i|t}(\pi)\le\xi$ if and only if some
+$\omega_i$ satisfies
 \begin{equation}\label{eq:arcCone}
  \boxed{\omega_i\ge[C'-x-y]_+,\quad
         \|(x-y,\omega_i)\|_2\le x+y .}
 \end{equation}
 \end{proposition}
 \begin{proof}
-The minimum in \eqref{eq:pointRow} is independent
-of $(L_0,L_1)$. Their coefficients are $-(1-s)$ and $-s$.
-Taking the maximum over time and zero proves convexity
-and monotonicity. On the compact intervals, $Q^{\lambda_g}$
-is continuous, concave in $s$ and affine in $\lambda_g$.
-Since $Q_{i|t}=\min_{\lambda_g}Q^{\lambda_g}$, Sion's
-theorem \cite[Th.~3.4]{Sion1958} gives
-\begin{equation}\label{eq:arcMinimax}
- \max_{s_t\le s\le1}Q_{i|t}(s)
- =\min_{0\le\lambda_g\le1}\max_{s_t\le s\le1}Q^{\lambda_g}(s).
-\end{equation}
-For fixed $\lambda_g$, substitute $s=s_t+(1-s_t)v$.
-Then $\xi-Q^{\lambda_g}(s)=(1-v)x+vy-C'v(1-v)$.
-By \eqref{eq:arcIdentity} nonnegativity throughout
-is equivalent to $x,y\ge0$ and
-$[C'-x-y]_+\le2\sqrt{xy}$, exactly \eqref{eq:arcCone}.
+Substitute $s=s_t+(1-s_t)r$ to obtain
+\[
+ Q_{i|t}(s)=(1-r)u+rv+C'r(1-r),\qquad 0\le r\le1 .
+\]
+If $|v-u|\ge C'$ the maximum occurs at an endpoint.
+Otherwise it occurs at $r=(C'+v-u)/(2C')$.
+Substitution gives \eqref{eq:envelope}. Convexity and
+monotonicity follow by maximizing affine functions of
+$(L_0,L_1)$ with nonpositive coefficients and zero.
+Applying \eqref{eq:arcIdentity} to $\xi-Q_{i|t}$ gives
+$x,y\ge0$ and $[C'-x-y]_+\le2\sqrt{xy}$. Squaring the
+cone inequality in \eqref{eq:arcCone} gives exactly
+these conditions after eliminating $\omega_i$.
+When $C'=0$, $x,y\ge0$ suffice.
 \end{proof}
 
 \subsection{Coverage of the Continuous Motion}
@@ -1560,8 +1537,8 @@ throughout. At both ends of every arc, the heading
 bounds cover all compatible motions. Every velocity
 disk used to bound course excludes zero, and each
 sideslip interval is nonempty. The motion model
-certifies $C_D$ and every $C_z$ on each arc, including
-those of the terminal extension. Appendix~\ref{app:motion}
+certifies each corner coefficient $C_z$ on every arc,
+including those of the terminal extension. Appendix~\ref{app:motion}
 bounds the effect of errors in the yaw law on $C_z$. All bounds
 refer to the same physical motion over their stated
 intervals. Model and disturbance sets are measurable,
@@ -1685,7 +1662,7 @@ a convex diagonal. Bounding $\xi$ by any feasible
 value ensures attainment.
 
 For affine endpoint projections, \eqref{eq:arcCone}
-uses one cone per arc. The four corners enter only
+uses at most one cone per arc. The four corners enter only
 through precomputed constants. For concave projections use
 lower bounds in their hypographs, since increasing
 either projection can only relax the constraint.
@@ -1745,8 +1722,8 @@ Equation~\eqref{eq:yawPrefix} preserves \eqref{eq:tube}
 and the margins in \eqref{eq:stateRows} cannot increase.
 Fix $t\le u<b_i$. By \eqref{eq:projectionOrder}
 neither $L_r$ decreases, including the recorded
-left projection. Keep $T_r^*$ and $C_D$ fixed on
-each retained arc. Take the smaller of the old and
+left projection. Keep the two original supports $T_r^*$
+on each retained arc. Take the smaller of the old and
 new bounds for each $T_{r,z}$ and $C_z$ separately.
 Then each $d_{r,z}$ can only grow, so $C_\star$ cannot
 increase by \eqref{eq:cornerMajorant}. Recomputing
@@ -1975,13 +1952,11 @@ axes. For one arc $I_i=[0,T]$ with fixed geometry,
 setting $c'=c$ in \eqref{eq:pointRow} gives the
 zero-slack diagonal row
 \begin{equation}\label{eq:diagonalRow}
- \ell_n(c)\ge H_{E,i}+\max_{0\le s\le1}
- \{s\delta_R+\min(B_D(s),B_\star(s))\}.
+ \ell_n(c)\ge H_{E,i}+
+ \mathfrak m_{C_\star}(T_0^*,T_1^*+\delta_R).
 \end{equation}
-The maximum is independent of $c$. Evaluate the
-endpoints, the stationary points of the two quadratics
-and their isolated crossings in $[0,1]$. Strict
-inequality certifies a strict witness.
+The right side is constant by \eqref{eq:arcPeak}.
+Strict inequality certifies a strict witness.
 At straight trim with zero nominal actuator rate and
 a translation-invariant equilibrium, impose the trim
 equalities, the operating rows and this affine row at

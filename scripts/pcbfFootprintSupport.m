@@ -1,32 +1,31 @@
-function [supportM,pointM,criticalRad] = pcbfFootprintSupport( ...
-        normal,halfLengthM,halfWidthM,headingRad,halfAngleRad,radiusM)
-%pcbfFootprintSupport Swept centered rectangle plus a disk in complex axes.
-% pointM attains the support for each unit direction. criticalRad is
-% the least arc half-width for which the convex sweep becomes a disk.
+function [supportM,pointM,cornerSupportM,cornerM] = pcbfFootprintSupport( ...
+        normal,halfLengthM,halfWidthM,headingRad,halfAngleRad)
+%pcbfFootprintSupport Project a centered rectangle over a heading interval.
+% The interval is headingRad +/- halfAngleRad in rad. Each column of
+% cornerSupportM lists the four corner projections for one direction
+% and interval. Each row keeps its body coordinate across all columns.
     arguments
         normal double {mustBeFinite,mustBeNonzero}
         halfLengthM (1,1) double {mustBeFinite,mustBePositive}
         halfWidthM (1,1) double {mustBeFinite,mustBePositive}
-        headingRad (1,1) double {mustBeFinite,mustBeReal}
-        halfAngleRad (1,1) double {mustBeFinite,mustBeNonnegative}
-        radiusM (1,1) double {mustBeFinite,mustBeNonnegative} = 0
+        headingRad double {mustBeFinite,mustBeReal}
+        halfAngleRad double {mustBeFinite,mustBeNonnegative}
     end
-    n = normal(:)./abs(normal(:));
-    x = halfLengthM*[1,1,-1,-1];
-    y = halfWidthM*[1,-1,1,-1];
-    cornersM = complex(x,y);
-    centeredM = exp(1i*headingRad)*cornersM;
-    turnRad = angle(n.*conj(centeredM));
-    turnRad = min(halfAngleRad,max(-halfAngleRad,turnRad));
-    candidatesM = centeredM.*exp(1i*turnRad);
-    [bestM,index] = max(real(conj(n).*candidatesM),[],2);
-    supportM = reshape(bestM+radiusM,size(normal));
+    cornerM = complex(halfLengthM*[1;1;-1;-1],halfWidthM*[1;-1;1;-1]);
+    n = normal./abs(normal);
+    % Each corner has period 2*pi. Its projection is largest at alignment
+    % or at the nearer end of the allowed heading interval.
+    % Reserve the first dimension for corners during array expansion.
+    relative = conj(n).*exp(1i*headingRad);
+    turnRad = angle(cornerM.*shiftdim(relative,-1));
+    residualRad = max(0,abs(turnRad)-shiftdim(halfAngleRad,-1));
+    projectionsM = abs(cornerM).*cos(residualRad);
+    [bestM,index] = max(projectionsM,[],1);
+    supportM = shiftdim(bestM,1);
+    cornerSupportM = reshape(projectionsM,4,[]);
     if nargout>1
-        selected = sub2ind(size(candidatesM),(1:numel(n))',index);
-        pointM = reshape(candidatesM(selected)+radiusM*n,size(normal));
-    end
-    if nargout>2
-        % Half the largest angular gap between consecutive corners.
-        criticalRad = atan2(max(halfLengthM,halfWidthM),min(halfLengthM,halfWidthM));
+        pointsM = abs(cornerM).*exp(1i*sign(turnRad).*residualRad);
+        selected = index(:).'+4*(0:numel(index)-1);
+        pointM = n.*reshape(pointsM(selected),size(supportM));
     end
 end

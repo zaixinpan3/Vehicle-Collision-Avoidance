@@ -22,14 +22,12 @@ function h = pcbfTargetHeading(bodyVelocityMps,bodyRadiusMps,relativeVelocityMps
     end
     assert(issymmetric(relativeShape) && min(eig(relativeShape))>=0, ...
         'pcbfTargetHeading:shape','Expected a symmetric positive semidefinite shape.');
-    h = struct('relativeRad',NaN,'relativeErrorRad',pi, ...
-        'inertialRad',NaN,'inertialErrorRad',pi,'sideslipIntervalRad',[-pi/2,pi/2]);
     z = bodyVelocityMps+relativeVelocityMps;
     radiusMps = bodyRadiusMps+sqrt(relativeShape(2,2));
     speedMps = abs(z)+[-1,1]*radiusMps;
-    if speedMps(1)<=0
-        return
-    end
+    assert(speedMps(1)>0,'pcbfTargetHeading:course', ...
+        'The velocity uncertainty must exclude zero to certify the target course.');
+    h = struct('inertialRad',NaN,'inertialErrorRad',pi);
 
     % The real shape gives the same radius for lambda and its conjugate.
     lambdaPerS = targetAccelerationMps2/z;

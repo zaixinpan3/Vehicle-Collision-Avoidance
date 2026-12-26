@@ -72,9 +72,9 @@ The conditional right projection pays for the allowable translation
 and is used only when it improves the uniform projection. A change
 of axes costs at most the range bound times the lesser of
 two and the maximum accumulated yaw in radians. On every segment
-[pcbfHoldCone](pcbfHoldCone.m) combines the disk and material-point
-inequalities in at most one second-order cone. The normal is fixed in
-the entrance axes of each segment.
+[pcbfHoldCone](pcbfHoldCone.m) enforces the rectangular projection
+inequality with at most one second-order cone. The normal is fixed
+in the entrance axes of each segment.
 
 At the last center, [terminalSafeSet.diagonal](../src/controller/terminalSafeSet.m)
 sets the six nonposition deviations to zero. The final two position
@@ -84,17 +84,21 @@ endpoint projections have the same translation term. Their difference
 is fixed, so one affine projection inequality suffices for the
 zero-slack extension. The SOCP eliminates the terminal witness.
 
-[pcbfProjectionRequirement](pcbfProjectionRequirement.m) computes the
-required left projection for a given endpoint difference. It checks the
-endpoints, the vertices of the two quadratics and their crossings.
-For each arc the solver records the positive part of the requirement
-minus the available projection. The largest entry is the returned
-common slack. A numerical tolerance compares this result to the solver
-objective. It plays no role in the separation inequalities.
+For a signed endpoint deficit \(u\) on the left and \(v\) on the
+right, [pcbfProjectionRequirement](pcbfProjectionRequirement.m)
+returns the maximum of the chord plus \(C_\star s(1-s)\) in metres.
+The maximum is the larger endpoint plus
+\([C_\star-|u-v|]_+^2/(4C_\star)\), with zero correction when
+\(C_\star=0\). The repeatable extension uses the same expression
+with the fixed rotation allowance added to the right endpoint.
+For each predicted arc, the solver records the positive part of
+the peak. The largest entry is the common slack. A numerical
+tolerance compares this result to the solver objective. It plays
+no role in the separation inequalities.
 
 After checking the transitions and hard rows, the controller releases a
-command only if every left projection strictly exceeds its requirement,
-including on the extension. A zero optimum alone can permit contact.
+command only if every signed peak is strictly negative, including on
+the extension. A zero optimum alone can permit contact.
 For a non-strict solution the caller receives the diagnostic slack
 values and no command. A numerical solver may return a boundary point
 even if strict minimizers exist. The proof assumes exact feasibility
@@ -160,9 +164,9 @@ The ellipsoid projection and ego velocity disk give a residual radius
 interval has endpoints \(t\,\mathrm{Im}(\lambda)\pm r_\lambda t^2\).
 The routine evaluates both extreme speeds using the dimensionless
 scale \(|Z|t\) and intersects the resulting hull with the cross product
-interval. Both expressions use the same residual radius. A disk
-containing zero yields a full angular bound. Inconsistent forward
-sideslip data raise an error.
+interval. Both expressions use the same residual radius. The target
+velocity uncertainty must exclude zero. An unresolved course or
+inconsistent sideslip bounds raise an error.
 
 The optional last two inputs are `rearSlipBoundMps` and
 `sideslipRateBoundRadps`. Their defaults are zero. With positive
@@ -175,22 +179,31 @@ The [heading checks](../tests/pcbfTargetHeadingTest.m) cover algebraic
 inversion on accelerating and braking turns, joint uncertainty and
 inconsistent data.
 
-## Target rectangle during active feedback
+## Rectangular body projections
 
-The [geometry routine](./pcbfTargetHold.m) takes a unit direction,
-two complex velocity centers in common axes, two velocity error
-radii in m/s, and the current sideslip interval in rad.
-Inputs 6 and 7 bound the negative projected ego acceleration and
-the target center acceleration magnitude in m/s². An empty interval
-argument selects the disk when the sideslip hypothesis is unavailable.
-Inconsistent data must be resolved separately.
+The [geometry routine](./pcbfTargetHold.m) uses the two endpoint
+course intervals in the entrance axes. Input 3 is a two-by-two matrix
+in radians, with lower and upper bounds in the rows and the start
+and end times in the columns. Input 4 is the ordered sideslip interval
+in radians. Inputs 5 and 6 bound the negative projected ego acceleration
+and the target center acceleration magnitude in m/s².
 
-Each row of `cornerSupportM` contains one corner's left and right
-projections in metres. The corresponding entry of `cornerCurvatureM`
-uses that corner's maximum acceleration scale on the signed sideslip
-interval. `supportM` holds the original column maxima. The segment
-design stores the ego support plus the target radius separately in
-`totalDiskSupportM`.
+For the common design, add the maximum accumulated ego yaw to the
+bound on relative course at the right endpoint. On the observed
+segment, expand the measured course interval by \(h\bar a_C/V_{\min}\)
+on both sides at the right endpoint. This bounds the integral of
+the absolute course rate in the entrance axes because speed is at
+least \(V_{\min}>0\) throughout the segment. Subtract the sideslip
+interval to obtain each target heading interval.
+
+[pcbfFootprintSupport](pcbfFootprintSupport.m) projects the ego
+rectangle over its yaw range and the target rectangle at each
+endpoint along the opposite normal. Each row of `cornerSupportM`
+contains one target corner's left and right projections in metres.
+The corresponding entry of `cornerCurvatureM` uses that corner's
+maximum acceleration scale over the signed sideslip interval.
+`supportM` holds the original column maxima and `egoSupportM`
+holds the ego support over the entire arc.
 
 The [common coefficient](pcbfCornerMajorant.m) subtracts
 \((\sqrt{d_{0,z}}+\sqrt{d_{1,z}})^2\) from each corner coefficient,
@@ -202,20 +215,13 @@ original supports so the common coefficient can only decrease or stay
 unchanged. Pairing a smaller support with a coefficient derived for a
 larger support could invalidate the bound.
 
-`extraCurvatureM` stores the signed difference \(C_\star-C_D\) in
-metres. When this difference is at most
-\((\sqrt{\mathrm{savingM}_1}+\sqrt{\mathrm{savingM}_2})^2\), the
-rectangle gives the smaller requirement throughout the arc. For a
-crossing, one mixing weight suffices. The solver and the numerical
-projection check use the same coefficients on each arc.
+The solver and the numerical check share the same endpoint deficits
+and the coefficient `curvatureM`. If the coefficient vanishes, the
+two endpoint inequalities suffice.
 
-For the bounded deviations of Appendix A, pass the time from forecast issuance
-to the hold start in seconds followed by the same two deviation bounds
-used for heading. Use the sideslip interval at that sample.
-The routine grows each endpoint interval separately. The interval at
-the later endpoint covers the entire hold. An upper speed bound in
-m/s is the first disk's maximum speed plus the hold length times the
-target acceleration bound. The two added terms in the interpolation
-coefficient account for sideslip rate and rear lateral speed. No
-derivative of rear lateral velocity is needed. The acceleration and
-jerk bounds for the center must remain valid under the deviations.
+For the bounded deviations of Appendix A, pass the lead to the arc
+start in seconds followed by the rear lateral speed bound in m/s and
+the sideslip rate bound in rad/s. The later expanded sideslip interval
+covers the entire arc. A positive rate bound requires `c.speedBoundMps`
+to cover the target speed over that arc. The center acceleration and
+jerk bounds must remain valid under the deviations.

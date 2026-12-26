@@ -21,7 +21,6 @@ function c = innovationTubeConfig(useDefaultVehicle)
     c.rangeLimitM = 10;                 % m
     c.relativeSpeedLimitMps = 4;        % m/s
     c.targetMps = 6.5;                  % m/s, constant course and speed
-    c.constantSideslipCertified = false; % keep the disk baseline unless the model is certified
     c.terminalSupportM = 4.93;          % m, sum for the terminal yaw sector
     c.terminalYawRad = 0.15;            % rad, either side of the initial axis
     if useDefaultVehicle

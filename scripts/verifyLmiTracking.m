@@ -31,7 +31,13 @@ function verifyDomain(c)
     force = nonlinearBicycleModel.tireForces(atan(edge)*ones(2,1),0,c.plant);
     decay = (2*min(abs(force))/(edge*c.plant.vehicle.m)-v^2/2)/v;
     assert(decay >= c.decay);
-    assert(hypot(c.plant.vehicle.length,c.plant.vehicle.width) <= c.support);
+    % Identical rectangles with a straight, longitudinally aligned target.
+    % Integrate the yaw-rate decay after the maneuver to bound the ego turn.
+    body = c.plant.vehicle;
+    yawRad = theta+c.lateralBound/(sqrt(body.Iz/body.m)*c.decay);
+    egoM = pcbfFootprintSupport(1,body.length/2,body.width/2,0,yawRad);
+    targetM = pcbfFootprintSupport(-1,body.length/2,body.width/2,0,0);
+    assert(egoM+targetM <= c.support);
     % Sensing domain of the sweep for gap <= 1 m and closing speed <= 0.35 m/s.
     assert(0.35+dv <= 2 && c.support+1+c.positionRadius+2*t <= 10);
 end

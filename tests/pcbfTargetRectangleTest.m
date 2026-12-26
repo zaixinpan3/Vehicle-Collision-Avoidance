@@ -1,4 +1,4 @@
-classdef pcbfTargetDiskTest < matlab.unittest.TestCase
+classdef pcbfTargetRectangleTest < matlab.unittest.TestCase
     % Reject stale footprint bounds before solving.
     methods (TestClassSetup)
         function setupPaths(testCase)

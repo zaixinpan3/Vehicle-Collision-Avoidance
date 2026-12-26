@@ -11,7 +11,8 @@ source and solver folders on the path.
 - [pcbfTargetHeading](pcbfTargetHeading.m) and [pcbfTargetHold](pcbfTargetHold.m)
   supply the target geometry. [pcbfHoldCone](pcbfHoldCone.m) builds the
   conic row. [pcbfProjectionRequirement](pcbfProjectionRequirement.m)
-  evaluates the required left projection for the entire arc.
+  evaluates the peak of the quadratic from its two endpoint values
+  and the common coefficient for the target corners.
 - [verifyInnovationTube](verifyInnovationTube.m) and [verifyPcbfSynthesis](verifyPcbfSynthesis.m)
   are offline gain studies. Their six-coordinate matrices cannot be passed
   to the eight-coordinate segment design.
