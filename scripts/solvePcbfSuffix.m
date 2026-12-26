@@ -1,6 +1,6 @@
 function plan = solvePcbfSuffix(c,o,s,start,measured,level,previous)
 %solvePcbfSuffix One control SOCP for the active holds start through numel(s).
-% Optimize the signed minimum gap (m) and report its shortfall separately.
+% Minimize one nonnegative slack (m) shared by the clearance constraints.
 % The caller supplies the current forecasts in the common axes and affine
 % terminal entry rows. This replay uses longitudinal separating normals.
     count = numel(s)-start+1;
@@ -24,11 +24,11 @@ function plan = solvePcbfSuffix(c,o,s,start,measured,level,previous)
     end
     center = [nodes{:}];
     radius = sdpvar(1,count+1,'full');
-    distanceM = sdpvar(1);
+    slackM = sdpvar(1);
     initial = chol(s(start).shape,'lower')\(measured-center(:,1));
     offset = shift+reshape(rows*(measured-center(:,1)),4,count);
     pathCenter = center(1:4,2:end)+offset;
-    constraints = [norm([initial;sqrt(c.gamma*level)])<=radius(1), ...
+    constraints = [slackM>=0, norm([initial;sqrt(c.gamma*level)])<=radius(1), ...
         radius<=2, abs(center(:))<=2];
     last = previous;
     prior = zeros(2,1);
@@ -40,6 +40,7 @@ function plan = solvePcbfSuffix(c,o,s,start,measured,level,previous)
     assert(all(abs(estimate)+loss<=limit),'Current sensing bounds exceeded.');
     endpoints = cell(1,count+1);
     endpoints{1} = estimate(1)-loss(1);
+    demand = c.support+c.margin-slackM;
     for j = 1:count
         i = start+j-1;
         step = s(i);
@@ -59,17 +60,16 @@ function plan = solvePcbfSuffix(c,o,s,start,measured,level,previous)
         estimate = forecast(i+1)-pathCenter(:,j);
         loss = pathLoss(:,j)+gyroAllowance(c,i+1);
         endpoints{j+1} = estimate(1)-loss(1);
-        demand = c.support+distanceM;
         geometry = step.geometry;
         constraints = [constraints,pcbfHoldCone(endpoints{j}-demand, ...
             endpoints{j+1}-demand,geometry.diskCurvatureM,geometry.savingM, ...
             geometry.extraCurvatureM)]; %#ok<AGROW>
     end
-    % The clearance objective cannot relax the terminal condition.
+    % Terminal entry remains a hard constraint.
     terminal = struct('estimate',estimate,'loss',loss,'center',center(:,end), ...
         'radius',radius(end),'last',last,'spread',prior);
     constraints = [constraints,s(end).entryRows(c,terminal)];
-    status = optimize(constraints,-distanceM,sdpsettings('solver','sedumi','verbose',0));
+    status = optimize(constraints,slackM,sdpsettings('solver','sedumi','verbose',0));
     assert(status.problem==0,'jointTube:predict','%s',status.info);
     % Compare both signs of every path row with the joint tube on this plan.
     tubeGain = [s(start:end).axisScale].*value(radius(2:end))-abs(value(offset))-pathLoss;
@@ -85,15 +85,12 @@ function plan = solvePcbfSuffix(c,o,s,start,measured,level,previous)
         [clearanceM(j),lossM(j)] = pcbfHoldClearance(projectionM(j),projectionM(j+1), ...
             c.support,geometry.diskCurvatureM,geometry.savingM,geometry.extraCurvatureM);
     end
-    minimumClearanceM = min(clearanceM);
-    assert(abs(minimumClearanceM-value(distanceM))<1e-7,'Hold cone and minimum disagree.');
-    activeShortfallM = c.margin-minimumClearanceM;
+    requiredSlackM = max([0,c.margin-clearanceM]);
+    assert(abs(requiredSlackM-value(slackM))<1e-7,'Hold cones and required slack disagree.');
     command = value(nominal(:,1))+s(start).K*(measured-value(center(:,1)));
-    plan = struct('command',command,'minimumClearanceM',minimumClearanceM, ...
-        'slackM',max(0,activeShortfallM),'z',value(center), ...
+    plan = struct('command',command,'slackM',requiredSlackM,'z',value(center), ...
         'nominal',value(nominal),'radius',value(radius),'lastProjectionM',projectionM(end), ...
         'projectionM',projectionM,'clearanceM',clearanceM,'interpolationLossM',lossM, ...
-        'activeShortfallM',activeShortfallM, ...
         'firstCenter',firstCenter,'firstLoss',pathLoss(:,1),'pathCenter',value(pathCenter), ...
         'pathLoss',pathLoss,'tubeGain',tubeGain);
 end

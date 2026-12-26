@@ -128,8 +128,8 @@ disp(report.checks)
 disp(report.heading)
 ```
 
-The [solver](./solvePcbfSuffix.m) maximizes one signed distance in metres
-common to all remaining holds. Each decision updates the initial
+The [solver](./solvePcbfSuffix.m) minimizes one nonnegative slack in metres
+shared by all remaining clearance constraints. Each decision updates the initial
 inclusion, correction centers, residual supports and innovation budgets.
 The normal, gain and model refer to the same physical hold after a
 shift. The caller supplies the terminal entry rows on the last stage.
@@ -172,8 +172,9 @@ The observer, tracking and joint reserves measure slack in their
 respective dissipation inequalities. At every update after the
 first, `shiftReserve` checks the old center against the new measurement.
 The replay retains the old plan for independent checks. Each decision
-uses one SOCP. The minimum over the old unexecuted holds bounds the
-new optimum from below. Its shortfall bounds the new barrier from above.
+uses one SOCP. The largest nonnegative deficit on the unexecuted
+holds bounds the next slack from above. Once the slack reaches zero,
+the replay checks that it stays zero within solver tolerance.
 At handoff the report gives time, clearance reserve and energy speed.
 
 For each future node, the [projection](./innovationPathProjection.m)
@@ -182,9 +183,9 @@ observed correction. With two outputs, the loss includes the signed
 shift. The [allocation](./innovationPathBudget.m) respects all prefix
 budgets and reserves energy for the final observer error. The
 [hold evaluator](./pcbfHoldClearance.m) checks the minimum over each
-continuous interval. In the returned plan, `minimumClearanceM` is the
-least of these bounds, `slackM` is the nonnegative shortfall and
-`activeShortfallM` is the signed difference from the requested margin.
+continuous interval. The returned plan records these bounds in
+`clearanceM` and the required relaxation in `slackM`. The solver
+checks the shared slack against the deficits computed from these bounds.
 
 The [path](../tests/innovationPathTest.m) and
 [handoff](../tests/deadlinePcbfTest.m) checks cover both projection signs,

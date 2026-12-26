@@ -277,9 +277,8 @@ function [result,handoff] = replay(c,o,s,plan,sign)
             oldMargin = old.radius(2)^2-quadratic(before.measured-old.z(:,2), ...
                 s(i).shape)-c.gamma*x(18);
             shiftGain = checkSuffix(s(i:end),o,x(18),before.measured,old);
-            tailClearanceM = min(old.clearanceM(2:end));
-            tailBoundM = max(0,c.margin-tailClearanceM);
-            assert(plan.minimumClearanceM>=tailClearanceM-1e-7 ...
+            tailBoundM = max([0,c.margin-old.clearanceM(2:end)]);
+            assert(plan.slackM<=tailBoundM+1e-7 ...
                 && tailBoundM<=old.slackM+1e-7);
         end
         step = s(i);
@@ -318,7 +317,7 @@ function [result,handoff] = replay(c,o,s,plan,sign)
         assert(norm(force,Inf)>0 && all(abs(force)<=step.box+1e-10));
         assert(norm(step.E\residual)<=1+1e-9);
         assert(abs(after.observerEnergy)<=x(18)+1e-10 && before.observerEnergy<=startLevel+1e-10);
-        assert(minGap>=plan.minimumClearanceM-1e-7);
+        assert(minGap>=c.margin-plan.slackM-1e-7);
         assert(max(abs(after.zeta-o.transition*before.zeta-response))<1e-10);
         assert(min(eig(innovation*o.gram-response*response'))>=-1e-12);
         shared = response+after.rotatedError;

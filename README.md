@@ -14,8 +14,9 @@ certificate while preserving the previously feasible policy.
 
 ## Manuscript and numerical work
 
-The [paper](paper/README.md) maximizes the smallest certified clearance
-over a continuous feedback trajectory with bounds on actuator rates.
+The [paper](paper/README.md) minimizes the nonnegative slack needed to
+meet a prescribed safety distance along a continuous feedback trajectory.
+All feasible policies that meet the distance have zero slack.
 The [MATLAB solver](scripts/solvePcbfSuffix.m) and
 [replay](scripts/pcbfExperiments.md) use a separate control model and
 terminal condition. Their checks do not establish the continuous

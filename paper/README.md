@@ -2,12 +2,12 @@
 
 The [manuscript](manuscript.tex) studies a predictive control barrier
 function (PCBF) for continuous vehicle motion under partial observation.
-At time \(t\), the controller maximizes the smallest certified clearance
-\(d^\star(t,Z_t)\) on the remaining trajectory up to handoff at \(T\).
-The shortfall \(h=[d_{\rm s}-d^\star]_+\) is measured in metres.
-The terminal feedback guarantees \(d_{\rm s}\) from \(T\) onward
-under the stated invariance conditions. Thus \(h(0,Z_0)<d_{\rm s}\)
-certifies strict separation throughout.
+At time \(t\), one nonnegative slack relaxes the prescribed distance
+\(d_{\rm s}\) on the remaining trajectory up to handoff at \(T\).
+The barrier \(h(t,Z_t)\) is the least feasible slack in metres.
+Every feasible policy meeting the prescribed distance has zero cost.
+Terminal entry remains mandatory. Under the stated invariance conditions,
+\(h(0,Z_0)<d_{\rm s}\) guarantees strict separation throughout.
 
 ## Reading guide
 
@@ -60,9 +60,9 @@ certifies strict separation throughout.
   part. Sion's theorem combines this bound with the disk bound in at
   most one second-order cone per segment.
 - Sections V and VI use an abstract invariant terminal set. Restricting
-  an optimal feedback law from \(t\) to any later \(s\le T\) preserves
-  feasibility and gives \(h(s,Z_s)\le h(t,Z_t)\) along that law.
-  This comparison allows finite concatenations of optimal policies.
+  a feasible feedback law from \(t\) to any later \(s<T\) preserves
+  its slack. Along a minimizing policy, \(h(s,Z_s)\le h(t,Z_t)\).
+  This comparison extends to finite concatenations of minimizing policies.
 - Section VII gives a differential invariance condition for a relative
   state including both actuators. The terminal law uses relative
   position, yaw rate and actuator feedback. It requires a certified

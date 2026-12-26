@@ -40,16 +40,17 @@ This relation and algebraic heading bounds at the
 endpoints yield a clearance bound that remains valid
 when the closest corner changes. One cone per arc
 combines it with the circumscribed disk bound.
-We maximize the minimum certified clearance
-along a continuous feedback trajectory.
-Its shortfall from a desired distance defines a predictive
-barrier in metres. At any later time, conditioning on
-the observed motion preserves or improves the certificate
-for the remaining trajectory.
-We prove recursive feasibility and uniform separation
-for a positive initial certificate under a terminal
-invariance condition. We give a test for this condition
-using relative position, yaw rate and actuator feedback.
+A single nonnegative slack measures the relaxation
+needed to certify a prescribed clearance. Its minimum
+defines a predictive control barrier in metres.
+Conditioning on the observed motion preserves the
+remaining policy with the same slack. We prove
+recursive feasibility and show that the barrier cannot
+increase along a minimizing policy. An initial slack
+below the prescribed clearance guarantees strict
+separation under a terminal invariance condition.
+We give a test for this condition using relative
+position, yaw rate and actuator feedback.
 \end{abstract}
 
 \begin{IEEEkeywords}
@@ -184,12 +185,12 @@ in the joint storage derivative. An integral bound
 on each projection cannot weaken under conditioning.
 \item We interpolate the path of each target body point
 to certify continuous clearance between rotating rectangles.
-Maximizing the least certified clearance gives a distance
-shortfall that cannot increase when an optimal policy
-is restricted to a shorter trajectory.
-We prove recursive feasibility by restricting a feasible
-policy to any remaining time interval and give a test
-for terminal invariance in relative coordinates.
+One nonnegative slack relaxes the clearance constraints
+up to handoff. Restricting any feasible policy to a
+remaining interval preserves its slack. This gives
+recursive feasibility and a nonincreasing predictive
+barrier. We give a test for terminal invariance in
+relative coordinates.
 \end{enumerate}
 
 \section{Vehicle Dynamics and Measurements}\label{sec:systemDesign}
@@ -320,11 +321,13 @@ By Assumption~\ref{ass:extent}, positive $g$ is a lower
 bound on physical separation.
 
 \paragraph{Problem}
-Fix a handoff time $0<T\le\bar T$. From any $t<T$,
-choose a causal feedback policy maximizing the least
-certified clearance on $[t,T]$ subject to safe continuation
-from $T$. Use the shortfall from a desired clearance
-$d_{\rm s}>0$ in metres to bound the closed-loop gap.
+Fix a handoff time $0<T\le\bar T$ and a safety distance
+$d_{\rm s}>0$ in metres. At any $t<T$, seek a causal
+feedback policy that certifies $g(\tau)\ge d_{\rm s}$
+throughout $[t,T]$ and permits safe continuation from
+$T$. If necessary, find the smallest common relaxation
+of the clearance requirement before handoff. The
+operating limits and terminal condition remain hard.
 Write $[x]_+=\max\{0,x\}$.
 
 \subsection{Information and Separation}\label{sec:geometry}
@@ -1370,28 +1373,27 @@ and $C=C_0+\lambda_g\delta C$. Define
  X_g=(1-s_t)U_0+s_t U_1-Cs_t(1-s_t),\quad
  C'=(1-s_t)^2C .
 \]
-Then
+For a fixed policy $\pi$, the lower bound on $g$ over
+$I_i\cap[t,T]$ given by
 \begin{equation}\label{eq:envelope}
-\boxed{\begin{aligned}
- b_{i|t}(\pi)&=\min_{s_t\le s\le1}\max\{Q_0(s),Q_1(s)\}\\
- &=\max_{0\le\lambda_g\le1}B_i(X_g,U_1,C').
-\end{aligned}}
+ \boxed{b_{i|t}(\pi)=\min_{s_t\le s\le1}\max\{Q_0(s),Q_1(s)\}}
 \end{equation}
-This lower bound on $g$ over $I_i\cap[t,T]$ dominates
-both separate minima and is concave and nondecreasing
-in $(L_0,L_1)$.
+is concave and nondecreasing in $(L_0,L_1)$. It meets
+a threshold $c$ if and only if some $\lambda_g\in[0,1]$
+satisfies $B_i(X_g,U_1,C')\ge c$.
 \end{proposition}
 \begin{proof}
 The mixture $(1-\lambda_g)Q_0(s)+\lambda_gQ_1(s)$ is
 continuous, convex in $s$ and affine in $\lambda_g$.
 Sion's minimax theorem \cite[Th.~3.4]{Sion1958} permits
-exchanging the minimum and maximum. Substituting
-$s=s_t+(1-s_t)v$ turns the mixture into $Q(v;X_g,U_1,C')$.
-Apply \eqref{eq:arcClearance}. The pure choices give the
-two separate minima. Both quadratics contain the same
+exchanging the minimum and maximum. By compactness
+one mixture then suffices for the entire arc.
+Substituting $s=s_t+(1-s_t)v$ gives $Q(v;X_g,U_1,C')$.
+Apply \eqref{eq:arcClearance} to obtain the threshold test.
+Both quadratics contain the same
 term $(1-s)L_0+sL_1$, so their maximum is affine and
 nondecreasing in the projections for fixed $s$. Taking
-the minimum proves the last claim.
+the minimum in $s$ gives concavity and monotonicity.
 \end{proof}
 
 Set $\lambda_g=1$ whenever
@@ -1491,7 +1493,7 @@ The actuator state is part of the information at entry.
 Both laws act on its derivative, so $u$ is continuous
 at $T$.
 
-\subsection{Maximum Guaranteed Clearance}
+\subsection{A Single Slack for Collision Avoidance}
 Use a compact convex parameter set for nominal solutions
 $(z,\bar\omega)$ of \eqref{eq:policy} on $[0,T]$, affine in
 their parameters. For instance, take $z(0)$ and the
@@ -1507,41 +1509,37 @@ for $\mathcal F_{T-t}(Z_t,\pi)\subseteq\mathcal Z_f$.
 Require the test to persist under tighter bounds for
 the same policy, as in Section~\ref{sec:terminal}.
 
-With $\mathcal I(t)=\{i:b_i>t\}$, maximize the least
-certified clearance up to handoff. Its shortfall defines
-the predictive barrier,
-\begin{equation}\label{eq:clearanceBarrier}
+Let $\mathcal I(t)=\{i:b_i>t\}$ index the arcs that
+extend beyond $t$. Use one slack $\xi$ in metres,
+\begin{equation}\label{eq:barrier}
  \boxed{\begin{aligned}
- d^\star(t,Z_t)&=\max_{\pi\in\Pi_t^f(Z_t)}
-                  \min_{i\in\mathcal I(t)} b_{i|t}(\pi),\\
- h(t,Z_t)&=[d_{\rm s}-d^\star(t,Z_t)]_+ .
+ h(t,Z_t)=\min_{\pi,\xi}\quad &\xi\\
+ \mathrm{s.t.}\quad &\pi\in\Pi_t^f(Z_t),\qquad \xi\ge0,\\
+ &d_{\rm s}-b_{i|t}(\pi)\le\xi,\quad i\in\mathcal I(t).
  \end{aligned}}
 \end{equation}
-An empty feasible set gives $d^\star=-\infty$ and
-$h=+\infty$. Including the terminal guarantee gives
-\begin{equation}\label{eq:certificate}
- D^\star=\min\{d_{\rm s},d^\star\}=d_{\rm s}-h .
-\end{equation}
-On $\mathcal Z_f$ from $T$ onward put $D^\star=d_{\rm s}$
-and $h=0$.
+All feasible policies that certify $d_{\rm s}$ on
+every remaining arc attain the same cost of zero.
+For $\Pi_t^f(Z_t)=\varnothing$ put $h=+\infty$.
+Set $h=0$ on $\mathcal Z_f$ from $T$ onward.
 
 \paragraph{Convexity}
-Equivalently, with a signed clearance $d$, solve
-\begin{equation}\label{eq:clearanceProgram}
- \boxed{\begin{aligned}
- \max_{\pi,d}\quad &d\\
- \mathrm{s.t.}\quad &\pi\in\Pi_t^f(Z_t),\\
- &b_{i|t}(\pi)\ge d,\qquad i\in\mathcal I(t).
- \end{aligned}}
-\end{equation}
-The hard rows are convex in the parameters. Each
-endpoint projection is affine by \eqref{eq:endpointBound}
-and \eqref{eq:arcEnds}. Proposition~\ref{prop:envelope}
-gives concavity of each clearance. Closed constraints
-and compactness ensure attainment whenever feasible.
+Each endpoint projection is affine in the policy
+parameters by \eqref{eq:endpointBound} and \eqref{eq:arcEnds}.
+By Proposition~\ref{prop:envelope}, each constraint on
+$\xi$ is convex. The least feasible slack for a given
+policy is the largest of zero and the finitely many
+deficits $d_{\rm s}-b_{i|t}(\pi)$. This function is
+continuous, so a minimizer exists on every nonempty
+compact feasible policy set.
 
-For each $i$ use the mixture in \eqref{eq:envelope}.
-Set $x=X_g-H_{E,i}-d$, $y=U_1-H_{E,i}-d$. Then the arc
+For each $i$ apply Proposition~\ref{prop:envelope}
+at threshold $d_{\rm s}-\xi$. Set
+\[
+ x=X_g-H_{E,i}-d_{\rm s}+\xi,\quad
+ y=U_1-H_{E,i}-d_{\rm s}+\xi .
+\]
+The arc
 constraint is equivalent to the existence of
 $\lambda_g\in[0,1]$ with
 $(1-v)x+vy\ge C'v(1-v)$ for all $v\in[0,1]$. As in
@@ -1557,34 +1555,30 @@ constraint needs at most one second-order cone.
 
 The hard constraints apply at every time. With finite
 conic descriptions of these constraints and of the
-parameter set, \eqref{eq:clearanceProgram} is one
+parameter set, \eqref{eq:barrier} is one
 second-order cone program (SOCP). Appendix~\ref{app:vehicle}
 gives a sufficient finite description. Without such
 a representation the convex problem can have infinitely
 many constraints.
 
 \section{Recursive Feasibility and Safety Guarantees}\label{sec:proofs}
-\begin{theorem}[Clearance along the feedback flow]\label{thm:shift}
+\begin{theorem}[Feasibility under restriction]\label{thm:shift}
 Suppose the hypotheses of Lemma~\ref{lem:prefix} and
-Assumption~\ref{ass:terminal} apply. At $t<T$ let
-$\Pi_t^f(Z_t)\ne\varnothing$ and follow a maximizer
-$\pi^\star$ of \eqref{eq:clearanceProgram} up to any
-$s\in[t,T]$. For every compatible $Z_s$ the restriction
-of $\pi^\star$ is feasible when $s<T$, with
-$Z_T\in\mathcal Z_f$ at handoff. In either case
+Assumption~\ref{ass:terminal} hold.
+Let $(\pi,\xi)$ be feasible in \eqref{eq:barrier} at
+$t<T$. Follow $\pi$ until any $s\in[t,T]$. For every
+compatible $Z_s$, the pair $(\pi|_{[s,T]},\xi)$ remains
+feasible if $s<T$, and $Z_T\in\mathcal Z_f$ at handoff.
+Consequently $h(s,Z_s)\le\xi$. For any minimizer,
 \begin{equation}\label{eq:replacement}
- \boxed{\begin{aligned}
- D^\star(s,Z_s)&\ge D^\star(t,Z_t),\\
- h(s,Z_s)&\le h(t,Z_t).
- \end{aligned}}
+ \boxed{h(s,Z_s)\le h(t,Z_t).}
 \end{equation}
-The comparison applies at the ends of any finite
-concatenation of optimal feedback trajectories. Starting at time zero and using
-$\kappa_f$ after entry gives
+Starting at time zero, any finite concatenation of
+minimizing policies followed by $\kappa_f$ satisfies
 \begin{equation}\label{eq:actualGap}
  \boxed{g(\tau)\ge
  \begin{cases}
- D^\star(0,Z_0),&0\le\tau<T,\\
+ d_{\rm s}-h(0,Z_0),&0\le\tau<T,\\
  d_{\rm s},&\tau\ge T .
  \end{cases}}
 \end{equation}
@@ -1607,27 +1601,26 @@ when $t\le a_i<s$. The target supports and point
 acceleration bound cannot increase. Hence both
 quadratics in \eqref{eq:envelope} improve pointwise or
 stay unchanged, and the minimum is over a smaller
-interval. Therefore
+interval. Since $\mathcal I(s)\subseteq\mathcal I(t)$,
+every remaining arc satisfies
 \[
- b_{i|s}(\pi^\star|_{[s,T]})\ge b_{i|t}(\pi^\star).
+ d_{\rm s}-b_{i|s}(\pi|_{[s,T]})
+ \le d_{\rm s}-b_{i|t}(\pi)\le\xi .
 \]
-Since $\mathcal I(s)\subseteq\mathcal I(t)$, maximizing
-gives $d^\star(s,Z_s)\ge d^\star(t,Z_t)$ for $s<T$.
-At $s=T$ the terminal test gives $Z_T\in\mathcal Z_f$.
-Capping at $d_{\rm s}$ proves \eqref{eq:replacement}.
-Lemma~\ref{lem:prefix} bounds clearance along each
-prefix. Applying the same argument at any finite
-number of policy replacements, then using
-Assumption~\ref{ass:terminal}, proves \eqref{eq:actualGap}.
+The same slack is feasible, so $h(s,Z_s)\le\xi$.
+At $s=T$ the hard entry condition gives $h(T,Z_T)=0$.
+Taking $\xi=h(t,Z_t)$ proves \eqref{eq:replacement}.
+By Lemma~\ref{lem:prefix}, the executed portion has
+$g\ge d_{\rm s}-\xi$. Apply \eqref{eq:replacement} at
+each policy replacement and Assumption~\ref{ass:terminal}
+after handoff to obtain \eqref{eq:actualGap}.
 \end{proof}
 
-The zero set of $h$ is forward invariant with time
-included in the information state. Even with a positive
-shortfall, $h(0,Z_0)<d_{\rm s}$ guarantees strict
-separation. Feasibility alone allows contact. A single
-future encounter can limit the optimum throughout
-a nontrivial interval, so the shortfall need not
-decrease strictly.
+The set $\mathcal S_{\rm PB}=\{(t,Z):h(t,Z)=0\}$ is
+forward invariant under every minimizing policy.
+By \eqref{eq:actualGap}, $h(0,Z_0)<d_{\rm s}$ suffices for
+uniform strict separation. Feasibility alone does not
+exclude contact.
 
 \subsection{Regularity of the Predictive Barrier}\label{sec:regularity}
 \begin{proposition}\label{prop:regular}
@@ -1651,11 +1644,11 @@ The initial support is a maximum of two affine
 functions. Hence \eqref{eq:endpointBound} is jointly
 concave when residual integrals are additive offsets.
 The monotone concave function in \eqref{eq:envelope}
-preserves concavity. Partial maximization over the
-jointly convex feasible graph yields concave $d^\star$.
-Taking the positive part of $d_{\rm s}-d^\star$ gives
-the claim by relative interior regularity of convex
-functions.
+preserves concavity. Thus $d_{\rm s}-b_{i|t}(\pi)\le\xi$
+defines a jointly convex constraint for every $i$.
+Partial minimization of $\xi$ in \eqref{eq:barrier}
+gives a convex value function, hence local Lipschitz
+continuity on the relative interior of its finite domain.
 \end{proof}
 
 This result concerns the stated parameters at fixed
@@ -1784,10 +1777,10 @@ $\operatorname{dist}(0,\mathcal U_i)\ge d$
 \cite{GilbertJohnsonKeerthi1988}. Requiring one normal
 replaces $\mathcal U_i$ by $K=\overline{\operatorname{conv}}\,
 \mathcal U_i$ since half-spaces are closed and convex.
-Indeed for $x_*=\operatorname{proj}_K(0)\ne0$,
-$\ip{x_*}{x-x_*}\ge0$ on $K$, so $-x_*/|x_*|$ achieves
-the largest margin $|x_*|$. Section~\ref{sec:endpoints}
-uses neither set in the optimization.
+For $x_*=\operatorname{proj}_K(0)\ne0$ the projection
+inequality $\ip{x_*}{x-x_*}\ge0$ on $K$ gives a separating
+normal $-x_*/|x_*|$. Section~\ref{sec:endpoints} checks
+the prescribed normal directly.
 
 \paragraph{Target jerk}
 With $u_C=e^{\ii(\psi_C+\beta_C)}$ and $\omega_C=\dot\psi_C$,
