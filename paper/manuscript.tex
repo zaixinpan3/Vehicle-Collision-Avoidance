@@ -27,28 +27,27 @@
 \maketitle
 
 \begin{abstract}
-A radar innovation moves the target estimate and
-reduces the remaining estimation error budget. We use
-both effects in a predictive control barrier for two
-moving vehicles. A single feedback law adjusts steering
-and longitudinal actuation from current relative motion
-estimates. Under a matrix inequality, innovation power
-cancels in the sum of the tracking and estimation
-bounds. The resulting bound covers the full trajectory
-and certifies the next predicted enclosure at each
-segment boundary. We minimize a single nonnegative
-projection slack over a fixed number of segments.
-At constant sideslip each target corner follows a
-complex affine image of the path of the center of
-mass. Interpolating each corner separately gives four
-quadratic inequalities on each arc. One second-order
-cone per corner enforces them over continuous time.
-A zero-slack segment of the same feedback law that
-returns the final enclosure to itself preserves
-feasibility after each shift. The optimal slack cannot
-increase. Strict projection inequalities certify separation
-of the closed rectangles, whereas zero slack alone
-permits contact.
+A radar innovation moves the target estimate and reduces
+the remaining estimation error budget. We use both effects
+in a predictive control barrier for two moving vehicles.
+One feedback law adjusts steering and longitudinal actuation
+from current relative motion estimates. Under a matrix
+inequality, innovation power cancels in a joint storage
+bound that covers continuous motion and certifies the next
+predicted enclosure. At constant sideslip each target corner
+follows a complex affine image of the path of the center of
+mass. Interpolating each corner gives four second-order cones
+per arc for the rotating rectangles. We minimize one
+nonnegative projection slack over a fixed horizon. New
+observations preserve the bounds of the shifted plan.
+Appending a repeatable segment at zero slack preserves
+feasibility and makes the optimal slack nonincreasing. Selecting a relative interior point of the
+optimal set forces any positive slack to decrease strictly
+within one horizon. On a compact invariant domain with a
+continuous value and closed transition graphs away from zero,
+the information state converges uniformly to the zero-slack
+set. Strict projection inequalities certify separation of
+the closed rectangles. Zero slack alone permits contact.
 \end{abstract}
 
 \begin{IEEEkeywords}
@@ -184,10 +183,12 @@ A linear matrix inequality (LMI) makes the two
 innovation terms cancel in a joint storage function.
 \item Integrating the storage inequality bounds the
 continuous motion and certifies the next entrance.
-We show that a new observation preserves the predicted
-projection bounds. Appending a zero-slack segment of
-the same feedback law then preserves feasibility and
-prevents the optimal slack from increasing.
+New observations preserve the projection bounds of a
+shifted plan. We track which segments require the full
+slack and show that relative interior selection forces a
+strict decrease within one horizon whenever the slack is
+positive. We give conditions for asymptotic recovery of
+the zero-slack set.
 \item We interpolate each target corner using its
 own projections and acceleration bound. Four conic
 constraints per arc enforce the projection inequalities
@@ -330,8 +331,8 @@ Minimize a single nonnegative slack $\xi$ shared by all
 body projection inequalities in this window. Keep the
 operating and terminal constraints hard. Apply the first
 segment and renew the prediction. We seek conditions
-for recursive feasibility, nonincrease of the optimal
-slack and strict separation. Write $[x]_+=\max\{0,x\}$.
+for recursive feasibility, asymptotic recovery of the
+zero-slack set and strict separation. Write $[x]_+=\max\{0,x\}$.
 
 \subsection{Information and Separation}\label{sec:geometry}
 Within each segment use local time $[0,T]$ and the
@@ -349,8 +350,9 @@ their ordering. At $\xi=0$ the interiors are disjoint.
 Strict inequality at zero slack separates the closed
 bodies.
 
-Let $Z$ collect the observation and input history,
-estimates, feedback memory and certified bounds.
+Let $Z$ summarize the observation and input history
+through the estimates, feedback memory and certified
+data used in prediction.
 Write $\mathcal H(Z)$ for compatible physical histories
 and $\mathcal H(Z,\pi)$ for their continuations under a
 causal policy $\pi$. For the geometric bounds, cover
@@ -1490,7 +1492,8 @@ all future times. Positive definiteness of $\Xi$ alone
 does not establish feasibility of the hard rows or
 nonemptiness of the diagonal.
 
-\section{Recursive Feasibility and Safety}\label{sec:proofs}
+\section{Recursive Feasibility, Recovery, and Safety}\label{sec:proofs}
+\subsection{Feasibility under a shift}
 \begin{theorem}[Nonincrease of the common slack]\label{thm:shift}
 Suppose Assumptions~\ref{ass:sensors},
 \ref{ass:coverage} and~\ref{ass:terminal} hold, each
@@ -1549,23 +1552,183 @@ The interval also shrinks. Hence $\xi_{i|u}(\pi)\le
 At the next entrance the same argument uses
 \eqref{eq:tubeOrder} for the two endpoint projections.
 
+\subsection{Strict decrease within one horizon}\label{sec:descent}
+Several segments can require the full slack. Removing
+one of them can leave the value unchanged. We show
+that the last segment requiring the full slack must
+then move closer to the start of the prediction.
+
+In the finite convex formulation let $\mathbf p$ collect
+the centers, policies and terminal witness. Write
+$\mathcal P(Z)$ for the plans satisfying all hard
+constraints, including zero slack on the witness.
+For the arcs $\mathcal I_j$ of segment $j$, put
+\begin{equation}\label{eq:segmentNeed}
+ r_j(Z,\mathbf p)=\max_{i\in\mathcal I_j}\xi_{i|0}(\pi_j),
+ \qquad 0\le j<N .
+\end{equation}
+These are the values from \eqref{eq:envelope} for a
+given plan. The only slack variable in \eqref{eq:barrier}
+is still $\xi$. Each $r_j$ is convex in the plan.
+Let $\mathcal P^\star(Z)$ be the subset of
+$\mathcal P(Z)$ with $r_j\le h_N(Z)$ for all $j$.
+Fix a selection at each feasible $Z$,
+\begin{equation}\label{eq:riPolicy}
+ \boxed{\mathbf p^\circ(Z)\in
+             \operatorname{ri}\mathcal P^\star(Z).}
+\end{equation}
+Here $\operatorname{ri}$ denotes interior in the affine
+hull. The optimal set is nonempty and convex in finite
+dimensions, so this choice exists. It leaves the objective
+unchanged. A solver returning an arbitrary minimizer
+need not satisfy \eqref{eq:riPolicy}.
+
+\begin{lemma}[Equality at a relative interior point]\label{lem:active}
+Let $f$ be convex and bounded above by $b$ on
+$\mathcal P^\star(Z)$. If $f(\mathbf p^\circ)=b$,
+then $f=b$ on the entire optimal set.
+\end{lemma}
+\begin{proof}
+For any other optimizer $\mathbf p$, extend the segment
+from $\mathbf p$ through $\mathbf p^\circ$ a positive
+distance within the set. If $f(\mathbf p)<b$, convexity
+along this segment would give $f(\mathbf p^\circ)<b$.
+\end{proof}
+
+\begin{theorem}[Strict decrease in $N$ shifts]\label{thm:descent}
+Under Theorem~\ref{thm:shift}, apply the first segment
+of \eqref{eq:riPolicy} at each decision. For every
+compatible sequence of observations,
+\begin{equation}\label{eq:horizonDecrease}
+ \boxed{h_N(Z_k)>0\ \Longrightarrow\
+              h_N(Z_{k+N})<h_N(Z_k).}
+\end{equation}
+\end{theorem}
+\begin{proof}
+Write $r_j^\circ(Z)=r_j(Z,\mathbf p^\circ(Z))$.
+The proof of Theorem~\ref{thm:shift} gives a plan
+$\widetilde{\mathbf p}\in\mathcal P(Z^+)$ by
+\eqref{eq:shift} with
+\begin{equation}\label{eq:requirementShift}
+ \begin{aligned}
+ r_j(Z^+,\widetilde{\mathbf p})&\le r_{j+1}^\circ(Z),
+                           &&0\le j<N-1,\\
+ r_{N-1}(Z^+,\widetilde{\mathbf p})&=0 .
+ \end{aligned}
+\end{equation}
+At a positive value define the active indices
+\[
+ \mathcal A(Z)=\{j:r_j^\circ(Z)=h_N(Z)\}.
+\]
+This set is nonempty since otherwise $\xi$ could
+be reduced. Suppose $h_N(Z^+)=h_N(Z)>0$. The shifted
+plan is then optimal at $Z^+$. By Lemma~\ref{lem:active},
+each $j\in\mathcal A(Z^+)$ also requires the full slack
+in the shifted plan. Its last segment requires zero.
+Hence $j<N-1$ and \eqref{eq:requirementShift} forces
+$r_{j+1}^\circ(Z)=h_N(Z)$. Thus
+\begin{equation}\label{eq:activeShift}
+ \boxed{\{j+1:j\in\mathcal A(Z^+)\}\subseteq\mathcal A(Z).}
+\end{equation}
+At an unchanged positive value, $\max\mathcal A$ drops
+by at least one. Since it belongs to $\{0,\ldots,N-1\}$,
+\eqref{eq:slackOrder} must be strict at least once in
+the next $N$ shifts.
+\end{proof}
+
+\subsection{Asymptotic recovery of the zero-slack set}\label{sec:recovery}
+A strictly decreasing sequence of positive slacks can
+have a positive limit. We exclude this possibility by
+bounding the decrease uniformly away from the zero set.
+
+\begin{assumption}[Regularity away from zero]\label{ass:recovery}
+Use as $Z$ the finite data needed for prediction in
+the entrance axes, including the retained center when
+available. Consider a nonempty compact domain
+$\mathcal D_N$ of feasible data, invariant under all
+compatible updates of the selected policy. The value
+$h_N$ is continuous on $\mathcal D_N$. Write $Z\to Y$
+for an allowed update. Every $Z$ has a successor and
+for each $\epsilon>0$ the relation
+\[
+ \{(Z,Y)\in\mathcal D_N^2:Z\to Y,\ h_N(Y)\ge\epsilon\}
+\]
+is closed. An outer relation containing all compatible
+updates suffices if each pair $(Z,Y)$ admits a plan
+$\widetilde{\mathbf p}\in\mathcal P(Y)$ satisfying
+\eqref{eq:requirementShift} with $Z^+=Y$.
+\end{assumption}
+Appendix~\ref{sec:regularity} gives sufficient conditions.
+Relative interior selection alone does not imply this
+closedness.
+
+\begin{theorem}[Asymptotic recovery]\label{thm:recovery}
+Under Theorem~\ref{thm:descent} and
+Assumption~\ref{ass:recovery}, the set
+$\mathcal S=\mathcal S_N\cap\mathcal D_N$ is nonempty
+and uniformly asymptotically stable relative to
+$\mathcal D_N$. Uniformly over initial data in this
+domain and all compatible observation sequences,
+\begin{equation}\label{eq:asymptoticRecovery}
+ \boxed{h_N(Z_k)\longrightarrow0,\qquad
+        \operatorname{dist}(Z_k,\mathcal S)\longrightarrow0.}
+\end{equation}
+\end{theorem}
+\begin{proof}
+For an outer relation, \eqref{eq:requirementShift}
+still gives \eqref{eq:slackOrder} by minimization and
+\eqref{eq:activeShift} at equal positive values.
+Fix $\epsilon>0$. Consider all strings
+$Z_0\to\cdots\to Z_N$ in $\mathcal D_N$ ending with
+$h_N(Z_N)\ge\epsilon$. By \eqref{eq:slackOrder} every
+value in the string is at least $\epsilon$. The strings
+therefore form a compact set by Assumption~\ref{ass:recovery}.
+If this set is nonempty, continuity and
+\eqref{eq:horizonDecrease} give
+\[
+ \min_{\text{such strings}}\big(h_N(Z_0)-h_N(Z_N)\big)>0.
+\]
+Since $h_N$ is bounded on $\mathcal D_N$, only a
+uniformly bounded number of consecutive blocks of
+length $N$ can end at or above $\epsilon$. If there
+are no such strings, one block suffices. Monotonicity
+now gives uniform convergence of the slack to zero.
+
+An infinite sequence exists by invariance and the
+successor assumption. Compactness and continuity place
+each of its limit points in $\mathcal S$. Outside any
+open neighborhood of
+$\mathcal S$ in $\mathcal D_N$, the value has a positive
+minimum whenever the complement is nonempty. This
+proves uniform attraction. By continuity, initial data
+sufficiently close to $\mathcal S$ have value below that
+minimum. Nonincrease keeps them in the neighborhood,
+proving uniform stability.
+\end{proof}
+
 \subsection{Strict separation at zero slack}
-Zero slack permits equality at contact. Call a plan
-strict if on every arc of the plan and its terminal
-witness,
+Recovery concerns the information state at decision
+times. It imposes no deadline for entering $\mathcal S$
+and no requirement to drive the vehicle into a terminal
+enclosure. The theorem assumes execution even when the
+slack is positive. During those segments the projection
+bounds alone give no separation guarantee.
+
+Zero slack permits contact. Call a plan strict if
+on every arc of the plan and its terminal witness,
 \begin{equation}\label{eq:strictProjection}
  \boxed{\max_{z\in\mathcal V_C}\mathfrak m_{C_z}
                   (u_{0,z},u_{1,z})<0 .}
 \end{equation}
-Theorem~\ref{thm:interval} then separates the closed
-rectangles. The shift \eqref{eq:shift} preserves these
-strict inequalities since it reuses the strict witness
-for both the appended segment and its extension.
-Thus a strict plan remains available after executing
-the first segment of any strict plan. Selecting one
-at each decision gives \eqref{eq:goal} for all time
-since $T>0$. Appendix~\ref{sec:regularity} discusses
-selection among minimizers and regularity.
+If a strict plan exists, it is optimal. Each arc peak
+in \eqref{eq:strictProjection} is convex and nonpositive
+on the optimal set. Lemma~\ref{lem:active} then makes
+each peak strictly negative at
+$\mathbf p^\circ(Z)$. The shift \eqref{eq:shift}
+preserves strictness and reuses the strict witness.
+Induction and Theorem~\ref{thm:interval} therefore give
+\eqref{eq:goal} for all continuous time from any
+initial information admitting a strict plan.
 
 \appendices
 \section{Separation and Target Motion}\label{app:motion}
@@ -1860,17 +2023,23 @@ The primitive of $v(t)-Mt$ is concave, giving the
 remaining term.
 \end{proof}
 
-\section{Selection and Regularity of the Predictive Barrier}\label{sec:regularity}
-Let $\mathcal P_0(Z)$ be the convex set of zero-slack
-plans including their witnesses in the finite formulation.
-If a strict plan $p_*$ exists, every relative interior
-point $p$ of this set satisfies \eqref{eq:strictProjection}.
-For $p\ne p_*$ the segment from $p_*$ to $p$ extends
-past $p$ within the set. Thus $p$ is a convex combination
-of $p_*$ and another zero-slack plan with positive weight
-on $p_*$. Each arc peak is convex, negative at $p_*$
-and nonpositive on $\mathcal P_0(Z)$, hence negative
-at $p$. A boundary minimizer may allow equality.
+\section{Regularity for Asymptotic Recovery}\label{sec:regularity}
+Suppose $\mathcal P(Z)$ lies in a common compact plan
+domain, its graph is closed and each $r_j$ is continuous
+on the graph. These properties hold for continuous hard
+rows with closed inequalities and continuous projection
+data on fixed compact domains. The arc peak is continuous
+even at $C=0$ by \eqref{eq:arcPeak}.
+
+\paragraph{Continuity of the value}
+Let $Z_l\to Z$. Take a subsequence attaining the lower
+limit of $h_N(Z_l)$ and a convergent subsequence of its
+optimizers. The limiting plan is feasible at $Z$, giving
+$h_N(Z)\le\liminf_l h_N(Z_l)$. The reverse bound on the
+upper limit follows if some optimizer at $Z$ can be
+approximated by plans in $\mathcal P(Z_l)$ along every
+such sequence. For fixed coefficient rows, convexity
+gives a second way to check continuity.
 
 \begin{proposition}\label{prop:regular}
 With fixed segment data and convex parameter domains,
@@ -1893,6 +2062,31 @@ The nonlinear map from the raw observation to these
 offsets requires separate analysis.
 The claim does not extend to data multiplying decision
 variables, changes of model or the boundary of feasibility.
+
+\paragraph{A closed relation for the shift}
+Suppose $h_N$ is continuous and the selected requirements
+satisfy, whenever $Z_l\to Z$ with $h_N(Z)>0$,
+\[
+ \limsup_l r_j^\circ(Z_l)\le r_j^\circ(Z),\qquad 0\le j<N .
+\]
+Consider all pairs $(Z,Y)$ in $\mathcal D_N^2$ admitting
+a plan in $\mathcal P(Y)$ that satisfies
+\eqref{eq:requirementShift} with $Z^+=Y$. This relation
+contains every compatible update and gives
+$h_N(Y)\le h_N(Z)$. For a convergent sequence of pairs
+with $h_N(Y_l)\ge\epsilon>0$, take a convergent
+subsequence of the witnessing plans. The limit is
+feasible at $Y$ and $h_N(Z)\ge\epsilon$. Continuity on
+the left and upper semicontinuity on the right preserve
+\eqref{eq:requirementShift}. This proves closedness in
+Assumption~\ref{ass:recovery}.
+
+One sufficient condition for this upper semicontinuity
+is that at each $Z$ with $h_N(Z)>0$, all optimizers
+give the same vector of segment requirements. Indeed,
+continuity of $h_N$ makes every subsequential limit
+of selected plans optimal at $Z$. By compactness the
+requirement vectors then converge to that common value.
 
 \bibliographystyle{IEEEtran}
 \bibliography{references}

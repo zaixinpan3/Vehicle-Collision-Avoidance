@@ -73,19 +73,35 @@ enclosure the controller continues to plan over all \(N\) segments.
   active. The largest of the four precomputed corner peaks yields
   one affine terminal row. A support inequality characterizes strict
   feasibility for the specified trim family.
-- Section VI drops the executed segment and appends the terminal
-  witness. Hence \(h_N(Z_{k+1})\le h_N(Z_k)\). Zero slack rules out
-  overlap of the interiors but permits contact. Strict projection
-  inequalities throughout the plan and its witness certify disjoint
-  closed bodies. On each retained arc the two endpoint bounds and
-  the acceleration coefficient tighten independently for each corner.
-  Appendix E covers selection among zero-slack plans and regularity.
+- Section VI-A shifts a feasible plan and appends the zero-slack
+  witness. Theorem 4 gives \(h_N(Z_{k+1})\le h_N(Z_k)\) for any
+  minimizing plan. Each corner keeps its own two endpoint bounds
+  and acceleration coefficient.
+- Section VI-B selects a relative interior point of the full optimal
+  plan set at every decision. While the optimal slack stays positive
+  and unchanged, the last segment that needs the full slack moves
+  closer to the start. Theorem 5 gives \(h_N(Z_{k+N})<h_N(Z_k)\)
+  whenever \(h_N(Z_k)>0\). The objective remains the same.
+- Section VI-C proves uniform asymptotic recovery of the zero-slack
+  set in the space of prediction data. Theorem 6 requires a compact
+  invariant feasible domain, continuity of the value and a closed
+  update relation away from zero slack. Appendix E gives sufficient
+  conditions. These properties require separate verification for
+  a given model and selection rule.
 
 ## Scope of the guarantees
 
-Positive slack gives no strict separation guarantee. If a strict
-plan exists, every relative interior point of the convex set of
-zero-slack plans is strict. Shifting preserves strictness.
+Recovery gives no deadline for reaching zero slack. Positive slack
+gives no separation guarantee. At zero slack the interiors remain
+disjoint, but contact is possible. Section VI-D shows that if a
+strict plan exists, the same relative interior selection preserves
+strict separation of the closed rectangles for all time.
+
+The recovery proof assumes the selected policy is executed even at
+positive slack. The current MATLAB solver does not enforce relative
+interior selection. The controller issues a command only for a
+strictly certified plan, so it does not implement recovery from
+positive slack.
 
 The observer estimates of relative position and velocity enter the
 feedback directly. The course and yaw-rate readout errors contribute
@@ -101,9 +117,10 @@ and a feasible local domain. Bounds on jerk over a finite window alone
 do not establish these conditions.
 
 Fixed gains, directions, affine policies and finite conic descriptions
-give one second-order cone program. The regularity result applies only
-under the stated joint convexity conditions. In particular, varying
-measured vertices multiply the recentering variable.
+give one second-order cone program. The joint convexity argument
+in Appendix E applies to fixed coefficient rows. In the entrance
+constraint, varying measured vertices multiply the recentering
+variable, so continuity in these data needs its own justification.
 
 The [MATLAB notes](../scripts/pcbfExperiments.md) describe the
 implementation and its numerical assumptions separately.
