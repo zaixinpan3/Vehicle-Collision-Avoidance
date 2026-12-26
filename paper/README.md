@@ -4,10 +4,11 @@ The [manuscript](manuscript.tex) studies an output-feedback predictive
 control barrier function (PCBF) for two moving vehicles. Each plan
 covers \(N\) continuous feedback segments of duration \(T\). The next
 plan starts one segment later and again covers \(NT\) seconds.
-The PCBF value \(h_N(Z)\) is the smallest nonnegative slack \(\xi\)
-shared by all body projection inequalities in the window. In metres,
-\(\xi\) bounds how far the largest ego projection may exceed the
-smallest target projection along the chosen normal.
+Following [Huang et al. (2025), Eq. (8)](https://doi.org/10.23919/ECC65951.2025.11187291),
+the PCBF value \(h_N(Z)\) is the minimum of \(\sum_{j=0}^{N-1}\xi_j\).
+Each \(\xi_j\ge0\) bounds the projection excess in metres on all
+arcs of segment \(j\). The value vanishes exactly when a single
+feasible plan satisfies every projection inequality at zero slack.
 
 The only terminal constraint in the optimization is
 \(c_N\in\mathcal C_f\). Assumption 4 gives a law that can extend
@@ -64,7 +65,7 @@ center in the set. The vehicle has no terminal arrival deadline.
 - Section IV-G follows the same target corner at both endpoints and
   in the acceleration bound. Theorem 3 interpolates each corner before
   taking the maximum. Each arc needs at most four second-order cones,
-  all using the same slack. Each corner with zero curvature coefficient
+  all using the segment slack. Each corner with zero curvature coefficient
   needs only two endpoint inequalities.
 - Section V defines a certified transition between enclosures.
   The terminal law must work for the full predicted enclosure.
@@ -74,10 +75,12 @@ center in the set. The vehicle has no terminal arrival deadline.
 - Section VI-A shifts a feasible plan and appends the terminal
   policy at \(c_N\). Its successor \(c_{N+1}\) can be any certified
   center in \(\mathcal C_f\). Theorem 4 gives
-  \(h_N(Z_{k+1})\le h_N(Z_k)\) for any minimizing plan.
+  \(h_N(Z_{k+1})\le h_N(Z_k)-\xi_{0|k}^\star\) for any minimizing
+  plan. Along continued optimal execution the first slacks are
+  summable and converge to zero.
 - Section VI-B selects a relative interior point of the full optimal
-  plan set at every decision. While the optimal slack stays positive
-  and unchanged, the last segment that needs the full slack moves
+  plan set at every decision. While the optimal sum stays positive
+  and unchanged, the earliest segment with positive slack moves
   closer to the start. Theorem 5 gives \(h_N(Z_{k+N})<h_N(Z_k)\)
   whenever \(h_N(Z_k)>0\). The objective remains the same.
 - Section VI-C proves uniform asymptotic recovery of the zero-slack
@@ -87,8 +90,8 @@ center in the set. The vehicle has no terminal arrival deadline.
   conditions. These properties require separate verification for
   a given model and selection rule.
 - Appendix F uses fixed constraints for the full enclosure.
-  Equation (85) characterizes indefinite continuation in a
-  compact convex graph by feasibility of a single repeatable center.
+  The repeatable center test characterizes indefinite continuation in a
+  compact convex graph.
   The one-step set interpolates the policies of this center and
   sixteen vertices. A positive radius gives an eight-dimensional set.
 - Theorem 7 bounds the Hausdorff error of finite returns to the
@@ -105,9 +108,9 @@ center in the set. The vehicle has no terminal arrival deadline.
 
 ## Scope of the guarantees
 
-Recovery gives no deadline for reaching zero slack. Positive slack
-gives no separation guarantee. At zero slack the interiors remain
-disjoint, but contact is possible. Section VI-D proves strict
+Recovery gives no deadline for reaching zero slack. A positive first slack
+gives no separation guarantee on the executed segment. At zero slack
+the interiors remain disjoint, but contact is possible. Section VI-D proves strict
 separation when a strict plan with a strict continuation exists.
 The proof uses convexity of the segment constraints and terminal
 set with common projection data at each future time.

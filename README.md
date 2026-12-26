@@ -6,10 +6,10 @@ segments of duration \(T\), apply the first segment, and plan again.
 Each segment uses \(\dot u=\bar\omega+K(x_m-z)\), including the
 extension. The measured relative state \(x_m\) changes during the
 maneuver. Only the nominal profile is selected in advance.
-The only objective is to minimize one nonnegative slack \(\xi\) in
-metres. At every time the largest ego body projection may exceed the
-smallest target body projection along the chosen normal by at most
-\(\xi\). The same slack applies to all \(N\) segments.
+Following Huang et al. (2025), the controller minimizes
+\(\sum_{j=0}^{N-1}\xi_j\). Each nonnegative \(\xi_j\) bounds the
+projection excess in metres for all four corners throughout segment
+\(j\). Shifting the plan drops \(\xi_0\) and appends zero.
 
 The paper assumes a terminal set and a law that appends one
 zero-slack segment with its successor in the same set. This keeps
@@ -120,8 +120,8 @@ without further optimization.
 peaks per arc in metres. Each row follows one target corner across the
 plan. The positive part of each column maximum gives the arc slack.
 `prediction.arcSlackM` lists the nonnegative slack required by each
-arc of the returned plan. Their maximum, `prediction.pcbfValue`, is
-the common slack in metres. A positive value can reflect conservative
+arc of the returned plan. With one arc per segment, their sum in
+metres gives `prediction.pcbfValue`. A positive value can reflect conservative
 bounds. Zero slack allows equality at contact.
 
 `prediction.strict` requires strict separation in every projection

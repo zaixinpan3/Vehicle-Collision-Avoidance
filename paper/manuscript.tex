@@ -37,18 +37,19 @@ bound that covers continuous motion and certifies the next
 predicted enclosure. At constant sideslip each target corner
 follows a complex affine image of the path of the center of
 mass. Interpolating each corner gives four second-order cones
-per arc for the rotating rectangles. We minimize one
-nonnegative projection slack over a fixed horizon. New
+per arc for the rotating rectangles. We minimize the sum of
+nonnegative projection slacks, one per prediction segment. New
 observations preserve the bounds of the shifted plan.
 For fixed compact convex transition constraints,
 one feasibility test characterizes indefinite continuation.
 Unused freedom to recenter the enclosure gives a geometric
 bound on the error of finite approximations.
 Under robust terminal invariance at zero slack, the
-shift preserves feasibility and the optimal slack cannot
-increase. In the convex formulation, selecting a relative
-interior point of the optimal set forces any positive
-slack to decrease strictly within one horizon. On a compact invariant domain with a
+shift preserves feasibility and decreases the optimal
+sum by at least the first segment's slack. Hence the
+executed slacks are summable. In the convex formulation,
+relative interior selection forces a positive sum to
+decrease strictly within one horizon. On a compact invariant domain with a
 continuous value and closed transition graphs away from zero,
 the information state converges uniformly to the zero-slack
 set. Strict projection inequalities certify separation of
@@ -161,8 +162,9 @@ points avoids differentiating the support of a rotating
 rectangle at a change of supporting corner.
 
 A feasible trajectory can be shifted forward
-\cite{WabersichZeilinger2021}. Huang et al.~\cite[eq.~(8)]{HuangWangMargellosGoulart2025}
-use an invariant terminal set and a local controller.
+\cite{WabersichZeilinger2021}. Huang et al.~\cite[eqs.~(8), (10)--(11)]{HuangWangMargellosGoulart2025}
+minimize the sum of stage slacks. Shifting the sequence
+and appending a zero removes the first slack from the cost.
 Wabersich and Zeilinger \cite[Assumption~1]{WabersichZeilinger2023}
 assume a terminal barrier function. Under partial
 observation even a smaller observer ellipsoid can
@@ -191,15 +193,15 @@ innovation terms cancel in a joint storage function.
 \item Integrating the storage inequality bounds the
 continuous motion and certifies the next entrance.
 New observations preserve the projection bounds of a
-shifted plan. We track which segments require the full
-slack and show that relative interior selection forces a
-strict decrease within one horizon whenever the slack is
-positive. We give conditions for asymptotic recovery of
+shifted plan. This extends the decrease bound of Huang
+et al. to continuous feedback under partial observation.
+We track the first positive slack to prove strict decrease
+within one horizon under relative interior selection. We give conditions for asymptotic recovery of
 the zero-slack set.
 \item We interpolate each target corner using its
 own projections and acceleration bound. Four conic
 constraints per arc enforce the projection inequalities
-for rotating rectangles with one shared slack, even
+for rotating rectangles with one slack per segment, even
 when the supporting corner changes.
 \item For a fixed compact convex transition graph we
 give a necessary and sufficient condition for indefinite
@@ -340,8 +342,8 @@ At $t_k=kT$ seek a causal feedback policy on
 \begin{equation}\label{eq:horizon}
  \boxed{[t_k,t_{k+N}],\qquad t_{k+N}-t_k=NT .}
 \end{equation}
-Minimize a single nonnegative slack $\xi$ shared by all
-body projection inequalities in this window. Keep the
+Minimize $\sum_{j=0}^{N-1}\xi_j$, where $\xi_j\ge0$
+relaxes all body projection inequalities on segment $j$. Keep the
 operating and terminal constraints hard. Apply the first
 segment and renew the prediction. We seek conditions
 for recursive feasibility, asymptotic recovery of the
@@ -353,7 +355,8 @@ ego axes at its start as common axes. Put
 $p=\overline{q(0)}(p_C-p_E)$, $\theta=\psi_E-\psi_E(0)$
 and $\phi=\psi_C-\psi_E(0)$. Write
 $h_j(n,\psi)=\max_{z\in\mathcal B_j}\ip n{e^{\ii\psi}z}$.
-For a unit normal $n$ impose
+Write $\xi$ for the slack of the segment under
+consideration. For a unit normal $n$ impose
 \begin{equation}\label{eq:projectionRow}
  \boxed{h_E(n,\theta)+h_C(-n,\phi)\le \ip n p+\xi.}
 \end{equation}
@@ -1374,7 +1377,7 @@ ends in $\mathcal E(c')$. It supplies the extra segment
 in the feasibility proof.
 Appendix~\ref{app:terminal} gives a construction.
 
-\subsection{One slack for the entire prediction}
+\subsection{Sum of segment slacks}
 Let $\mathcal C(Z)$ be a certified set of initial
 parameters $c$ with $\mathcal X(Z)\subseteq\mathcal E(c)$.
 It must admit the preceding prediction's first successor
@@ -1383,19 +1386,34 @@ there is no such predecessor. Section~\ref{sec:finiteRows}
 gives a conic inclusion test. Choose the $N$ policies
 and $N+1$ centers jointly.
 
+Following Huang et al.~\cite[eq.~(8)]{HuangWangMargellosGoulart2025},
+assign one nonnegative slack to each stage. Here a
+stage is a continuous feedback segment. Its slack
+covers every arc and corner of that segment.
 \begin{equation}\label{eq:barrier}
  \boxed{\begin{aligned}
- h_N(Z)=\min_{c,\pi,\xi}\quad&\xi\\
- \mathrm{s.t.}\quad &c_0\in\mathcal C(Z),\quad \xi\ge0,\\
- &c_j\xrightarrow{\pi_j,\xi}c_{j+1},\quad 0\le j<N,\\
- &c_N\in\mathcal C_f .
+ h_N(Z)=\min_{c,\pi,\boldsymbol\xi}\quad&\sum_{j=0}^{N-1}\xi_j\\
+ \mathrm{s.t.}\quad &c_0\in\mathcal C(Z),\quad c_N\in\mathcal C_f,\\
+ &c_j\xrightarrow{\pi_j,\xi_j}c_{j+1},\quad \xi_j\ge0,\\
+ &0\le j<N .
  \end{aligned}}
 \end{equation}
 Set $h_N=+\infty$ for infeasibility and assume finite
-minima are attained. The only terminal constraint is
-$c_N\in\mathcal C_f$. At each decision apply the first
-policy and solve again over $N$ segments. Positive
-slack can reflect conservative projection bounds.
+minima are attained. Apply the first policy and solve
+again over $N$ segments.
+
+Write $\mathcal P(Z)$ for the pairs $(c,\pi)$ satisfying
+all hard constraints, including $c_N\in\mathcal C_f$.
+For the arcs $\mathcal I_j$ of segment $j$, every
+minimizer satisfies
+\begin{equation}\label{eq:segmentNeed}
+ \xi_j=r_j(Z,c,\pi):=\max_{i\in\mathcal I_j}\xi_{i|0}(\pi_j).
+\end{equation}
+Indeed, any excess over \eqref{eq:envelope} can be
+removed independently. Thus $h_N=0$ exactly when
+one admissible plan satisfies every projection row
+without relaxation. Conservative bounds can require
+positive slack even for disjoint bodies.
 
 \paragraph{Convexity and attainment}
 Fix the gains, directions and geometric bounds. Suppose
@@ -1403,7 +1421,7 @@ the hard constraints, including $c_N\in\mathcal C_f$,
 are closed and convex, and the endpoint projections are
 continuous and concave in the plan. Proposition~\ref{prop:arcSlack}
 then gives convex slack rows. Compact plan domains and
-any feasible upper bound on $\xi$ ensure attainment.
+a feasible upper bound on the sum ensure attainment.
 No convexity of the map $\kappa_f$ is required.
 
 With affine endpoint projections, \eqref{eq:arcCone}
@@ -1476,48 +1494,55 @@ convexity in the measured vertices and $\eta$.
 
 \section{Recursive Feasibility, Recovery, and Safety}\label{sec:proofs}
 \subsection{Feasibility under a shift}
-\begin{theorem}[Nonincrease of the common slack]\label{thm:shift}
+\begin{theorem}[Decrease by the first segment slack]\label{thm:shift}
 Suppose Assumptions~\ref{ass:sensors},
 \ref{ass:coverage} and~\ref{ass:terminal} hold, each
 segment satisfies Definition~\ref{def:segment}, and
 initial inclusion admits the predicted successor.
-For every feasible plan of \eqref{eq:barrier}, executing
+For any feasible plan of \eqref{eq:barrier}, executing
 $\pi_0$ gives, for every compatible $Z^+$,
 \begin{equation}\label{eq:replacement}
- \boxed{h_N(Z^+)\le\xi .}
+ \boxed{h_N(Z^+)\le\sum_{j=1}^{N-1}\xi_j .}
 \end{equation}
-Successive minimizers thus satisfy
+For any sequence of minimizers, let $\xi_{0|k}^\star$
+denote the slack of the segment executed at $t_k$. Then
 \begin{equation}\label{eq:slackOrder}
- \boxed{0\le h_N(Z_{k+1})\le h_N(Z_k).}
+ \boxed{0\le h_N(Z_{k+1})\le h_N(Z_k)-\xi_{0|k}^\star .}
 \end{equation}
-The zero set $\mathcal S_N=\{Z:h_N(Z)=0\}$ is
-invariant. Along these zero-slack plans the interiors
-of the vehicle covers remain disjoint for all time.
+The executed slacks are summable. The zero set
+$\mathcal S_N=\{Z:h_N(Z)=0\}$ is invariant.
+Starting in $\mathcal S_N$, the interiors of the vehicle
+covers remain disjoint for all time.
 \end{theorem}
 \begin{proof}
 The first segment gives $c_1\in\mathcal C(Z^+)$.
-Since $c_N\in\mathcal C_f$, Assumption~\ref{ass:terminal}
-gives $c_{N+1}\in\mathcal C_f$ with
-$c_N\xrightarrow{\kappa_f(c_N),0}c_{N+1}$.
-Keep $\xi$ and take
+Assumption~\ref{ass:terminal} gives $c_{N+1}\in\mathcal C_f$
+with $c_N\xrightarrow{\kappa_f(c_N),0}c_{N+1}$.
+Use the shift of \cite[eqs.~(10)--(11)]{HuangWangMargellosGoulart2025}
+on the certified segments,
 \begin{equation}\label{eq:shift}
  \boxed{\begin{aligned}
  c^+&=(c_1,\ldots,c_N,c_{N+1}),\\
- \pi^+&=(\pi_1,\ldots,\pi_{N-1},\kappa_f(c_N)).
+ \pi^+&=(\pi_1,\ldots,\pi_{N-1},\kappa_f(c_N)),\\
+ \boldsymbol\xi^+&=(\xi_1,\ldots,\xi_{N-1},0).
  \end{aligned}}
 \end{equation}
 Each retained segment keeps its physical time and
 covers its original enclosure. The appended segment
-satisfies every hard constraint
-and needs zero slack. Conditioning the new first
-segment preserves its arc bounds by
-Corollary~\ref{cor:tube} and the corner update below.
-For $N=1$ this first segment is the appended one.
-The new final center belongs to $\mathcal C_f$. Minimizing
-gives \eqref{eq:replacement}, and taking $\xi=h_N(Z_k)$
-gives \eqref{eq:slackOrder}. At $\xi=0$,
-\eqref{eq:coverage} gives the unrelaxed projection
-ordering on every executed segment.
+satisfies all hard constraints at zero slack.
+Corollary~\ref{cor:tube} and the corner update below
+preserve the bounds when the new first entrance is
+observed. For $N=1$ only the appended segment remains.
+Thus the shifted plan is feasible with cost
+$\sum_{j=1}^{N-1}\xi_j$, giving \eqref{eq:replacement}
+and, at optimality, \eqref{eq:slackOrder}. Summing yields
+\begin{equation}\label{eq:executed}
+ \sum_{k=0}^\infty \xi_{0|k}^\star\le h_N(Z_0),
+ \qquad \xi_{0|k}^\star\longrightarrow0 .
+\end{equation}
+By \eqref{eq:coverage} this slack bounds the positive
+projection excess throughout the executed segment.
+At zero value every subsequent slack vanishes.
 \end{proof}
 
 \paragraph{Conditioning within a segment}
@@ -1538,46 +1563,33 @@ At the next entrance the same argument uses
 \eqref{eq:uniformEnd} for the two endpoint projections.
 
 \subsection{Strict decrease within one horizon}\label{sec:descent}
-Several segments can require the full slack. Removing
-one of them can leave the value unchanged. We show
-that the last segment requiring the full slack must
-then move closer to the start of the prediction.
+The first slack can vanish while later slacks are
+positive. To show that the entire sum decreases, we
+track the earliest positive slack when the value
+stays constant.
 
-In the finite convex formulation let $\mathbf p$ collect
-the centers and the $N$ segment policies. Write
-$\mathcal P(Z)$ for the plans satisfying the hard
-constraints, including $c_N\in\mathcal C_f$.
-For the arcs $\mathcal I_j$ of segment $j$, put
-\begin{equation}\label{eq:segmentNeed}
- r_j(Z,\mathbf p)=\max_{i\in\mathcal I_j}\xi_{i|0}(\pi_j),
- \qquad 0\le j<N .
-\end{equation}
-These are the values from \eqref{eq:envelope} for a
-given plan. The only slack variable in \eqref{eq:barrier}
-is still $\xi$. Each $r_j$ is convex in the plan.
-Let $\mathcal P^\star(Z)$ be the subset of
-$\mathcal P(Z)$ with $r_j\le h_N(Z)$ for all $j$.
-Fix a selection at each feasible $Z$,
+In the finite convex formulation let $\mathcal P^\star(Z)$
+be the set of optimal triples $\mathbf p=(c,\pi,\boldsymbol\xi)$
+in \eqref{eq:barrier}. Select
 \begin{equation}\label{eq:riPolicy}
  \boxed{\mathbf p^\circ(Z)\in
              \operatorname{ri}\mathcal P^\star(Z).}
 \end{equation}
 Here $\operatorname{ri}$ denotes interior in the affine
-hull. The optimal set is nonempty and convex in finite
-dimensions, so this choice exists. It leaves the objective
-unchanged. A solver returning an arbitrary minimizer
-need not satisfy \eqref{eq:riPolicy}.
+hull. This set is nonempty by convexity and attainment.
+Theorem~\ref{thm:shift} holds for any optimizer.
+The stronger conclusion below uses this selection.
 
-\begin{lemma}[Equality at a relative interior point]\label{lem:active}
-Let $f$ be convex and bounded above by $b$ on
-$\mathcal P^\star(Z)$. If $f(\mathbf p^\circ)=b$,
-then $f=b$ on the entire optimal set.
+\begin{lemma}[Positive slacks at relative interior points]\label{lem:active}
+If any optimizer has $\xi_j>0$, then $\xi_j^\circ(Z)>0$.
 \end{lemma}
 \begin{proof}
-For any other optimizer $\mathbf p$, extend the segment
-from $\mathbf p$ through $\mathbf p^\circ$ a positive
-distance within the set. If $f(\mathbf p)<b$, convexity
-along this segment would give $f(\mathbf p^\circ)<b$.
+For any optimizer $\mathbf p$, extend the segment from
+$\mathbf p$ through $\mathbf p^\circ$ within the optimal
+set. Thus $\mathbf p^\circ=\lambda\mathbf p+(1-\lambda)
+\mathbf p_0$ for some optimizer $\mathbf p_0$ and
+$0<\lambda\le1$. Nonnegativity gives
+$\xi_j^\circ\ge\lambda\xi_j$.
 \end{proof}
 
 \begin{theorem}[Strict decrease in $N$ shifts]\label{thm:descent}
@@ -1590,39 +1602,23 @@ compatible sequence of observations,
 \end{equation}
 \end{theorem}
 \begin{proof}
-Write $r_j^\circ(Z)=r_j(Z,\mathbf p^\circ(Z))$.
-The proof of Theorem~\ref{thm:shift} gives a plan
-$\widetilde{\mathbf p}\in\mathcal P(Z^+)$ by
-\eqref{eq:shift} with
-\begin{equation}\label{eq:requirementShift}
- \begin{aligned}
- r_j(Z^+,\widetilde{\mathbf p})&\le r_{j+1}^\circ(Z),
-                           &&0\le j<N-1,\\
- r_{N-1}(Z^+,\widetilde{\mathbf p})&=0 .
- \end{aligned}
-\end{equation}
-At a positive value define the active indices
-\[
- \mathcal A(Z)=\{j:r_j^\circ(Z)=h_N(Z)\}.
-\]
-This set is nonempty since otherwise $\xi$ could
-be reduced. Suppose $h_N(Z^+)=h_N(Z)>0$. The shifted
-plan is then optimal at $Z^+$. By Lemma~\ref{lem:active},
-each $j\in\mathcal A(Z^+)$ also requires the full slack
-in the shifted plan. Its last segment requires zero.
-Hence $j<N-1$ and \eqref{eq:requirementShift} forces
-$r_{j+1}^\circ(Z)=h_N(Z)$. Thus
+For $h_N(Z)>0$ let
+$j_*(Z)=\min\{j:\xi_j^\circ(Z)>0\}$.
+If $h_N(Z^+)=h_N(Z)>0$, \eqref{eq:slackOrder}
+forces $\xi_0^\circ(Z)=0$. Hence $j_*(Z)\ge1$.
+The shifted plan in \eqref{eq:shift} is optimal at
+$Z^+$ and has positive slack at $j_*(Z)-1$.
+Lemma~\ref{lem:active} therefore gives
 \begin{equation}\label{eq:activeShift}
- \boxed{\{j+1:j\in\mathcal A(Z^+)\}\subseteq\mathcal A(Z).}
+ \boxed{j_*(Z^+)\le j_*(Z)-1 .}
 \end{equation}
-At an unchanged positive value, $\max\mathcal A$ drops
-by at least one. Since it belongs to $\{0,\ldots,N-1\}$,
-\eqref{eq:slackOrder} must be strict at least once in
-the next $N$ shifts.
+An index in $\{0,\ldots,N-1\}$ cannot decrease $N$
+times. Thus the value must decrease strictly within
+$N$ shifts.
 \end{proof}
 
 \subsection{Asymptotic recovery of the zero-slack set}\label{sec:recovery}
-A strictly decreasing sequence of positive slacks can
+A strictly decreasing sequence of positive values can
 have a positive limit. We exclude this possibility by
 bounding the decrease uniformly away from the zero set.
 
@@ -1639,9 +1635,11 @@ for each $\epsilon>0$ the relation
  \{(Z,Y)\in\mathcal D_N^2:Z\to Y,\ h_N(Y)\ge\epsilon\}
 \]
 is closed. An outer relation containing all compatible
-updates suffices if each pair $(Z,Y)$ admits a plan
-$\widetilde{\mathbf p}\in\mathcal P(Y)$ satisfying
-\eqref{eq:requirementShift} with $Z^+=Y$.
+updates suffices if for each pair $(Z,Y)$ there is a
+feasible plan at $Y$ with slack vector
+\begin{equation}\label{eq:requirementShift}
+ (\xi_1^\circ(Z),\ldots,\xi_{N-1}^\circ(Z),0).
+\end{equation}
 \end{assumption}
 Appendix~\ref{sec:regularity} gives sufficient conditions.
 Relative interior selection alone does not imply this
@@ -1677,7 +1675,7 @@ Since $h_N$ is bounded on $\mathcal D_N$, only a
 uniformly bounded number of consecutive blocks of
 length $N$ can end at or above $\epsilon$. If there
 are no such strings, one block suffices. Monotonicity
-now gives uniform convergence of the slack to zero.
+now gives uniform convergence of the sum to zero.
 
 An infinite sequence exists by invariance and the
 successor assumption. Compactness and continuity place
@@ -1696,8 +1694,9 @@ Recovery concerns the information state at decision
 times. It imposes no deadline for entering $\mathcal S$
 and no requirement to drive the vehicle into a terminal
 enclosure. The theorem assumes execution even when the
-slack is positive. During those segments the projection
-bounds alone give no separation guarantee.
+sum is positive. If the first slack is positive, the
+projection bounds alone do not guarantee separation
+on the executed segment.
 
 Zero slack permits contact. Call a plan strict if
 each of its arcs satisfies
@@ -2053,7 +2052,9 @@ the relative interior of its finite domain.
 The arc slack is convex and nonincreasing in each
 projection by Proposition~\ref{prop:arcSlack}. Its
 composition with the concave projections is convex.
-Partial minimization in \eqref{eq:barrier} gives the
+Taking the maximum over arcs in each segment and
+summing over segments preserve convexity. Partial
+minimization in \eqref{eq:barrier} gives the
 result.
 \end{proof}
 For fixed coefficient rows these data can include
@@ -2064,29 +2065,25 @@ The claim does not extend to data multiplying decision
 variables, changes of model or the boundary of feasibility.
 
 \paragraph{A closed relation for the shift}
-Suppose $h_N$ is continuous and the selected requirements
-satisfy, whenever $Z_l\to Z$ with $h_N(Z)>0$,
-\[
- \limsup_l r_j^\circ(Z_l)\le r_j^\circ(Z),\qquad 0\le j<N .
-\]
+Suppose $h_N$ is continuous and the selected vector
+$\boldsymbol\xi^\circ$ is continuous wherever $h_N>0$.
 Consider all pairs $(Z,Y)$ in $\mathcal D_N^2$ admitting
-a plan in $\mathcal P(Y)$ that satisfies
-\eqref{eq:requirementShift} with $Z^+=Y$. This relation
-contains every compatible update and gives
-$h_N(Y)\le h_N(Z)$. For a convergent sequence of pairs
-with $h_N(Y_l)\ge\epsilon>0$, take a convergent
-subsequence of the witnessing plans. The limit is
-feasible at $Y$ and $h_N(Z)\ge\epsilon$. Continuity on
-the left and upper semicontinuity on the right preserve
-\eqref{eq:requirementShift}. This proves closedness in
-Assumption~\ref{ass:recovery}.
+a feasible plan at $Y$ with slacks \eqref{eq:requirementShift}.
+This relation contains every compatible update and
+gives $h_N(Y)\le h_N(Z)$. For a convergent sequence
+of pairs with $h_N(Y_l)\ge\epsilon>0$, take a convergent
+subsequence of the witnessing centers and policies.
+The limit belongs to $\mathcal P(Y)$ and $h_N(Z)\ge\epsilon$.
+Continuity of each $r_j$ and of $\boldsymbol\xi^\circ$
+at the corresponding limits preserves all slack inequalities.
+This gives the closedness in Assumption~\ref{ass:recovery}.
 
-One sufficient condition for this upper semicontinuity
-is that at each $Z$ with $h_N(Z)>0$, all optimizers
-give the same vector of segment requirements. Indeed,
-continuity of $h_N$ makes every subsequential limit
-of selected plans optimal at $Z$. By compactness the
-requirement vectors then converge to that common value.
+It suffices that all optimizers at each positive value
+give the same slack vector. Indeed, continuity of $h_N$
+and closedness of the constraints make every subsequential
+limit of optimizers optimal. Compactness and
+\eqref{eq:segmentNeed} then imply convergence of the
+selected slacks to that vector.
 
 \section{Terminal Sets from the Successor Allowance}\label{app:terminal}
 \subsection{When does an infinite continuation exist?}

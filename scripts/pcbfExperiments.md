@@ -91,7 +91,8 @@ prior for `rollingPcbf-v7`.
 
 [solvePredictiveControl](../src/controller/solvePredictiveControl.m)
 chooses \(N+1\) enclosure centers, \(N\) nominal rate vectors and
-one common nonnegative projection slack in metres. The entrance test
+\(N\) nonnegative projection slacks in metres. It minimizes the
+unweighted sum of the slacks as in Huang et al. (2025). The entrance test
 uses the four vertices of the course and gyro intervals. After the
 first decision a scalar weight permits recentering. Weight one
 recovers the predicted successor even if the new measured box extends
@@ -117,7 +118,7 @@ operating box and the permitted yaw interval. At each vertex the
 largest loss occurs at the allowed orientation closest to opposition
 with the fixed normal. [pcbfHoldCone](pcbfHoldCone.m) enforces one
 inequality per target corner, with at most four second-order cones
-per arc and one slack for the whole plan.
+per arc. The four corners share the slack of their segment.
 
 At the final center the solver enforces
 \(\|P^{1/2}(c_N-b)\|_1\le\rho_f\) with eight auxiliary variables
@@ -137,9 +138,10 @@ peak formula, stored in the columns of `prediction.certificate.terminalPeakM`.
 
 The solver records signed peaks in `prediction.certificate.cornerPeakM`.
 Each column corresponds to one arc. The positive part of its largest
-entry gives `prediction.arcSlackM` for that arc. A numerical tolerance
-compares the largest required slack with the solver objective. It plays
-no role in the separation inequalities.
+entry gives `prediction.arcSlackM` for that arc. With one arc per segment,
+`prediction.pcbfValue` is the sum of these entries in metres. The
+solver checks each entry against the corresponding decision variable
+with a numerical tolerance that plays no role in separation.
 
 After checking the transitions and hard rows, the controller releases a
 command only if every signed peak is strictly negative, including on

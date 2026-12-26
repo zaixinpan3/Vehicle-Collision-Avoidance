@@ -10,8 +10,9 @@ source and solver folders on the path.
   and strictness, and discards any command. Pass an empty second argument.
 - [pcbfTargetHeading](pcbfTargetHeading.m) and [pcbfTargetHold](pcbfTargetHold.m)
   supply the target geometry. [pcbfHoldCone](pcbfHoldCone.m) builds
-  the conic row for one target corner. All four rows share a single
-  slack. [pcbfProjectionRequirement](pcbfProjectionRequirement.m)
+  the conic row for one target corner. All four rows share the
+  segment slack. The controller minimizes the sum over segments.
+  [pcbfProjectionRequirement](pcbfProjectionRequirement.m)
   evaluates the four quadratic peaks from the endpoint deficits and
   the corresponding acceleration bounds.
 - [verifyInnovationTube](verifyInnovationTube.m) and [verifyPcbfSynthesis](verifyPcbfSynthesis.m)

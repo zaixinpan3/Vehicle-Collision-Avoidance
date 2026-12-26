@@ -10,19 +10,23 @@ function plan = solvePredictiveControl(d,reading,prior)
     count = d.steps;
     center = sdpvar(8,count+1,'full');
     rate = sdpvar(2,count,'full');
-    slackM = sdpvar(1);
+    % One nonnegative slack in metres covers the four corners of a segment.
+    stageSlackM = sdpvar(1,count,'full');
     [entry,weight] = initialRows(d,reading,prior,center(:,1));
-    constraints = [entry,slackM>=0, ...
+    constraints = [entry,stageSlackM>=0, ...
         terminalSafeSet.segmentRows(d,center(:,1:end-1),rate,center(:,2:end)), ...
         terminalSafeSet.membership(d.terminal,center(:,end))];
     [left,right,curvatureM] = endpointDeficits(d,reading,center,rate);
-    for j = 1:numel(curvatureM)
-        constraints = [constraints,pcbfHoldCone(slackM-left(j),slackM-right(j), ...
-            curvatureM(j))]; %#ok<AGROW>
+    for j = 1:count
+        for z = 1:size(curvatureM,1)
+            constraints = [constraints,pcbfHoldCone(stageSlackM(j)-left(z,j), ...
+                stageSlackM(j)-right(z,j),curvatureM(z,j))]; %#ok<AGROW>
+        end
     end
-    status = optimize(constraints,slackM,sdpsettings('solver','sedumi','verbose',0));
+    status = optimize(constraints,sum(stageSlackM),sdpsettings('solver','sedumi','verbose',0));
     assert(status.problem==0,'pcbf:noCertificate','%s',status.info);
-    plan = evaluatePlan(d,reading,prior,value(center),value(rate),value(weight),value(slackM));
+    plan = evaluatePlan(d,reading,prior,value(center),value(rate), ...
+        value(weight),value(stageSlackM));
 end
 
 function [rows,weight] = initialRows(d,m,prior,c0)
@@ -81,8 +85,9 @@ function [left,right,curvatureM] = endpointDeficits(d,m,c,p)
     curvatureM(:,1) = min(g.cornerCurvatureM,m.geometry.cornerCurvatureM);
 end
 
-function plan = evaluatePlan(d,m,prior,c,p,weight,objectiveM)
-    assert(all(isfinite([c(:);p(:);weight;objectiveM])),'pcbf:numerics','Nonfinite policy.');
+function plan = evaluatePlan(d,m,prior,c,p,weight,stageSlackM)
+    assert(all(isfinite([c(:);p(:);weight;stageSlackM(:)])), ...
+        'pcbf:numerics','Nonfinite policy.');
     eta = max(0,min(1,weight));
     old = zeros(8,1);
     if ~isempty(prior)
@@ -98,11 +103,11 @@ function plan = evaluatePlan(d,m,prior,c,p,weight,objectiveM)
     cornerPeakM = pcbfProjectionRequirement(left,right,curvatureM);
     strict = all(terminalPeakM<0,'all') && all(cornerPeakM<0,'all');
     arcSlackM = max(0,max(cornerPeakM,[],1));
-    requiredM = max(arcSlackM);
-    % The numerical tolerance compares two evaluations of the objective.
-    % It never enters a body projection or the strict execution check.
-    assert(abs(requiredM-objectiveM)<=1e-7 && all(isfinite(arcSlackM)), ...
-        'pcbf:slack','The verified slack disagrees with the conic program.');
+    requiredM = sum(arcSlackM);
+    % Check each segment before reporting the sum. The tolerance in metres
+    % never enters a body projection or the strict execution check.
+    assert(isfinite(requiredM) && all(abs(arcSlackM-stageSlackM)<=1e-7), ...
+        'pcbf:slack','A segment slack disagrees with the conic program.');
     plan = struct('center',c,'nominalRate',p,'slackM',requiredM, ...
         'terminalRate',terminalRate,'terminalPeakM',terminalPeakM, ...
         'cornerPeakM',cornerPeakM,'arcSlackM',arcSlackM,'strict',strict);

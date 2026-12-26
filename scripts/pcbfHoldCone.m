@@ -1,6 +1,6 @@
 function constraints = pcbfHoldCone(xM,yM,curvatureM)
 %pcbfHoldCone Enforce the projection inequality for one target corner.
-% Each endpoint margin in metres includes the shared slack, the ego
+% Each endpoint margin in metres includes the segment slack, the ego
 % support and this corner's projected offset at that endpoint.
     arguments
         xM (1,1)
