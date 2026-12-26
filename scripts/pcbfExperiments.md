@@ -22,7 +22,9 @@ target motion model, tire uncertainty and separating direction apply
 to every segment including any appended extension. A finite forecast
 alone cannot justify their validity on an unbounded run. The band must
 contain the true target speed at all times. The observer must remain
-able to resolve the course and certify forward motion.
+able to resolve the course and certify forward motion. The local
+existence proof with a zero course column in Appendix F is analytical.
+The runtime still checks the course at every reading.
 
 [Observer design](../src/estimator/nrmmContinuousDesign.m) applies
 one projection LMI to the three radar coordinates and the two ego
@@ -65,6 +67,26 @@ it at both ends with the tube margin. The actual input is subject to
 the feedback correction throughout. Tight domains and large uncertainty
 can make the design infeasible.
 
+### Terminal set with a common successor
+
+The [terminal design](../src/controller/terminalSafeSet.m) solves one
+additional SOCP at setup using the full enclosure and zero slack.
+It maximizes a dimensionless radius around a common center \(b\).
+The center and all sixteen vertices have separate nominal rate
+decisions and the same exit center \(b\). The design computes
+the symmetric \(P^{1/2}\) from the singular value decomposition of
+the joint metric factor. The vertex directions are its inverse
+applied to the signed coordinate vectors.
+
+To reduce exposure to rounding at active constraints, the code uses
+the average of the seventeen profiles at the center and moves each
+vertex and its profile toward that pair by a fraction \(10^{-5}\).
+It requires a positive radius and checks all seventeen transitions
+again against the original bounds, including each corner peak.
+A failed check stops setup. These floating-point checks do not
+constitute interval certification. Start a new stream with a fresh
+prior for `rollingPcbf-v7`.
+
 ## One optimization per decision
 
 [solvePredictiveControl](../src/controller/solvePredictiveControl.m)
@@ -84,7 +106,10 @@ term and the projected contribution of each residual column \(B_l\).
 For \(I_T=(1-e^{-\alpha T})/\alpha\) the residual loss in metres is
 \(\sqrt{I_T}\sum_l\sqrt{B_l^\top Z_a B_l}\). The storage inequality
 covers the resulting projection after the allowed center translation.
-Future arcs cover the full entrance enclosures.
+Future arcs use the full entrance enclosure. Their right projections
+use \(z(T)\) with loss \(\sqrt{S(T)}\) times the entrance projection
+radius, plus the rotation loss. They are independent of the chosen
+successor center.
 
 The position error disk is rotation invariant. For the estimated
 center, maximize the projection loss over the vertices of its
@@ -94,22 +119,21 @@ with the fixed normal. [pcbfHoldCone](pcbfHoldCone.m) enforces one
 inequality per target corner, with at most four second-order cones
 per arc and one slack for the whole plan.
 
-The controller uses the construction in Appendix F of the manuscript.
-At the last center, [terminalSafeSet.diagonal](../src/controller/terminalSafeSet.m)
-sets the six nonposition deviations to zero. The two relative position
-coordinates remain free. The ordinary operating rows include this
-center with zero nominal rate and the same feedback gain. Both
-endpoint projections have the same translation term. Their difference
-is fixed, so one affine projection inequality suffices for the
-zero-slack extension. The SOCP checks membership in the terminal set.
+At the final center the solver enforces
+\(\|P^{1/2}(c_N-b)\|_1\le\rho_f\) with eight auxiliary variables
+and seventeen linear inequalities. All eight center coordinates
+remain free within this set. The explicit terminal profile combines
+the signed vertex weights and assigns the remaining weight to the
+center. The solver verifies the extension to \(b\) and the repeated
+transition at \(b\). These two segments serve only as witnesses.
+The applied rate always comes from the first predicted policy.
 
 For each corner \(z\), [pcbfProjectionRequirement](pcbfProjectionRequirement.m)
 takes its two endpoint deficits \(u,v\) and its coefficient \(C_z\)
 in metres. The peak over the arc is
 \(\max(u,v)+[C_z-|u-v|]_+^2/(4C_z)\), with zero correction for
-\(C_z=0\). The extension uses the same calculation with the rotation
-loss added to the right endpoint. All four peaks enter the affine
-terminal row through their precomputed maximum.
+\(C_z=0\). The two terminal transitions use the same
+peak formula, stored in the columns of `prediction.certificate.terminalPeakM`.
 
 The solver records signed peaks in `prediction.certificate.cornerPeakM`.
 Each column corresponds to one arc. The positive part of its largest

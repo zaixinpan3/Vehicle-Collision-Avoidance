@@ -1,10 +1,106 @@
 classdef terminalSafeSet
-%terminalSafeSet Repeatable relative enclosures and shared observer and CLF utilities.
+%terminalSafeSet Common successor enclosures and shared observer and CLF utilities.
     methods (Static)
-        function rows = diagonal(d,last,projectionM)
-            % A free final relative translation at speed-matched straight
-            % trim has zero nominal rate. The feedback gain remains active.
-            rows = [last(3:8)==0,projectionM>=d.diagonalM];
+        function terminal = design(d)
+            % Columns are the common center, eight positive and eight
+            % negative vertices. The metric coordinates are dimensionless.
+            [~,singular,basis] = svd(d.factor);
+            root = basis*singular*basis';
+            directions = root\[zeros(8,1),eye(8),-eye(8)];
+            b = sdpvar(8,1);
+            radius = sdpvar(1);
+            rate = sdpvar(2,17,'full');
+            exit = repmat(b,1,17);
+            start = exit+radius*directions;
+            rows = [radius>=0,terminalSafeSet.segmentRows(d,start,rate,exit)];
+            [left,right,curvature] = terminalSafeSet.deficits(d,start,rate);
+            for j = 1:numel(curvature)
+                rows = [rows,pcbfHoldCone(-left(j),-right(j),curvature(j))]; %#ok<AGROW>
+            end
+            status = optimize(rows,-radius,sdpsettings('solver','sedumi','verbose',0));
+            assert(status.problem==0,'pcbf:terminal','%s',status.info);
+            % Move the vertices slightly inward along certified segments.
+            % No tolerance is added to any physical or projection bound.
+            scale = 1-1e-5;
+            terminal.center = value(b);
+            terminal.radius = scale*value(radius);
+            terminal.root = root;
+            profiles = value(rate);
+            core = mean(profiles,2);
+            terminal.rate = [core,core+scale*(profiles(:,2:end)-core)];
+            assert(isfinite(terminal.radius) && terminal.radius>0 && ...
+                all(isfinite([terminal.center;terminal.rate(:)])), ...
+                'pcbf:terminal','A finite, positive terminal radius is required.');
+            exit = repmat(terminal.center,1,17);
+            start = exit+terminal.radius*directions;
+            terminalSafeSet.verifySegments(d,start,terminal.rate,exit);
+            [left,right,curvature] = terminalSafeSet.deficits(d,start,terminal.rate);
+            terminal.peakM = pcbfProjectionRequirement(left,right,curvature);
+            assert(all(terminal.peakM<=0,'all'),'pcbf:terminal', ...
+                'A terminal vertex or the common center requires positive slack.');
+        end
+
+        function rows = membership(terminal,last)
+            v = sdpvar(8,1);
+            offset = terminal.root*(last-terminal.center);
+            rows = [-v<=offset,offset<=v,sum(v)<=terminal.radius];
+        end
+
+        function [rate,peakM] = extension(d,last)
+            % Evaluate the explicit nominal law at the final center and
+            % check both the extension and its repeatable successor.
+            t = d.terminal;
+            h = t.root*(last-t.center)/t.radius;
+            mass = norm(h,1);
+            assert(mass<=1,'pcbf:terminal','The final center is outside the terminal set.');
+            rate = t.rate*[1-mass;max(h,0);max(-h,0)];
+            start = [last,t.center];
+            profiles = [rate,t.rate(:,1)];
+            terminalSafeSet.verifySegments(d,start,profiles,[t.center,t.center]);
+            [left,right,curvature] = terminalSafeSet.deficits(d,start,profiles);
+            peakM = pcbfProjectionRequirement(left,right,curvature);
+            assert(all(peakM<=0,'all'),'pcbf:extension','Terminal continuation needs slack.');
+        end
+
+        function rows = segmentRows(d,start,rate,exit)
+            % Each column represents one full entrance enclosure.
+            count = size(start,2);
+            shift = d.factor*(exit-d.phi*start-d.input*rate);
+            operating = d.hard.map*[start;rate];
+            room = repmat(d.hard.room,1,count);
+            rows = [cone([repmat(d.returnRoom,1,count);shift]), ...
+                -room(:)<=operating(:),operating(:)<=room(:)];
+            limit = d.rateLimit-d.rateMargin;
+            finite = isfinite(limit);
+            if any(finite)
+                bound = repmat(limit(finite),1,count);
+                selected = rate(finite,:);
+                rows = [rows,-bound(:)<=selected(:),selected(:)<=bound(:)];
+            end
+        end
+
+        function verifySegments(d,start,rate,exit)
+            shift = d.factor*(exit-d.phi*start-d.input*rate);
+            assert(all(vecnorm(shift,2,1)<=d.returnRoom), ...
+                'pcbf:transition','A successor shift exceeds the joint storage bound.');
+            assert(all(abs(d.hard.map*[start;rate])<=d.hard.room,'all') && ...
+                all(abs(rate)+d.rateMargin<=d.rateLimit,'all'), ...
+                'pcbf:hardRows','A physical or sensing row failed verification.');
+        end
+
+        function [left,right,curvature] = deficits(d,start,rate)
+            % Projection deficits in metres for the full entrance enclosure.
+            % Choosing a successor changes none of these corner rows.
+            g = d.geometry;
+            finish = d.phi*start+d.input*rate;
+            baseM = g.egoSupportM-d.normal'*d.trim(1:2);
+            count = size(start,2);
+            copies = ones(size(g.cornerSupportM,1),1);
+            left = repmat(g.cornerSupportM(:,1),1,count) ...
+                +copies*(baseM+d.projectionM-d.normal'*start(1:2,:));
+            right = repmat(g.cornerSupportM(:,2),1,count) ...
+                +copies*(baseM+d.exitLossM+d.rotationM-d.normal'*finish(1:2,:));
+            curvature = repmat(g.cornerCurvatureM,1,count);
         end
 
         function [rows,lower] = continuousInnovationRows(center,design,h,normal,l,offset,budget,generator)

@@ -40,6 +40,10 @@ mass. Interpolating each corner gives four second-order cones
 per arc for the rotating rectangles. We minimize one
 nonnegative projection slack over a fixed horizon. New
 observations preserve the bounds of the shifted plan.
+For fixed compact convex transition constraints,
+one feasibility test characterizes indefinite continuation.
+Unused freedom to recenter the enclosure gives a geometric
+bound on the error of finite approximations.
 Under robust terminal invariance at zero slack, the
 shift preserves feasibility and the optimal slack cannot
 increase. In the convex formulation, selecting a relative
@@ -177,7 +181,7 @@ admissible segment at zero slack and keep its successor
 in the set. This is the only terminal property used
 in the feasibility proof.
 
-We make three contributions.
+We make four contributions.
 \begin{enumerate}
 \item We use the radar estimates of relative motion
 directly in feedback. The innovation that moves the
@@ -197,6 +201,12 @@ own projections and acceleration bound. Four conic
 constraints per arc enforce the projection inequalities
 for rotating rectangles with one shared slack, even
 when the supporting corner changes.
+\item For a fixed compact convex transition graph we
+give a necessary and sufficient condition for indefinite
+continuation. The unused successor allowance bounds
+the Hausdorff distance between the largest invariant
+set of centers and the set certified by a finite return.
+Appendix~\ref{app:terminal} proves both results.
 \end{enumerate}
 
 \section{Vehicle Dynamics and Measurements}\label{sec:systemDesign}
@@ -775,14 +785,16 @@ pairs for planar entries and define
 \begin{equation}\label{eq:tubeState}
  \boxed{x=(\hat\rho,\hat s,\alpha,r,u),\qquad x_m=x+n_b .}
 \end{equation}
-Only the course and gyro entries of $n_b$ can be nonzero.
-Indeed the first two entries of $x$ are observer states.
-Use the center direction in \eqref{eq:velocityDisk} at
-zero lead for the measured course. Require its disk to
-exclude zero and its tangent angle to be bounded by
-$\epsilon_\alpha$ throughout the motion. Together with
-$\epsilon_r$ this gives a fixed readout box $\mathcal N$.
-The actuator state is known.
+The estimates and actuator states are known. The fixed
+readout box $\mathcal N$ bounds the errors in the course
+and gyro entries. For a course measurement from
+\eqref{eq:velocityDisk} at zero lead, require the disk
+to exclude zero and its tangent angle to be at most
+$\epsilon_\alpha$. Only the image $K\mathcal N$ affects
+the actuator rates. A coordinate with zero gain column
+may have a fixed placeholder in $x_m$, with its error
+bounded over the operating region. The corresponding
+state still enters the dynamics and geometry.
 
 For a certified target speed band
 $[V_-,V_+]\subset(0,\infty)$, recover
@@ -891,12 +903,13 @@ therefore closes the prediction without a coordinate
 reset of the observer or a change of feedback gain.
 
 \paragraph{Gain synthesis}
-With $\operatorname{He}(B)=B+B^\top$, first solve
+With $\operatorname{He}(B)=B+B^\top$, an unrestricted gain follows from
 \[
  \operatorname{He}(AX+GY)+\alpha_o X\prec0,\quad
  X\succ0,\qquad K=YX^{-1}.
 \]
-For this gain bound $E$. By the Schur complement
+For a structured gain, verify directly that
+$F+\alpha_o I/2$ is Hurwitz. Bound $E$ for the fixed gain. By the Schur complement
 \cite[Sec.~2.1]{BoydElGhaouiFeronBalakrishnan1994},
 \eqref{eq:gain} is equivalent to
 \begin{equation}\label{eq:shape}
@@ -1064,8 +1077,16 @@ observed entrance level and readout give
  \ell_n(c')-\delta_R(T)&\le\mathcal L_{T|0}.
  \end{aligned}}
 \end{equation}
-For interior endpoints,
-$\ell_n(z(\tau))-\delta_R(\tau)\le\mathcal L_{\tau|0}$.
+In fact, put $R_n=\sqrt{a\Xi a^\top+p_o/\gamma}$.
+For every $0\le\tau\le T$ we have
+\begin{equation}\label{eq:uniformEnd}
+ \boxed{\begin{aligned}
+ \underline L_\tau(n)&=a z(\tau)-\delta_R(\tau)-\sqrt{S(\tau)}R_n,\\
+ \underline L_\tau(n)&\le\mathcal L_{\tau|0}(n).
+ \end{aligned}}
+\end{equation}
+At exit $\underline L_T(n)\ge\ell_n(c')-\delta_R(T)$
+for every allowed successor $c'$.
 \end{corollary}
 \begin{proof}
 Integrating \eqref{eq:shape} along the shifted flow
@@ -1085,13 +1106,15 @@ Apply Cauchy--Schwarz to the entrance, residual and
 innovation terms in $M_\tau+\Gamma_0$ with squared weights
 $a_o(\tau)(1-\gamma t_o)$, $\sigma I_\tau$ and
 $\gamma(a_o(\tau)t_o+b_o(\tau))$. They sum to $S(\tau)$.
-Thus, with $R_n=\sqrt{a\Xi a^\top+p_o/\gamma}$,
+Thus
 \[
  M_\tau+\Gamma_0\le\sqrt{S(\tau)}R_n .
 \]
-At exit $a(c'-z(T))\le\delta\sqrt{a\Xi a^\top}$.
-Since $\delta+\sqrt{S(T)}=1$, this proves the
-second row. The first follows from \eqref{eq:boundarySet}.
+This proves \eqref{eq:uniformEnd} for $\tau>0$.
+At zero, $\underline L_0(n)=\ell_n(c)\le\mathcal O_0(n)$
+by \eqref{eq:boundarySet}. At exit \eqref{eq:successor}
+gives $a(c'-z(T))\le\delta\sqrt{a\Xi a^\top}\le\delta R_n$.
+Use $\delta+\sqrt{S(T)}=1$ to conclude.
 \end{proof}
 Consequently, when a predicted entrance becomes
 observed, all lower projections can only increase.
@@ -1163,8 +1186,9 @@ in the entrance axes at $\tau_r$. For $r=0,1$ use
  L_r=\mathcal L_{\tau_r|\min(t,\tau_r)}(n_i),\quad
  T_{r,z}=T_z(-n_i,\Phi_r).
 \end{equation}
-For unknown entrances use the uniform left sides
-of Corollary~\ref{cor:tube}. For $t>a_i$ retain the recorded
+For unobserved entrances take $L_r=\underline L_{\tau_r}(n_i)$
+from \eqref{eq:uniformEnd}, including at $T$. Thus the
+corner tests are independent of the next center. For $t>a_i$ retain the recorded
 left projection. Bound $-\ip{n_i}{\ddot b}\le A_{n,i}$
 throughout $I_i$. For each $z\in\mathcal V_C$ put
 \begin{equation}\label{eq:cornerChord}
@@ -1421,7 +1445,7 @@ Use \eqref{eq:stateRows} with $a=0$ for the rates.
 If $|\alpha|\le\alpha_+$ and $|r|\le r_+$, the course
 at $\tau$ in the entrance axes has modulus at most
 $\alpha_++r_+\tau$ on the chosen lift. At the observed
-entrance, the initial course interval enlarged by
+entrance, a certified initial course interval enlarged by
 $\bar a_C\tau/V_-$ also covers that course, since the
 angular speed of $\dot p_C$ is at most $\bar a_C/V_-$.
 Subtract the sideslip interval from the course interval
@@ -1430,7 +1454,7 @@ and retain the corner bounds as in Section~\ref{sec:proofs}.
 
 \paragraph{Initial inclusion with new observations}
 Only $\alpha$ and $r$ in $x$ need intervals. Let $v_l$
-be the vertices of the measured box and
+be the vertices of a box covering the current state and
 $R=\sqrt{1-\gamma\tau_o}$ for the observed level.
 For the previous predicted center $c^-$ require some
 $0\le\eta\le1$ such that for every $l$,
@@ -1438,7 +1462,9 @@ $0\le\eta\le1$ such that for every $l$,
  \boxed{\|\eta c^-+(1-\eta)v_l-c_0\|_P
                          \le(1-\eta)R .}
 \end{equation}
-At admission set $\eta=0$ and omit the prior term.
+At admission set $\eta=0$ and use a certified initial
+course interval. Later the operating interval itself
+is valid since the predicted enclosure is retained.
 For every compatible $x$, the box gives the same
 inequality with $v_l$ replaced by $x$. Adding
 $\eta\|x-c^-\|_P\le\eta R$ proves the initial
@@ -1509,7 +1535,7 @@ coefficients in \eqref{eq:pointRow} are nonnegative, so
 The interval also shrinks. Hence $\xi_{i|u}(\pi)\le
 \xi_{i|t}(\pi)$, and every strict row remains strict.
 At the next entrance the same argument uses
-\eqref{eq:tubeOrder} for the two endpoint projections.
+\eqref{eq:uniformEnd} for the two endpoint projections.
 
 \subsection{Strict decrease within one horizon}\label{sec:descent}
 Several segments can require the full slack. Removing
@@ -2062,84 +2088,420 @@ continuity of $h_N$ makes every subsequential limit
 of selected plans optimal at $Z$. By compactness the
 requirement vectors then converge to that common value.
 
-\section{Construction of a Terminal Set and Control Law}\label{app:terminal}
-\subsection{A sufficient condition at a fixed center}
-Use the full entrance enclosure and bounds valid at
-every future start. Consider the set
-\begin{equation}\label{eq:diagonal}
- \mathcal C_{\rm diag}=\{c:\exists\,\pi,\quad
-                        c\xrightarrow{\pi,0}c\}.
+\section{Terminal Sets from the Successor Allowance}\label{app:terminal}
+\subsection{When does an infinite continuation exist?}
+Equation~\eqref{eq:successor} allows us to move the
+center of the next enclosure without changing the
+motion on the current segment. We exploit this freedom
+under one additional condition. The same tests for the
+full entrance enclosure must be valid and accepted at
+every future start. Fix the model, gain, profile family,
+bounds, reserves, arcs and normals accordingly.
+
+Let $\mathcal X_c$ and $\Pi_f$ be compact convex domains
+of centers and profile parameters with finite conic
+descriptions. Write $Z_T(c,\pi)=z(T)$, an affine map.
+Let $\mathcal H_d\subseteq\mathcal X_c\times\Pi_f$ impose
+the finite tests of Section~\ref{sec:finiteRows} on
+the full enclosure, excluding \eqref{eq:successor}.
+For $d\ge0$ require on each arc
+\begin{equation}\label{eq:clearPeak}
+ \max_{z\in\mathcal V_C}\mathfrak m_{C_z}(u_{0,z},u_{1,z})\le-d .
 \end{equation}
-If this set is nonempty, take $\mathcal C_f=\mathcal C_{\rm diag}$
-and let $\kappa_f(c)$ select any certifying policy.
-Equation~\eqref{eq:terminalAssumption} follows with $c'=c$.
-The entrance and exit enclosures coincide even though
-the vehicle can move. Any nonempty subset of
-$\mathcal C_{\rm diag}$ inherits this property. A policy
-certifying \eqref{eq:strictProjection} can be repeated
-to give a strict continuation.
+Use \eqref{eq:uniformEnd} at both ends and
+\eqref{eq:arcCone} with $x_z=-d-u_{0,z}$,
+$y_z=-d-u_{1,z}$ before truncating the peak at zero.
+Here $d=0$ gives the zero-slack test. A fixed $d>0$
+certifies strict extensions for Section~\ref{sec:proofs}.
+It affects only the offline terminal certificate.
 
-\subsection{A conic construction at straight trim}
-Use the one-arc family of Section~\ref{sec:finiteRows}.
-Measure the six nonposition coordinates as deviations
-from straight travel at matched speed and keep
-$\hat\rho$ in physical coordinates. Suppose $g_0=0$
-and the two position columns of $A$ vanish. Take
-centers $c$ with zero nonposition entries. Choose
-$\kappa_f(c)$ to set $\bar\omega(\tau)=0$ in
-\eqref{eq:policy}. Since $Ac=0$, this gives
-\[
- z(\tau)=c,\qquad \omega_u(\tau)=K(x_m(\tau)-c).
-\]
-The feedback remains active and \eqref{eq:successor}
-holds with $c'=c$.
-
-Let $\mathcal C_{\rm op}$ be the compact set of these
-centers satisfying all operating, sensing and actuator
-tests for the full enclosure. Fix the normal $n$ and
-the geometric bounds uniformly over this family.
-Corollary~\ref{cor:tube} gives the endpoint bounds
-$L_0=\ell_n(c)$ and $L_1=\ell_n(c)-\delta_R(T)$.
-The same $H_{E,i}-\ell_n(c)$ enters both endpoints
-of every corner quadratic. By \eqref{eq:arcPeak} the
-largest peak is $H_{E,i}+D_f-\ell_n(c)$, where
-\[
- D_f=\max_{z\in\mathcal V_C}\mathfrak m_{C_z}
-        (T_{0,z},T_{1,z}+\delta_R(T)).
-\]
-Thus one affine inequality suffices to select the
-terminal centers,
-\begin{equation}\label{eq:diagonalRow}
- \boxed{\mathcal C_f=\{c\in\mathcal C_{\rm op}:
-                   \ell_n(c)\ge H_{E,i}+D_f\}.}
+With fixed reserves in closed inequalities,
+$\mathcal H_d$ is compact, convex and representable by
+second-order cones. The successor enters only through
+\begin{equation}\label{eq:tailGraph}
+ \begin{aligned}
+ \mathcal G_d=\{(c,\pi,c'):\;&(c,\pi)\in\mathcal H_d,\ c'\in\mathcal X_c,\\
+ &\|c'-Z_T(c,\pi)\|_P\le\delta\}.
+ \end{aligned}
 \end{equation}
-If nonempty, this subset of $\mathcal C_{\rm diag}$
-satisfies Assumption~\ref{ass:terminal} with the law
-above. Any finite conic description of $\mathcal C_{\rm op}$
-needs just this additional row.
+Let $\mathcal K_d$ contain exactly the centers starting
+infinite paths in $\mathcal G_d$. Mixing paths proves
+convexity. Successive subsequence extraction on finite
+prefixes and closedness of the graph give compactness.
+Taking the first transition of each path proves
+invariance, and any invariant subset admits such paths.
 
-\paragraph{Nonemptiness and strict separation}
-For nonempty $\mathcal C_{\rm op}$, substituting
-\eqref{eq:enclosureProjection} in \eqref{eq:diagonalRow}
-gives $\mathcal C_f\ne\varnothing$ exactly when
+\begin{proposition}[Exact continuation test]\label{prop:tailAnchor}
+The maximal invariant set $\mathcal K_d$ is nonempty
+if and only if the following SOCP is feasible.
+\begin{equation}\label{eq:tailAnchor}
+ \boxed{\begin{aligned}
+ \max_{b,\pi_b,r_f}\quad&r_f\\
+ \mathrm{s.t.}\quad&(b,\pi_b)\in\mathcal H_d,\quad r_f\ge0,\\
+ &\|b-Z_T(b,\pi_b)\|_P+r_f\le\delta .
+ \end{aligned}}
+\end{equation}
+\end{proposition}
+\begin{proof}
+A feasible pair gives the repeatable transition
+$(b,\pi_b,b)$. Conversely, average the first $L$
+triples of an infinite path in $\mathcal G_d$.
+Convexity keeps the average in the graph. The difference
+between the averaged exit and entrance is
+$(c_L-c_0)/L\to0$. Compactness gives a limit point
+$(b,\pi_b,b)$, feasible with $r_f=0$.
+\end{proof}
+The test concerns this graph alone. In particular,
+a periodic sequence using different geometric data
+need not belong to it.
+
+\subsection{An explicit law with a common successor}
+The center has eight real coordinates. For fixed $d$
+solve the offline SOCP
+\begin{equation}\label{eq:tailSpokes}
+ \begin{gathered}
+ \max\ \rho_f\quad\mathrm{s.t.}\quad
+ \rho_f\ge0,\quad (b,\pi_b,b)\in\mathcal G_d,\\
+ (b\pm\rho_f\Xi^{1/2}e_i,\pi_i^\pm,b)\in\mathcal G_d
+ \quad(i=1,\ldots,8).
+ \end{gathered}
+\end{equation}
+Optimize over $b,\rho_f,\pi_b$ and the sixteen
+profiles $\pi_i^\pm$. Here $e_i$ are coordinate vectors
+and matrix square roots are symmetric. These seventeen transitions are feasible
+at $\rho_f=0$ whenever \eqref{eq:tailAnchor} is feasible.
+A sufficient condition for $\rho_f>0$ is a repeatable
+pair with $r_f>0$ for which $(c,\pi_b)\in\mathcal H_d$
+throughout a neighborhood of $b$. Indeed, continuity of
+$Z_T$ then permits every sufficiently small displacement
+of the entrance while keeping the exit center at $b$.
+
+For $\rho_f>0$ set $h=P^{1/2}(c-b)/\rho_f$. Define
+\begin{equation}\label{eq:tailOneStep}
+ \boxed{\begin{aligned}
+ \mathcal C_f&=\{c:\|h\|_1\le1\},\\
+ \kappa_f(c)&=(1-\|h\|_1)\pi_b\\
+ &\quad+\sum_{i=1}^8([h_i]_+\pi_i^++[-h_i]_+\pi_i^-).
+ \end{aligned}}
+\end{equation}
+The weights sum to one and are nonnegative. They
+reproduce $c$ at entry since $\Xi^{1/2}P^{1/2}=I$.
+Every exit center equals $b$. Convexity gives
+$(c,\kappa_f(c),b)\in\mathcal G_d$ and $b\in\mathcal C_f$,
+proving Assumption~\ref{ass:terminal}. The exit state
+and observer level need only belong to $\mathcal E(b)$.
+The continuous piecewise affine map $\kappa_f$ selects
+the profile in the same feedback law \eqref{eq:policy}.
+
+The set contains the $P$-ball of radius $\rho_f/\sqrt8$
+about $b$. Exact membership in \eqref{eq:barrier} uses
+eight auxiliary variables $v$ and seventeen linear rows,
 \[
- \sigma_{\mathcal C_{\rm op}}(a)\ge
- H_{E,i}+D_f+\sqrt{a\Xi a^\top+p_o/\gamma}.
+ -v\le P^{1/2}(c_N-b)\le v,\qquad \mathbf1^\top v\le\rho_f .
 \]
-The maximum is attained by compactness. Replacing
-$\ge$ by $>$ characterizes existence of a strict
-continuation at a fixed center in this trim family.
-If that center is admissible initially, repeating its
-segment also gives a strict plan for every $N$.
 
-\paragraph{Scope}
-The speed band, readout accuracy, common course lift
-and local model bounds must hold at every repetition
-for all compatible histories, including the variables
-omitted from $\mathcal E(c)$. A finite jerk bound alone
-cannot ensure the speed band indefinitely. The storage
-inequality alone does not establish nonemptiness of
-\eqref{eq:diagonalRow}.
+\subsection{Approximation by finite returns}
+Fix a feasible triple in \eqref{eq:tailAnchor}. For
+$U\subseteq\mathcal X_c$ write
+\[
+ \mathcal P_d(U)=\{c:\exists\,\pi,\ c'\in U
+                     \text{ with }(c,\pi,c')\in\mathcal G_d\}.
+\]
+For each integer $L\ge0$ define
+\begin{equation}\label{eq:tailPair}
+ \mathcal I_L=\mathcal P_d^L(\{b\}),\qquad
+ \mathcal O_L=\mathcal P_d^L(\mathcal X_c).
+\end{equation}
+These compact convex sets are projections of finite
+conic systems. The first admits a return to $b$ in $L$
+segments. The second requires only $L$ feasible segments.
+Appending $(b,\pi_b,b)$ gives $\mathcal I_L\subseteq
+\mathcal I_{L+1}$. Dropping the first transition of a
+return and appending the same triple proves invariance
+of $\mathcal I_L$. At $L=0$ use $(b,\pi_b,b)$ directly.
+The return length $L$ is independent of the prediction
+horizon $N$.
+
+\begin{theorem}[Error of finite returns]\label{thm:tailPair}
+Suppose $r_f>0$. Take $R>0$ with $\|c-b\|_P\le R$
+on $\mathcal X_c$ and set $\chi_f=R/(R+r_f)$. Then
+\begin{equation}\label{eq:tailSandwich}
+ \boxed{\begin{gathered}
+ b+(1-\chi_f^L)(\mathcal O_L-b)\subseteq\mathcal I_L
+ \subseteq\mathcal K_d\subseteq\mathcal O_L,\\
+ d_{H,P}(\mathcal I_L,\mathcal K_d)\le R\chi_f^L .
+ \end{gathered}}
+\end{equation}
+Here $d_{H,P}$ denotes Hausdorff distance in the $P$ norm.
+\end{theorem}
+\begin{proof}
+From $x_0\in\mathcal O_L$ take a feasible path with
+triples $(x_j,\pi_j,x_{j+1})$ and put $t_j=\chi_f^{L-j}$.
+Mix each entrance and profile with the repeatable pair,
+\[
+ y_j=(1-t_j)x_j+t_j b,\qquad
+ \pi_j^y=(1-t_j)\pi_j+t_j\pi_b .
+\]
+Convexity gives $(y_j,\pi_j^y)\in\mathcal H_d$.
+The allowance left by this mixture pays for increasing
+the weight of $b$ at the next entrance. Indeed, by
+affinity of $Z_T$,
+\[
+\begin{aligned}
+ \|y_{j+1}-Z_T(y_j,\pi_j^y)\|_P
+ &\le (1-t_j)\delta+t_j(\delta-r_f)\\
+ &\quad+(t_{j+1}-t_j)R=\delta ,
+\end{aligned}
+\]
+since $(t_{j+1}-t_j)R=t_jr_f$. Thus $y_L=b$ and
+$y_0\in\mathcal I_L$. Repeating at $b$ extends every
+return indefinitely. Truncation of an infinite path
+gives the final inclusion. Every $x_0\in\mathcal O_L$
+lies within $R\chi_f^L$ of its $y_0$, proving the bound
+even for the outer set.
+\end{proof}
+Every relative interior point of $\mathcal K_d$ belongs
+to some $\mathcal I_L$ when $r_f>0$. For a point other
+than $b$, extend the ray from $b$ slightly beyond it
+inside $\mathcal K_d$ and apply \eqref{eq:tailSandwich}
+for large $L$. A zero reserve still permits invariance
+but gives no such rate.
+
+\paragraph{Sharpness}
+The factor cannot be improved for general graphs.
+On $[-R,R]$ take $b=0$, $\delta=r_f$ and the scalar
+map $Z_T(x)=x/\chi_f$ with no other restrictions.
+Every point can repeat. The predecessor of $[-a,a]$
+has radius $\chi_f(a+r_f)$ for $0\le a\le R$.
+Starting at zero gives radius $R(1-\chi_f^L)$, hence
+equality in \eqref{eq:tailSandwich}.
+
+\subsection{Storing return paths offline}
+Store finitely many return paths of length at most $L$
+and the repeatable triple. Form matrices $V,U$ from all
+entrance centers and corresponding profiles as columns.
+Give each stored node a successor, with $b$ pointing to
+itself. Distinguish copies with different continuations.
+Column $i$ of $J$ is the coordinate vector for the
+successor of node $i$. For $\Delta=\{\lambda\ge0:
+\mathbf1^\top\lambda=1\}$ the hull and its law satisfy
+\begin{equation}\label{eq:tailDictionary}
+ \boxed{\begin{aligned}
+ \mathcal C_f&=V\Delta,\quad V\lambda=c,\quad\lambda\in\Delta,\\
+ \kappa_f(c)&=U\lambda,\qquad c'=VJ\lambda .
+ \end{aligned}}
+\end{equation}
+Fix any selection of representing weights. Convexity
+gives $(c,U\lambda,VJ\lambda)\in\mathcal G_d$ and
+$J\lambda\in\Delta$. Thus Assumption~\ref{ass:terminal}
+holds and online membership requires only $V\lambda=c_N$
+and simplex constraints. The stored paths add no segments
+to the online horizon.
+
+\begin{proposition}[Finite offline approximation]\label{prop:tailHull}
+Under Theorem~\ref{thm:tailPair}, suppose $\mathcal X_c$
+is a polytope. For any $\eta>0$ the following construction
+terminates with
+\begin{equation}\label{eq:tailError}
+ d_{H,P}(\mathcal C_f,\mathcal K_d)\le R\chi_f^L+\eta .
+\end{equation}
+Start with $B=\mathcal X_c$ and only the repeatable
+triple. Repeat the following steps.
+\begin{enumerate}
+\item Choose a vertex $v$ of $B$ farthest from
+$\mathcal C_f$ in the $P$ norm. Stop if its distance
+is at most $R\chi_f^L+\eta$.
+\item Project $v$ onto $\mathcal O_L$ in this norm.
+Use the resulting center $p$ and its conic witness
+to construct the return in Theorem~\ref{thm:tailPair}.
+Add all its transitions to \eqref{eq:tailDictionary}.
+\item Intersect $B$ with $(v-p)^\top P(c-p)\le0$.
+\end{enumerate}
+\end{proposition}
+\begin{proof}
+Projection preserves $\mathcal C_f\subseteq\mathcal K_d
+\subseteq\mathcal O_L\subseteq B$. Distance to the hull
+is convex, so its maximum on $B$ occurs at a vertex.
+This proves the stopping bound. For any earlier query
+$v_i$ with projection $p_i$, its retained half-space
+gives $\|v-p_i\|_P\le\|v-v_i\|_P$. The current hull
+contains a point within $R\chi_f^L$ of $p_i$.
+Every nonterminating query is therefore more than
+$\eta$ from all preceding queries. Compactness of
+$\mathcal X_c$ precludes infinitely many such points.
+\end{proof}
+The bound assumes exact projections and vertex maxima.
+Each intermediate hull is invariant. Combining paths
+requires common bounds and normals for all mixtures.
+
+\subsection{Straight travel without a persistent course readout}
+When $a_m=0$, the heading column in \eqref{eq:egoHistory}
+vanishes. With a diagonal prior and $\hat q(a)=0$,
+the heading estimate remains zero and decoupled.
+For matched straight travel with $\hat s=0$, the
+velocity disk in \eqref{eq:velocityDisk} at zero lead
+can then be centered at zero. A positive target speed
+alone cannot guarantee a course reading. We construct
+one gain satisfying $Ke_\alpha=0$ throughout, where
+$e_\alpha$ selects the course. Set the course entry of $x_m$ to zero and
+enclose its error by the operating interval reflected
+about zero. Use a symmetric interval for $\mathcal N$.
+The true course still enters the dynamics and geometry.
+
+\paragraph{Straight trim}
+Fix $V>0$ and $a_E^B+a_C^B+d<d_0<D$. Let
+$L_i=\mu_i F_{z,i}$ and take
+\[
+ b=(d_0,0,0,0,(0,\beta_*)),\qquad
+ \beta_*=\frac{F_d(V)}{L_f+L_r}.
+\]
+The first two coordinates are complex. Assume interior
+operating and input limits, positive stiffnesses and
+$C_f+\beta_*L_f>0$, where $C_f$ is the front stiffness.
+Linearize the field at $b$ with $V_C=V$, $a_C=0$ and
+zero errors. Set $g_0=-Ab$. For $p_x=\Real\hat\rho-d_0$,
+$s_x=\Real\hat s$ and $\tilde\beta=\beta_r-\beta_*$,
+\[
+ \dot p_x=s_x,\quad
+ m\dot s_x=-F_d'(V)s_x-(L_f+L_r)\tilde\beta .
+\]
+This chain is controllable by $\dot{\tilde\beta}$.
+For $p_y=\Imag\hat\rho$, $s_y=\Imag\hat s$ and
+$y=V\alpha-s_y$, define
+\[
+\begin{aligned}
+ a_v&=(C_f+C_r)/(mV),& d_v&=(l_fC_f-l_rC_r)/(mV),\\
+ f_v&=-m d_v/I_z,& g_v&=(l_f^2C_f+l_r^2C_r)/(I_zV),\\
+ e_v&=(C_f+\beta_*L_f)/m,& h_v&=m l_f e_v/I_z .
+\end{aligned}
+\]
+Write $\delta_s$ for the steering angle to distinguish
+it from the successor allowance. Differentiating
+\eqref{eq:relativeFlow} and the tire law at trim gives
+\[
+\begin{aligned}
+ \dot p_y&=s_y-d_0r,\qquad \dot\alpha=-r,\\
+ \dot y&=-a_v y-(V+d_v)r+e_v\delta_s,\\
+ \dot r&=f_v y-g_v r+h_v\delta_s .
+\end{aligned}
+\]
+In particular the rotation of the relative position
+contributes $-d_0 r$ even at matched speeds.
+
+\begin{lemma}[Stabilization without course feedback]\label{lem:blind}
+The longitudinal gain and the following steering row
+on deviations in \eqref{eq:policy} can make $F$ Hurwitz
+with $Ke_\alpha=0$,
+\begin{equation}\label{eq:blindSteer}
+ \dot\delta_s=\ell(-\delta_s-k_r r_m+k_s s_y+k_p p_y).
+\end{equation}
+\end{lemma}
+\begin{proof}
+Assign the longitudinal poles independently. In the
+lateral equations take the noise-free readout $r_m=r$.
+For the polynomial variable $s$ put
+\[
+\begin{aligned}
+ \eta_v&=a_v+f_v e_v/h_v=(l_f+l_r)C_r/(m l_f V)>0,\\
+ D_v&=(s+a_v)(s+g_v)+(V+d_v)f_v,\\
+ H_v&=h_v(s+\eta_v),\\
+ B_v&=V H_v+s[e_v(s+g_v)-h_v(V+d_v)],\\
+ Q_v&=(s+\ell)D_v+\ell k_r H_v .
+\end{aligned}
+\]
+Elimination gives $D_v r=H_v\delta_s$ and
+$sD_v s_y=-B_v\delta_s$. Using $s p_y=s_y-d_0r$
+gives the monic lateral characteristic polynomial
+\[
+ s^2Q_v+\ell k_s s B_v+\ell k_p(B_v+d_0sH_v).
+\]
+Choose $\ell>\max\{0,\eta_v-a_v-g_v\}$. For large
+$k_r>0$ the cubic $Q_v$ has positive coefficients.
+Its quadratic coefficient times its linear coefficient
+minus the constant term grows with slope
+$\ell h_v(\ell+a_v+g_v-\eta_v)>0$ in $k_r$.
+The cubic Hurwitz criterion therefore holds.
+In fixed numerical units take $k_s=t$, $k_p=t^2$.
+As $t\downarrow0$ three roots tend to those of $Q_v$.
+Putting $s=t z$ and dividing by $t^2$ gives the limit
+\[
+ Q_v(0)z^2+\ell B_v(0)(z+1).
+\]
+Both roots lie in the open left half-plane since
+$B_v(0)=Vh_v\eta_v>0$. Continuity of the roots near
+these two finite zeros proves stability for small $t>0$.
+\end{proof}
+
+\paragraph{Course at admission}
+On a prior interval $I$ containing $\alpha$, take
+$g(\theta)=\Imag a_E(Ve^{\ii\theta}-\hat s,r_m,u)$
+with nominal tire data. At trim $g'(0)=-(C_f+C_r)/m$.
+Verify $-g'\ge\mu>0$ on $I$ and bound
+$|\Imag a_m-g(\alpha)|\le\Delta_a$ including speed,
+sensor, observer and parameter errors. Project
+$\Imag a_m$ onto $g(I)$ and invert $g$. Projection
+cannot increase the distance to $g(\alpha)$, so the
+angle error is at most $\Delta_a/\mu$. This gives
+an initial interval for \eqref{eq:bridge}. Thereafter
+use the operating course interval, the known sideslip
+bounds and the same gain throughout. Neither the
+readout nor the corner tests require persistent
+excitation of the ego heading.
+
+\paragraph{Local existence of a full-dimensional set}
+Fix the gain of Lemma~\ref{lem:blind} and a feasible
+relative observer with $F+\alpha_o I/2$ Hurwitz.
+Assume locally Lipschitz first derivatives of the road
+load, and take a small parameter $\epsilon>0$ in fixed
+units. Uniformly in time let $V_C-V$, target acceleration,
+jerk, parameter errors and sensor bounds be $O(\epsilon^2)$.
+Use a covered relative observer with initial level
+$O(\epsilon^4)$. Then $s_o=O(\epsilon^4)$ and one may
+choose $\bar\tau_o=O(\epsilon^4)$. Admission still
+requires the initial inclusion in \eqref{eq:bridge}.
+
+Set $\gamma=\gamma_0/\epsilon^2$ for fixed $\gamma_0>0$,
+$0<\sigma<\alpha_o$ and $\Xi=\epsilon^2 X_0$, where
+\[
+ FX_0+X_0F^\top+\alpha_o X_0+
+           D_\nu D_\nu^\top/\gamma_0=-I .
+\]
+The shifted Lyapunov equation gives $X_0\succ0$. Use
+a box of half-widths $C\epsilon$ about $b$, with $C$
+fixed large enough for all tube margins and positive
+reserves of order $\epsilon$. The local unsaturated tire
+field has a Lipschitz derivative. Its residual, the
+observer errors and $GK n_b$ are $O(\epsilon^2)$,
+since $Ke_\alpha=0$. Thus $E=O(\epsilon^2)$ and the
+left side of \eqref{eq:shape} is
+$-\epsilon^2 I+O(\epsilon^4)$. Both $\gamma s_o$ and
+$\gamma\bar\tau_o$ vanish in the limit.
+
+Choose the admissible profile $\bar\omega=0$, so
+$z=b$ throughout. The derivative bound is $O(\epsilon)$,
+so sufficiently short covering intervals verify the
+state rows with strict slack. The actuator and sensing
+rows hold by interiority. The yaw and ego acceleration
+bounds are $O(\epsilon)$. Since $V_C$ stays positive,
+\eqref{eq:targetHeading} gives $\beta_C=O(\epsilon^2)$.
+Using these bounds with the forward normal, all rotation
+and projection losses vanish and the largest corner peak
+tends to $a_E^B+a_C^B-d_0<-d$. Finally,
+\[
+ r_f=\delta\longrightarrow
+ 1-\sqrt{a_o(T)+(1-a_o(T))\sigma/\alpha_o}>0 .
+\]
+With $b$ interior to $\mathcal X_c$, continuity now
+gives $\rho_f>0$ in \eqref{eq:tailSpokes} for all
+sufficiently small $\epsilon$.
+
+This is a local existence result. The actual vehicle
+bounds and initial data require independent verification.
+In particular a finite jerk bound cannot enforce a
+permanent speed band. If $A_C$ is constant indefinitely,
+the band forces $A_C=0$. With transitions between local
+models all compatible continuations must respect the
+imposed motion and sensing bounds.
 
 \bibliographystyle{IEEEtran}
 \bibliography{references}

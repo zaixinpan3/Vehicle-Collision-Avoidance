@@ -14,7 +14,10 @@ smallest target body projection along the chosen normal by at most
 The paper assumes a terminal set and a law that appends one
 zero-slack segment with its successor in the same set. This keeps
 the shifted plan feasible for every compatible observation. The
-MATLAB controller uses the construction in Appendix F. It retains
+MATLAB controller uses the common successor in Appendix F. During
+setup it certifies a center and sixteen vertices with a positive
+radius. Each terminal center can return to the common center under
+the same feedback gain. The rolling prediction retains
 the first successor enclosure with the observer and actuator history
 and continues to plan over all \(N\) segments.
 
@@ -81,7 +84,7 @@ The measured endpoint depends on the intervening observations.
 
 Pass the state explicitly. Start with a fresh observer design,
 an empty state and a new prior for
-`rollingPcbf-v6`. For each live synchronized reading, advance the
+`rollingPcbf-v7`. For each live synchronized reading, advance the
 same observer and evaluate the feedback at its timestamp. The following
 loop describes the data exchange for a segment with `M` readings
 after its entrance. The actuator interface supplies each new measurement
@@ -122,7 +125,9 @@ the common slack in metres. A positive value can reflect conservative
 bounds. Zero slack allows equality at contact.
 
 `prediction.strict` requires strict separation in every projection
-test, including the repeatable extension. If this check fails, the
+test. The two columns of `prediction.certificate.terminalPeakM`
+check the extension to the common center and its repetition.
+If this check fails, the
 controller returns the diagnostic prediction, empty `command` and
 `nominalEnd`, and an empty state. A boundary minimizer can fail this
 check even when another minimizer is strict. Invalid inputs, hard

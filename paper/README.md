@@ -29,7 +29,7 @@ center in the set. The vehicle has no terminal arrival deadline.
   the unit heading constraint to obtain the smallest body velocity
   disk consistent with the ego ellipsoid.
 - The target heading is the course minus the sideslip angle. The
-  velocity disk must exclude zero. The row \(L_\lambda=(0,-\lambda,1)\)
+  velocity disk must exclude zero to infer course this way. The row \(L_\lambda=(0,-\lambda,1)\)
   with \(\lambda=\hat a_{C,k}/\widehat V_k(0)\) projects the joint
   velocity and acceleration error before division. Evaluating the
   curvature bounds at the extreme speeds suffices. The heading interval
@@ -52,8 +52,10 @@ center in the set. The vehicle has no terminal arrival deadline.
 - Lemma 3 bounds the effect of observed innovation by the reduction
   in the remaining directional loss. Corollary 1 gives the resulting
   ordering for a fixed closed-loop prediction. Corollary 2 proves that
-  observing an entrance preserves the uniform projection bounds. The
-  proof uses the error flow \(e^{(A+GK)t}\) throughout.
+  observing an entrance preserves the uniform projection bounds.
+  At the exit the uniform bound uses \(z(T)\) with the factor
+  \(\sqrt{S(T)}\). Shifting the successor center leaves this
+  projection unchanged. The proof uses the error flow \(e^{(A+GK)t}\) throughout.
 - Section IV-D bounds the change of axes by rotating the four vertices
   of the estimated position box. Section IV-F bounds each column of
   the disturbance box separately in the projected direction. The
@@ -84,10 +86,22 @@ center in the set. The vehicle has no terminal arrival deadline.
   update relation away from zero slack. Appendix E gives sufficient
   conditions. These properties require separate verification for
   a given model and selection rule.
-- Appendix F constructs a terminal set and law for the vehicle
-  model. It derives the affine terminal constraint used by the
-  MATLAB controller and distinguishes the conditions for a
-  nonempty set and a strictly separating continuation.
+- Appendix F uses fixed constraints for the full enclosure.
+  Equation (85) characterizes indefinite continuation in a
+  compact convex graph by feasibility of a single repeatable center.
+  The one-step set interpolates the policies of this center and
+  sixteen vertices. A positive radius gives an eight-dimensional set.
+- Theorem 7 bounds the Hausdorff error of finite returns to the
+  repeatable center by \(R(R/(R+r_f))^L\) for positive unused
+  successor allowance \(r_f\). The offline length \(L\) leaves the
+  prediction horizon \(N\) unchanged. Appendix F-D gives a finite
+  stopping rule for storing return paths when the center domain is
+  a polytope. The bound uses exact projections and vertex maxima.
+- Appendix F also gives a local existence proof near straight travel
+  with \(Ke_\alpha=0\) and an initial course interval from lateral
+  acceleration. The proof requires sufficiently small disturbances
+  and persistent target bounds. Feasibility for a particular vehicle
+  requires separate verification.
 
 ## Scope of the guarantees
 
@@ -105,14 +119,15 @@ strictly certified plan, so it does not implement recovery from
 positive slack.
 
 The observer estimates of relative position and velocity enter the
-feedback directly. The course and yaw-rate readout errors contribute
+feedback directly. In MATLAB, course and yaw-rate readout errors contribute
 through \(GK\mathcal N\) at every time. Appendix C describes the
 pointwise residual bound and its use in the joint storage inequality.
 
 The shift uses robust terminal invariance. The convex formulation
 additionally requires a convex terminal set. A single second-order
 cone program requires a finite conic description of membership and
-the other constraints. The terminal control law only enters the proof.
+the other constraints. The terminal control law supplies the shifted
+plan. MATLAB checks its extension after solving.
 The joint convexity argument in Appendix E applies to fixed coefficient
 rows. In the entrance constraint, measured vertices multiply the
 recentering variable, so continuity in these data needs separate

@@ -1,7 +1,7 @@
 function d = designPcbfSegment(c,cfg)
 %designPcbfSegment Certify one continuous relative feedback for every arc.
 % Coordinates below are deviations from a straight trim in current ego axes.
-% The controller uses the same maps for every prediction and the diagonal.
+% The controller uses the same maps for each prediction and its terminal extension.
     arguments
         c (1,1) struct
         cfg (1,1) struct
@@ -21,8 +21,6 @@ function d = designPcbfSegment(c,cfg)
     ratio = nonlinearBicycleModel.roadLoad(speed,cfg)/sum(tires.longitudinalForceScale);
     d.trim = [c.relativePositionM;zeros(5,1);ratio];
     model = relativeEnclosure(c,cfg,d.trim);
-    assert(~any(model.a(:,1:2),'all'),'pcbf:trim', ...
-        'The nominal equilibrium must permit free relative translation.');
     % Nominal propagation is independent of the readout. The error
     % transition below includes feedback at every time in the segment.
     d.generator = [model.a,model.b;zeros(2,10)];
@@ -70,10 +68,9 @@ function d = designPcbfSegment(c,cfg)
     assert(all(isfinite([d.first.propagatedM,d.first.residualM,d.first.innovationM])), ...
         'pcbf:gramian','Invalid continuous projection factors.');
     d.rotationM = rotationLoss(c.relativePositionM,c.halfWidth(1:2),d.normal,h*c.halfWidth(6));
-    % Both endpoints on the diagonal have the same center projection.
-    g = d.geometry;
-    d.diagonalM = g.egoSupportM+max(pcbfProjectionRequirement( ...
-        g.cornerSupportM(:,1),g.cornerSupportM(:,2)+d.rotationM,g.cornerCurvatureM));
+    % The projected endpoint uses the nominal state before recentering.
+    d.exitLossM = sqrt(endLevel)*d.projectionM;
+    d.terminal = terminalSafeSet.design(d);
 end
 
 function lossM = rotationLoss(centerM,halfWidthM,normal,angleRad)

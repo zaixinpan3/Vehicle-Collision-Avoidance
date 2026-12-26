@@ -4,7 +4,7 @@ Use the [project setup](../README.md#controller-entry) to put the MATLAB
 source and solver folders on the path.
 
 - [designPcbfSegment](designPcbfSegment.m) constructs the common prediction
-  and repeatable extension from a relative operating domain.
+  and terminal set with a common successor from a relative operating domain.
 - [prepareCollisionAvoidanceController](prepareCollisionAvoidanceController.m)
   calls the controller with an explicit empty state, reports the slack
   and strictness, and discards any command. Pass an empty second argument.
