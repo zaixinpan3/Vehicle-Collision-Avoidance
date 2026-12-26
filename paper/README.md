@@ -33,8 +33,8 @@ enclosure the controller continues to plan over all \(N\) segments.
   constraint. Each pair of reflected heading slices supplies a diameter
   lower bound. Maximizing it gives the disk center and radius.
 - The algebraic heading calculation uses target
-  course and sideslip. When the velocity disk excludes zero, it
-  projects the joint velocity and acceleration errors along
+  course and sideslip. The velocity disk must exclude zero. Project
+  the joint velocity and acceleration errors along
   \(L_\lambda=(0,-\lambda,1)\) with \(\lambda=\hat a_{C,k}/\widehat V_k(0)\).
   The real relative shape gives the same radius for the conjugate row.
   Intersecting the ratio and cross product bounds can only narrow the
@@ -42,7 +42,9 @@ enclosure the controller continues to plan over all \(N\) segments.
   bound is exact for its disk. The resulting heading interval can be
   conservative because course and sideslip share the same velocity.
   Each update bounds future courses in the same axes. Subtracting
-  the sideslip interval gives a heading set at each future time.
+  a nonempty sideslip interval gives a heading set at each endpoint.
+  Both endpoint bounds must cover every compatible motion, including
+  those used to certify the repeatable extension.
 - Lemma 2 integrates the relative observer dissipation over any duration.
   The radar correction and remaining estimation error share one
   discounted innovation budget.
@@ -59,12 +61,12 @@ enclosure the controller continues to plan over all \(N\) segments.
   tracking and estimation inequalities with opposite signs. Their sum
   bounds a continuous tracking tube. Corollary 3 shows that conditioning
   the projection gives at least the lower bound from this tube.
-- Theorem 3 interpolates the projection of each material point of the
-  target rectangle. On an arc in progress, it uses the recorded left
-  endpoint and the predicted right endpoint. At each remaining time
-  either the disk or the material point test suffices. The largest
-  required relaxation over the arc is convex in the two projections.
-  Sion's theorem gives at most one second-order cone per arc.
+- Theorem 3 interpolates each material point of the target rectangle
+  before minimizing over the body. This preserves the pairing of
+  heading and position at each endpoint even when the supporting
+  corner changes. Proposition 6 gives the least slack on the remaining
+  arc as the maximum of the positive part of one concave quadratic.
+  One second-order cone enforces this bound for every time on the arc.
 - Section V defines a transition between enclosures. It covers the
   entire segment, including the motion of both rectangles and all
   admissible observations at the exit. Equating the exit and entrance
@@ -82,7 +84,7 @@ enclosure the controller continues to plan over all \(N\) segments.
   enclosure and the measured box permits recentering. Conditioning the
   first segment on the observed level can only improve its projections.
   At straight trim the repeatable prediction has free relative position
-  and its projection test reduces to one affine inequality.
+  and the same rectangular projection reduces to one affine inequality.
 
 ## Scope of the guarantees
 
@@ -114,6 +116,5 @@ give one second-order cone program. The regularity result applies only
 under the stated joint convexity conditions. In particular, varying
 measured vertices multiply the recentering variable.
 
-The [MATLAB notes](../scripts/pcbfExperiments.md) document the
-relative-coordinate realization of Section VII and the assumptions
-that still need to be established for any particular vehicle.
+The [MATLAB notes](../scripts/pcbfExperiments.md) describe the
+implementation and its numerical assumptions separately.
