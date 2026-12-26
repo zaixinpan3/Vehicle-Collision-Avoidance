@@ -47,17 +47,35 @@ model in Sharma et al. (2026), equations (2), (17) and (59). At the same
 sample, supply the ego body velocity disk in m/s, relative velocity in m/s,
 target inertial acceleration in m/s², the scaled relative observer shape
 \(\Sigma_k\) in the order \((\rho,s,a_C)\), and the target center of mass
-to rear axle distance in metres. The vectors use ego axes. The last two
-optional arguments are the ego heading phasor estimate and its disk radius.
-The input acceleration must include the rotation of ego axes.
+to rear axle distance in metres. The vectors use ego axes. Use inertial
+acceleration in these axes, including the rotation term. Inputs 7 and 8
+are the optional ego phasor estimate and its error radius. Use 0 and 1
+to omit the inertial heading when specifying further inputs.
+
+For velocity center \(Z\) and acceleration center \(A\), the complex
+ratio \(\lambda=A/Z\) cancels the center in \(a_C-\lambda w\).
+The ellipsoid projection and ego velocity disk give a residual radius
+\(r_\lambda\) in m/s². With reciprocal speed \(t\), the curvature
+interval has endpoints \(t\,\mathrm{Im}(\lambda)\pm r_\lambda t^2\).
+The routine evaluates both extreme speeds using the dimensionless
+scale \(|Z|t\) and intersects the resulting hull with the cross product
+interval. Both expressions use the same residual radius. A disk
+containing zero yields a full angular bound. Inconsistent forward
+sideslip data raise an error.
+
+The optional last two inputs are `rearSlipBoundMps` and
+`sideslipRateBoundRadps`. Their defaults are zero. With positive
+bounds the routine widens the sine interval before clipping to
+\([-1,1]\) and taking the inverse sine. Use the same bounds and
+rear axle distance in the hold calculation. These routines use
+floating-point arithmetic without directed rounding.
 
 The [tests](../tests/pcbfTargetHeadingTest.m) use constant tangential
 acceleration and constant sideslip. They check both signs of turning,
 straight motion, braking, changes in ego yaw and angle wrapping. Centered
 differences of target velocity check the acceleration and jerk identities.
 Another 512 draws combine correlated errors from the relative ellipsoid
-with ego velocity and phasor errors. A velocity disk containing zero gives
-no heading. An impossible sideslip interval signals inconsistent data.
+with ego velocity and phasor errors.
 These double-precision tests use synthetic observations. They do not
 validate the model parameters or bound errors in actual radar data.
 
@@ -65,14 +83,25 @@ validate the model parameters or bound errors in actual radar data.
 
 The [geometry routine](./pcbfTargetHold.m) takes a unit direction,
 two complex velocity centers in admission axes, two velocity error
-radii in m/s, and the certified constant sideslip interval in rad.
-The final inputs bound the negative projected ego acceleration and
+radii in m/s, and the admission sideslip interval in rad.
+Inputs 6 and 7 bound the negative projected ego acceleration and
 the target center acceleration magnitude in m/s². It computes the
 maximum acceleration scale, the savings at the two ends of the hold
 and the change in the interpolation coefficient. The last two
 quantities are in metres. An empty interval argument selects the
 disk when the sideslip hypothesis is unavailable. Inconsistent data
 must be resolved separately.
+
+For the bounded deviations of Appendix A, pass the time from admission
+to the hold start in seconds followed by the same two deviation bounds
+used for heading. Pass the original admission interval on every hold.
+The routine grows each endpoint interval separately. The interval at
+the later endpoint covers the hold for (56). An upper speed bound in
+m/s is the first disk's maximum speed plus the hold length times the
+target acceleration bound. The two added terms in the interpolation
+coefficient account for sideslip rate and rear lateral speed. No
+derivative of rear lateral velocity is needed. The acceleration and
+jerk bounds for the center must remain valid under the deviations.
 
 The [solver](./solvePcbfSuffix.m) indexes these quantities by physical
 hold. Its baseline support includes the disk, so the [cone](./pcbfHoldCone.m)

@@ -29,15 +29,17 @@ information state must belong to \(\mathcal Z_f\), even for positive slack.
   and radius. Equation (28) bounds the target velocity over
   the prediction horizon. Its projected speed during the entire coast
   requires a separate guarantee.
-- Equation (29) recovers relative body heading from velocity and inertial
-  acceleration in ego axes. The bicycle yaw law and a known distance from
-  the target center of mass to the rear axle determine sideslip on the
-  forward branch. The angular error bound requires \(R_k(0)<|\widehat V_k(0)|\)
-  and retains the velocity and acceleration cross term. An ego phasor
-  bound also gives inertial heading.
-  When sideslip stays constant through handoff, (30) combines its
-  admission interval with each predicted velocity disk. All arcs
-  are in the ego axes at admission.
+- Equation (29) recovers body heading from the target course and sideslip.
+  When \(R_k(0)<|\widehat V_k(0)|\), the [heading calculation](../scripts/pcbfTargetHeading.m)
+  projects the joint velocity and acceleration errors along
+  \(L_\lambda=(0,-\lambda,1)\) with \(\lambda=\hat a_{C,k}/\widehat V_k(0)\).
+  The real relative shape gives the same radius for the conjugate row.
+  Intersecting the ratio and cross product bounds can only narrow the
+  curvature interval. Both need just the two extreme speeds. The course
+  bound is exact for its disk. The resulting heading interval can be
+  conservative because course and sideslip share the same velocity.
+  Equation (30) applies at admission and every prediction node in the
+  original ego axes. An ego phasor bound also gives inertial heading.
 - Lemma 2 integrates the relative observer dissipation over a hold. The
   energy used by the radar correction and the remaining error level share
   one bound. The Gramian also bounds the correction for an arbitrary lead.
@@ -103,9 +105,15 @@ of the pointwise maximum of the two bounds. The \(h^2\) estimate
 limits the cost of increasing the acceleration bound with endpoints
 fixed. Changing the endpoint supports also changes their difference.
 
-Without certified constant sideslip, use the disk with independently
-valid translation bounds. Beyond handoff, always use the disk and
-the separate directional velocity condition in Section VII.
+Appendix A also covers known bounds on rear lateral speed and sideslip
+rate. Expand the sine interval before applying the inverse sine, then
+expand the angular interval with elapsed time. Equation (85) accounts
+for both the acceleration of the smooth part of point motion and the
+remaining velocity error. The latter contributes a term linear in
+the hold length. This extension needs independent acceleration and
+jerk bounds for translation. If neither yaw model is justified, use
+the disk with valid translation bounds. After handoff use the disk
+and the separate directional velocity condition in Section VII.
 
 Choose the admission axes, initial observer data, ego velocity disk,
 model regions, yaw intervals, target supports, acceleration bounds,

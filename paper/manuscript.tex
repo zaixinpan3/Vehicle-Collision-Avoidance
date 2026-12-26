@@ -109,12 +109,12 @@ past GNSS positions. Its joint error ellipsoid bounds
 the initial velocity used for prediction.
 
 The target course includes sideslip
-\cite[eq.~(77)]{SharmaAlaiRajamani2026}. We recover
-sideslip from normal acceleration and subtract it to
-obtain body heading. The same observer ellipsoid
-bounds the angular error. At constant sideslip, the
-acceleration of each body point is a fixed complex
-multiple of the acceleration of the center of mass.
+\cite[eq.~(77)]{SharmaAlaiRajamani2026}. To recover
+heading we bound sideslip from path curvature.
+One ellipsoid projection bounds both a complex ratio
+and a cross product. At constant sideslip each body
+point follows a complex affine image of the path of
+the center of mass.
 
 \paragraph{Feasibility under feedback}
 Model predictive control (MPC) can use reachable-set
@@ -733,74 +733,86 @@ Integrate the jerk bound and apply
 enters this projection.
 
 \begin{proposition}[Algebraic target heading]\label{prop:heading}
-Suppose \eqref{eq:targetBicycle} holds with known
-$l_{r,C}$. With $w=v+s$, the relative body heading
-$\psi_R=\psi_C-\psi_E$ satisfies, modulo $2\pi$,
+Let $l=l_{r,C}$ and $w=v+s$. Under \eqref{eq:targetBicycle}
+the relative heading $\psi_R=\psi_C-\psi_E$ and path
+curvature $\kappa$ satisfy
 \begin{equation}\label{eq:targetHeading}
- \boxed{\psi_R=\arg w-
- \arcsin\!\left(l_{r,C}\frac{\Imag(\bar w a_C)}{|w|^3}\right).}
+ \boxed{\psi_R=\arg w-\arcsin(l\kappa),\quad
+ \kappa=\frac{\Imag(a_C/w)}{|w|}.}
 \end{equation}
-For the angular error bound at $t_k$, require
-$R=R_k(0)<|Z|$ with $Z=\widehat V_k(0)$.
-Set $A=\hat a_{C,k}$, $U_\pm=|Z|\pm R$ and
+At admission take $Z=\widehat V_k(0)$, $A=\hat a_{C,k}$,
+$R=R_k(0)<|Z|$, $U_\pm=|Z|\pm R$. Set
 \[
 \begin{aligned}
- L&=(0,-\bar A,\bar Z),\qquad D_0=\Imag(\bar Z A),\\
- \delta_D&=\sqrt{L\Sigma_k L^*}
-        +|A|d_{v,k}+R\sqrt{(\Sigma_k)_{33}},\\
- I&=[-1,1]\cap l_{r,C}
-        \frac{[D_0-\delta_D,D_0+\delta_D]}{[U_-^3,U_+^3]} .
+ \lambda&=A/Z,\quad \Omega=\Imag\lambda,\quad
+ L_\lambda=(0,-\lambda,1),\\
+ r_\lambda&=\sqrt{L_\lambda\Sigma_kL_\lambda^*}+|\lambda|d_{v,k},\\
+ \delta_D&=|Z|r_\lambda+R\sqrt{(\Sigma_k)_{33}} .
 \end{aligned}
 \]
-With interval division and $\arcsin I=[\beta_-,\beta_+]$,
-a center and circular error bound for $\psi_R$ are
+Using $[x\pm r]=[x-r,x+r]$ and interval arithmetic,
 \[
- \hat\psi_R=\arg Z-\frac{\beta_-+\beta_+}{2},\qquad
- \Delta_R=\arcsin\frac{R}{|Z|}+\frac{\beta_+-\beta_-}{2}.
+\begin{aligned}
+ \kappa_k&\in\mathcal K=\mathcal K_{\div}\cap\mathcal K_{\times},\\
+ \mathcal K_{\div}&=\operatorname{hull}_{U\in\{U_-,U_+\}}
+                     \frac{[\Omega U\pm r_\lambda]}{U^2},\qquad
+ \mathcal K_{\times}=\frac{[|Z|^2\Omega\pm\delta_D]}{[U_-^3,U_+^3]} .
+\end{aligned}
 \]
+Thus $\beta_C\in\mathcal I_\beta=\arcsin([-1,1]\cap l\mathcal K)$.
 \end{proposition}
 \begin{proof}
-Since $\dot\beta_C=0$, differentiating
-$w=V_C e^{\ii(\psi_R+\beta_C)}$ with $\nabla_r$ gives
-$\bar w a_C=V_C A_C+\ii V_C^2\dot\psi_C$.
-The imaginary part gives the yaw rate
-\cite[eq.~(59)]{SharmaAlaiRajamani2026}. By
-\eqref{eq:targetBicycle}, the principal inverse sine
-then gives $\beta_C$, proving \eqref{eq:targetHeading}.
+Since $\nabla_r w=a_C$ and $\dot\beta_C=0$,
+$\Imag(a_C/w)=\dot\psi_C$ \cite[eq.~(59)]{SharmaAlaiRajamani2026}.
+The yaw law and $|\beta_C|<\pi/2$ give \eqref{eq:targetHeading}.
 
-For $e=X_k-\hat X_k$, $\delta v=v_k-\check v_k$,
-$\delta w=w_k-Z$ and $\delta a=a_{C,k}-A$,
+Let $e=X_k-\hat X_k$, $\delta v=v_k-\check v_k$,
+$\delta w=w_k-Z$ and $\delta a=a_{C,k}-A$. By
+\eqref{eq:rowRadius} and \eqref{eq:bodyDisk},
 \[
- \Imag(\bar w_k a_{C,k})-D_0
- =\Imag\!\left(Le-\bar A\delta v+
-                      \overline{\delta w}\,\delta a\right).
+ \lvert a_{C,k}-\lambda w_k\rvert
+ =|L_\lambda e-\lambda\delta v|\le r_\lambda .
 \]
-By \eqref{eq:rowRadius} and \eqref{eq:bodyDisk} the
-magnitude is at most $\delta_D$. The single row $L$
-retains the coupling of velocity and acceleration.
-Thus $\sin\beta_C\in I$. The tangents from zero to the
-velocity disk bound the course error by $\arcsin(R/|Z|)$.
+Divide by $w_k$ and take imaginary parts. For
+$t=1/|w_k|$ this gives $|\kappa_k-\Omega t|\le r_\lambda t^2$.
+The lower endpoint is concave in $t$ and the upper
+convex, so the two extreme speeds suffice.
+
+The same radius bounds $|\delta a-\bar\lambda\delta w|$
+since $\Sigma_k$ is real. Hence
+\[
+\begin{aligned}
+ &\Imag(\bar w_k a_{C,k})-|Z|^2\Omega\\
+ &\quad=\Imag\!\left(\bar Z(\delta a-\bar\lambda\delta w)
+                  +\overline{\delta w}\,\delta a\right)
+\end{aligned}
+\]
+has magnitude at most $\delta_D$. Divide by $|w_k|^3$
+to obtain $\mathcal K_{\times}$.
 \end{proof}
 
-If $\epsilon_q=\mathfrak r_k((0,0,1))<1$, then
-$\hat\psi_C=\arg\hat q_k+\hat\psi_R$ has circular error
-at most $\min\{\pi,\Delta_R+\arcsin\epsilon_q\}$
-by \eqref{eq:egoRead} and $|q_k|=1$.
+Both bounds retain $-2(\Sigma_k)_{23}\Real\lambda$
+in $L_\lambda\Sigma_k L_\lambda^*$. For $A=0$ the
+intersection scales the cross product half-width
+by $U_-/U_+$. If $l\mathcal K$ misses $(-1,1)$, the
+data and assumptions are inconsistent.
 
 \paragraph{Heading at the prediction nodes}
-If sideslip stays constant through $T$, its admission
-interval $\mathcal I_\beta=[\beta_-,\beta_+]$ applies
-at every node. For $u=t_j-t_k$ put $Z^V_j=\widehat V_k(u)$,
-$R^V_j=R_k(u)$. Since $\arg V_F(t_j)=\phi(t_j)+\beta_C$,
-when $R^V_j<|Z^V_j|$ the tangent bound gives
+Use $\mathcal I_\beta=[\beta_-,\beta_+]$ throughout the
+maneuver, taking $[-\pi/2,\pi/2]$ if $R\ge|Z|$. For $u=t_j-t_k$ write $Z_j^V=\widehat V_k(u)$
+and $R_j^V=R_k(u)$. When $R_j^V<|Z_j^V|$, disk tangents
+give the exact course half-width. Subtracting sideslip
+bounds $\phi(t_j)$ by the arc
 \begin{equation}\label{eq:nodeArc}
 \begin{aligned}
  \hat\phi_j&=\arg Z^V_j-(\beta_-+\beta_+)/2,\\
  \Delta_j&=\arcsin(R^V_j/|Z^V_j|)+(\beta_+-\beta_-)/2 .
 \end{aligned}
 \end{equation}
-Use the whole circle if the disk gives no course
-bound. All arcs use only admission data.
+Otherwise use the full circle. At $j=k$ this bounds
+$\psi_R$. For $\epsilon_q=\mathfrak r_k((0,0,1))<1$,
+$\arg\hat q_k+\hat\phi_k$ estimates $\psi_C$ within
+$\min\{\pi,\Delta_k+\arcsin\epsilon_q\}$ by \eqref{eq:egoRead}.
 
 \section{An Innovation-Driven Tracking Tube}\label{sec:errors}
 Compute the model and feedback data once for the
@@ -1211,20 +1223,15 @@ In the next two lemmas abbreviate the target half
 dimensions by $a=a_C^B$, $b=b_C^B$ and set $l=l_{r,C}$.
 
 \begin{lemma}[Acceleration of a body point]\label{lem:rigid}
-On any hold satisfying the first two equations of
-\eqref{eq:targetBicycle} with constant
-$\beta_C\in\mathcal I_\beta$, set
-\[
- \kappa_C=\frac{1-e^{-2\ii\beta_C}}{2l},\qquad
- p_{C,z}=p_C+q_Cz,\quad z\in\mathcal B_C .
-\]
-For every fixed $z$,
+Assume the first two equations of \eqref{eq:targetBicycle}
+with constant $\beta_C\in\mathcal I_\beta$ on $I_i$.
+For $\zeta_C=(1-e^{-2\ii\beta_C})/(2l)$ and any fixed
+$z\in\mathcal B_C$, the point $p_{C,z}=p_C+q_Cz$ satisfies
 \begin{equation}\label{eq:rigid}
- \boxed{\dot q_C=\kappa_C\dot p_C,\qquad
- \ddot p_{C,z}=(1+\kappa_Cz)\ddot p_C .}
+ \boxed{\dot q_C=\zeta_C\dot p_C,\qquad
+ \ddot p_{C,z}=(1+\zeta_Cz)\ddot p_C .}
 \end{equation}
-For $|\ddot p_C|\le\bar a_C$, we have
-$|\ddot p_{C,z}|\le\Gamma_C\bar a_C$ with
+Hence $|\ddot p_{C,z}|\le\Gamma_C\bar a_C$ with
 \begin{equation}\label{eq:gammaBody}
 \begin{aligned}
  \Gamma_C^2&=1+\max_{\beta\in\mathcal I_\beta}
@@ -1234,57 +1241,44 @@ $|\ddot p_{C,z}|\le\Gamma_C\bar a_C$ with
 \end{equation}
 \end{lemma}
 \begin{proof}
-Substitution gives $\dot q_C=\ii e^{-\ii\beta_C}
-\sin\beta_C\,\dot p_C/l$. Hence $q_C-\kappa_Cp_C$
-is constant. Thus $p_{C,z}$ is a complex affine
-function of $p_C$.
-For fixed $\beta_C$ the convex function
-$|1+\kappa_C z|^2$ attains its maximum at a vertex.
-Using $\Real\kappa_C=\sin^2\beta_C/l$ and
-$\Imag\kappa_C=\sin(2\beta_C)/(2l)$, maximization over
-$z=\pm a\pm\ii b$ gives \eqref{eq:gammaBody}.
+Since $\zeta_C=\ii e^{-\ii\beta_C}\sin\beta_C/l$,
+$q_C-\zeta_Cp_C$ has zero derivative. This gives
+\eqref{eq:rigid}. The convex function $|1+\zeta_C z|^2$
+attains its maximum at a vertex. Substituting
+$z=\pm a\pm\ii b$ yields \eqref{eq:gammaBody}.
 \end{proof}
-On $0\le x=|\beta|\le\pi/2$ the expression increases up to
-$x_*=(\pi-\arctan(2E_B/D_B))/2$ and then decreases.
-Project $x_*$ onto $\{|\beta|:\beta\in\mathcal I_\beta\}$
-to evaluate the maximum. For known zero sideslip
-$\Gamma_C=1$.
+Project the peak $(\pi-\arctan(2E_B/D_B))/2$ onto
+$\{|\beta|:\beta\in\mathcal I_\beta\}$ to evaluate
+\eqref{eq:gammaBody}.
 
 \begin{lemma}[Support under heading uncertainty]\label{lem:headingSupport}
-Let $\alpha_B=\arctan(b/a)$ and
-$\operatorname{dist}_\pi(x,y)=\min_{k\in\mathbb Z}|x-y-k\pi|$.
-For unit $n$ set
-$\gamma_j(n)=\min_{\sigma=\pm1}\operatorname{dist}_\pi
-(\arg n-\hat\phi_j,\sigma\alpha_B)$.
-The largest target support on the node arc is
+For unit $n$, let $\gamma_j(n)$ be the shortest angular
+distance modulo $\pi$ from $\arg n-\hat\phi_j$ to
+$\pm\arctan(b/a)$. Then
 \begin{equation}\label{eq:footprintSupport}
-\begin{aligned}
- T_j(n)&=\max_{|\delta|\le\Delta_j}h_C(n,\hat\phi_j+\delta)\\
-       &=R_C\cos\big([\gamma_j(n)-\Delta_j]_+\big).
-\end{aligned}
+ T_j(n)=\max_{|\delta|\le\Delta_j}h_C(n,\hat\phi_j+\delta)
+ =R_C\cos([\gamma_j(n)-\Delta_j]_+).
 \end{equation}
 \end{lemma}
 \begin{proof}
-All four corners have modulus $R_C$. Their directions
-are $\pm\alpha_B$ modulo $\pi$. Rotation within the
-arc reduces the smallest angular distance to the normal
-by $\min(\gamma_j,\Delta_j)$ and attains that reduction.
+Each corner has modulus $R_C$ and one of these two
+directions modulo $\pi$. The arc permits rotation toward
+$n$ up to alignment or $\Delta_j$, whichever comes first.
 \end{proof}
-Thus $T_j(n)=R_C$ as soon as $\Delta_j\ge\gamma_j(n)$. Use the same formula
-with the ego dimensions and a yaw interval $\Theta_i$
-covering the entire hold to compute
-$H_{E,i}=\max_{\theta\in\Theta_i}h_E(n_i,\theta)$.
+Intersection can only shrink the arcs, so neither
+$\Gamma_C$ nor $T_j$ increases. Use the ego dimensions
+and the yaw interval $\Theta_i$ for the entire hold to
+compute $H_{E,i}=\max_{\theta\in\Theta_i}h_E(n_i,\theta)$.
 
-Fix a hold $i$ and write $L_r=\mathcal L_{i+r}(n_i)$,
-$T_r^*=T_{i+r}(-n_i)$ for $r=0,1$. Let $A_{n,i}$ bound
-$-\ip{n_i}{\ddot b}$ on the ego region. Define
+Set $L_r=\mathcal L_{i+r}(n_i)$ and $T_r^*=T_{i+r}(-n_i)$
+for $r=0,1$. Let $A_{n,i}$ bound $-\ip{n_i}{\ddot b}$
+on the ego region. With $s=(t-t_i)/h$, put
 \[
+\begin{gathered}
  \widetilde L_r=L_r-T_r^*,\qquad
- \widetilde C=\tfrac12 h^2[A_{n,i}+\Gamma_C\bar a_C]_+ .
-\]
-For $s=(t-t_i)/h$ put
-\[
+ \widetilde C=\tfrac12 h^2[A_{n,i}+\Gamma_C\bar a_C]_+,\\
  Q(s;x,y,C)=(1-s)x+sy-Cs(1-s)-H_{E,i}.
+\end{gathered}
 \]
 
 \begin{theorem}[Continuous clearance from endpoint headings]\label{thm:interval}
@@ -1302,21 +1296,20 @@ For $C\ge0$, $\min_{s\in[0,1]}Q(s;x,y,C)$ equals
 with zero fraction at $C=0$.
 \end{theorem}
 \begin{proof}
-Fix $z$ in the target rectangle and consider
+Fix one normal for both endpoints. For each $z$ use
 $f_z(t)=\ip{n_i}{p(t)+e^{\ii\phi(t)}z}$.
 At each endpoint $f_z(t_{i+r})\ge L_r-T_r^*$.
 By \eqref{eq:rigid}, almost everywhere
 \[
- f_z''=\ip{n_i}{\bar q_k(1+\kappa_Cz)\ddot p_C-\ddot b}
+ f_z''=\ip{n_i}{\bar q_k(1+\zeta_Cz)\ddot p_C-\ddot b}
        \le A_{n,i}+\Gamma_C\bar a_C .
 \]
-Lemma~\ref{lem:chord} gives $f_z(t)\ge Q_1(s)+H_{E,i}$
-for every $z$. Minimizing over $z$ at $t$ and using \eqref{eq:distance} proves the bound. The
-minimizing point can change within the hold.
-For $C>0$ the quadratic is minimized a fraction
-$[C-|y-x|]_+/(2C)$ of the hold from the lower endpoint.
-Substitution gives \eqref{eq:holdClearance}. For $C=0$
-the chord is affine.
+Lemma~\ref{lem:chord} at $\epsilon=0$ gives $f_z(t)\ge Q_1(s)+H_{E,i}$
+for every $z$. Taking the minimum at each $t$ gives
+the claim by \eqref{eq:distance}, even if the corner changes.
+For $C>0$ the minimum lies $[C-|y-x|]_+/(2C)$
+of the way from the lower endpoint. This gives
+\eqref{eq:holdClearance}. For $C=0$ use the lower endpoint.
 \end{proof}
 
 \paragraph{Combining the two bounds}
@@ -1333,14 +1326,10 @@ The gain at time $s$ is exactly
 \[
  Q_1(s)-Q_0(s)=(1-s)d_0+s d_1-\delta C\,s(1-s).
 \]
-Consequently
-\[
- \min_s Q_1(s)-\min_s Q_0(s)
- \ge\min(d_0,d_1)-\tfrac18 h^2(\Gamma_C-1)\bar a_C .
-\]
-Here $\delta C/4\le h^2(\Gamma_C-1)\bar a_C/8$ bounds
-the added loss at fixed endpoints. Changing their
-difference also changes \eqref{eq:holdClearance}.
+Thus $\min_s Q_1-\min_s Q_0\ge\min(d_0,d_1)-\delta C/4$.
+At fixed endpoints the additional loss is at most
+$\delta C/4\le h^2(\Gamma_C-1)\bar a_C/8$ under
+Lemma~\ref{lem:rigid}.
 
 \begin{proposition}[One bound for both projections]\label{prop:envelope}
 Set $U_r(\lambda_g)=L_r-R_C+\lambda_g d_r$ and
@@ -1403,8 +1392,9 @@ The ego dynamics have unique solutions up to domain
 exit for the prescribed parameters. The target satisfies
 the translation bounds through $T$ and
 Assumption~\ref{ass:extent} throughout. Each hold using
-$Q_1$ satisfies Lemma~\ref{lem:rigid} with a valid
-sideslip interval and covered endpoint headings.
+$Q_1$ has covered endpoint headings and satisfies
+Lemma~\ref{lem:rigid} or the modified bounds in
+Appendix~\ref{app:motion}.
 The relative observer runs continuously. Its
 measurements and the integrated yaw in \eqref{eq:corrected}
 remain available throughout active feedback. Samples precede command changes and each
@@ -1437,10 +1427,10 @@ Lemma~\ref{lem:budget} apply, so Theorem~\ref{thm:joint}
 and \eqref{eq:tube} give the first claim. Apply
 Proposition~\ref{prop:projection} to the prefix from $m$
 through $i+1$. Equation~\eqref{eq:liveProjection} then
-covers the next endpoint. Use $Q_0$ alone or
-Theorem~\ref{thm:interval} and Proposition~\ref{prop:envelope}
-with the fixed ego region to bound the gap. Induction reaches $J$
-without assuming future excitation of the ego observer.
+covers the next endpoint. Use $Q_0$ alone or combine it
+with $Q_1$ from Theorem~\ref{thm:interval} or
+Appendix~\ref{app:motion} by Proposition~\ref{prop:envelope}.
+Induction to $J$ requires no future excitation.
 \end{proof}
 
 \section{Predictive Control Barrier Function}\label{sec:control}
@@ -1804,25 +1794,48 @@ the largest margin $|x_*|$. Section~\ref{sec:endpoints}
 uses neither set in the optimization.
 
 \paragraph{Target jerk}
-Let $u_C=e^{\ii(\psi_C+\beta_C)}$ and
-$\omega_C=\dot\psi_C$. From \eqref{eq:targetBicycle},
-$\dot u_C=\ii\omega_C u_C$ and
-$V_C\dot\omega_C=A_C\omega_C$. Two derivatives of
-the velocity $V_Cu_C$ give
+With $u_C=e^{\ii(\psi_C+\beta_C)}$ and $\omega_C=\dot\psi_C$,
+\eqref{eq:targetBicycle} gives $\dot u_C=\ii\omega_Cu_C$,
+$V_C\dot\omega_C=A_C\omega_C$. Differentiate $V_Cu_C$
+twice to get
 \[
-\begin{aligned}
- q a_C&=u_C(A_C+\ii V_C\omega_C),\\
- q j_C&=u_C(-V_C\omega_C^2+3\ii A_C\omega_C).
-\end{aligned}
+ q j_C=u_C(-V_C\omega_C^2+3\ii A_C\omega_C).
 \]
-Hence
+Bounds on speed, tangential acceleration and sideslip
+therefore give $J_m$. Transitions must preserve
+Assumption~\ref{ass:sensors}.
+
+\paragraph{Bounded departures from the yaw law}
+Keep $\dot p_C=V_Ce^{\ii(\psi_C+\beta_C)}$ and certify
+Assumption~\ref{ass:sensors} independently. Let $l=l_{r,C}$.
+For absolutely continuous headings and sideslip with
+$|\beta_C|<\pi/2$, bound $|\dot\beta_C|\le B_\beta$
+and the rear lateral speed $|d_R|\le D_R$ with
+$d_R=V_C\sin\beta_C-l\dot\psi_C$.
+The course rate $V_C\kappa=\dot\psi_C+\dot\beta_C$ gives
 \[
- \lvert j_C\rvert=|\omega_C|\sqrt{9A_C^2+V_C^2\omega_C^2}.
+ V_C(\sin\beta_C-l\kappa)=d_R-l\dot\beta_C .
 \]
-Uniform bounds on speed, tangential acceleration and
-sideslip give $J_m$ through \eqref{eq:targetBicycle}.
-Any changes between modeled intervals must preserve
-the regularity and bounds in Assumption~\ref{ass:sensors}.
+By continuity the bound holds at admission. Enlarge
+$l\mathcal K$ by $(D_R+lB_\beta)/U_-$ on each side
+before clipping and applying $\arcsin$. For \eqref{eq:nodeArc}
+expand each end by $uB_\beta$ at lead $u$ within
+$[-\pi/2,\pi/2]$. Use the interval at $i+1$ in
+\eqref{eq:gammaBody} since it covers $I_i$.
+
+With $\zeta_C$ now evaluated at $\beta_C(t)$,
+\[
+ \dot p_{C,z}=(1+\zeta_C z)\dot p_C-\ii q_C z d_R/l,
+ \qquad |\dot\zeta_C|\le B_\beta/l .
+\]
+For $V_C\le\bar V_i$ on $I_i$, the derivative of the
+first term has norm at most
+$M_z=\Gamma_C\bar a_C+R_C B_\beta\bar V_i/l$.
+The last term has norm at most $D_z=R_C D_R/l$.
+Apply Lemma~\ref{lem:chord} to $f_z$ with
+$M=[A_{n,i}+M_z]_+$ and $\epsilon=D_z$. This proves
+Theorem~\ref{thm:interval} with $\widetilde C=h^2M/2+2hD_z$
+without differentiating $d_R$.
 
 \section{A Zero-Input Continuation}\label{app:terminal}
 \paragraph{Invariant entry bounds}
@@ -2156,51 +2169,31 @@ next node. Use \eqref{eq:endpointBound} at every hold start.
 
 \section{Interpolation Bounds for Relative Motion}\label{app:interpolation}
 \begin{lemma}[One-sided interpolation]\label{lem:chord}
-Let $f:[0,d]\to\mathbb R$ have absolutely continuous
-derivative and $f''\le M$ almost everywhere. For $d>0$,
-$0\le u\le d$ and $s=u/d$,
+Let $f$ and $v$ be absolutely continuous on $[0,d]$,
+$d>0$, with $\dot v\le M$ and $|\dot f-v|\le\epsilon$
+almost everywhere. For $0\le s\le1$,
 \begin{equation}\label{eq:chord}
- f(u)\ge(1-s)f(0)+sf(d)-\tfrac12 M u(d-u).
+ f(sd)\ge(1-s)f(0)+sf(d)-(Md^2/2+2d\epsilon )s(1-s).
 \end{equation}
-If a vector $p$ has absolutely continuous velocity and
-$\|\ddot p\|_2\le M$ almost everywhere, then
-\[
- \|p(u)-(1-s)p(0)-sp(d)\|_2\le\tfrac12 M u(d-u).
-\]
 \end{lemma}
 \begin{proof}
-The derivative of $f(u)-Mu^2/2$ is nonincreasing.
-Concavity gives \eqref{eq:chord}. Applying it to
-$\ip{n}{p}$ for every unit $n$ and taking the supremum
-of the projected chord error gives the vector bound.
+Subtracting the chord gives
+$(1-s)\int_0^{sd}\dot f-s\int_{sd}^d\dot f$.
+Replacing $\dot f$ by $v$ costs at most $2d\epsilon s(1-s)$.
+The primitive of $v(t)-Mt$ is concave, giving the
+remaining term.
 \end{proof}
 
 \paragraph{Radar reconstruction}
-On a completed segment $[0,d]$, $0<d\le h$, let each
-endpoint fix $y_v$ have error at most $\epsilon_{\rm fix}$.
-Rotate it to the axes at $u$ by
-$R_m(u,v)=\exp(\ii\int_u^v r_m(w)\,dw)$ and take the
-chord of these two rotated fixes. Each rotation differs
-from $\overline{q(u)}q(v)$ by at most $\epsilon_r|u-v|$.
-With $|p|\le D$ and $|\ddot p|\le L_i^a$, the weighted
-rotation errors sum to at most $2\epsilon_r D u(d-u)/d$.
-The inertial chord bound therefore permits
-\[
- \epsilon_\rho=\epsilon_{\rm fix}+L_i^a h^2/8+\epsilon_r D h/2 .
-\]
-This reconstruction requires both fixes.
-
-\paragraph{Common direction}
-The scalar chord in Theorem~\ref{thm:interval} requires
-one direction throughout the hold. For projected gaps
-$g_0(n),g_1(n)$ and $s\in[0,1]$, convexity of the
-supremum gives
-\[
- \sup_n\{(1-s)g_0(n)+s g_1(n)\}
- \le (1-s)\sup_n g_0(n)+s\sup_n g_1(n).
-\]
-Thus maximizing each endpoint separately can raise the
-chord above the certified lower bound.
+For $u=sd$ on a completed segment of length $d\le h$,
+rotate each endpoint fix at $v=0,d$ to the axes at $u$
+by $\exp(\ii\int_u^v r_m)$. Interpolate the rotated fixes.
+At range $\le D$ the weighted rotation errors sum to
+at most $2\epsilon_r Dds(1-s)$. For $|\ddot p|\le L_i^a$,
+\eqref{eq:chord} with zero velocity error on all unit projections
+bounds the inertial chord error by $L_i^a d^2s(1-s)/2$.
+With fix errors bounded by $\epsilon_{\rm fix}$ this gives
+$\epsilon_\rho=\epsilon_{\rm fix}+L_i^a h^2/8+\epsilon_r D h/2$.
 
 \bibliographystyle{IEEEtran}
 \bibliography{references}
