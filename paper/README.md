@@ -58,11 +58,26 @@ does not guarantee admission.
   The process weight \(W_oR_o^{-1}W_o\) gives an exact maximum over
   three independent complex disks. Physical errors can be correlated.
   The nonlinear dissipation remainder is retained.
-- The total target jerk bound in \(\mathrm{m/s^3}\) includes rotation
-  of centripetal acceleration. The constant-gain observer can have
-  persistent tracking error during a uniform turn. A positive speed
-  band and constant target sideslip are assumed. Inferring the course
-  from the velocity disk requires the disk to exclude zero.
+- The target follows the kinematic bicycle yaw law with positive
+  speed and absolutely continuous sideslip. Bound the sideslip
+  rate by \(B_\beta\) in rad/s. Expand the sideslip interval to
+  each endpoint for heading and over the entire arc for corner
+  acceleration. The additional bound is
+  \(|z|V_{i,+}B_\beta/l_{r,C}\) in \(\mathrm{m/s^2}\).
+  Inferring course from a velocity disk requires it to exclude zero.
+  The independent total jerk bound in \(\mathrm{m/s^3}\) includes
+  rotation of centripetal acceleration. The constant-gain observer
+  can have persistent tracking error during a uniform turn.
+- The physical vehicle uses the modified Fiala law. For the error
+  dynamics, a tangent extension retains coupled slip and capacity
+  slopes and bounds the force discrepancy beyond the cut. The
+  capacity secant stays finite at full braking if the nominal
+  command stays uniformly inside its limits. Certify one gain and
+  metric at every increment vertex with the same residual bounds.
+  The fixed reference transition needs a separate projection bound
+  for \((J-A)e\). With fixed data this adds a scalar loss and
+  preserves the online cone structure. Feasibility and the relative
+  conservatism of these bounds depend on the vehicle and domain.
 - The primary terminal condition is \(c_N\in\mathcal C_f\). The terminal
   law must cover every compatible exit using a common successor.
   Appendix D gives a repeatable transition test for a fixed compact

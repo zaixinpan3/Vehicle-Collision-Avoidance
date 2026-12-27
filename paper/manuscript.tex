@@ -30,12 +30,14 @@
 Radar innovations move the estimated target and reduce the
 remaining estimation error budget. We exploit both effects
 in an output-feedback predictive control barrier for two
-moving vehicles. Innovation power cancels in a joint bound
-on estimation and tracking errors. This bound covers
-continuous motion and certifies the next predicted enclosure.
-Conditioning on measurements preserves directional projection
-bounds. At constant target sideslip, interpolating each
-corner of the rotating rectangle gives at most four
+moving vehicles. Coupled slopes of the modified Fiala tire
+law bound how slip and braking change the lateral forces.
+One feedback gain and a common quadratic metric cancel
+innovation power across the resulting family of error
+dynamics. The joint bound certifies the next enclosure,
+and conditioning preserves directional projections.
+With bounded target sideslip rate, interpolating the
+motion of each corner of the rotating rectangle gives at most four
 second-order cones per arc. A fixed horizon of $N$ segments
 uses one projection slack per segment with weights $2^{j/N}$
 starting at $j=0$. Under robust terminal invariance, shifting
@@ -99,12 +101,10 @@ how fast the ego observer discounts past GNSS positions. Its joint error ellipso
 the initial velocity used for prediction.
 
 The target course includes sideslip
-\cite[eq.~(77)]{SharmaAlaiRajamani2026}. To recover
-heading we bound sideslip from path curvature.
-A single projection of the joint velocity and
-acceleration error bounds the ratio used to recover curvature. At constant sideslip each body
-point follows a complex affine image of the path of
-the center of mass.
+\cite[eq.~(77)]{SharmaAlaiRajamani2026}. When sideslip varies,
+course rate alone cannot identify yaw rate. We combine a
+bound on their difference with a joint projection of velocity
+and acceleration error to enclose the target heading.
 
 \paragraph{Feasibility under feedback}
 Model predictive control (MPC) can use reachable-set
@@ -151,14 +151,15 @@ retained bounds to survive the next measurement.
 
 We make three contributions.
 \begin{enumerate}
-\item We cancel radar innovation power in a joint storage
-function that certifies both continuous feedback and successor
-inclusion. A directional inequality bounds the motion of the
-estimate by the decrease in the remaining uncertainty.
+\item We retain the coupled slopes of the modified Fiala law
+in the tracking dynamics. A common storage inequality
+cancels radar innovation power and certifies successor
+inclusion. A fixed prediction kernel bounds the effect
+of new measurements despite uncertain tire slopes.
 \item We interpolate each target corner with its own endpoint
-projections and acceleration bound. Four conic inequalities
-per arc cover rotating rectangles even as the supporting
-corner changes.
+projections and acceleration bound. A sideslip rate bound
+suffices to account for changes in the corner motion while
+retaining four conic inequalities per arc.
 \item We show that every optimal plan yields geometric
 decay of the weighted slack value under a fixed-horizon
 shift. At zero slack, a second conic solve can preserve a
@@ -215,14 +216,14 @@ axle, the local kinematic model is
  \begin{aligned}
  \dot p_C&=V_C e^{\ii(\psi_C+\beta_C)},&
  \dot\psi_C&=\frac{V_C}{l_{r,C}}\sin\beta_C,\\
- \dot V_C&=A_C,& \dot\beta_C&=0 .
+ \dot V_C&=A_C,& |\dot\beta_C|&\le B_\beta .
  \end{aligned}
 \end{equation}
-We retain the yaw law and constant sideslip while
-allowing locally absolutely continuous $A_C$.
-Both $\beta_C$ and $A_C(t)$ may be unknown.
-The point acceleration identity below needs only
-constant sideslip and the first two equations.
+Take $\beta_C$ absolutely continuous with
+$|\beta_C|\le\bar\beta_C<\pi/2$ and the rate bound
+holding almost everywhere. Neither $\beta_C$ nor $A_C$
+need be known.
+
 In ego axes let $\rho=\bar q(p_C-p_E)$, $w=\bar q\dot p_C$
 and $s=w-v$. The inertial derivative
 $\nabla_r=d/dt+\ii r$ satisfies
@@ -266,7 +267,7 @@ The bounds include residual bias and delay.
 \end{assumption}
 We enforce \eqref{eq:motionBounds} throughout the
 maneuver. In this domain $|a_m|\le\bar a_E+\epsilon_a$.
-Appendix~\ref{app:motion} derives a jerk bound.
+Appendix~\ref{app:motion} explains the independent jerk bound.
 
 \begin{assumption}[Vehicle extent]\label{ass:extent}
 In body axes the vehicle covers are rectangles
@@ -544,59 +545,70 @@ Integrate the jerk bound and apply
 \eqref{eq:rowRadius} and \eqref{eq:bodyDisk}. No global heading estimate
 enters this projection.
 
-\begin{proposition}[Algebraic target heading]\label{prop:heading}
-Let $l=l_{r,C}$ and $w=v+s$. Under \eqref{eq:targetBicycle}
-the relative heading $\psi_R=\psi_C-\psi_E$ and path
-curvature $\kappa$ satisfy
+\begin{proposition}[Heading with varying sideslip]\label{prop:heading}
+Write $l=l_{r,C}$, $V_C=|w|$, $\chi_C=\psi_C+\beta_C$
+and $\psi_R=\psi_C-\psi_E$. Under \eqref{eq:targetBicycle}
+and Assumption~\ref{ass:sensors}, on a common angle lift,
 \begin{equation}\label{eq:targetHeading}
- \boxed{\psi_R=\arg w-\arcsin(l\kappa),\quad
- \kappa=\frac{\Imag(a_C/w)}{|w|}.}
+\begin{aligned}
+ \psi_R&=\arg w-\beta_C,\qquad \Omega=\dot\chi_C=\Imag(a_C/w),\\
+ \dot\beta_C&=\Omega-(V_C/l)\sin\beta_C .
+\end{aligned}
 \end{equation}
-At any $t_k$ take $Z=\widehat V_k(0)$, $A=\hat a_{C,k}$,
-$R=R_k^V(0)<|Z|$, $U_\pm=|Z|\pm R$. Set
+At $t_k$ take $Z=\widehat V_k(0)$, $R=R_k^V(0)<|Z|$,
+$U_+=|Z|+R$, $U_-=\max\{V_{\min},|Z|-R\}$ and
+$\mathcal T=\{1/U_+,1/U_-\}$. Define
 \[
 \begin{aligned}
- \lambda&=A/Z,\quad \Omega=\Imag\lambda,\quad
- L_\lambda=(0,-\lambda,1),\\
- r_\lambda&=\sqrt{L_\lambda\Sigma_kL_\lambda^*}+|\lambda|d_{v,k}.
+ \lambda_k&=\hat a_{C,k}/Z,\quad \Omega_k=\Imag\lambda_k,\quad
+ L_\lambda=(0,-\lambda_k,1),\\
+ r_\lambda&=\sqrt{L_\lambda\Sigma_k L_\lambda^*}+|\lambda_k|d_{v,k},\\
+ H_\pm(t)&=l\big((\Omega_k\pm B_\beta)t\pm r_\lambda t^2\big).
 \end{aligned}
 \]
-For $t\in\{1/U_+,1/U_-\}$ take the interval hull
-\[
- \mathcal K=\operatorname{hull}_t
- [\Omega t-r_\lambda t^2,\ \Omega t+r_\lambda t^2].
-\]
-Then $\kappa_k\in\mathcal K$ and
-$\beta_C\in\mathcal I_\beta=\arcsin([-1,1]\cap l\mathcal K)$.
+For $\mathcal B_\beta=[-\bar\beta_C,\bar\beta_C]$ put
+\begin{equation}\label{eq:slipInterval}
+\begin{aligned}
+ \mathcal K_k&=\big[\min_{t\in\mathcal T}H_-(t),\,
+                         \max_{t\in\mathcal T}H_+(t)\big],\\
+ \beta_C(t_k)&\in\mathcal I_k:=\arcsin(\mathcal K_k\cap\sin\mathcal B_\beta).
+\end{aligned}
+\end{equation}
 \end{proposition}
 \begin{proof}
-Since $\nabla_r w=a_C$ and $\dot\beta_C=0$,
-$\Imag(a_C/w)=\dot\psi_C$ \cite[eq.~(59)]{SharmaAlaiRajamani2026}.
-The yaw law and $|\beta_C|<\pi/2$ give \eqref{eq:targetHeading}.
-
-Let $e=X_k-\hat X_k$, $\delta v=v_k-\check v_k$. By
-\eqref{eq:rowRadius} and \eqref{eq:bodyDisk},
+Differentiating the course using $\nabla_r w=a_C$ and
+subtracting the yaw law gives \eqref{eq:targetHeading}.
+The right-hand side of the rate equation is continuous,
+so its magnitude is bounded by $B_\beta$ at sample times too. Since $w=v+s$,
+\eqref{eq:rowRadius} and \eqref{eq:bodyDisk} give
 \[
- \lvert a_{C,k}-\lambda w_k\rvert
- =|L_\lambda e-\lambda\delta v|\le r_\lambda .
+ \lvert a_{C,k}-\lambda_k w_k\rvert
+ =|L_\lambda e_{o,k}-\lambda_k(v_k-\check v_k)|\le r_\lambda .
 \]
-Divide by $w_k$ and take imaginary parts. For
-$t=1/|w_k|$ this gives $|\kappa_k-\Omega t|\le r_\lambda t^2$.
-The lower endpoint is concave in $t$ and the upper
-convex, so the two extreme speeds suffice.
-
+Thus $|\Omega(t_k)-\Omega_k|\le r_\lambda t$ with
+$t=1/V_C(t_k)$. Solving \eqref{eq:targetHeading} for
+$\sin\beta_C$ puts it between $H_-(t)$ and $H_+(t)$.
+Concavity of the lower bound and convexity of the upper
+bound reduce both extrema to the reciprocal speed endpoints.
 \end{proof}
-The row $L_\lambda$ retains the correlation term
-$-2(\Sigma_k)_{23}\Real\lambda$. If $l\mathcal K$
-misses $(-1,1)$, the data and assumptions are inconsistent.
 
-\paragraph{Heading at the endpoints}
-Let $\mathcal I_\beta=[\beta_-,\beta_+]$ cover sideslip
-at $t_j$. For $u=t_j-t_k$ write $Z_j^V=\widehat V_k(u)$
-and $r_j^V=R_k^V(u)$. Require $r_j^V<|Z_j^V|$.
-The tangents from the origin give the exact course
-half-width for this disk. Subtracting $\mathcal I_\beta$
-gives an arc for $\phi(t_j)$ with center and half-width
+For a time or arc $I$ in absolute time put
+\begin{equation}\label{eq:slipReach}
+\begin{aligned}
+ b_k(I)&=B_\beta\max_{v\in I}|v-t_k|,\\
+ \mathcal I_\beta(I)&=\mathcal B_\beta\cap
+   \big(\mathcal I_k\oplus[-b_k(I),b_k(I)]\big).
+\end{aligned}
+\end{equation}
+For a local arc $I_i$ in a segment with entrance
+time $t_j$, use $I=t_j+I_i$. Intersect certified bounds
+for the same $I$ when conditioning. An empty intersection
+signals inconsistent bounds.
+For $I=\{t_j\}$ write $\mathcal I_\beta(I)=[\beta_-,\beta_+]$.
+At lead $u=t_j-t_k$, require $r_j^V=R_k^V(u)<|Z_j^V|$
+where $Z_j^V=\widehat V_k(u)$. Subtract this sideslip
+interval from the course arc in \eqref{eq:velocityDisk}
+to enclose $\phi(t_j)=\psi_C(t_j)-\psi_E(t_k)$ with center and half-width
 \begin{equation}\label{eq:headingArc}
 \begin{aligned}
  \hat\phi_j&=\arg Z^V_j-(\beta_-+\beta_+)/2,\\
@@ -649,17 +661,45 @@ By \eqref{eq:observerFlow} and $\nabla_r w=a_C$,
  \dot r=f_r(v,r,u),\quad \dot u=\omega_u .
 \end{aligned}
 \end{equation}
-Here $f_r$ is given by \eqref{eq:egoDynamics}. On a
-compact operating region enclose this field by
+Using \eqref{eq:egoDynamics} for $f_r$, write the exact field as
 \begin{equation}\label{eq:flowModel}
- \dot x=A x+G\omega_u+g_0+D_\nu\nu_R+w_b,\qquad
- w_b\in\mathcal W .
+ \dot x=f_b(x,\vartheta)+G\omega_u+D_\nu\nu_R .
 \end{equation}
-Here $\nu_R=(\Real\nu,\Imag\nu)^\top$. The first two
-block rows of $D_\nu$ are $K_{o,j}I_2$ and all others
-vanish. $G$ injects the actuator rates. Appendix~\ref{app:vehicle}
-details the residual bounds. We fix the model, bounds
-and gain over the operating region.
+Here $\nu_R=(\Real\nu,\Imag\nu)^\top$, $G$ injects the rates
+and only the first two block rows $K_{o,j}I_2$ of $D_\nu$
+are nonzero. The data $\vartheta$ collect $V_C,a_C$,
+$s-\hat s$, $a_C-\hat a_C$, IMU errors and vehicle
+parameters. They are held at the same instantaneous
+values when comparing two states.
+
+\paragraph{Coupled tire increments}
+For each axle write $y=C_i\tan\alpha_i$ and
+$D_i=\mu_i F_{z,i}\sqrt{1-\beta_r^2}$, both in force units.
+Write $Y(y,D_i)=F_{y,i}$ for the modified Fiala law in
+Appendix~\ref{app:vehicle}. For any two input pairs,
+\begin{equation}\label{eq:tireTriangle}
+ \boxed{\Delta Y\in\operatorname{co}
+          \{-\Delta y,\Delta D_i,-\Delta D_i\}.}
+\end{equation}
+Thus $|\Delta Y|\le\max\{|\Delta y|,|\Delta D_i|\}$.
+The force cannot respond with full sensitivity to both
+slip and capacity at once.
+
+To retain restoring stiffness in the incremental model,
+fix $0<h<1$ offline. Put $a_h=(1-h)^2$,
+$b_h=h^2(3-2h)$, and let $y_c$ be the projection of $y$
+onto $[-3hD_i,3hD_i]$. Extend the tangent there by
+\begin{equation}\label{eq:tireSplit}
+\begin{aligned}
+ \widetilde Y&=Y(y_c,D_i)-a_h(y-y_c),\\
+ \lvert Y-\widetilde Y\rvert &\le a_h[|y|-3hD_i]_+,\\
+ \Delta\widetilde Y&\in\operatorname{co}
+ \{-\Delta y,-a_h\Delta y\pm b_h\Delta D_i\}.
+\end{aligned}
+\end{equation}
+The extension agrees with the physical law throughout
+the central region. Appendix~\ref{app:vehicle} proves
+both inclusions and bounds the excess outside it.
 
 \subsection{One feedback law for every segment}
 Let $z(0)=c$. Choose a nominal rate $\bar\omega$ affine
@@ -670,17 +710,35 @@ in a finite parameter vector $\pi$ and set
  \omega_u(\tau)&=\bar\omega(\tau)+K(x_m(\tau)-z(\tau)).
  \end{aligned}}
 \end{equation}
-Only the nominal profile is chosen in advance. The
-feedback uses the current readout throughout the segment.
-Writing $e=x-z$ and $F=A+GK$ gives
-\begin{equation}\label{eq:errorFlow}
- \boxed{\dot e=Fe+D_\nu\nu_R+Bd,\qquad |d_l|\le1.}
+Only the nominal profile is chosen in advance. Let
+$\widetilde f_b$ use $\widetilde Y$ at both axles. With
+$e=x-z$, enclose its increment for every admissible
+$(x,z,\vartheta)$ by
+\begin{equation}\label{eq:incrementField}
+\begin{aligned}
+ \widetilde f_b(x,\vartheta)-\widetilde f_b(z,\vartheta)&=Je,\\
+ J&\in\operatorname{co}\{J_1,\ldots,J_M\}.
+\end{aligned}
 \end{equation}
-Here $B[-1,1]^j$ encloses $\mathcal W\oplus GK\mathcal N$
-as in Appendix~\ref{app:vehicle}. Writing $E=\sqrt j B$
-and $f=d/\sqrt j$ gives $Bd=Ef$ with $\|f\|_2\le1$
-for the storage inequality. We retain the individual
-columns $B_l$ for directional projections.
+Write $r_b=f_b-\widetilde f_b$. Choose $B$ with $j$
+columns to cover the remaining terms,
+\begin{equation}\label{eq:residualSplit}
+\begin{aligned}
+ Bd={}&\widetilde f_b(z,\vartheta)-Az-g_0\\
+     &+r_b(x,\vartheta)+GKn_b,\qquad |d_l|\le1 .
+\end{aligned}
+\end{equation}
+The first line covers the nominal defect over all
+permitted centers. The second covers saturation at the
+actual state and readout errors. The physical forces in
+\eqref{eq:flowModel} remain unchanged. Subtraction gives
+\begin{equation}\label{eq:errorFlow}
+ \boxed{\dot e=(J+GK)e+D_\nu\nu_R+Bd .}
+\end{equation}
+Thus the tire increment vanishes with $e$ and enters
+the stability test through $J$. Use $E=\sqrt j B$,
+$f=d/\sqrt j$ so $Bd=Ef$ and $\|f\|_2\le1$. Retain
+the columns $B_l$ for directional projections.
 
 \subsection{Joint storage within and across segments}\label{sec:gainDesign}
 Set $s_o=\epsilon_\rho^2+\bar s_d$, $a_o(u)=e^{-\alpha_o u}$
@@ -701,10 +759,11 @@ use local time zero at their own entrances.
 
 Choose $\gamma,\sigma>0$ with $\gamma\bar\tau_o<1$ and
 $\gamma s_o+\sigma<\alpha_o$. For $\Xi\succ0$ let
-$P=\Xi^{-1}$. At fixed $K$ require
+$P=\Xi^{-1}$. Fix $K$ and put $\mathsf F_i=J_i+GK$.
+Require the same $\Xi,\gamma,\sigma$ at every vertex,
 \begin{equation}\label{eq:gain}
  \boxed{\begin{bmatrix}
- -F\Xi-\Xi F^\top-\alpha_o\Xi & D_\nu & E\\
+ -\mathsf F_i\Xi-\Xi \mathsf F_i^\top-\alpha_o\Xi & D_\nu & E\\
  D_\nu^\top &\gamma I&0\\
  E^\top &0&\sigma I
  \end{bmatrix}\succeq0 .}
@@ -735,8 +794,9 @@ In particular $S(\tau)\le1$. Any center $c'$ satisfying
 gives $(x(T),\tau_o(T))\in\mathcal E(c')$.
 \end{theorem}
 \begin{proof}
-Apply \eqref{eq:gain} to $(Pe,-\nu_R,-f)$ and use
-\eqref{eq:errorFlow}. Together with the observer
+By convexity \eqref{eq:gain} holds pointwise with
+$\mathsf F_i$ replaced by $J+GK$. Apply it to $(Pe,-\nu_R,-f)$
+and use \eqref{eq:errorFlow}. Together with the observer
 bound \eqref{eq:radarLevel} this gives
 \[
 \begin{aligned}
@@ -760,19 +820,17 @@ the same physical instant. Equation~\eqref{eq:successor}
 therefore closes the prediction without a coordinate
 reset of the observer or a change of feedback gain.
 
-Choose $K$ offline with $F+\alpha_o I/2$ Hurwitz
-and form $E$ for that gain.
-
 By the Schur complement
 \cite[Sec.~2.1]{BoydElGhaouiFeronBalakrishnan1994},
-\eqref{eq:gain} is equivalent to
+\eqref{eq:gain} is equivalent at each vertex to
 \begin{equation}\label{eq:shape}
- F\Xi+\Xi F^\top+\alpha_o\Xi+
+ \mathsf F_i\Xi+\Xi \mathsf F_i^\top+\alpha_o\Xi+
  D_\nu D_\nu^\top/\gamma+EE^\top/\sigma\preceq0 .
 \end{equation}
-Setting the left side to $-\varepsilon I$ for
-$\varepsilon>0$ gives a positive definite Lyapunov solution.
-The hard limits still require separate checks.
+The common metric covers arbitrary variation of $J$
+within the certified hull. Feasibility must be checked
+jointly with the assumed domains and residual bounds.
+Stability of individual vertices alone is insufficient.
 
 \subsection{Hard constraints and body projections}
 For a state and rate row $a x+l\omega_u\le c_0$ use
@@ -848,39 +906,42 @@ can consume at most the reduction in that direction's
 remaining uncertainty.
 
 \subsection{Conditioned projections of the closed loop}
-Write $\Psi(v)=e^{Fv}$, $t_o=\tau_o(0)$ and
-$I_\tau=\int_0^\tau a_o(v)\,dv=(1-a_o(\tau))/\alpha_o$.
-For any matrix $H$ define
+The transition generated by $J+GK$ is unknown.
+Use the fixed reference $\Psi(v)=e^{(A+GK)v}$ and
+treat $(J-A)e$ explicitly in the projection. For the
+position row $a$ at $\tau$ put $k(v)=a\Psi(\tau-v)D_\nu$,
+$t_o=\tau_o(0)$, $I_\tau=\int_0^\tau a_o(v)\,dv$ and
 \[
  W_H(\tau)=\int_0^\tau
  \frac{\Psi(v)HH^\top\Psi(v)^\top}{a_o(v)}\,dv .
 \]
-For the position row $a$ at time $\tau$, let
-$k(v)=a\Psi(\tau-v)D_\nu$ and
+Define the following losses using fixed segment data,
 \begin{equation}\label{eq:firstLoss}
 \begin{aligned}
- M_\tau(t_o)&=\sqrt{1-\gamma t_o}\,\|a\Psi(\tau)\Xi^{1/2}\|_2\\
-  &\quad+\sqrt{I_\tau}\sum_{l=1}^j\sqrt{aW_{B_l}(\tau)a^\top}.
+ M_\tau&=\sqrt{1-\gamma t_o}\,\|a\Psi(\tau)\Xi^{1/2}\|_2\\
+ &\quad+\sqrt{I_\tau}\sum_{l=1}^j\sqrt{aW_{B_l}(\tau)a^\top},\\
+ C_a(\tau)&=\int_0^\tau\!\sqrt{S(v)}
+ \max_i\|a\Psi(\tau-v)(J_i-A)\Xi^{1/2}\|_2\,dv .
 \end{aligned}
 \end{equation}
-Condition on the innovation observed up to $t\le\tau$.
-For positive $\tau$ set
+One may replace $C_a$ by any certified upper bound.
+With $R_n=\sqrt{a\Xi a^\top+p_o/\gamma}$ and $\tau>0$,
+use the observations through $t\in[0,\tau]$ to form
 \begin{equation}\label{eq:endpointBound}
 \begin{aligned}
- \mathcal L_{\tau|t}(n)&=a z(\tau)-\delta_R(\tau)-M_\tau(t_o)\\
- &\quad+\int_0^t k(v)\nu_R(v)\,dv
-            -\Gamma_t(k,\sqrt{p_o}).
+ D_{\tau|t}&=M_\tau+C_a(\tau)+\Gamma_t(k,\sqrt{p_o})
+             -\int_0^t k(v)\nu_R(v)\,dv,\\
+ \mathcal L_{\tau|t}(n)&=a z(\tau)-\delta_R(\tau)\\
+ &\quad-\min\{\sqrt{S(\tau)}R_n,D_{\tau|t}\}.
 \end{aligned}
 \end{equation}
-In particular
-$\Gamma_0^2=(a_o(\tau)t_o+b_o(\tau))(aW_{D_\nu}(\tau)a^\top+p_o)$.
-At the entrance use the known projection
-$\mathcal L_{0|0}=\mathcal O_0$.
+At the entrance set $\mathcal L_{0|0}=\mathcal O_0$.
+Both losses at planning time $t=0$ are independent
+of the candidate policy and center. Their minimum is
+a scalar offset, so the projection remains affine.
 
 \begin{corollary}[Conditioning a projection]\label{cor:direction}
-For a fixed policy put $R_n=\sqrt{a\Xi a^\top+p_o/\gamma}$.
-For $0\le t\le s\le\tau$, the full entrance enclosure and
-all subsequent observations give
+For a fixed policy and $0\le t\le s\le\tau$,
 \begin{equation}\label{eq:uniformEnd}
  \boxed{\begin{aligned}
  \underline L_\tau&=a z(\tau)-\delta_R(\tau)-\sqrt{S(\tau)}R_n,\\
@@ -890,35 +951,32 @@ all subsequent observations give
 \end{equation}
 \end{corollary}
 \begin{proof}
-Variation of constants in \eqref{eq:errorFlow} gives
+Cauchy--Schwarz in \eqref{eq:joint} gives
+$\sqrt{p_o\tau_o(\tau)}-ae(\tau)\le\sqrt{S(\tau)}R_n$.
+For the other bound, vary constants in \eqref{eq:errorFlow}
+using $\Psi$. The additional input satisfies
+\[
+\begin{aligned}
+ &|a\Psi(\tau-v)(J-A)e(v)|\\
+ &\quad\le\sqrt{S(v)}\max_i
+       \|a\Psi(\tau-v)(J_i-A)\Xi^{1/2}\|_2
+\end{aligned}
+\]
+by \eqref{eq:incrementField} and \eqref{eq:joint}.
+The initial error has $P$-norm at most $\sqrt{1-\gamma t_o}$.
+Weighted Cauchy--Schwarz on each residual column uses
+$\int_0^\tau w_\tau |d_l|^2\,dv\le I_\tau$. Hence
 \[
  \left|a e(\tau)-\int_0^\tau k(v)\nu_R(v)\,dv\right|
- \le M_\tau(t_o).
+ \le M_\tau+C_a(\tau).
 \]
-Indeed $\|e(0)\|_P\le\sqrt{1-\gamma t_o}$, and weighted
-Cauchy--Schwarz on each residual column uses
-$\int_0^\tau w_\tau |d_l|^2\,dv\le I_\tau$.
-Since $\Gamma_\tau=\sqrt{p_o\tau_o(\tau)}$, this proves
-$\mathcal L_{\tau|\tau}\le\mathcal O_\tau$. Apply
-Lemma~\ref{lem:conditioning} for the earlier times.
-
-For the first inequality, integrate \eqref{eq:shape}
-along $e^{(F+\alpha_o I/2)v}$ to obtain
-\[
- \frac{\Psi(\tau)\Xi\Psi(\tau)^\top}{a_o(\tau)}
- +\frac{W_E(\tau)}{\sigma}+\frac{W_{D_\nu}(\tau)}{\gamma}
- \preceq\Xi .
-\]
-Since $W_E=j\sum_l W_{B_l}$, the residual sum in
-\eqref{eq:firstLoss} is at most $\sqrt{I_\tau aW_Ea^\top}$.
-Apply Cauchy--Schwarz to the entrance, residual and
-innovation losses with squared weights
-$a_o(\tau)(1-\gamma t_o)$, $\sigma I_\tau$ and
-$\gamma(a_o(\tau)t_o+b_o(\tau))$. These sum to $S(\tau)$.
-The matrix inequality bounds the sum of the corresponding
-squared factors by $R_n^2$. Hence
-$M_\tau+\Gamma_0\le\sqrt{S(\tau)}R_n$.
-At $\tau=0$ use \eqref{eq:boundarySet} directly.
+Since $\Gamma_\tau=\sqrt{p_o\tau_o(\tau)}$, both losses
+in \eqref{eq:endpointBound} at $t=\tau$ cover the
+difference from \eqref{eq:liveProjection}. By
+Lemma~\ref{lem:conditioning}, $D_{\tau|t}$ is nonincreasing
+in $t$. Taking its minimum with a constant preserves that
+order and the full-enclosure guarantee. At $\tau=0$ use
+\eqref{eq:boundarySet} directly.
 \end{proof}
 
 \subsection{Projection Slack for Rotating Rectangles}\label{sec:endpoints}
@@ -928,30 +986,39 @@ largest endpoint projections can come from three different
 corners. We interpolate each corner before taking a maximum.
 
 \begin{lemma}[Acceleration of a body point]\label{lem:rigid}
-Assume the first two equations of \eqref{eq:targetBicycle}
-with constant $\beta_C\in\mathcal I_\beta$ on $I_i$.
-For $\zeta_C=(1-e^{-2\ii\beta_C})/(2l)$ and any fixed
-$z\in\mathcal B_C$, the point $p_{C,z}=p_C+q_Cz$ satisfies
+On $I_i$ let $V_C\le V_{i,+}$ and let $\mathcal I_{\beta,i}$
+cover sideslip throughout the arc as in \eqref{eq:slipReach}.
+With $\zeta_C=(1-e^{-2\ii\beta_C})/(2l)$, each fixed
+body point $p_{C,z}=p_C+q_Cz$ satisfies a.e.
 \begin{equation}\label{eq:rigid}
- \boxed{\dot q_C=\zeta_C\dot p_C,\qquad
- \ddot p_{C,z}=(1+\zeta_Cz)\ddot p_C .}
+ \boxed{\begin{aligned}
+ \dot q_C&=\zeta_C\dot p_C,\qquad
+ \dot\zeta_C=\ii e^{-2\ii\beta_C}\dot\beta_C/l,\\
+ \ddot p_{C,z}&=(1+\zeta_Cz)\ddot p_C+\dot\zeta_C z\dot p_C .
+ \end{aligned}}
 \end{equation}
-For $z=x+\ii y\in\mathcal V_C$ this gives
-$|\ddot p_{C,z}|\le\Gamma_z\bar a_C$, where $\Gamma_z\ge0$ and
+For a corner $z=x+\ii y$ let $\Gamma_{z,i}$ be the
+maximum of $|1+\zeta_C z|$ over $\mathcal I_{\beta,i}$.
+Then
 \begin{equation}\label{eq:gammaBody}
 \begin{aligned}
- \Gamma_z^2&=1+\max_{\beta\in\mathcal I_\beta}
+ \lvert \ddot p_{C,z}\rvert &\le A_{z,i}:=\Gamma_{z,i}\bar a_C+|z|V_{i,+}B_\beta/l,\\
+ \Gamma_{z,i}^2&=1+\max_{\beta\in\mathcal I_{\beta,i}}
  \{D_z^B\sin^2\beta+E_z^B\sin 2\beta\},\\
  D_z^B&=2x/l+R_C^2/l^2,\qquad E_z^B=-y/l .
 \end{aligned}
 \end{equation}
 \end{lemma}
 \begin{proof}
-Since $\zeta_C=\ii e^{-\ii\beta_C}\sin\beta_C/l$,
-$q_C-\zeta_Cp_C$ has zero derivative. This gives
-\eqref{eq:rigid}. Expand $|1+\zeta_Cz|^2$ using
-$|z|=R_C$ to obtain \eqref{eq:gammaBody}.
+Substitute $\dot p_C=V_Cq_Ce^{\ii\beta_C}$ in
+\eqref{eq:targetBicycle} and use
+$\zeta_C=\ii e^{-\ii\beta_C}\sin\beta_C/l$.
+Differentiating $(1+\zeta_Cz)\dot p_C$ gives the
+second row of \eqref{eq:rigid}. Taking norms and
+expanding $|1+\zeta_Cz|^2$ proves \eqref{eq:gammaBody}.
+Only the first derivative of sideslip enters the bound.
 \end{proof}
+
 Evaluate the sinusoid at both interval ends and at
 $2\beta=\arg(-D_z^B+2\ii E_z^B)$ modulo $2\pi$ if
 the peak lies in the interval.
@@ -982,7 +1049,7 @@ corner tests are independent of the next center. For $t>a_i$ retain the recorded
 left projection. Bound $-\ip{n_i}{e^{\ii\theta}a_E}\le A_{n,i}$
 throughout $I_i$. For each $z\in\mathcal V_C$ put
 \begin{equation}\label{eq:cornerChord}
- C_z=\tfrac12\ell_i^2[A_{n,i}+\Gamma_z\bar a_C]_+,\qquad
+ C_z=\tfrac12\ell_i^2[A_{n,i}+A_{z,i}]_+,\qquad
  u_{r,z}=H_{E,i}+T_{r,z}-L_r .
 \end{equation}
 
@@ -1006,8 +1073,8 @@ Fix a target corner $z$ and let
 $f_z(\tau)=\ip{n_i}{p(\tau)+e^{\ii\phi(\tau)}z}$.
 Then $f_z(\tau_r)\ge L_r-T_{r,z}$. By \eqref{eq:rigid},
 \[
- f_z''=\ip{n_i}{\overline{q(0)}(1+\zeta_Cz)\ddot p_C-e^{\ii\theta}a_E}
-       \le A_{n,i}+\Gamma_z\bar a_C
+ f_z''=\ip{n_i}{\overline{q(0)}\ddot p_{C,z}-e^{\ii\theta}a_E}
+       \le A_{n,i}+A_{z,i}
 \]
 almost everywhere. Subtracting $C_zs^2$ from $f_z$
 makes it concave in $s$. Its chord gives
@@ -1065,7 +1132,11 @@ Any single quadratic majorizing all four corner bounds
 requires at least this slack at fixed data.
 
 \subsection{Coverage of the continuous motion}
-Choose a compact operating region for \eqref{eq:flowModel}.
+Fix the gain, affine model, increment vertices and
+residual columns before planning. Certify
+\eqref{eq:incrementField} and \eqref{eq:residualSplit}
+on the full operating and nominal domains of
+Appendix~\ref{app:vehicle} for every admissible segment.
 Verify the tire domain, forward rolling, actuator
 limits, course and yaw ranges, and acceleration bounds
 there. For sensing require throughout the region
@@ -1131,7 +1202,7 @@ Lemma~\ref{lem:prefix}, \eqref{eq:successor} and
 $\xi_{i|0}(\pi)\le\xi$ on each arc for these starts.
 \end{definition}
 Use a common model, gain, metric and profile family.
-Keep each retained segment's data at its physical time.
+Keep each retained segment's certified data at its physical time.
 Intersect new information with the predicted enclosure,
 so $\mathcal X(Z^+)\subseteq\mathcal E(c')$.
 
@@ -1221,8 +1292,10 @@ $\alpha_++r_+\tau$ on the chosen lift. At the observed
 entrance, a certified initial course interval enlarged by
 $\bar a_C\tau/V_-$ also covers that course, since the
 angular speed of $\dot p_C$ is at most $\bar a_C/V_-$.
-Subtract the sideslip interval from the course interval
-for each endpoint. Apply \eqref{eq:footprintSupport}
+Subtract the endpoint interval in \eqref{eq:slipReach}
+from each course interval. For \eqref{eq:gammaBody} use
+the whole physical arc, with $V_{i,+}=V_+$ valid.
+Full-enclosure tests may use $\mathcal B_\beta$ throughout. Apply \eqref{eq:footprintSupport}
 and retain the corner bounds as in Section~\ref{sec:proofs}.
 
 \paragraph{Initial inclusion with new observations}
@@ -1374,28 +1447,20 @@ gives $\ip n x<0$. A fixed normal or convexification
 can exclude disjoint motions.
 
 \paragraph{Target jerk}
-Let $V_C=|\dot p_C|$, $A_C=\dot V_C$,
-$u_C=e^{\ii(\psi_C+\beta_C)}$ and $\omega_C=\dot\psi_C$.
-At constant sideslip, \eqref{eq:targetBicycle} gives
-$\dot u_C=\ii\omega_Cu_C$ and $V_C\dot\omega_C=A_C\omega_C$.
-For locally absolutely continuous $A_C$, differentiating
-$V_Cu_C$ twice gives almost everywhere
+Write $V_C=|\dot p_C|$, $\chi_C=\psi_C+\beta_C$,
+$\Omega=\dot\chi_C$ and $u_C=e^{\ii\chi_C}$. Since
+speed stays positive and acceleration is locally
+absolutely continuous, differentiating $V_Cu_C$ twice
+gives almost everywhere
 \begin{equation}\label{eq:targetJerk}
- q j_C=u_C(\dot A_C-V_C\omega_C^2+3\ii A_C\omega_C).
+ q j_C=u_C\big(\ddot V_C-V_C\Omega^2+
+             \ii(2\dot V_C\Omega+V_C\dot\Omega)\big).
 \end{equation}
-Given $V_C\le V_+$ and a sideslip interval $\mathcal I_\beta$,
-put $\Omega_+=V_+\max_{\beta\in\mathcal I_\beta}|\sin\beta|/l_{r,C}$.
-For $|A_C|\le A_+$ and $|\dot A_C|\le J_A$ one may take
-\[
- J_m=\sqrt{(J_A+V_+\Omega_+^2)^2+9A_+^2\Omega_+^2}.
-\]
-The observer and \eqref{eq:velocityDisk} need only the
-total jerk bound.
-
-Even at constant speed a turn contributes
-$-V_C\omega_C^2u_C$ to the inertial jerk. Treating
-it as a disturbance allows a persistent tracking
-error on uniform turns.
+A bound on $\dot\beta_C$ alone does not bound
+$\dot\Omega$. The observer and \eqref{eq:velocityDisk}
+use the independent total jerk bound. Even a uniform
+turn contributes $-u_C V_C\Omega^2$ and can cause
+persistent tracking error.
 
 \section{Observer Bounds}\label{app:ego}
 \paragraph{The complex box in \eqref{eq:sharpBox}}
@@ -1481,62 +1546,151 @@ the unique root of $F'(x)=0$, equivalently
 \]
 
 \section{Vehicle Dynamics and Operating Bounds}\label{app:vehicle}
-\subsection{Combined Braking and Steering}
-For \eqref{eq:egoDynamics}
-we use the modified Fiala law
-\cite[eq.~(4)]{GrayAliGaoHedrickBorrelli2013}. Set
-$F_{x,i}=\beta_r\mu_i F_{z,i}$ at friction $\mu_i$ and static
-load $F_{z,i}$. Lateral capacity is
-$D_i=\mu_i F_{z,i}\sqrt{1-\beta_r^2}$. For slip angles
+\subsection{Coupled slopes and the saturation remainder}
+For axle $i=f,r$ put $L_i=\mu_i F_{z,i}$,
+$F_{x,i}=\beta_r L_i$ and $D_i=L_i\sqrt{1-\beta_r^2}$.
+On the chart $|\alpha_i|<\pi/2$ use
 $\alpha_f=\arctan((v_y+l_fr)/v_x)-\delta$ and
-$\alpha_r=\arctan((v_y-l_rr)/v_x)$, stiffness $C_i$ gives
+$\alpha_r=\arctan((v_y-l_rr)/v_x)$. The modified Fiala
+law \cite[eq.~(4)]{GrayAliGaoHedrickBorrelli2013} at
+$y=C_i\tan\alpha_i$ and $D=D_i>0$ gives
 \[
- F_{y,i}=-D_i\operatorname{sgn}(\alpha_i)
- \left(1-\left[1-\frac{C_i|\tan\alpha_i|}{3D_i}\right]_+^3\right)
+ Y=-D\operatorname{sgn}(y)
+      \left(1-[1-|y|/(3D)]_+^3\right),\qquad Y(y,0)=0 .
 \]
-when $D_i>0$, and zero otherwise.
+Let $u=\min\{|y|/(3D),1\}$ locally. Direct differentiation gives
+\[
+ \nabla Y=\big(-(1-u)^2,-\operatorname{sgn}(y)u^2(3-2u)\big).
+\]
+The absolute slopes sum to $1-2u(1-u)^2\le1$.
+Thus the gradient belongs to the triangle with vertices
+$(-1,0),(0,\pm1)$. Each vertex is attained, so this
+is the exact convex hull for the scalar law.
+For $0<u\le h$, the ratio
+\[
+ \frac{u^2(3-2u)}{1-(1-u)^2}=\frac{u(3-2u)}{2-u}
+\]
+increases with $u$. Hence the restricted triangle has
+vertices $(-1,0),(-a_h,\pm b_h)$. Outside $|y|\le3hD$
+the extension equals $-a_h y-\operatorname{sgn}(y)b_hD$,
+with gradient at one of the latter vertices.
+Integrating the respective gradients between input pairs
+proves the increment bounds in \eqref{eq:tireTriangle}
+and \eqref{eq:tireSplit}, including $D=0$ by continuity.
+At fixed $D$ beyond the cut, $\partial_yY\in[-a_h,0]$.
+Integrating from $y_c$ gives the stated remainder.
 
-\subsection{Residual and sensing bounds in the rotating axes}
-Choose a box for \eqref{eq:tubeState}. Bound each of
-$s-\hat s$ and $a_C-\hat a_C$ by the corresponding
-coordinate radius from \eqref{eq:rowRadius} at level
-$\bar\tau_o$. For every point in the box and all
-admissible speeds, errors and tire parameters, substitute
+\subsection{Bounding the vehicle increments}
+Fix a convex operating box for \eqref{eq:tubeState}
+containing every nominal state and all line segments
+between actual and nominal states. For all admissible
+$\vartheta$ use the radii in \eqref{eq:rowRadius} at
+$\bar\tau_o$ for $s-\hat s$ and $a_C-\hat a_C$.
+Substitute $v=V_Ce^{\ii\alpha}-s$, $a_m=a_E(v,r,u)+n_a$
+and $r_m=r+n_r$ in \eqref{eq:relativeFlow}.
+Verify forward rolling, the slip chart, the physical
+acceleration bounds and \eqref{eq:sensingRows}. Enclose
+all smooth derivative rows along these segments and
+use bounded secants for the road load.
+
+\paragraph{Capacity at full braking}
+Write $b=\beta_r(x)$, $b_0=\beta_r(z)$ for the actual
+and nominal commands. Require $|b_0|\le b_*<1$.
+A fixed such bound follows from the actuator tightening
+in \eqref{eq:stateRows} since the corresponding diagonal
+entry of $\Xi$ is positive. At fixed $L_i$,
+\begin{equation}\label{eq:capacitySecant}
+\begin{aligned}
+ \Delta D_i&=s_i(b-b_0),\\
+ s_i&=-L_i\frac{b+b_0}{\sqrt{1-b^2}+\sqrt{1-b_0^2}},\\
+ \lvert s_i\rvert &\le L_i(1+b_*)/\sqrt{1-b_*^2}.
+\end{aligned}
+\end{equation}
+This secant remains bounded at $|b|=1$, where a
+derivative bound would fail. Verify the chosen nominal
+bound together with the final metric.
+
+\paragraph{From forces to rows}
+For increments from $z$ to $x$, write $\Delta y_i=Y_i'e$
+by averaging the input Jacobian and $\Delta D_i=D_i'e$
+by \eqref{eq:capacitySecant}. Equation~\eqref{eq:tireSplit}
+places the extended force row in the convex hull of
+$-Y_i'$ and $-a_hY_i'\pm b_hD_i'$. Form the front body
+force increment using the exact product rule
 \[
- v=V_C e^{\ii\alpha}-s,\qquad
- a_m=a_E(v,r,u)+n_a,\qquad r_m=r+n_r
+ \Delta(e^{\ii\delta}\widetilde F_f)=
+ e^{\ii\delta(x)}\Delta\widetilde F_f+
+ \widetilde F_f(z)\Delta(e^{\ii\delta}),
 \]
-in \eqref{eq:relativeFlow}. Verify $v_x>0$, the slip
-chart, the acceleration bound and \eqref{eq:sensingRows}.
-In real coordinates write $f_b$ for the vector field
-after removing $G\omega_u+D_\nu\nu_R$. Bound
+including $\Delta F_{x,f}=L_f\Delta\beta_r$. Here
+$\widetilde F_i=F_{x,i}+\ii\widetilde Y_i$.
+For the lateral body components $\widetilde Y_f^b=
+\Imag(e^{\ii\delta}\widetilde F_f)$ and
+$\widetilde Y_r^b=\widetilde Y_r$, use the same force
+rows in both equations,
+\begin{equation}\label{eq:forcePair}
+ \begin{bmatrix}\Delta\dot{\hat s}_y\\\Delta\dot r\end{bmatrix}_{\rm tire}=
+ \begin{bmatrix}-1/m&-1/m\\ l_f/I_z&-l_r/I_z\end{bmatrix}
+ \begin{bmatrix}\Delta\widetilde Y_f^b\\\Delta\widetilde Y_r^b\end{bmatrix}.
+\end{equation}
+Use the real force components for $\dot{\hat s}_x$.
+Include speed reconstruction, course dynamics, drag and
+the rotation products in the remaining rows. Enclosing
+the primitive rows and multipliers in finite polytopes
+and expanding products of convex combinations gives
+vertices for \eqref{eq:incrementField}. Assemble shared
+force rows before taking the hull. A common hull must
+cover every permitted parameter value.
+
+\paragraph{Why retain a slope}
+The unrestricted triangle contains the zero rear slope.
+Pair it independently with a straight trim at $\hat s=r=0$
+and zero sensor errors. Then the linearized rotation term
+in $\dot{\hat s}$ vanishes. In the homogeneous error
+system \eqref{eq:forcePair} gives
 \[
- \lvert f_b-Ax-g_0\rvert\le {\bf w}
+ \frac{d}{dt}\left(e_{\hat s_y}+\frac{I_z}{ml_f}e_r\right)=0 .
 \]
-componentwise over this domain, including saturation.
-For the course equation, $|\Imag(a_C/w)|\le\bar a_C/V_-$.
-The first two rows of the relative observer impose
-no bound on the derivative of a measurement error.
-To obtain $m$ for Section~\ref{sec:finiteRows}, also use
+Rate inputs act only on actuator states. This artificial
+vertex therefore precludes \eqref{eq:gain} for every $K$.
+The tangent extension removes this particular degeneracy
+at the cost of a bounded force remainder.
+
+\paragraph{Residual and operating tests}
+Bound the nominal defect in \eqref{eq:residualSplit}
+over all allowed centers and hidden data. For the
+saturation term use the physical state box and let
+$\epsilon_i^{Y}=Y_i-\widetilde Y_i$ obey \eqref{eq:tireSplit}.
+Its contributions to $(\dot{\hat s}_x,\dot{\hat s}_y,\dot r)$
+are
+\[
+ \begin{bmatrix}
+  \sin\delta/m&0\\
+  -\cos\delta/m&-1/m\\
+  l_f\cos\delta/I_z&-l_r/I_z
+ \end{bmatrix}
+ \begin{bmatrix}\epsilon_f^{Y}\\\epsilon_r^{Y}\end{bmatrix},
+\]
+with the same lateral force in both affected rows.
+For a column in $\operatorname{co}\{g_1,\ldots,g_p\}$
+and a scalar remainder of magnitude at most $\epsilon$,
+use the generators $\epsilon g_1,\ldots,\epsilon g_p$.
+Indeed, multiplying the convex weights by the normalized
+remainder gives coefficients in $[-1,1]$. Omit zero
+generators and concatenate the force, nominal defect
+and $GK\mathcal N$ generators to form $B$. Use a single
+zero column if all bounds vanish.
+For the derivative bounds in Section~\ref{sec:finiteRows}
+use the physical field with
 $|\nu|\le\epsilon_\rho+\sqrt{\bar\tau_o(P_o)_{11}}$.
-
-Let $B_n$ map the unit box to the readout error box
-$\mathcal N$. Take the nonzero columns of
-$[\,\operatorname{diag}({\bf w})\ \ GK B_n\,]$ as $B_l$,
-using one zero column for zero residual. For a fixed
-projection $a$ all the terms $aW_Ha^\top$ are obtained
-from one matrix
-\[
- Z_a=\int_0^\tau\frac{\Psi(v)^\top a^\top a\Psi(v)}{a_o(v)}\,dv.
-\]
-Indeed $aW_Ha^\top=\operatorname{tr}(H^\top Z_a H)$.
-Use each residual column in \eqref{eq:firstLoss}
-and their joint enclosure in \eqref{eq:gain}.
+All operating, metric and projection bounds must hold
+for the same fixed data.
 
 \section{A Repeatable Terminal Transition}\label{app:terminal}
 Fix common full-enclosure tests valid at every appended
 time, including the model, gain, normals, geometric bounds
-and operating reserves. Take compact convex center and
+operating reserves, tire bounds and increment vertices.
+Take compact convex center and
 profile domains with finite conic descriptions. On these
 domains let $\mathcal G$ be the closed convex graph of
 triples satisfying Definition~\ref{def:segment} with
