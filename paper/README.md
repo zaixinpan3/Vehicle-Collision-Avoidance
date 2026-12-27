@@ -17,10 +17,24 @@ center in the set. The vehicle has no terminal arrival deadline.
 
 ## Reading guide
 
-- The target has positive speed and constant sideslip at its center
-  of mass. Its tangential acceleration may vary. Appendix A derives a
-  jerk bound using a separate bound on the derivative of tangential
-  acceleration. The observer can use any valid inertial jerk bound.
+- The target has positive speed and constant sideslip. The ratio of
+  acceleration to velocity determines the course rate and the turning
+  component of jerk. Supply separate bounds on total jerk and on the
+  derivative of tangential acceleration, both in \(\mathrm{m/s^3}\).
+  Project the predicted jerk onto the total jerk disk, then intersect
+  the disk around that projection with the total jerk disk. The center
+  of the smallest disk enclosing the intersection supplies the observer
+  input. The projection ensures a common point at every trial level.
+  Physical trajectory remainders still use total jerk.
+- Theorem 1 proves coverage with continuous feedforward by bounding
+  the positive part of the energy excess. Its ISS inputs include
+  residual jerk. Appendix A gives conditions for exact tracking at
+  zero level. For ideal uniform turns with a zero bound on the derivative of
+  tangential acceleration,
+  the explicit inequality \((D_o^{-1})_{33}L_\omega^2<\alpha_o\)
+  certifies local exponential decay of the level.
+  The MATLAB observers still use the total jerk bound without this
+  feedforward. The derivation here makes no experimental claim.
 - The closed rectangles must be disjoint. Appendix A explains why
   a common separating normal can be conservative.
 - A single dissipation identity gives the two observer bounds. The
@@ -42,9 +56,10 @@ center in the set. The vehicle has no terminal arrival deadline.
 - The target observer uses the full dissipation matrix to bound
   process errors. The rank-one formula is exact over three complex
   disks. A common gyro error can restrict the physical disturbance
-  further. With identical gains, metric, data and initialization,
-  the level cannot exceed the diagonal bound with the same nonlinear
-  correction. This comparison alone does not order the PCBF values.
+  further. The comparison with a diagonal supply holds for the same
+  initial level, metric, recorded estimates, innovation and residual
+  radius. Independently evolving observers can change the feedforward
+  and the innovation, so their levels and PCBF values need not be ordered.
 - Lemma 2 accounts for remaining error, innovation energy and unused
   supply in one discounted identity. The unused supply includes both
   the difference from the uniform cap and the nonlinear square.

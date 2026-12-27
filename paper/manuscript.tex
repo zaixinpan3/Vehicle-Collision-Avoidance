@@ -280,9 +280,9 @@ $j_C=\nabla_r a_C$. The state $X=(\rho,s,a_C)^\top$ obeys
 \end{equation}
 where $N_3$ has ones on the first superdiagonal
 and zeros elsewhere. Choosing target acceleration
-as the third state removes ego jerk. The unknown
-input $j_C$ will enter observation and prediction
-through the same magnitude bound.
+as the third state removes ego jerk. The observer predicts the
+turning component of $j_C$. Physical trajectory bounds
+still use the total jerk.
 
 \subsection{Measurements and Safety Objective}
 A global navigation satellite system (GNSS) measures ego position $p_E$. An inertial measurement
@@ -297,7 +297,9 @@ From observer start $a\le0$ through each admissible
 prediction interval, $X$ is locally
 absolutely continuous and satisfies \eqref{eq:chain}.
 The target obeys $|a_C|\le\bar a_C$ and $|j_C|\le J_m$
-almost everywhere. The sensor model is valid on
+and satisfies \eqref{eq:targetBicycle} with the separate
+bound $|\dot A_C|\le J_A$ almost everywhere.
+The sensor model is valid on
 \begin{equation}\label{eq:motionBounds}
  |\rho|\le D,\qquad |s|\le U_s,\qquad |a_E|\le\bar a_E .
 \end{equation}
@@ -470,10 +472,78 @@ arbitrary observation or forecast times.
 
 \subsection{Target Translation in Ego Axes}\label{sec:targetObserver}
 Use subscript $o$ for the design in Section~\ref{sec:synthesis}.
+\paragraph{Predicting jerk from the course rate}
+The complex ratio used for heading in \eqref{eq:targetHeading}
+also determines the part of jerk due to turning. With
+$\omega_C=\dot\psi_C$, write
+\begin{equation}\label{eq:turnJerk}
+\begin{aligned}
+ \lambda&=a_C/w=A_C/V_C+\ii\omega_C,\\
+ g(x+\ii y)&=-y^2+3\ii xy,\\
+ j_C&=w\,g(\lambda)+(w/V_C)\dot A_C .
+\end{aligned}
+\end{equation}
+Indeed, constant sideslip gives $V_C\dot\omega_C=A_C\omega_C$,
+so \eqref{eq:targetJerk} applies. Even in a uniform turn,
+$j_C=-\omega_C^2 w$. The centripetal acceleration
+rotates and its derivative points against the velocity.
+
+At each time use the ego velocity disk
+$|v-\check v|\le d_v$ of \eqref{eq:bodyDisk}. Set
+$Z=\check v+\hat s$, $J=J_m$ and $V_0=V_{\min}$.
+For a candidate error radius $p\ge0$ define
+\begin{equation}\label{eq:jerkRows}
+\begin{gathered}
+ \lambda_0=\frac{\hat a_C\bar Z}{\max\{|Z|,V_0/2\}^2},
+ \quad L=(0,-\lambda_0,1),\\
+ R(p)=d_v+p\sqrt{(P_o)_{22}},
+ \quad U(p)=\max\{V_0,|Z|-R(p)\},\\
+ r(p)=|\hat a_C-\lambda_0 Z|+
+               p\sqrt{LP_o L^*}+|\lambda_0|d_v .
+\end{gathered}
+\end{equation}
+If $\|X-\hat X\|_{W_o}\le p$, projection as in \eqref{eq:rowRadius} gives
+$|w-Z|\le R(p)$ and $|a_C-\lambda_0 w|\le r(p)$.
+If also $R(p)<|Z|$, then $2|Z|>V_0$ and the ratio and row
+are exactly those used for heading. The extension in
+\eqref{eq:jerkRows} keeps the observer defined even at
+$Z=0$ without requiring a course measurement.
+
+Let $\mathbb D(c_J,b)$ denote the closed complex disk of
+center $c_J$ and radius $b$. Define
+\begin{equation}\label{eq:jerkDisk}
+\begin{aligned}
+ c_J&=\operatorname{proj}_{\mathbb D(0,J)}(Zg(\lambda_0)),\\
+ B(p)&=J_A+|g(\lambda_0)|R(p)+\|Dg(\lambda_0)\|_2r(p)\\
+ &\quad+\frac{9r(p)^2}{4\sqrt2\,U(p)} .
+\end{aligned}
+\end{equation}
+Here $Dg$ is the real Jacobian. Appendix~\ref{app:motion}
+shows that whenever the error norm is at most $p$,
+\[
+ j_C\in\mathbb D(0,J)\cap\mathbb D(c_J,B(p)).
+\]
+Projecting the center can enlarge this intersection.
+It ensures $c_J$ belongs to both disks for every trial
+radius, a fact used to prove continuous coverage.
+
+Put $\hat p=\sqrt{[\tau_o]_+}$ and $B=B(\hat p)$.
+For $c_J\ne0$, the smallest disk covering the intersection
+at $\hat p$ has center
+$j_{\rm ff}$ and radius $J_*$ given by
+\begin{equation}\label{eq:jerkLens}
+\boxed{\begin{aligned}
+ \theta&=\operatorname{proj}_{[0,1]}
+        \frac{J^2+|c_J|^2-B^2}{2|c_J|^2},\qquad j_{\rm ff}=\theta c_J,\\
+ J_*^2&=(1-\theta)J^2+\theta B^2-\theta(1-\theta)|c_J|^2 .
+\end{aligned}}
+\end{equation}
+At $c_J=0$ take $j_{\rm ff}=0$ and $J_*=\min\{J,B\}$. In all cases $J_*\le\min\{J,B\}$.
+Only the acceleration row receives this input.
 For $\hat X=(\hat\rho,\hat s,\hat a_C)^\top$ and
 $\nu=\rho_m-\hat\rho$, run
 \begin{equation}\label{eq:observerFlow}
- \boxed{\nabla_{r_m}\hat X=N_3\hat X+(0,-a_m,0)^\top+K_o\nu .}
+ \boxed{\nabla_{r_m}\hat X=N_3\hat X+(0,-a_m,j_{\rm ff})^\top+K_o\nu .}
 \end{equation}
 Write $\bar X_{\max}=(D,U_s,\bar a_C)^\top$ and
 $b(x)=(0,\epsilon_a,J_m)^\top+\epsilon_r |x|$.
@@ -523,10 +593,15 @@ $M+uu^\top$ is diagonal. The same triangle argument
 gives the corresponding diagonal cost minus
 $[2\max_i|u_i|b_i-\sum_i|u_i|b_i]_+^2$.
 
-Use the smaller of the two bounds
+Keep the total bound in the offline design and use
+$b_*(x)=(0,\epsilon_a,J_*)^\top+\epsilon_r|x|$ in the
+level equation. Since $S_\sharp$ is monotone under
+box inclusion,
 \begin{equation}\label{eq:forcingBound}
- \bar s_d=S_\sharp(b(\bar X_{\max})),\quad
- s_d=\min\{S_\sharp(b(\hat X)),\bar s_d\}.
+\begin{aligned}
+ s_d&=\min_{x\in\{\hat X,\bar X_{\max}\}} S_\sharp(b_*(x))\\
+ &\le \bar s_d:=S_\sharp(b(\bar X_{\max})).
+\end{aligned}
 \end{equation}
 The offline design provides $m_o=\lambda_{\min}(W_o^{-1/2}\mathcal R_o W_o^{-1/2})>0$.
 Set $\Delta_o(t,x)=[\sqrt{m_o[x]_+}-\sqrt{s_d(t)}]_+^2$.
@@ -535,56 +610,81 @@ With $\Delta_o(t)=\Delta_o(t,\tau_o(t))$, propagate
  \boxed{\dot\tau_o=-\alpha_o\tau_o+\epsilon_\rho^2+s_d
                  -|\nu|^2-\Delta_o(t).}
 \end{equation}
-For comparison let $\tau_o^Q$ follow the same equation
-with $b^\top Q_o b$ replacing $S_\sharp(b)$ throughout
-\eqref{eq:forcingBound}, including in $\Delta_o$.
-Keep the metric, gain, initial estimate, initial level
-and measurement history fixed.
+For comparison, $\tau_o^Q$ integrates the same scalar
+equation from the same level using the diagonal cost
+$b_*^\top Q_o b_*$ in place of $S_\sharp$ in $s_d$
+and $\Delta_o$. It uses the recorded estimates, innovation
+and $J_*$, without recomputing the feedforward.
 
 \begin{theorem}[Translation coverage and stability]\label{thm:target}
+Consider any absolutely continuous observer solution
+with a valid, locally bounded ego velocity disk.
 On any interval from $a$ within \eqref{eq:motionBounds},
 Assumption~\ref{ass:sensors} and $V_o(a)\le\tau_o(a)$ imply
 \begin{equation}\label{eq:targetCover}
  V_o=\|X-\hat X\|_{W_o}^2\le\tau_o\le\tau_o^Q.
 \end{equation}
-The error is input-to-state stable (ISS) for inputs
-$v_o$, $n_r$, $n_a$ and $j_C$. With exact measurements
-and zero jerk, $V_o(t)\le e^{-\alpha_o(t-a)}V_o(a)$.
+The estimation error satisfies an input-to-state
+stability (ISS) bound with inputs $v_o,n_r,n_a$ and
+$j_C-j_{\rm ff}$. With exact measurements and zero
+jerk residual, $V_o(t)\le e^{-\alpha_o(t-a)}V_o(a)$.
 \end{theorem}
 \begin{proof}
 For $e=X-\hat X$ use $A=N_3-\ii rI$, $G=I$,
 $C=H$, $M=W_o$, $n=v_o$ and
-$d(x)=\ii n_r x+(0,n_a,j_C)^\top$ at $x=\hat X$.
+$d(x)=\ii n_r x+(0,n_a,j_C-j_{\rm ff})^\top$ at $x=\hat X$.
 Replacing $\hat X$ by $X$ in $d$ adds only
 $\ii n_r e$, orthogonal to $e$ in the real energy
 product. Thus both choices give the same
 \eqref{eq:storageIdentity}.
-Choose the representative attaining the smaller bound
-in \eqref{eq:forcingBound}. With $y=e^*\mathcal R_o e\ge m_oV_o$,
-Cauchy--Schwarz gives
-\[
- \lvert e^*W_o d\rvert^2\le y\,d^*D_o^{-1}d\le y s_d .
-\]
-Hence the process contribution in \eqref{eq:storageIdentity}
-is at most
+
+The level enters the feedforward, so we must justify
+coverage without assuming it at the current time.
+Put $p=\sqrt{V_o}$ and $\hat p=\sqrt{[\tau_o]_+}$.
+The true jerk belongs to both disks at $p$. Move it
+toward $c_J$ by $[|j_C-c_J|-B(\hat p)]_+$ to obtain $j'$.
+This point stays in $\mathbb D(0,J)$ by convexity and
+belongs to $\mathbb D(c_J,B(\hat p))$. Thus
+\begin{equation}\label{eq:jerkExcess}
+\begin{aligned}
+ \lvert j'-j_{\rm ff}\rvert&\le J_*,\\
+ \lvert j_C-j'\rvert&\le[B(p)-B(\hat p)]_+\le C[p-\hat p]_+ .
+\end{aligned}
+\end{equation}
+Indeed $B$ is nondecreasing and locally Lipschitz
+in its radius, uniformly on bounded data since
+$U\ge V_0>0$. A finite $C$ suffices on each compact
+solution interval.
+
+Use $j'$ in the error input and take the representative
+giving the smaller cost in \eqref{eq:forcingBound}.
+With $y=e^*\mathcal R_o e\ge m_oV_o$, Cauchy--Schwarz bounds
+the resulting process contribution by
 \[
  -y+2\sqrt{ys_d}\le f(s_d,V_o),\quad
  f(s,x)=s-[\sqrt{m_o[x]_+}-\sqrt s]_+^2 .
 \]
-The secant slopes in $x$ lie in $[-m_o,0]$. For
-$s<m_o[x]_+$ the function equals
-$2\sqrt{m_o[x]_+s}-m_o[x]_+$, and otherwise equals $s$.
-Thus it increases strictly in $s$. The level does not
-enter \eqref{eq:observerFlow}, so scalar comparison
-gives both inequalities in \eqref{eq:targetCover}.
-The second is strict if the selected supply is smaller
-on a set of positive measure in $[a,t]$.
-Using the actual inputs gives
+Restoring $j_C$ costs at most
+$2\sqrt{(W_o)_{33}}\,p\,|j_C-j'|$ in $\dot V_o$.
+For $E=[V_o-\tau_o]_+$ we have $p[p-\hat p]_+\le E$.
+Since $f$ is nonincreasing in $x$, subtraction of
+\eqref{eq:radarLevel} now gives almost everywhere
 \[
- \dot V_o+\alpha_o V_o+|\nu|^2\le |v_o|^2+\|d(X)\|_{Q_o}^2 .
+ \dot E\le (2C\sqrt{(W_o)_{33}}-\alpha_o)E .
 \]
-Since $|X|\le\bar X_{\max}$, integration gives ISS and the
-zero-input estimate.
+Thus $E(a)=0$ implies $E=0$ and $|j_C-j_{\rm ff}|\le J_*$.
+For the recorded signals, $f$ is increasing in $s$
+and Lipschitz in $x$ with constant $m_o$. Scalar
+comparison gives $\tau_o\le\tau_o^Q$. Two observers
+generating their own inputs need not obey this ordering.
+Finally, \eqref{eq:storageIdentity} and \eqref{eq:young}
+with the true state give
+\[
+ \dot V_o+\alpha_o V_o+|\nu|^2\le
+ \lvert v_o\rvert^2+\|d(X)\|_{Q_o}^2 .
+\]
+Integration on the bounded domain yields the ISS
+estimate and the stated decay.
 \end{proof}
 
 At $t_k$ put $\Sigma_k=\tau_o(t_k)P_o$ and
@@ -613,10 +713,10 @@ $\dot R=\ii r_m R$. Put $v=t_i+u-s$ in the integrands
         \Phi(v)K_o K_o^*\Phi(v)^*\,dv .
 \end{aligned}
 \end{equation}
-In $R\hat X$ the measured rotation cancels.
-Thus $d_{i,u}$ is the corrected estimate minus the
-uncorrected prediction in these axes, with the same
-initial data and measured IMU inputs.
+Multiplication by $R$ removes the measured rotation.
+Thus $d_{i,u}$ is the change due to innovation injection
+relative to propagation from the same estimate with the
+same IMU inputs and the same realized $j_{\rm ff}$.
 
 \begin{lemma}[Innovation and remaining uncertainty]\label{lem:budget}
 Under Theorem~\ref{thm:target}, let $\tau_{o,i}=\tau_o(t_i)$,
@@ -886,6 +986,10 @@ By \eqref{eq:observerFlow} and $\nabla_r w=a_C$,
  \dot r=f_r(v,r,u),\quad \dot u=\omega_u .
 \end{aligned}
 \end{equation}
+The feedforward acts on $\hat a_C$ only. Its effect on
+$\dot{\hat s}$ is covered by the acceleration estimation
+error. The innovation matrix and the uniform cap $\bar s_d$
+therefore still apply.
 Here $f_r$ is given by \eqref{eq:egoDynamics}. On a
 compact operating region enclose this field by
 \begin{equation}\label{eq:flowModel}
@@ -1865,14 +1969,85 @@ For $|A_C|\le A_+$ and $|\dot A_C|\le J_A$ one may take
 \[
  J_m=\sqrt{(J_A+V_+\Omega_+^2)^2+9A_+^2\Omega_+^2}.
 \]
-Constant sideslip alone places no bound on $\dot A_C$.
-The observer needs only a valid bound on $|j_C|$.
-All transitions must preserve the stated regularity and
-motion bounds.
+The total bound controls the physical Taylor remainders in
+\eqref{eq:velocityDisk} and after \eqref{eq:increment}.
+At $A_C=0$, the total bound alone
+permits the whole interval $[-J,J]$ for
+$\dot A_C-V_C\omega_C^2$ at a point. Predicting the
+rotation alone cannot reduce this worst case.
+
+\paragraph{Turn prediction and residual radius}
+With perfect sensors and $j_{\rm ff}=0$, the position
+error in fixed axes satisfies $P(d/dt)e_\rho^F=j_C^F$
+by subtracting \eqref{eq:observerFlow} from \eqref{eq:chain} and eliminating the last two errors. Here
+$P(s)=s^3+K_{o,1}s^2+K_{o,2}s+K_{o,3}$ is Hurwitz by
+\eqref{eq:chainLmi}. In a uniform turn the steady
+periodic error has amplitude $V_C\omega_C^2/|P(\ii\omega_C)|$.
+
+For \eqref{eq:jerkDisk}, let $d=\lambda-\lambda_0$.
+The expansion of $g$ has exact remainder $g(d)$, with
+\[
+ Dg(x+\ii y)=\begin{bmatrix}0&-2y\\3y&3x\end{bmatrix},
+ \qquad |g(d)|\le\tfrac9{4\sqrt2}|d|^2 .
+\]
+Indeed $|g|^2=9y^2-8y^4$ on the unit circle.
+If the error norm is at most $p$, then $V_C|d|\le r(p)$
+and $V_C\ge U(p)$. Expanding
+\[
+ w\,g(\lambda)-Zg(\lambda_0)
+ =(w-Z)g(\lambda_0)+w\,[Dg(\lambda_0)d+g(d)]
+\]
+in real pairs proves $|j_C-Zg(\lambda_0)|\le B(p)$.
+Projection onto a disk containing $j_C$ preserves the bound.
+
+For any $j$ in the intersection and $0\le t\le1$,
+\[
+ \lvert j-tc_J\rvert^2\le(1-t)J^2+tB^2-t(1-t)|c_J|^2 .
+\]
+Minimizing the right side gives \eqref{eq:jerkLens}.
+For $0<\theta<1$ the two points
+$\theta c_J\pm\ii J_* c_J/|c_J|$ lie on both circles.
+At $\theta=0$ or $1$ the intersection contains the
+diameter of the selected disk perpendicular to $c_J$.
+Thus every enclosing disk has radius at least $J_*$.
+Concentric disks give the same result directly.
+
+\paragraph{Local tracking of a uniform turn}
+Suppose the sensor error bounds, $d_v$ and $J_A$ vanish
+and the speed is constant. At zero level, coverage gives
+$\lambda_0=\ii\omega_C$, $B=0$ and $j_{\rm ff}=j_C$.
+For a small positive level, put $p=\sqrt{\tau_o}$.
+Coverage gives $Z=w+O(p)$ and
+$\lambda_0=\ii\omega_C+O(p)$ uniformly since $V_C\ge V_0$.
+The division in \eqref{eq:jerkRows} is then exact.
+As $\|Dg(\ii\omega_C)\|_2=3|\omega_C|$ and $P_o$ is real,
+\begin{equation}\label{eq:turnSlope}
+\begin{aligned}
+ B(p)&=L_\omega p+O(p^2),\\
+ L_\omega&=\omega_C^2\sqrt{(P_o)_{22}}
+   +3|\omega_C|\sqrt{(P_o)_{33}+\omega_C^2(P_o)_{22}} .
+\end{aligned}
+\end{equation}
+Only the third process channel remains. Therefore
+\[
+ \dot\tau_o\le-\alpha_o\tau_o+(D_o^{-1})_{33}B(p)^2 .
+\]
+This proves invariance of zero by comparison. Moreover,
+\begin{equation}\label{eq:turnDecay}
+ \boxed{(D_o^{-1})_{33}L_\omega^2<\alpha_o}
+\end{equation}
+suffices for local exponential decay. For any positive
+rate below the gap, the differential inequality gives
+that decay rate for all sufficiently small initial levels
+while the assumptions hold. The bound on the error norm
+decays at half that rate.
 
 \paragraph{Bounded departures from the yaw law}
-Keep $\dot p_C=V_Ce^{\ii(\psi_C+\beta_C)}$ and certify
-Assumption~\ref{ass:sensors} independently. Let $l=l_{r,C}$.
+The following geometric bounds concern the vehicle
+footprint. For absolutely continuous course curvature $\kappa$,
+\eqref{eq:turnJerk} acquires $\ii w V_C\dot\kappa$.
+Here $\Imag\lambda$ is the course rate. The observer proof assumes constant curvature.
+Keep $\dot p_C=V_Ce^{\ii(\psi_C+\beta_C)}$ and assume independently certified translation and acceleration bounds. Let $l=l_{r,C}$.
 For absolutely continuous headings and sideslip with
 $|\beta_C|<\pi/2$, bound $|\dot\beta_C|\le B_\beta$
 and the rear lateral speed $|d_R|\le D_R$ with
@@ -2024,9 +2199,10 @@ Thus \eqref{eq:gainCompletion} yields
  U_-=U_u,\qquad U_+=U_u-\alpha_o\rho e_3e_3^\top .
 \end{equation}
 The reduction in squared acceleration radius is
-$\tau_o\alpha_o\rho$. Identical data and initialization
-give the same estimate. The levels in \eqref{eq:radarLevel}
-can evolve differently.
+$\tau_o\alpha_o\rho$. At fixed gain, equal initial estimates and
+identical measurement and feedforward histories give
+the same estimate. Different shapes can change both
+the level and the resulting feedforward.
 
 \begin{theorem}[Exact projection of the radar gain]\label{thm:gainPair}
 Let $b_*$ be the unique positive root of
