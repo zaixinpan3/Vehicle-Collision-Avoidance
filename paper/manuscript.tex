@@ -185,11 +185,11 @@ in the feasibility proof.
 
 We make four contributions.
 \begin{enumerate}
-\item We use the radar estimates of relative motion
-directly in feedback. The innovation that moves the
-estimate also reduces its remaining error budget.
-A linear matrix inequality (LMI) makes the two
-innovation terms cancel in a joint storage function.
+\item We feed radar estimates directly into the controller.
+A linear matrix inequality (LMI) cancels innovation power
+in a joint storage bound. At fixed feedback we reduce
+the radar gain design for this bound to a search along
+a line and a parabola.
 \item Integrating the storage inequality bounds the
 continuous motion and certifies the next entrance.
 New observations preserve the projection bounds of a
@@ -975,7 +975,7 @@ region and the actuator limits.
 
 \paragraph{Design for the separation directions}
 An open-loop forecast criterion omits the effect of
-$K_o$ on $D_\nu$. For a finite set of prescribed normals
+$K_o$ on $D_\nu$. For a nonempty finite set of normals
 $\mathcal N_{\rm sep}$, let $a_n$ extract the projection
 of $\hat\rho$ along $n$. We can refine the design offline
 by minimizing $t$ subject to
@@ -984,9 +984,17 @@ by minimizing $t$ subject to
  \qquad n\in\mathcal N_{\rm sep}.
 \end{equation}
 This bounds the squared loss in \eqref{eq:enclosureProjection}.
-Appendix~\ref{app:ego} gives a convex step that varies
-both gains while preserving the dissipation inequalities.
-The online objective remains the sum of segment slacks.
+The same radar gain changes both terms. Its first
+entry is $(P_o)_{11}$, and its first two entries
+determine the innovation input in \eqref{eq:shape}.
+Theorem~\ref{thm:gainPair} gives the exact region of
+these two entries between a line and a parabola.
+With $F+\alpha_o I/2$ Hurwitz and common disturbance
+bounds, Corollary~\ref{cor:gainSearch} gives the global
+infimum at fixed $K$ under the two dissipation tests by searching
+only these curves. Additional operating constraints
+require separate checks. The online objective remains
+the sum of segment slacks.
 
 \subsection{Hard constraints and body projections}
 For a state and rate row $a x+l\omega_u\le c_0$ use
@@ -1886,7 +1894,7 @@ Both rows in \eqref{eq:forecastDesign} attain their maxima
 at $\bar T$, where $(\bar T/2)\dot L_{\bar T}\le L_{\bar T}$
 componentwise.
 
-\paragraph{Design of both gains}
+\paragraph{Radar gains in the projection loss}
 Fix the affine model and operating region together
 with $\alpha_o,\gamma,\sigma$ and $Q_o$. Use common
 residual and readout boxes valid over the design domain.
@@ -1896,61 +1904,239 @@ number $j$ of columns, including zeros. Then
  E(K)=\sqrt j[\,\operatorname{diag}({\bf w}),GK B_n\,]
 \]
 is affine in $K$. For $U=P_o\succ0$ set $k=UH^\top=K_o$.
-The innovation matrix $D_\nu(k)$ is linear in $k$.
-
-\begin{proposition}[A convex refinement of both gains]\label{prop:directionDesign}
-Start with a feasible $(U_0,K_0,\Xi_0)$ and set
-$k_0=U_0H^\top$, $F_0=A+GK_0$. Minimize $t$ in
-\eqref{eq:directionDesign} over $U,K,\Xi,t$ with
-$U,\Xi\succ0$ and
-\begin{equation}\label{eq:observerStep}
- \operatorname{He}(N_3 U)+\alpha_o U+Q_o^{-1}
- \preceq k k_0^\top+k_0 k^\top-k_0 k_0^\top .
+Write
+$k=(x,y,z)^\top$, using local scalar coordinates here.
+In \eqref{eq:errorFlow}, $D_\nu=xD_1+yD_2$, where $D_1,D_2$
+inject planar signals into the position and velocity
+rows, respectively. The acceleration gain $z$ still
+enters the observer. Put $h=\alpha_o/2$, $A_c=N_3+hI$
+and $R=Q_o^{-1}=\operatorname{diag}(r_1,r_2,r_3)\succ0$.
+The Schur complement of \eqref{eq:chainLmi} after
+normalization and congruence by $U$ gives exactly
+\begin{equation}\label{eq:gainResidual}
+ \Lambda=kk^\top-A_cU-UA_c^\top-R\succeq0 .
 \end{equation}
-Let $D_F=G(K-K_0)$, $D_X=\Xi-\Xi_0$, and for fixed
-$L\succ0$ (e.g., $\Xi_0/\alpha_o$) define
+
+\begin{theorem}[Exact projection of the radar gain]\label{thm:gainPair}
+Let $U_*$ be the unique positive definite solution of
+\eqref{eq:gainResidual} with $\Lambda=0$ and write
+$k_*=U_*H^\top=(x_*,y_*,z_*)^\top$. A pair $(x,y)$
+admits a real symmetric $U\succ0$ in \eqref{eq:gainResidual}
+if and only if
+\begin{equation}\label{eq:gainPair}
+ \boxed{\begin{aligned}
+ x&\ge x_*,\qquad \ell(x)\le y\le u(x),\\
+ \ell(x)&=y_*+\alpha_o(x-x_*),\\
+ u(x)&=(x^2-\alpha_o x-r_1)/2 .
+ \end{aligned}}
+\end{equation}
+\end{theorem}
+\begin{proof}
+\emph{Existence and ordering.}
+For any prescribed $\Lambda\succeq0$, put $B=R+\Lambda$.
+For a column $g$ making $F_g=A_c-gH$ Hurwitz, solve
+\[
+ F_gU_g+U_gF_g^\top=-B-gg^\top .
+\]
+Such a $g$ exists by observability of the chain.
+Then $U_g\succ0$ and its residual in \eqref{eq:gainResidual}
+is $\Lambda+(U_gH^\top-g)(U_gH^\top-g)^\top$.
+Minimize $\operatorname{tr}U$ over $U\succeq0$ with
+residual at least $\Lambda$. A minimizer exists by
+compactness of trace sublevels. A null vector would
+contradict $B\succ0$. At this minimizer $k=UH^\top$
+satisfies $F_kU+UF_k^\top\preceq-B-kk^\top$, so $F_k$
+is Hurwitz. Lyapunov comparison gives $U_k\preceq U$.
+Minimality forces $U=U_k$, hence equality in the
+prescribed residual.
+
+For two such solutions with $\Lambda\succeq\Lambda_0$,
+write $D=U-U_0$ and $d=DH^\top$. Subtraction gives
+\begin{equation}\label{eq:gainCompare}
+ F_kD+DF_k^\top=-Z,\quad Z=\Lambda-\Lambda_0+dd^\top .
+\end{equation}
+Thus $D\succeq0$ by the Lyapunov integral. Equal residuals
+give uniqueness by reversing the comparison. The map
+$\Lambda\mapsto U$ is continuous since its defining
+equation has invertible derivative in $U$, the Lyapunov
+operator in \eqref{eq:gainCompare}. In particular $U_*$
+is the least feasible matrix. It can be computed by
+minimizing $\operatorname{tr}U$ with the normalized LMI
+in $W_o$ and $\left[\begin{smallmatrix}U&I\\I&W_o\end{smallmatrix}\right]\succeq0$.
+Indeed the trace objective makes $U\succeq W_o^{-1}$
+tight.
+
+\emph{Necessity.}
+Take $\Lambda_0=0$. Then $\delta_x=x-x_*\ge0$ and
+$\Lambda_{11}\ge0$ gives $y\le u(x)$. Let
+$F_k^\top X+XF_k=-H^\top H$. Output injection preserves
+observability, so $X\succ0$. Taking traces against
+\eqref{eq:gainCompare} and against $X^{-1}$ gives
+\[
+ \operatorname{tr}(XZ)=\delta_x,\qquad
+ HX^{-1}H^\top=-2\operatorname{tr}F_k=2(x-3h).
+\]
+Since $X^{1/2}ZX^{1/2}\preceq\delta_x I$, the first
+entry of \eqref{eq:gainCompare} yields
+\[
+ 2(x-h)\delta_x-2(y-y_*)=Z_{11}\le2(x-3h)\delta_x .
+\]
+This is the lower line in \eqref{eq:gainPair}.
+
+\emph{Realizing the line.}
+Write $X_*$ for $X$ at $k_*$. Put $Y=X_*^{-1}$ and $v=YH^\top$. Then
+$F_{k_*}Y+YF_{k_*}^\top=-vv^\top$,
+$v_1=2(x_*-3h)>0$ and $v_2=2h v_1$ by the first entry.
+With $\eta=\delta_x/v_1$ the completion and its residual are
+\begin{equation}\label{eq:gainLine}
+ U_\ell=U_*+\eta Y,\qquad
+ \Lambda_\ell=\eta(1+\eta)vv^\top .
+\end{equation}
+Direct substitution gives the pair $(x,\ell(x))$.
+
+\emph{Filling the interval.}
+At $x=x_*$ both bounds coincide. Otherwise take
+$\theta=(u(x)-y)/(u(x)-\ell(x))\in[0,1]$ and prescribe
+$\Lambda(t)=\theta\Lambda_\ell+t e_2e_2^\top$, $t\ge0$.
+By comparison the resulting first entry $k_1(t)$
+starts at or below $x$ and is nondecreasing. The
+positivity proved above for the forecast rows gives
+$U_{23}(t)>0$. Hence
+\[
+ k_2(t)^2=2U_{23}(t)+\alpha_o U_{22}(t)+r_2+\Lambda_{22}(t)
+ \ge r_2+t .
+\]
+As $k_2(t)>0$, the upper parabola forces $k_1(t)$
+to diverge. At a crossing $k_1(t)=x$, the prescribed
+$\Lambda_{11}(t)=2(u(x)-y)$ forces $k_2(t)=y$.
+
+\emph{Realizing the parabola.}
+For $y=u(x)$ take $\Lambda(t)=t e_2e_2^\top$ as above.
+Only the second diagonal residual can be nonzero.
+Writing $b=y-\alpha_o(x-\alpha_o)$, the other entries
+of \eqref{eq:gainResidual} and $z>0$ give
+\begin{equation}\label{eq:gainParabola}
+\begin{aligned}
+ z&=(\alpha_o b+\sqrt{\alpha_o^2b^2+4r_3})/2,\\
+ U_u&=\begin{bmatrix}
+ x&y&z\\
+ y&(x-\alpha_o)y-z&(x-\alpha_o)z\\
+ z&(x-\alpha_o)z&bz
+ \end{bmatrix}.
+\end{aligned}
+\end{equation}
+\end{proof}
+
+\paragraph{Directional loss at fixed feedback}
+Let $F_b=A+GK+hI$ be Hurwitz. For each prescribed
+normal solve $F_b^\top X_n+X_n F_b=-a_n^\top a_n$.
+With $E=E(K)$, set
+\[
+ c_n=\operatorname{tr}(E^\top X_n E)/\sigma,\qquad
+ (T_n)_{ij}=\operatorname{tr}(D_i^\top X_nD_j).
+\]
+Since $X_n\succeq0$, $T_n$ is a positive semidefinite
+Gram matrix. For $p=(x,y)^\top$ define
+\begin{equation}\label{eq:gainLoss}
+ J_n(x,y)=c_n+(x+p^\top T_n p)/\gamma,\quad
+ J(x,y)=\max_n J_n(x,y).
+\end{equation}
+
+\begin{corollary}[Global infimum at fixed feedback]\label{cor:gainSearch}
+Assume the common bounds above and impose only
+\eqref{eq:gainResidual} and \eqref{eq:shape} on $U,\Xi\succ0$.
+With $J_*=J(x_*,y_*)$, the infimum of $t$ in
+\eqref{eq:directionDesign} is
+\begin{equation}\label{eq:gainCurves}
+ \boxed{\min_{x_*\le x\le\gamma J_*}
+     \min\{J(x,\ell(x)),J(x,u(x))\}.}
+\end{equation}
+Each curve requires only finitely many polynomial root
+calculations.
+\end{corollary}
+\begin{proof}
+For fixed $p$ let $\Xi_m$ solve \eqref{eq:shape} at
+equality. Lyapunov comparison gives $\Xi\succeq\Xi_m\succeq0$.
+Taking the trace against $X_n$ gives
+$a_n\Xi_m a_n^\top+x/\gamma=J_n(x,y)$ simultaneously
+for all $n$. If $\Xi_m$ is singular, $\Xi_m+\varepsilon Y_b$
+is feasible for every $\varepsilon>0$ with
+$F_bY_b+Y_bF_b^\top=-I$. The limit gives the infimum.
+
+From an interior pair decrease $p$ along its ray until
+first contact with the boundary in \eqref{eq:gainPair}.
+Contact exists since $x\ge x_*>0$ and the region is
+closed. Scaling by $0<\lambda<1$ multiplies the linear
+term in \eqref{eq:gainLoss} by $\lambda$ and the
+quadratic term by $\lambda^2$. Every loss decreases
+strictly. Also $J\ge x/\gamma$, giving the upper limit
+in \eqref{eq:gainCurves}. On the line and parabola the
+individual losses have degrees at most two and four,
+respectively. Check the interval endpoints, roots of
+each derivative and roots of all pairwise differences,
+omitting identically zero equations. Between crossings
+one polynomial attains the maximum throughout.
+\end{proof}
+
+The least $U$ minimizes $x/\gamma$. To see when a
+larger matrix improves the total loss, set
+$p_*=(x_*,y_*)^\top$ and $v=(1,\alpha_o)^\top$.
+There exists $x>x_*$ with $J(x,\ell(x))<J_*$ exactly when
+\begin{equation}\label{eq:gainSlope}
+ \max_{n:\,J_n(x_*,y_*)=J_*}(1+2v^\top T_n p_*)<0 .
+\end{equation}
+Indeed the maximum of the convex quadratics on the
+line is convex. Its right derivative at $x_*$ equals
+the largest active derivative, the left side of
+\eqref{eq:gainSlope} divided by $\gamma$.
+By \eqref{eq:gainLine} every such improvement uses
+$U_\ell\succ U_*$.
+
+\paragraph{Refining the feedback gain}
+Fixing $x\ge x_*$ leaves the exact interval for
+$y$ in \eqref{eq:gainPair}. Only the product of feedback
+and storage variables needs a convex upper bound.
+
+\begin{proposition}[A convex step at fixed $x$]\label{prop:directionDesign}
+Start at a feasible $(x,y_0,K_0,\Xi_0)$ and put
+$F_0=A+GK_0$. Minimize $t$ in \eqref{eq:directionDesign}
+over $y,K,\Xi,t$ with $\Xi\succ0$,
+$\ell(x)\le y\le u(x)$ and the
+following LMI. For $D_F=G(K-K_0)$, $D_X=\Xi-\Xi_0$
+and fixed $L\succ0$, put
 \[
 \begin{aligned}
  M_0&=\operatorname{He}(F_0\Xi+D_F\Xi_0)+\alpha_o\Xi,\\
- B_0&=[\,D_F L^{1/2},\ D_X L^{-1/2},\
- D_\nu(k)/\sqrt\gamma,\ E(K)/\sqrt\sigma\,].
+ B_0&=[\,D_F L^{1/2},\,D_X L^{-1/2},\,
+ D_\nu/\sqrt\gamma,\,E(K)/\sqrt\sigma\,].
 \end{aligned}
 \]
 Impose
 \begin{equation}\label{eq:feedbackStep}
  \begin{bmatrix}-M_0&B_0\\B_0^\top&I\end{bmatrix}\succeq0 .
 \end{equation}
-Every feasible point satisfies both original dissipation
-LMIs. The initial point remains feasible, so the best
-upper bound on the largest squared loss cannot increase.
+Every feasible point admits a completion satisfying both
+dissipation tests. The initial point remains feasible.
 \end{proposition}
 \begin{proof}
-Take the Schur complement of the normalized observer
-LMI and apply congruence by $U$. This gives
-\eqref{eq:observerStep} with right side $kk^\top$.
-The difference of the two right sides is
-$(k-k_0)(k-k_0)^\top\succeq0$. In \eqref{eq:shape},
-the omitted product in $M_0$ satisfies
+Theorem~\ref{thm:gainPair} supplies $U$. The omitted
+product in $M_0$ satisfies
 \[
  \operatorname{He}(D_F D_X)
  \preceq D_F L D_F^\top+D_X L^{-1}D_X
 \]
-since the difference is $ZZ^\top$ for
-$Z=D_F L^{1/2}-D_X L^{-1/2}$. The Schur complement of
-\eqref{eq:feedbackStep} includes exactly this upper bound.
-Both bounds are equalities at the initial point.
+by expanding $ZZ^\top$ for
+$Z=D_F L^{1/2}-D_X L^{-1/2}$. The Schur complement in
+\eqref{eq:feedbackStep} therefore implies \eqref{eq:shape},
+with equality of the two tests at $K_0,\Xi_0$.
 \end{proof}
-Fixed positive eigenvalue floors below the initial
-eigenvalues give closed semidefinite constraints.
-A cap $a\Xi a^\top\le r^2$ preserves a state row
-allowance $r$, and a cap on $U_{ii}$ bounds the
-corresponding observer squared radius per unit level. Any additional
-convex constraints must admit the initial design for
-the comparison to hold. Recheck initial coverage, residuals,
-actuator limits and terminal feasibility for the resulting
-design. The comparison concerns \eqref{eq:directionDesign}
-alone. It implies neither global optimality of the coupled
-design nor a decrease of the online PCBF value.
+The infimum of this step is no larger than the starting
+value. This comparison is local in $K$. Constraints on $U$ beyond \eqref{eq:gainResidual}
+can exclude the completions. Recompute $W_o,m_o$ and
+check initialization, forecast bounds, common residual
+boxes, actuator limits and terminal feasibility before
+using a design. A lower value of \eqref{eq:directionDesign}
+alone does not imply a smaller online PCBF value.
 
 \paragraph{Initialization}
 Given componentwise bounds $|e(a)|\le\mathbf r$, set

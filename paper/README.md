@@ -53,10 +53,14 @@ center in the set. The vehicle has no terminal arrival deadline.
   power appears with opposite signs in the two energy bounds. The
   integral bounds tracking throughout a segment. Its value at the exit
   permits a center shift of at most \(1-\sqrt{S(T)}\) in the same metric.
-- Appendix B derives an offline semidefinite refinement of the two
-  gains and joint shape for fixed directions and uniform residual
-  bounds. It controls the largest squared entrance projection loss.
-  Vehicle constraints and terminal feasibility need separate checks.
+- Theorem 7 in Appendix B gives the exact range of the first two
+  radar gains under the normalized observer LMI. Corollary 3 reduces
+  the offline directional loss at fixed feedback to polynomial
+  searches on a line and a parabola. The global infimum assumes
+  common disturbance bounds and only the two dissipation tests.
+  Proposition 4 fixes the first gain and uses the exact interval for
+  the second in a convex feedback refinement. Initialization, vehicle
+  limits and terminal feasibility require separate checks.
 - Lemma 3 bounds the effect of observed innovation by the reduction
   in the remaining directional loss. Corollary 1 gives the resulting
   ordering for a fixed closed-loop prediction. Corollary 2 proves that
@@ -101,7 +105,7 @@ center in the set. The vehicle has no terminal arrival deadline.
   compact convex graph.
   The one-step set interpolates the policies of this center and
   sixteen vertices. A positive radius gives an eight-dimensional set.
-- Theorem 7 bounds the Hausdorff error of finite returns to the
+- Theorem 8 bounds the Hausdorff error of finite returns to the
   repeatable center by \(R(R/(R+r_f))^L\) for positive unused
   successor allowance \(r_f\). The offline length \(L\) leaves the
   prediction horizon \(N\) unchanged. Appendix F-D gives a finite
