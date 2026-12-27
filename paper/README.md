@@ -53,14 +53,15 @@ center in the set. The vehicle has no terminal arrival deadline.
   power appears with opposite signs in the two energy bounds. The
   integral bounds tracking throughout a segment. Its value at the exit
   permits a center shift of at most \(1-\sqrt{S(T)}\) in the same metric.
-- Theorem 7 in Appendix B gives the exact range of the first two
-  radar gains under the normalized observer LMI. Corollary 3 reduces
-  the offline directional loss at fixed feedback to polynomial
-  searches on a line and a parabola. The global infimum assumes
-  common disturbance bounds and only the two dissipation tests.
-  Proposition 4 fixes the first gain and uses the exact interval for
-  the second in a convex feedback refinement. Initialization, vehicle
-  limits and terminal feasibility require separate checks.
+- Appendix B uses a single polynomial to test all three radar gains
+  and recover the least shape matrix at a fixed gain and error level.
+  Theorem 7 projects the feasible set onto the first two gains.
+  Corollary 3 uses active slopes to select at most one boundary curve
+  for the directional loss at fixed feedback. The global infimum
+  assumes common bounds and only the two dissipation tests.
+  Proposition 4 refines feedback at fixed first gain. Recompute
+  \(W_o,m_o\) and check initial coverage, operating bounds and terminal
+  feasibility after changing the shape. The dynamic levels may differ.
 - Lemma 3 bounds the effect of observed innovation by the reduction
   in the remaining directional loss. Corollary 1 gives the resulting
   ordering for a fixed closed-loop prediction. Corollary 2 proves that
