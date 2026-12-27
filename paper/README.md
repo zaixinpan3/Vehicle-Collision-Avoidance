@@ -41,6 +41,17 @@ On a compact invariant feasible domain with a continuous value and
 successors, the information state approaches the zero set uniformly.
 The distance to that set need not halve every horizon.
 
+## Observer startup and feedback admission
+
+Initialize both observers with error coverage at \(a\le0\). The broad
+relative-velocity prior in Appendix B gives
+\(\tau_o(a)(P_o)_{22}\ge U_s^2\), so it cannot satisfy the strict
+sensing test at startup. Use the covered level at feedback admission
+\(t_0=0\) to check \(\bar\tau_o\ge\max\{\tau_o(t_0),s_o/\alpha_o\}\).
+Require valid readouts, sensing and operating bounds and a feasible
+initial plan with the entrance inclusion. Earlier observation alone
+does not guarantee admission.
+
 ## Assumptions and scope
 
 - The radar metric \(W_o\) satisfies the strict dissipation inequality.
@@ -52,23 +63,32 @@ The distance to that set need not halve every horizon.
   persistent tracking error during a uniform turn. A positive speed
   band and constant target sideslip are assumed. Inferring the course
   from the velocity disk requires the disk to exclude zero.
-- The only terminal condition is \(c_N\in\mathcal C_f\). The terminal
+- The primary terminal condition is \(c_N\in\mathcal C_f\). The terminal
   law must cover every compatible exit using a common successor.
   Appendix D gives a repeatable transition test for a fixed compact
   convex graph. It requires feasibility for the actual data and can
   exclude centers with other viable successors. There is no deadline
   for reaching a terminal enclosure.
-- Zero slack excludes interior overlap and permits contact. Strict
-  separation requires negative corner peaks on the executed arcs.
-  Section VI gives a sufficient condition for maintaining strictness.
-  The contraction proof alone does not certify collision avoidance
-  during recovery from positive slack.
+
+## Strict separation at zero slack
+
+Zero slack permits contact. When the weighted optimum is zero,
+a second SOCP maximizes a common gap \(d\ge0\) in metres over
+zero-cost plans. Bound each signed corner peak by \(-d\), including
+the peaks of the full-enclosure terminal witness. No positive gap
+is prescribed. The same witness can be appended and used again
+under the fixed tests in Appendix D. This gives
+\(d_{k+1}^\star\ge d_k^\star\) from any zero-value update.
+A positive optimum certifies strict separation from that update
+onward. Neither a zero gap nor convergence from positive slack
+guarantees strict separation.
 
 ## Implementation boundary
 
 The [MATLAB notes](../scripts/pcbfExperiments.md) describe an
 unweighted objective and command admission for strictly certified
 plans. The derivation above assumes continued execution of weighted
-minimizers, including at positive value. This manuscript revision
+minimizers, including at positive value. The additional solve at zero
+value is part of the manuscript design. This revision
 does not establish that behavior in MATLAB or report a closed-loop
 performance comparison.

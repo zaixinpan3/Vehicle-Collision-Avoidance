@@ -53,28 +53,18 @@ model predictive control, bounded-error estimation, output feedback.
 
 \section{Introduction}
 
-\IEEEPARstart{A}{utonomous} driving has become a major area of research,
-and an active collision-avoidance system is an essential component of an
-autonomous vehicle. By detecting potential hazards and initiating an
-evasive response, a collision-avoidance system enables a vehicle to avoid
-obstacles autonomously. In road traffic, other vehicles are among the most common sources of
-collision risk. Consequently, the design of systems that
-can actively avoid collisions with surrounding vehicles has attracted
-considerable research interest \cite{LiEtAl2022Emergency,ChenChengLiZhaoWang2024}.
+\IEEEPARstart{A}{voiding} a moving vehicle requires an
+estimate of its motion throughout the ego vehicle's
+evasive maneuver \cite{LiEtAl2022Emergency,ChenChengLiZhaoWang2024}.
+Braking while turning \cite{TanWuLiLiuZhang2025} changes
+both the available tire forces and the frame in which
+radar measures the target.
 
-Collision avoidance often requires the ego vehicle to perform complex
-maneuvers, such as decelerating while turning \cite{TanWuLiLiuZhang2025}.
-Such maneuvers pose two challenges. First, the vehicle's longitudinal and
-lateral dynamics become strongly coupled, as changes in speed alter lateral
-tire forces and yaw response while yaw motion couples the longitudinal and
-lateral velocities \cite{BealBoyd2019,ParkGerdes2017}. Neglecting this
-coupling can lead to large prediction errors and control commands that demand
-maneuvers beyond the vehicle's physical capabilities. Second, sensors
-such as LiDAR can provide relative-position measurements of surrounding
-vehicles, but a more comprehensive assessment of collision risk benefits
-from additional state information, such as velocity and acceleration. When only relative positions are
-available, estimating these states is complicated by the ego vehicle's
-evasive maneuvers, which also affect the measurements
+Speed changes affect lateral tire forces and yaw response,
+while yaw couples the longitudinal and lateral velocities
+\cite{BealBoyd2019,ParkGerdes2017}. Ego rotation also
+changes the measured relative position from which the
+controller must infer target velocity and acceleration
 \cite{AlaiSharmaAlexanderRajamani2024,SharmaAlaiRajamani2026}.
 
 A fresh estimate can improve our knowledge of a
@@ -129,16 +119,10 @@ or minimize stage relaxations
 Bounded-error observers \cite{Schweppe1968,PolyakTopunov2008}
 supply dynamic error ellipsoids. K\"ohler et al.~\cite[Prop.~2]{KohlerMullerAllgower2021}
 couple observer and tracking bounds in output-feedback
-MPC. In the relative observer, a large radar innovation
-moves the estimated target. It also reduces the remaining
-error bound. Treating these effects separately can charge
-the same measurement twice. Using the relative observer state directly in feedback
-makes the innovation power enter the tracking and
-estimation bounds with opposite signs.
-The resulting tube must cover the nonlinear tire forces,
-uncertain ego velocity and inertial measurement errors.
-Even on a short arc, the closest approach of two
-rotating bodies can occur strictly inside the arc.
+MPC. Here a radar innovation moves the target estimate
+and reduces its remaining error budget. Feeding that
+estimate directly into the controller makes innovation
+power enter the two error bounds with opposite signs.
 
 Set-based prediction bounds the road area occupied by
 traffic participants \cite{AlthoffMagdici2016}. SpaceEx
@@ -177,8 +161,8 @@ per arc cover rotating rectangles even as the supporting
 corner changes.
 \item We show that every optimal plan yields geometric
 decay of the weighted slack value under a fixed-horizon
-shift. We distinguish recovery of the zero-slack set from
-strict separation of closed bodies.
+shift. At zero slack, a second conic solve can preserve a
+positive projection gap under a compatible terminal extension.
 \end{enumerate}
 
 \section{Vehicle Dynamics and Measurements}\label{sec:systemDesign}
@@ -700,9 +684,22 @@ columns $B_l$ for directional projections.
 
 \subsection{Joint storage within and across segments}\label{sec:gainDesign}
 Set $s_o=\epsilon_\rho^2+\bar s_d$, $a_o(u)=e^{-\alpha_o u}$
-and $b_o(u)=s_o(1-a_o(u))/\alpha_o$. Choose
-$\bar\tau_o\ge s_o/\alpha_o$ covering the initial level,
-$\gamma,\sigma>0$ with $\gamma\bar\tau_o<1$ and
+and $b_o(u)=s_o(1-a_o(u))/\alpha_o$. Initialize both
+observers with valid coverage at absolute time $a\le0$
+(Appendix~\ref{app:ego}). Maintain the sensing and motion
+assumptions from observer startup through admission at
+$t_0=0$ and throughout feedback.
+For the feedback interval fix a cap satisfying
+\begin{equation}\label{eq:admissionCap}
+ \boxed{\bar\tau_o\ge\max\{\tau_o(t_0),s_o/\alpha_o\}.}
+\end{equation}
+Admit feedback only with both observers covered, valid
+readout and domain bounds including \eqref{eq:sensingRows},
+and a feasible initial plan satisfying the entrance
+inclusion in Section~\ref{sec:control}. Subsequent segments
+use local time zero at their own entrances.
+
+Choose $\gamma,\sigma>0$ with $\gamma\bar\tau_o<1$ and
 $\gamma s_o+\sigma<\alpha_o$. For $\Xi\succ0$ let
 $P=\Xi^{-1}$. At fixed $K$ require
 \begin{equation}\label{eq:gain}
@@ -718,10 +715,11 @@ Define the entrance enclosure in the current axes by
                        \ 0\le\tau_o\le\bar\tau_o\}.
 \end{equation}
 
-\begin{theorem}[Joint dissipation and successor inclusion]\label{thm:joint}
-Within the vehicle and sensing domains, suppose
-\eqref{eq:gain} holds and $(x(0),\tau_o(0))\in\mathcal E(c)$.
-Then for every compatible observation,
+\begin{theorem}[Joint storage and successor inclusion]\label{thm:joint}
+Suppose \eqref{eq:gain} holds. At segment entry assume
+$(x(0),\tau_o(0))\in\mathcal E(c)$ and valid error bounds
+for both observers. Within the vehicle and sensing
+domains, every compatible observation satisfies
 \begin{equation}\label{eq:joint}
  \boxed{\begin{aligned}
  \mathcal V&=\|e\|_P^2+\gamma\tau_o,\\
@@ -1174,8 +1172,9 @@ Use $\lambda=2^{1/N}$ and define
  \end{aligned}}
 \end{equation}
 Set $H_N=+\infty$ for infeasibility and assume finite
-minima are attained. Execute the first policy and renew
-the $N$-segment prediction. The weights lie in $[1,2)$.
+minima are attained. Apply the first segment of the chosen optimizer and
+renew the $N$-segment prediction. Section~\ref{sec:proofs}
+specifies selection for strict separation. The weights lie in $[1,2)$.
 For the unweighted minimum $h_N$ over the same plans,
 \[
  h_N\le H_N\le\lambda^{N-1}h_N .
@@ -1236,8 +1235,8 @@ $0\le\eta\le1$ such that for every $l$,
  \boxed{\|\eta c^-+(1-\eta)v_l-c_0\|_P
                          \le(1-\eta)R .}
 \end{equation}
-At admission set $\eta=0$ and use a certified initial
-course interval. Later the operating interval itself
+At $t_0$ use a certified initial course interval and
+set $\eta=0$, omitting $c^-$. Later the operating interval itself
 is valid since the predicted enclosure is retained.
 For every compatible $x$, the box gives the same
 inequality with $v_l$ replaced by $x$. Adding
@@ -1248,9 +1247,9 @@ allows recentering while preserving the shifted plan.
 \section{Recursive Feasibility and Recovery}\label{sec:proofs}
 \begin{theorem}[Contraction under a shift]\label{thm:shift}
 Under Assumptions~\ref{ass:sensors}, \ref{ass:coverage}
-and~\ref{ass:terminal}, suppose the initial inclusion at
-each update admits the preceding predicted successor.
-Starting from any feasible $Z_0$, every sequence of
+and~\ref{ass:terminal}, suppose feedback is admitted as
+in Section~\ref{sec:gainDesign} and each later inclusion
+admits the preceding predicted successor. Every sequence of
 minimizers of \eqref{eq:barrier} preserves feasibility.
 For every compatible measurement history,
 \begin{equation}\label{eq:slackOrder}
@@ -1262,7 +1261,7 @@ For every compatible measurement history,
 \end{theorem}
 \begin{proof}
 Suppress $k$ on an optimal plan. Lemma~\ref{lem:prefix}
-gives $c_1\in\mathcal C(Z_{k+1})$. Keep segments
+and the entrance test give $c_1\in\mathcal C(Z_{k+1})$. Keep segments
 $1,\ldots,N-1$ at their physical times and append the
 zero-slack extension of $c_N$ from Assumption~\ref{ass:terminal}.
 Its successor belongs to $\mathcal C_f$.
@@ -1303,23 +1302,54 @@ this minimum uniformly, hence $\operatorname{dist}(Z_k,\mathcal S)\to0$.
 Continuity and nonincrease give stability. The rate concerns the value alone. There is
 no terminal arrival deadline.
 
-\paragraph{Strict separation}
-At zero slack, \eqref{eq:coverage} excludes interior
-overlap but permits contact. For a strict certificate require
-on each executed arc
+\paragraph{Strict separation at zero slack}
+Zero slack excludes interior overlap but permits contact.
+To select among zero-cost plans, let $m_{jiz}$ denote
+the signed peak $\mathfrak m_{C_z}(u_{0,z},u_{1,z})$
+for corner $z$ on arc $i$ of segment $j$, before the
+positive part in \eqref{eq:envelope}. For this selection
+only, suppose $\mathcal C_f(0)=\mathcal C_f$ and each
+$c\in\mathcal C_f(d)\subseteq\mathcal C_f$ admits a
+full-enclosure extension with all peaks at most $-d$
+and a common successor in $\mathcal C_f(d)$ at every
+appended time. Appendix~\ref{app:terminal} realizes this
+property for a repeatable terminal witness.
+
+When $H_N(Z_k)=0$, let $\mathcal P_0(Z_k)$ be the set of
+plans feasible in \eqref{eq:barrier} with all
+$\xi_j=0$. Select a maximizer of
 \begin{equation}\label{eq:strictProjection}
- \boxed{\max_{z\in\mathcal V_C}\mathfrak m_{C_z}
-                 (u_{0,z},u_{1,z})<0 .}
+ \boxed{\begin{aligned}
+ d_k^\star=\max_{c,\pi,d}\quad &d\\
+ \mathrm{s.t.}\quad &(c,\pi)\in\mathcal P_0(Z_k),\quad d\ge0,\\
+ &m_{jiz}\le-d\quad\text{for all }j,i,z,\\
+ &c_N\in\mathcal C_f(d).
+ \end{aligned}}
 \end{equation}
-Theorem~\ref{thm:interval} then separates the closed
-rectangles throughout that arc. A sufficient recursive
-condition is that a feasible initial plan is strict on
-all arcs, every terminal center admits a strict extension
-in the set, and the selected plan is strict whenever one
-exists. A strict plan can always be assigned zero slacks and is then optimal. The shift preserves strict inequalities and appends a strict segment,
-so induction gives \eqref{eq:goal}. Arbitrary optimizers
-still satisfy \eqref{eq:slackOrder}, which alone gives
-no guarantee of strict separation during recovery.
+The primary solution is feasible at $d=0$. The optimizer
+chooses the common gap in metres. Compact zero-cost plan sets, continuous
+peaks and a closed terminal membership graph ensure
+attainment. Under the conic assumptions of Section~\ref{sec:control},
+joint second-order cone constraints on $(c_N,d)$
+give a second SOCP.
+Use \eqref{eq:arcCone} with $x_z=-d-u_{0,z}$ and
+$y_z=-d-u_{1,z}$ on each full arc. These rows replace
+the weak peak tests. The secondary solve
+leaves the weighted optimum at zero.
+
+Shift the selected plan as in Theorem~\ref{thm:shift}.
+The retained peaks cannot increase. Extend at the
+same $d_k^\star$ to obtain a feasible candidate for the
+next selection. Consequently
+\[
+ \boxed{H_N(Z_k)=0\quad\Longrightarrow\quad
+              d_{k+1}^\star\ge d_k^\star .}
+\]
+If $d_k^\star>0$, Theorem~\ref{thm:interval} gives
+a projected gap of at least $d_k^\star$ for all $t\ge t_k$.
+In particular $d_0^\star>0$ proves \eqref{eq:goal}.
+Value contraction alone gives no strict separation
+guarantee during recovery.
 
 \appendices
 \section{Separation and Target Motion}\label{app:motion}
@@ -1397,6 +1427,15 @@ $|v(a)|\le V_{E,0}$, \eqref{eq:motionBounds} and $|q|=1$ give
  \mathbf r_E=(\epsilon_p,V_{E,0},1)^\top,\qquad
  \mathbf r_o=(\epsilon_\rho,U_s,\bar a_C)^\top .
 \end{equation}
+
+The cold start in \eqref{eq:egoInit} gives
+$\tau_o(a)\ge U_s^2(W_o)_{22}$. Cauchy--Schwarz gives
+$(W_o)_{22}(P_o)_{22}\ge1$ since $P_o=W_o^{-1}$.
+Thus a cap covering $\tau_o(a)$ would imply
+$\sqrt{\bar\tau_o(P_o)_{22}}\ge U_s$, contradicting
+\eqref{eq:sensingRows}. With this prior one needs
+$a<t_0$. Earlier observations need not make admission
+feasible. A tighter certified prior can permit $a=t_0$.
 
 \paragraph{Ego coverage}
 Let $\Phi_E(s,t)$ propagate the homogeneous ego model
@@ -1512,10 +1551,22 @@ such profile as $\kappa_f(c)$. Every compatible exit lies
 in $\mathcal E(c)$ by \eqref{eq:successor}. Repetition
 therefore proves Assumption~\ref{ass:terminal} whenever
 \eqref{eq:tailAnchor} is nonempty. Only the enclosure
-center repeats. The witness adds no stage to the objective.
+center repeats. The witness adds no stage to the weighted
+objective.
 
-For this fixed graph, nonemptiness is equivalent to the
-existence of an infinite certified path. Indeed, for any
+For \eqref{eq:strictProjection}, define $\mathcal C_f(d)$
+by \eqref{eq:tailAnchor} with every signed corner peak
+of the witness bounded by $-d$. Optimize $\pi_f$ jointly
+with the plan and $d$. These rows use the same cones.
+The resulting membership graph is closed by continuity
+of the peaks and compactness of the profile domain.
+The constraints are jointly conic in the center and gap.
+After a shift, append the selected witness and reuse it
+at the repeated center as the new witness. The fixed
+full-enclosure data certify both uses at the same gap.
+
+For the fixed graph $\mathcal G$, \eqref{eq:tailAnchor}
+is nonempty exactly when an infinite certified path exists. Indeed, for any
 such path, convexity gives
 \[
  \frac1L\sum_{j=0}^{L-1}(c_j,\pi_j,c_{j+1})\in\mathcal G .
@@ -1524,10 +1575,8 @@ The mean exit minus the mean entrance is $(c_L-c_0)/L$,
 which tends to zero. Compactness gives a limit along
 a subsequence of the form $(c,\pi_f,c)$. The converse
 follows by repetition. Membership can exclude centers that
-need a different successor for indefinite continuation. It certifies weak
-projection inequalities. Strict separation requires the
-additional check in \eqref{eq:strictProjection}. All
-admissible target continuations must respect the assumed
+need a different successor for indefinite continuation.
+All admissible target continuations must respect the assumed
 motion bounds, including the speed band.
 
 \bibliographystyle{IEEEtran}
