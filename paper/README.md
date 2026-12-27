@@ -17,16 +17,16 @@ center in the set. The vehicle has no terminal arrival deadline.
 
 ## Reading guide
 
-- Section II-B considers moving targets with \(V_C(t)\ge V_{\min}>0\).
-  The bicycle model of Sharma et al. (2026), equations (2) and (17),
-  assumes constant tangential acceleration and sideslip at the center
-  of mass on the modeled interval. The yaw rate depends on speed.
-  Appendix A derives a jerk bound from this model.
-- Sections II-C and II-D require the closed rectangles to be disjoint.
-  Appendix A explains why a common separating normal is sufficient
-  over all compatible motions and can be conservative.
-- Sections II and III bound relative motion and ego velocity.
-  Appendix B derives the ego LMI schedule, proves coverage and uses
+- The target has positive speed and constant sideslip at its center
+  of mass. Its tangential acceleration may vary. Appendix A derives a
+  jerk bound using a separate bound on the derivative of tangential
+  acceleration. The observer can use any valid inertial jerk bound.
+- The closed rectangles must be disjoint. Appendix A explains why
+  a common separating normal can be conservative.
+- A single dissipation identity gives the two observer bounds. The
+  ego observer uses the exact maximum over the complex disturbance
+  box with at most two channels. Appendix B recovers the same
+  schedule from the diagonal LMI, proves coverage and uses
   the unit heading constraint to obtain the smallest body velocity
   disk consistent with the ego ellipsoid.
 - The target heading is the course minus the sideslip angle. The
@@ -41,7 +41,10 @@ center in the set. The vehicle has no terminal arrival deadline.
   those covered by the terminal law.
 - Lemma 2 integrates the relative observer dissipation over any duration.
   The radar correction and remaining estimation error share one
-  discounted innovation budget.
+  discounted innovation budget. The level retains the square
+  \([\sqrt{m_o\tau_o}-\sqrt{s_d}]_+^2\). Its discounted integral
+  equals the level reduction at fixed gain, initial level and data.
+  The prior linear bound still covers all future measurements.
 - Section IV uses the relative position and velocity estimates, target
   course in ego axes, yaw rate and actuator states in one feedback law.
   The same coordinates also describe the next entrance. The initial
@@ -50,6 +53,10 @@ center in the set. The vehicle has no terminal arrival deadline.
   power appears with opposite signs in the two energy bounds. The
   integral bounds tracking throughout a segment. Its value at the exit
   permits a center shift of at most \(1-\sqrt{S(T)}\) in the same metric.
+- Appendix B derives an offline semidefinite refinement of the two
+  gains and joint shape for fixed directions and uniform residual
+  bounds. It controls the largest squared entrance projection loss.
+  Vehicle constraints and terminal feasibility need separate checks.
 - Lemma 3 bounds the effect of observed innovation by the reduction
   in the remaining directional loss. Corollary 1 gives the resulting
   ordering for a fixed closed-loop prediction. Corollary 2 proves that

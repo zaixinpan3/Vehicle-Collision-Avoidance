@@ -32,6 +32,8 @@ classdef retainedMotionObserver
             rows = [1 0 0;1 t/2 0;1 t t^2/2;0 h 0;0 h h*t];
             relative = forecastMetric(c.noise(4),forcing+c.noise(3)*domain, ...
                 rows,rates,initial,c.historySeconds);
+            relative.reserveRatePerS = nrmmContinuousObserver.reserveRate( ...
+                relative.w,relative.rate,1);
             p = relative.p;
             % L_u is componentwise nonnegative, so the triangle inequality
             % gives this lower bound on the unit-level radius curvature.
@@ -70,8 +72,10 @@ classdef retainedMotionObserver
             forcing = [0;c.noise(2);c.jerk];
             domain = [c.range;c.relativeSpeed;c.targetAcceleration];
             supply = min(r.penalty.'*(forcing+c.noise(3)*[abs(x) domain]).^2);
+            loss = nrmmContinuousObserver.dissipationLoss( ...
+                state(4),supply,r.reserveRatePerS);
             rate = [r.chain*x-1i*gyro*x-[0;acceleration;0]+r.gain*innovation; ...
-                -r.rate*state(4)+c.noise(4)^2+supply-abs(innovation)^2];
+                -r.rate*state(4)+c.noise(4)^2+supply-abs(innovation)^2-loss];
             if ~c.useEgo,return;end
             e = c.observer.ego;
             sigma = c.observer.sigma;

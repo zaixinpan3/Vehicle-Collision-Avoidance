@@ -113,8 +113,8 @@ observation \cite{Schweppe1968,PolyakTopunov2008} gives
 an ellipsoid whose projections can be retained. We
 choose the relative metric to bound forecast errors.
 Acceleration can help estimate heading \cite{Hua2010}.
-An LMI selects how fast the ego observer discounts
-past GNSS positions. Its joint error ellipsoid bounds
+The two IMU error channels give a closed formula for
+how fast the ego observer discounts past GNSS positions. Its joint error ellipsoid bounds
 the initial velocity used for prediction.
 
 The target course includes sideslip
@@ -261,10 +261,12 @@ axle, the local kinematic model is
  \begin{aligned}
  \dot p_C&=V_C e^{\ii(\psi_C+\beta_C)},&
  \dot\psi_C&=\frac{V_C}{l_{r,C}}\sin\beta_C,\\
- \dot V_C&=A_C,& \dot A_C&=\dot\beta_C=0 .
+ \dot V_C&=A_C,& \dot\beta_C&=0 .
  \end{aligned}
 \end{equation}
-Both constants $A_C$ and $\beta_C$ may be unknown.
+We retain the yaw law and constant sideslip while
+allowing locally absolutely continuous $A_C$.
+Both $\beta_C$ and $A_C(t)$ may be unknown.
 The point acceleration identity below needs only
 constant sideslip and the first two equations.
 In ego axes let $\rho=\bar q(p_C-p_E)$, $w=\bar q\dot p_C$
@@ -476,17 +478,35 @@ $\nu=\rho_m-\hat\rho$, run
 Write $\bar X_{\max}=(D,U_s,\bar a_C)^\top$ and
 $b(x)=(0,\epsilon_a,J_m)^\top+\epsilon_r |x|$.
 Design for $b_d=b(\bar X_{\max})$, $\epsilon=\epsilon_\rho$ and
-the prior of Appendix~\ref{app:ego}. In
-\eqref{eq:observerDissipation} use $\lambda=\alpha_o$ and
+the prior of Appendix~\ref{app:ego}. Use
 \begin{equation}\label{eq:forcingBound}
  s_d=\min\{\|b(\hat X)\|_{Q_o}^2,\|b(\bar X_{\max})\|_{Q_o}^2\}.
 \end{equation}
+The chain LMI leaves a computable dissipation term.
+Define
+\begin{equation}\label{eq:radarReserve}
+\begin{aligned}
+ \mathcal R_o&=H^\top H-N_3^\top W_o-W_oN_3-\alpha_o W_o,\\
+ m_o&=\lambda_{\min}(W_o^{-1/2}\mathcal R_oW_o^{-1/2}),\\
+ \Delta_o(t,x)&=[\sqrt{m_o[x]_+}-\sqrt{s_d(t)}]_+^2 .
+\end{aligned}
+\end{equation}
+The Schur complement gives $\mathcal R_o\succeq
+W_o Q_o^{-1}W_o\succ0$, so $m_o>0$ is fixed offline.
+With $\Delta_o(t)=\Delta_o(t,\tau_o(t))$, propagate
+\begin{equation}\label{eq:radarLevel}
+ \boxed{\dot\tau_o=-\alpha_o\tau_o+\epsilon_\rho^2+s_d
+                 -|\nu|^2-\Delta_o(t).}
+\end{equation}
+Let $\tau_o^{\rm lin}$ solve \eqref{eq:observerDissipation}
+at rate $\alpha_o$ for the same initial estimate, level,
+gain, measurements and process bound $s_d$.
 
 \begin{theorem}[Translation coverage and stability]\label{thm:target}
 On any interval from $a$ within \eqref{eq:motionBounds},
 Assumption~\ref{ass:sensors} and $V_o(a)\le\tau_o(a)$ imply
 \begin{equation}\label{eq:targetCover}
- V_o=\|X-\hat X\|_{W_o}^2\le\tau_o .
+ V_o=\|X-\hat X\|_{W_o}^2\le\tau_o\le\tau_o^{\rm lin}.
 \end{equation}
 The error is input-to-state stable (ISS) for inputs
 $v_o$, $n_r$, $n_a$ and $j_C$. With exact measurements
@@ -499,9 +519,35 @@ $d(x)=\ii n_r x+(0,n_a,j_C)^\top$ at $x=\hat X$.
 Replacing $\hat X$ by $X$ in $d$ adds only
 $\ii n_r e$, orthogonal to $e$ in the real energy
 product. Thus both choices give the same
-\eqref{eq:storageIdentity}. Diagonal $Q_o$ makes
-each complete bound in \eqref{eq:forcingBound} valid.
-Apply Lemma~\ref{lem:iss} with the smaller one.
+\eqref{eq:storageIdentity}.
+For each representation, the diagonal $Q_o$ gives
+the corresponding bound in \eqref{eq:forcingBound}.
+Use the representation attaining the smaller bound.
+With $e_o=X-\hat X$ put $y=e_o^*\mathcal R_o e_o\ge m_o V_o$.
+Since $W_o Q_o^{-1}W_o\preceq\mathcal R_o$,
+$|e_o^*W_o d|\le\sqrt{ys_d}$. In \eqref{eq:storageIdentity},
+\[
+\begin{aligned}
+ -y+2\Real(e_o^*W_o d)
+ &\le s_d-(\sqrt y-\sqrt{s_d})^2\\
+ &\le s_d-\Delta_o(t,V_o).
+\end{aligned}
+\]
+The secant slope $\ell(t)$ of $\Delta_o(t,\cdot)$
+between $V_o$ and $\tau_o$ lies in $[0,m_o]$ (take
+zero at equality). Hence
+\[
+ \frac{d}{dt}(\tau_o-V_o)\ge
+ -(\alpha_o+\ell(t))(\tau_o-V_o).
+\]
+Integration gives coverage. At fixed measurements the level does not affect the
+estimate or $s_d$. Subtraction gives the exact improvement
+\begin{equation}\label{eq:levelSaving}
+ \tau_o^{\rm lin}(t)-\tau_o(t)=
+ \int_a^t e^{-\alpha_o(t-v)}\Delta_o(v)\,dv .
+\end{equation}
+The level decreases relative to the linear bound precisely when $m_o\tau_o>s_d$ on a set
+of positive measure in $[a,t]$.
 Using the actual inputs gives
 \[
  \dot V_o+\alpha_o V_o+|\nu|^2\le |v_o|^2+\|d(X)\|_{Q_o}^2 .
@@ -544,10 +590,12 @@ initial data and measured IMU inputs.
 \begin{lemma}[Innovation and remaining uncertainty]\label{lem:budget}
 Under Theorem~\ref{thm:target}, let $\tau_{o,i}=\tau_o(t_i)$,
 $\tau^+=\tau_o(t_i+u)$ and $B_{i,u}=a_o(u)\tau_{o,i}+b_o(u)$.
+Write
+$\mathcal D_{i,u}=\int_{t_i}^{t_i+u}a_o(t_i+u-v)\Delta_o(v)\,dv$.
 For $e^+=(X-\hat X)(t_i+u)$ and every complex row $L$,
 \begin{equation}\label{eq:budget}
  \boxed{\begin{aligned}
- \tau^++\mathcal J_{i,u}&\le B_{i,u},\\
+ \tau^++\mathcal J_{i,u}+\mathcal D_{i,u}&\le B_{i,u},\\
  d_{i,u}d_{i,u}^*&\preceq\mathcal J_{i,u}G_o(u),\\
  \lvert L(d_{i,u}+R(t_i+u)e^+)\rvert^2
  &\le B_{i,u} L(G_o(u)+P_o)L^* .
@@ -555,7 +603,7 @@ For $e^+=(X-\hat X)(t_i+u)$ and every complex row $L$,
 \end{equation}
 \end{lemma}
 \begin{proof}
-Integrate \eqref{eq:observerDissipation} using
+Integrate \eqref{eq:radarLevel} using
 $s_d\le\bar s_d$. In $L d_{i,u}$ put $a_o(v)^{1/2}$
 on the innovation and its reciprocal on the kernel.
 Cauchy--Schwarz gives the second row. Together with
@@ -569,12 +617,12 @@ Apply Cauchy--Schwarz again and use the first row.
 After observing $\tau^+$, the correction alone satisfies
 \[
  \lvert Ld_{i,u}\rvert^2
- \le (B_{i,u}-\tau^+)L G_o(u)L^* .
+ \le (B_{i,u}-\tau^+-\mathcal D_{i,u})L G_o(u)L^* .
 \]
 Before observing it, we keep $\mathcal J_{i,u}$ in the
 tracking inequality to cancel it in the joint bound.
 
-\subsection{An LMI Observer for Ego Motion}\label{sec:egoObserver}
+\subsection{Ego Motion and the Two IMU Error Channels}\label{sec:egoObserver}
 Inertial velocity $c=qv$ satisfies $\dot c=q a_E$.
 With $\xi_E=(p_E,c,q)^\top$ the measured IMU signals
 give the exact linear time-varying model
@@ -601,43 +649,41 @@ $\nu_E=p_m-H\hat\xi_E$. Propagate
 \boxed{\begin{aligned}
  \dot{\hat\xi}_E&=A_E\hat\xi_E+M^{-1}H^*\nu_E,\\
  \dot M&=H^*H-A_E^*M-MA_E-(\alpha_E+\omega)M,\\
- \dot\tau_E&=-\alpha_E\tau_E+\epsilon_p^2+
-                       \operatorname{tr}Q-|\nu_E|^2 .
+ \dot\tau_E&=-\alpha_E\tau_E+\epsilon_p^2+b_E/\omega-|\nu_E|^2 .
 \end{aligned}}
 \end{equation}
-The additional forgetting rate $\omega$ leaves
-$\mathcal D-\alpha_E M=\omega M$ in \eqref{eq:young}.
-At the current $M,\tau_E$, choose $\omega$ and a real
-diagonal $Q$ by the LMI problem
-\begin{equation}\label{eq:egoLmi}
- \boxed{\begin{aligned}
- \min_{\omega,Q}\quad&\omega\tau_E+\operatorname{tr}Q\\
- \mathrm{s.t.}\quad&\omega_-\le\omega\le\omega_+,\\
- &\begin{bmatrix}\omega M&MB_E\\B_E^*M&Q\end{bmatrix}
- \succeq0 .
- \end{aligned}}
+Write $C_E=B_E^*M B_E$. The two IMU channels give
+\begin{equation}\label{eq:egoBox}
+ b_E=\max_{|f_j|\le1} f^* C_E f=\mathbf1^\top|C_E|\mathbf1 ,
 \end{equation}
-To see why this objective matters, let $\Sigma_E=\tau_E M^{-1}$.
-At a fixed observer state the only terms of $\dot\Sigma_E$
-depending on the decision are
-$(\omega\tau_E+\operatorname{tr}Q)M^{-1}$.
-Thus the same decision minimizes the instantaneous
-derivative of $R\Sigma_E R^*$ for every fixed row $R$.
-This local criterion makes no claim about future radii.
+where the absolute value is entrywise. In this complex
+box the two phases can align the only off-diagonal
+pair. With fewer channels the formula is immediate.
+For $e_E=\xi_E-\hat\xi_E$ and $V_E=\|e_E\|_{M}^2$, \eqref{eq:storageIdentity} gives
+\[
+\begin{aligned}
+ \dot V_E+\alpha_E V_E+|\nu_E|^2
+ &\le\epsilon_p^2-\omega V_E+2\sqrt{b_EV_E}\\
+ &\le\epsilon_p^2+b_E/\omega .
+\end{aligned}
+\]
+Indeed the metric equation leaves $\omega M$ as the
+dissipation matrix after discounting, and
+$|e_E^*M B_E f|\le\sqrt{V_E b_E}$
+by Cauchy--Schwarz.
 
-\paragraph{Coverage}
-Put $C=B_E^*M B_E$ and $b=\mathbf1^\top|C|\mathbf1$,
-with entrywise absolute values. For $\tau_E>0$,
-\eqref{eq:egoLmi} has the solution
+For $\Sigma_E=\tau_E M^{-1}$ the only term of
+$\dot{\Sigma_E}$ that depends on $\omega$ at a fixed
+observer state is $(\omega\tau_E+b_E/\omega)M^{-1}$.
+Minimizing the scalar factor for $\tau_E>0$ gives
 \begin{equation}\label{eq:egoSchedule}
- \boxed{\begin{aligned}
-  \omega&=\min\{\omega_+,\max\{\omega_-,\sqrt{b/\tau_E}\}\},\\
-  Q&=\operatorname{diag}(|C|\mathbf1)/\omega .
- \end{aligned}}
+ \boxed{\omega=\min\{\omega_+,\max\{\omega_-,\sqrt{b_E/\tau_E}\}\}.}
 \end{equation}
-At $\tau_E=0$ use $\omega_+$ if $b>0$. With no active
-disturbance use $\omega_-$ and zero trace throughout.
-Let $e_E=\xi_E-\hat\xi_E$. Under Assumption~\ref{ass:sensors}
+Use $\omega_+$ at zero level with $b_E>0$ and
+$\omega_-$ whenever $b_E=0$. This minimizes the
+instantaneous growth of every fixed quadratic projection.
+Appendix~\ref{app:ego} proves equivalence to the LMI.
+Under Assumption~\ref{ass:sensors}
 and initial coverage $e_E(a)^*M_E(a)e_E(a)\le\tau_E(a)$,
 the observer on the sensing domain satisfies
 \begin{equation}\label{eq:egoLevel}
@@ -870,7 +916,7 @@ Then for every compatible observation,
 \begin{equation}\label{eq:joint}
  \boxed{\begin{aligned}
  \mathcal V&=\|e\|_P^2+\gamma\tau_o,\\
- \dot{\mathcal V}&\le-\alpha_o\mathcal V+\sigma+\gamma s_o,\\
+ \dot{\mathcal V}&\le-\alpha_o\mathcal V+\sigma+\gamma s_o-\gamma\Delta_o,\\
  \mathcal V(\tau)&\le S(\tau):=a_o(\tau)+
         \frac{1-a_o(\tau)}{\alpha_o}(\sigma+\gamma s_o).
  \end{aligned}}
@@ -884,16 +930,18 @@ gives $(x(T),\tau_o(T))\in\mathcal E(c')$.
 \begin{proof}
 Apply \eqref{eq:gain} to $(Pe,-\nu_R,-f)$ and use
 \eqref{eq:errorFlow}. Together with the observer
-bound \eqref{eq:observerDissipation} this gives
+bound \eqref{eq:radarLevel} this gives
 \[
 \begin{aligned}
  \tfrac{d}{d\tau}\|e\|_P^2+\alpha_o\|e\|_P^2
     &\le \sigma+\gamma|\nu|^2,\\
  \gamma(\dot\tau_o+\alpha_o\tau_o)
-    &\le \gamma s_o-\gamma|\nu|^2 .
+    &\le \gamma(s_o-|\nu|^2-\Delta_o).
 \end{aligned}
 \]
-The innovation power cancels on addition. Integration proves
+Adding cancels the innovation power and leaves
+$-\gamma\Delta_o\le0$. Dropping only this term gives a
+bound valid before the measurements arrive. Integration proves
 \eqref{eq:joint} and Lemma~\ref{lem:budget} preserves
 the cap on $\tau_o$. In the product norm of
 $(P^{1/2}e,\sqrt{\gamma\tau_o})$, translating the
@@ -924,6 +972,21 @@ equation obtained by setting the left side equal to
 $-\varepsilon I$, $\varepsilon>0$, gives $\Xi\succ0$.
 The resulting enclosure must still fit the operating
 region and the actuator limits.
+
+\paragraph{Design for the separation directions}
+An open-loop forecast criterion omits the effect of
+$K_o$ on $D_\nu$. For a finite set of prescribed normals
+$\mathcal N_{\rm sep}$, let $a_n$ extract the projection
+of $\hat\rho$ along $n$. We can refine the design offline
+by minimizing $t$ subject to
+\begin{equation}\label{eq:directionDesign}
+ a_n\Xi a_n^\top+(P_o)_{11}/\gamma\le t,
+ \qquad n\in\mathcal N_{\rm sep}.
+\end{equation}
+This bounds the squared loss in \eqref{eq:enclosureProjection}.
+Appendix~\ref{app:ego} gives a convex step that varies
+both gains while preserving the dissipation inequalities.
+The online objective remains the sum of segment slacks.
 
 \subsection{Hard constraints and body projections}
 For a state and rate row $a x+l\omega_u\le c_0$ use
@@ -998,10 +1061,10 @@ and the same $k,c$,
 \end{equation}
 \end{lemma}
 \begin{proof}
-Since $\|\nu_R\|_2=|\nu|$, \eqref{eq:observerDissipation} gives
+Since $\|\nu_R\|_2=|\nu|$, \eqref{eq:radarLevel} gives
 \[
  U_t-U_s=\int_t^s w_\tau(v)
-   \big(\|\nu_R(v)\|_2^2+\bar s_d-s_d(v)\big)\,dv .
+   \big(\|\nu_R(v)\|_2^2+\bar s_d-s_d(v)+\Delta_o(v)\big)\,dv .
 \]
 Weighted Cauchy--Schwarz bounds the absolute integral
 in \eqref{eq:conditioning} by $\sqrt{(U_t-U_s)(V_t-V_s)}$.
@@ -1751,16 +1814,25 @@ gives $\ip n x<0$. A fixed normal or convexification
 can exclude disjoint motions.
 
 \paragraph{Target jerk}
-With $u_C=e^{\ii(\psi_C+\beta_C)}$ and $\omega_C=\dot\psi_C$,
-\eqref{eq:targetBicycle} gives $\dot u_C=\ii\omega_Cu_C$,
-$V_C\dot\omega_C=A_C\omega_C$. Differentiate $V_Cu_C$
-twice to get
+Let $V_C=|\dot p_C|$, $A_C=\dot V_C$,
+$u_C=e^{\ii(\psi_C+\beta_C)}$ and $\omega_C=\dot\psi_C$.
+At constant sideslip, \eqref{eq:targetBicycle} gives
+$\dot u_C=\ii\omega_Cu_C$ and $V_C\dot\omega_C=A_C\omega_C$.
+For locally absolutely continuous $A_C$, differentiating
+$V_Cu_C$ twice gives almost everywhere
+\begin{equation}\label{eq:targetJerk}
+ q j_C=u_C(\dot A_C-V_C\omega_C^2+3\ii A_C\omega_C).
+\end{equation}
+Given $V_C\le V_+$ and a sideslip interval $\mathcal I_\beta$,
+put $\Omega_+=V_+\max_{\beta\in\mathcal I_\beta}|\sin\beta|/l_{r,C}$.
+For $|A_C|\le A_+$ and $|\dot A_C|\le J_A$ one may take
 \[
- q j_C=u_C(-V_C\omega_C^2+3\ii A_C\omega_C).
+ J_m=\sqrt{(J_A+V_+\Omega_+^2)^2+9A_+^2\Omega_+^2}.
 \]
-Bounds on speed, tangential acceleration and sideslip
-therefore give $J_m$. Transitions must preserve
-Assumption~\ref{ass:sensors}.
+Constant sideslip alone places no bound on $\dot A_C$.
+The observer needs only a valid bound on $|j_C|$.
+All transitions must preserve the stated regularity and
+motion bounds.
 
 \paragraph{Bounded departures from the yaw law}
 Keep $\dot p_C=V_Ce^{\ii(\psi_C+\beta_C)}$ and certify
@@ -1814,6 +1886,72 @@ Both rows in \eqref{eq:forecastDesign} attain their maxima
 at $\bar T$, where $(\bar T/2)\dot L_{\bar T}\le L_{\bar T}$
 componentwise.
 
+\paragraph{Design of both gains}
+Fix the affine model and operating region together
+with $\alpha_o,\gamma,\sigma$ and $Q_o$. Use common
+residual and readout boxes valid over the design domain.
+With $B_n$ from Appendix~\ref{app:vehicle}, retain a fixed
+number $j$ of columns, including zeros. Then
+\[
+ E(K)=\sqrt j[\,\operatorname{diag}({\bf w}),GK B_n\,]
+\]
+is affine in $K$. For $U=P_o\succ0$ set $k=UH^\top=K_o$.
+The innovation matrix $D_\nu(k)$ is linear in $k$.
+
+\begin{proposition}[A convex refinement of both gains]\label{prop:directionDesign}
+Start with a feasible $(U_0,K_0,\Xi_0)$ and set
+$k_0=U_0H^\top$, $F_0=A+GK_0$. Minimize $t$ in
+\eqref{eq:directionDesign} over $U,K,\Xi,t$ with
+$U,\Xi\succ0$ and
+\begin{equation}\label{eq:observerStep}
+ \operatorname{He}(N_3 U)+\alpha_o U+Q_o^{-1}
+ \preceq k k_0^\top+k_0 k^\top-k_0 k_0^\top .
+\end{equation}
+Let $D_F=G(K-K_0)$, $D_X=\Xi-\Xi_0$, and for fixed
+$L\succ0$ (e.g., $\Xi_0/\alpha_o$) define
+\[
+\begin{aligned}
+ M_0&=\operatorname{He}(F_0\Xi+D_F\Xi_0)+\alpha_o\Xi,\\
+ B_0&=[\,D_F L^{1/2},\ D_X L^{-1/2},\
+ D_\nu(k)/\sqrt\gamma,\ E(K)/\sqrt\sigma\,].
+\end{aligned}
+\]
+Impose
+\begin{equation}\label{eq:feedbackStep}
+ \begin{bmatrix}-M_0&B_0\\B_0^\top&I\end{bmatrix}\succeq0 .
+\end{equation}
+Every feasible point satisfies both original dissipation
+LMIs. The initial point remains feasible, so the best
+upper bound on the largest squared loss cannot increase.
+\end{proposition}
+\begin{proof}
+Take the Schur complement of the normalized observer
+LMI and apply congruence by $U$. This gives
+\eqref{eq:observerStep} with right side $kk^\top$.
+The difference of the two right sides is
+$(k-k_0)(k-k_0)^\top\succeq0$. In \eqref{eq:shape},
+the omitted product in $M_0$ satisfies
+\[
+ \operatorname{He}(D_F D_X)
+ \preceq D_F L D_F^\top+D_X L^{-1}D_X
+\]
+since the difference is $ZZ^\top$ for
+$Z=D_F L^{1/2}-D_X L^{-1/2}$. The Schur complement of
+\eqref{eq:feedbackStep} includes exactly this upper bound.
+Both bounds are equalities at the initial point.
+\end{proof}
+Fixed positive eigenvalue floors below the initial
+eigenvalues give closed semidefinite constraints.
+A cap $a\Xi a^\top\le r^2$ preserves a state row
+allowance $r$, and a cap on $U_{ii}$ bounds the
+corresponding observer squared radius per unit level. Any additional
+convex constraints must admit the initial design for
+the comparison to hold. Recheck initial coverage, residuals,
+actuator limits and terminal feasibility for the resulting
+design. The comparison concerns \eqref{eq:directionDesign}
+alone. It implies neither global optimality of the coupled
+design nor a decrease of the online PCBF value.
+
 \paragraph{Initialization}
 Given componentwise bounds $|e(a)|\le\mathbf r$, set
 $\tau(a)=\mathbf r^\top|M(a)|\mathbf r$ with entrywise
@@ -1828,22 +1966,25 @@ $|v(a)|\le V_{E,0}$, \eqref{eq:motionBounds} and $|q|=1$ give
 \end{equation}
 
 \paragraph{Ego gain and coverage}
-For $M\succ0$ the Schur complement in \eqref{eq:egoLmi}
-is $\omega Q\succeq C$. Since $C$ has at most two rows,
-choose a vector $z$ with unit-modulus entries so that
-$z^*Cz=b$ by aligning the off-diagonal pair when present.
-Thus $\omega\operatorname{tr}Q=\omega z^*Qz\ge b$.
-The diagonal choice in \eqref{eq:egoSchedule} attains
-equality since $\operatorname{diag}(|C|\mathbf1)-C$
-is diagonally dominant with nonnegative diagonal.
-Minimizing $\omega\tau_E+b/\omega$ on the interval gives
-the stated rate.
-The information integral below
-preserves positivity on every finite interval. Moreover
-$\|f\|_Q^2\le\operatorname{tr}Q$. Lemma~\ref{lem:iss}
-with $G=B_E$, $\lambda=\alpha_E$ and $n=n_p$ gives
-\eqref{eq:egoLevel}. Weighted Cauchy--Schwarz proves
-\eqref{eq:egoRead}.
+For fixed $\omega>0$ the diagonal LMI reduces by a
+Schur complement to $\omega Q_E\succeq C_E$. In fact
+\begin{equation}\label{eq:egoLmi}
+ \min_{Q_E\ {\rm diagonal}}\left\{\operatorname{tr} Q_E:
+ \begin{bmatrix}
+ \omega M&MB_E\\ B_E^*M&Q_E
+ \end{bmatrix}\succeq0\right\}=\frac{b_E}{\omega}.
+\end{equation}
+Use the unit-modulus maximizer in \eqref{eq:egoBox} to
+get $\omega\operatorname{tr}Q_E\ge b_E$. Equality holds
+for $Q_E=\operatorname{diag}(|C_E|\mathbf1)/\omega$
+by diagonal dominance. With no channels the trace is zero.
+Thus the scalar schedule preserves the metric, estimate
+and level of the LMI design with the same initialization.
+Equation~\eqref{eq:egoInfo} preserves positivity of $M$.
+Subtract the energy inequality from \eqref{eq:egoFlow}
+to get $\dot\tau_E-\dot V_E\ge-\alpha_E(\tau_E-V_E)$.
+Integration gives \eqref{eq:egoLevel} and Cauchy--Schwarz
+gives \eqref{eq:egoRead}.
 
 \paragraph{Proof of the velocity disk in \eqref{eq:bodyDisk}}
 Eliminating position by a Schur complement yields
@@ -1928,9 +2069,9 @@ By \eqref{eq:egoHistory} the entire transition is bounded
 by a quadratic polynomial in $t-s$. Exponential weighting
 in \eqref{eq:egoInfo} thus bounds $M_E$ above uniformly.
 Since $\omega\ge\omega_->0$, \eqref{eq:egoSchedule} bounds
-$Q$ and hence $\tau_E$ above. On finite intervals the
+$Q_E$ in \eqref{eq:egoLmi} and hence $\tau_E$ above. On finite intervals the
 positive prior term in \eqref{eq:egoInfo} bounds
-$M_E^{-1}$. With active channels $b>0$, so the rate
+$M_E^{-1}$. With active channels $b_E>0$, so the rate
 saturates near zero level and may be extended by
 $\omega_+$ for negative levels. The resulting equations
 are locally Lipschitz in the observer state with locally
@@ -1941,7 +2082,7 @@ sensing interval.
 For $V_E=e_E^*M_E e_E$, the same LMI gives
 \[
  \dot V_E+\alpha_E V_E+|\nu_E|^2
- \le |n_p|^2+\|f\|_Q^2 .
+ \le |n_p|^2+\|f\|_{Q_E}^2 .
 \]
 If $a\le-T_e$ and $\mathcal G_t\succeq g_*I$ for all
 $t\ge0$, the metric is uniformly positive there.

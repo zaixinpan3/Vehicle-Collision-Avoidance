@@ -34,7 +34,12 @@ nominal covariant derivative. The jerk bound enters the error supply
 on every interval. The correction, its Gramian and the uncorrected
 reference all use the same third-order chain. Removing the local
 acceleration model can increase the uncertainty on turns. Regenerate
-the observer design before starting a stream.
+the observer design before starting a stream. With constant sideslip,
+use the bound on \(|\dot A_C|\) in m/s³ from `tangentialJerkMaxMps3`.
+A zero value requires constant tangential acceleration. The inertial
+jerk bound is \(\operatorname{hypot}(J_A+V_+\Omega_+^2,3A_+\Omega_+)\).
+The separate constant-acceleration forecast in `arcDisk` still assumes
+that model. The rolling feedback uses the jerk bound.
 
 The [affine enclosure](../src/estimator/nrmmJointEnclosure.m) bounds the
 nonlinear tire forces with common uncertainty generators. Preserve the
@@ -45,6 +50,20 @@ charges \(\chi|\nu|^2\) to its level. Thus the disturbance in the
 segment model is \(\sqrt\chi\,\nu\), and its injection is divided by
 \(\sqrt\chi\). With this normalization the source is bounded by \(\alpha\)
 and \(b_o(T)=1-e^{-\alpha T}\).
+
+The radar metric and dissipation matrix share the scale \(\chi\), so
+the generalized eigenvalue in 1/s is unchanged. The design reduces
+its numerical value slightly and checks the resulting lower bound
+by Cholesky factorization. The observer subtracts
+\([\sqrt{m_o\tau_o}-\sqrt{s_d}]_+^2\) in the same scaled coordinates.
+Only the process supply enters this square. The innovation and the
+measurement noise allowance stay separate. Forecasts can drop this
+nonnegative loss before the measurements arrive.
+
+The MATLAB ego translation filter and heading estimate retain their
+existing dynamics. The closed-form three-state ego schedule and joint
+gain refinement in the paper are analytical results. The rolling
+implementation designs the radar and feedback gains sequentially.
 
 In [the segment design](designPcbfSegment.m) a continuous LMI
 selects \(K\) so that \(F+\alpha I/2\) is Hurwitz, where

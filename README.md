@@ -37,12 +37,18 @@ addpath('scripts','src/config','src/controller','src/estimator')
 addpath(genpath('solver/YALMIP'),genpath('solver/sedumi'))
 cfg = collisionAvoidanceControllerConfig();
 bounds = nrmmEllipsoidConfig(cfg.controller.sampleTime);
+bounds.tangentialJerkMaxMps3 = tangentialJerkBoundMps3;
 observer = nrmmContinuousDesign(bounds);
 prior.contract = rollingPcbfConfig(observer,N,relativePositionM,speedBandMps, ...
     halfWidth,courseBoundRad,normal,parameterRadius);
 block.ellipsoidPrior = prior;
 [command,nominalEnd,prediction,state] = collisionAvoidanceController(block,[],[],cfg,[]);
 ~~~
+
+Supply an upper bound on the absolute time derivative of target
+tangential acceleration in m/s³. The illustrative default of zero
+assumes constant tangential acceleration. Constant sideslip alone
+does not justify zero. Regenerate the observer design before use.
 
 Set `N` once in [rollingPcbfConfig](src/config/rollingPcbfConfig.m).
 The interval length in seconds is `cfg.controller.sampleTime`.

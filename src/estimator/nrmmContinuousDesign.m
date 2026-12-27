@@ -19,7 +19,8 @@ function cfg = nrmmContinuousDesign(cfg, rates, samples)
         validateattributes(cfg.(key),{'double'},{'scalar','finite','real','positive'});
     end
     for key = ["rangeMax","relativeSpeedMax","imuAccelerationMax","accelerationError", ...
-            "yawRateError","targetSpeedMax","targetAccelerationMax","curvatureMax"]
+            "yawRateError","targetSpeedMax","targetAccelerationMax","curvatureMax", ...
+            "tangentialJerkMaxMps3"]
         validateattributes(cfg.(key),{'double'},{'scalar','finite','real','nonnegative'});
     end
     h = cfg.sampleTime;
@@ -34,7 +35,9 @@ function cfg = nrmmContinuousDesign(cfg, rates, samples)
     a = cfg.targetAccelerationMax;
     turn = v*cfg.curvatureMax;
     lc = hypot(a,turn*v);
-    jerk = turn*hypot(3*a,turn*v);
+    % Constant sideslip gives inertial jerk components dA/dt-V*turn^2
+    % and 3*A*turn in the course frame. Bound both in m/s^3.
+    jerk = hypot(cfg.tangentialJerkMaxMps3+v*turn^2,3*a*turn);
     accel = cfg.imuAccelerationMax+ea;
     ep = cfg.positionError+accel*h^2/8;
     ey = cfg.radarError+(accel+lc)*h^2/8+er*cfg.rangeMax*h/2;
@@ -44,6 +47,9 @@ function cfg = nrmmContinuousDesign(cfg, rates, samples)
     rows = [ones(3,1) t t.^2/2];
     b = [er*cfg.rangeMax;ea+er*cfg.relativeSpeedMax;jerk+er*lc];
     radar = bestMetric(b,ey,rates,rows,samples);
+    % The metric and dissipation matrix both carry the factor chi.
+    radar.reserveRatePerS = nrmmContinuousObserver.reserveRate( ...
+        radar.w,radar.alpha,radar.chi);
     radar.reference = rows(2,:);
     radar.duration = h;
     % A quadratic Lyapunov estimate for the IMU filter F holds under
