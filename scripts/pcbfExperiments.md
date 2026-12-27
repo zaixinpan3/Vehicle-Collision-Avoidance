@@ -60,6 +60,30 @@ Only the process supply enters this square. The innovation and the
 measurement noise allowance stay separate. Forecasts can drop this
 nonnegative loss before the measurements arrive.
 
+Regenerate prepared observer designs to store the process metric.
+For the stored metric \(W\) and scaled dissipation matrix \(R_o\),
+the design forms \(M=W R_o^{-1}W\) by a triangular solve, adds
+a small diagonal allowance for roundoff and checks the block matrix
+with diagonal blocks \(R_o,M\) and off-diagonal blocks \(W\).
+The original diagonal cap still applies on the active channel subspace.
+The process bound uses the smaller valid supply over the physical and
+estimated boxes in both the level derivative and its nonlinear square.
+Forecasts use the physical box alone.
+
+The LMI can leave a residual of any rank. For a real positive definite
+\(M\), the complex box maximum occurs at \(|d_i|=b_i\).
+The three signed products \(M_{ij}b_i b_j\) for \(i<j\) can all align
+if their product is nonnegative. Otherwise let \(p\le q\le r\) be
+their magnitudes. The off-diagonal entries of the scaled form
+\(\mathrm{diag}(b)M\mathrm{diag}(b)\) are those of \(-uu^\top\).
+The absolute entries of \(u\) have pairwise products \(p,q,r\),
+so the longest side has square \(qr/p\) and the two shorter sides
+have relative lengths \(p/q,p/r\). The best collinear alignment gives
+the entrywise absolute bound minus \(4p\). Closing the triangle adds
+\((qr/p)[p/q+p/r-1]_+^2\) to that value. The code evaluates the
+correction using only bounded ratios. This is the same phase calculation
+as in the rank-one formula in the manuscript.
+
 The MATLAB ego translation filter and heading estimate retain their
 existing dynamics. The closed-form three-state ego schedule and joint
 gain refinement in the paper are analytical results. The rolling

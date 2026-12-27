@@ -39,12 +39,15 @@ center in the set. The vehicle has no terminal arrival deadline.
   a nonempty sideslip interval gives a heading set at each endpoint.
   Both endpoint bounds must cover every compatible motion, including
   those covered by the terminal law.
-- Lemma 2 integrates the relative observer dissipation over any duration.
-  The radar correction and remaining estimation error share one
-  discounted innovation budget. The level retains the square
-  \([\sqrt{m_o\tau_o}-\sqrt{s_d}]_+^2\). Its discounted integral
-  equals the level reduction at fixed gain, initial level and data.
-  The prior linear bound still covers all future measurements.
+- The target observer uses the full dissipation matrix to bound
+  process errors. The rank-one formula is exact over three complex
+  disks. A common gyro error can restrict the physical disturbance
+  further. With identical gains, metric, data and initialization,
+  the level cannot exceed the diagonal bound with the same nonlinear
+  correction. This comparison alone does not order the PCBF values.
+- Lemma 2 accounts for remaining error, innovation energy and unused
+  supply in one discounted identity. The unused supply includes both
+  the difference from the uniform cap and the nonlinear square.
 - Section IV uses the relative position and velocity estimates, target
   course in ego axes, yaw rate and actuator states in one feedback law.
   The same coordinates also describe the next entrance. The initial
@@ -55,6 +58,8 @@ center in the set. The vehicle has no terminal arrival deadline.
   permits a center shift of at most \(1-\sqrt{S(T)}\) in the same metric.
 - Appendix B uses a single polynomial to test all three radar gains
   and recover the least shape matrix at a fixed gain and error level.
+  Varying the third gain on the open parabola can improve the velocity,
+  acceleration and forecast endpoint radii at a common positive level.
   Theorem 7 projects the feasible set onto the first two gains.
   Corollary 3 uses active slopes to select at most one boundary curve
   for the directional loss at fixed feedback. The global infimum

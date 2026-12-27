@@ -478,35 +478,74 @@ $\nu=\rho_m-\hat\rho$, run
 Write $\bar X_{\max}=(D,U_s,\bar a_C)^\top$ and
 $b(x)=(0,\epsilon_a,J_m)^\top+\epsilon_r |x|$.
 Design for $b_d=b(\bar X_{\max})$, $\epsilon=\epsilon_\rho$ and
-the prior of Appendix~\ref{app:ego}. Use
-\begin{equation}\label{eq:forcingBound}
- s_d=\min\{\|b(\hat X)\|_{Q_o}^2,\|b(\bar X_{\max})\|_{Q_o}^2\}.
-\end{equation}
-The chain LMI leaves a computable dissipation term.
-Define
+the prior of Appendix~\ref{app:ego}.
+
+The Schur complement of \eqref{eq:chainLmi} gives
 \begin{equation}\label{eq:radarReserve}
 \begin{aligned}
- \mathcal R_o&=H^\top H-N_3^\top W_o-W_oN_3-\alpha_o W_o,\\
- m_o&=\lambda_{\min}(W_o^{-1/2}\mathcal R_oW_o^{-1/2}),\\
- \Delta_o(t,x)&=[\sqrt{m_o[x]_+}-\sqrt{s_d(t)}]_+^2 .
+ \mathcal R_o&=H^\top H-N_3^\top W_o-W_o N_3-\alpha_o W_o,\\
+ D_o&=P_o \mathcal R_o P_o=Q_o^{-1}+\Lambda,\quad \Lambda\succeq0 .
 \end{aligned}
 \end{equation}
-The Schur complement gives $\mathcal R_o\succeq
-W_o Q_o^{-1}W_o\succ0$, so $m_o>0$ is fixed offline.
+Thus $\mathcal R_o=W_o D_o W_o$. As in \eqref{eq:egoBox}, the
+process bound is a quadratic maximum over complex disks.
+For radii $b\ge0$ define
+\[
+ S_\sharp(b)=\max_{|d_i|\le b_i}d^*D_o^{-1}d
+                  \le b^\top Q_o b .
+\]
+The completions in Lemma~\ref{lem:gainShape} give
+$\Lambda=\boldsymbol v\boldsymbol v^\top$ for a real
+vector $\boldsymbol v$, possibly zero. With
+$q_i=(Q_o)_{ii}$ and $\ell_i=q_i|v_i|b_i$ we obtain
+\begin{equation}\label{eq:sharpBox}
+ \boxed{S_\sharp(b)=b^\top Q_o b-
+ \frac{[2\max_i\ell_i-\sum_i\ell_i]_+^2}
+ {1+\boldsymbol v^\top Q_o\boldsymbol v}.}
+\end{equation}
+Indeed, convexity in each coordinate allows a maximizer
+with $|d_i|=b_i$. The rank-one inverse then subtracts
+$|\boldsymbol v^\top Q_o d|^2/(1+\boldsymbol v^\top Q_o\boldsymbol v)$
+from the diagonal cost. The three summands can close a
+triangle unless the longest exceeds the sum of the other
+two. In that case opposing the shorter two to the longest
+attains the excess, giving exactly the strict reduction
+in \eqref{eq:sharpBox}. The box allows independent phases
+even when physical errors share a gyro signal.
+
+The same geometry covers arbitrary LMI solutions.
+Set $M=D_o^{-1}$ and $p=M_{12}M_{13}M_{23}$.
+For $p\ge0$ all nonzero pairs can align in sign, giving
+$S_\sharp(b)=b^\top|M|b$ with entrywise absolute values.
+For $p<0$ take $u_1=\sqrt{-M_{12}M_{13}/M_{23}}$
+and $u_j=-M_{1j}/u_1$ for $j=2,3$. Then
+$M+uu^\top$ is diagonal. The same triangle argument
+gives the corresponding diagonal cost minus
+$[2\max_i|u_i|b_i-\sum_i|u_i|b_i]_+^2$.
+
+Use the smaller of the two bounds
+\begin{equation}\label{eq:forcingBound}
+ \bar s_d=S_\sharp(b(\bar X_{\max})),\quad
+ s_d=\min\{S_\sharp(b(\hat X)),\bar s_d\}.
+\end{equation}
+The offline design provides $m_o=\lambda_{\min}(W_o^{-1/2}\mathcal R_o W_o^{-1/2})>0$.
+Set $\Delta_o(t,x)=[\sqrt{m_o[x]_+}-\sqrt{s_d(t)}]_+^2$.
 With $\Delta_o(t)=\Delta_o(t,\tau_o(t))$, propagate
 \begin{equation}\label{eq:radarLevel}
  \boxed{\dot\tau_o=-\alpha_o\tau_o+\epsilon_\rho^2+s_d
                  -|\nu|^2-\Delta_o(t).}
 \end{equation}
-Let $\tau_o^{\rm lin}$ solve \eqref{eq:observerDissipation}
-at rate $\alpha_o$ for the same initial estimate, level,
-gain, measurements and process bound $s_d$.
+For comparison let $\tau_o^Q$ follow the same equation
+with $b^\top Q_o b$ replacing $S_\sharp(b)$ throughout
+\eqref{eq:forcingBound}, including in $\Delta_o$.
+Keep the metric, gain, initial estimate, initial level
+and measurement history fixed.
 
 \begin{theorem}[Translation coverage and stability]\label{thm:target}
 On any interval from $a$ within \eqref{eq:motionBounds},
 Assumption~\ref{ass:sensors} and $V_o(a)\le\tau_o(a)$ imply
 \begin{equation}\label{eq:targetCover}
- V_o=\|X-\hat X\|_{W_o}^2\le\tau_o\le\tau_o^{\rm lin}.
+ V_o=\|X-\hat X\|_{W_o}^2\le\tau_o\le\tau_o^Q.
 \end{equation}
 The error is input-to-state stable (ISS) for inputs
 $v_o$, $n_r$, $n_a$ and $j_C$. With exact measurements
@@ -520,34 +559,26 @@ Replacing $\hat X$ by $X$ in $d$ adds only
 $\ii n_r e$, orthogonal to $e$ in the real energy
 product. Thus both choices give the same
 \eqref{eq:storageIdentity}.
-For each representation, the diagonal $Q_o$ gives
-the corresponding bound in \eqref{eq:forcingBound}.
-Use the representation attaining the smaller bound.
-With $e_o=X-\hat X$ put $y=e_o^*\mathcal R_o e_o\ge m_o V_o$.
-Since $W_o Q_o^{-1}W_o\preceq\mathcal R_o$,
-$|e_o^*W_o d|\le\sqrt{ys_d}$. In \eqref{eq:storageIdentity},
+Choose the representative attaining the smaller bound
+in \eqref{eq:forcingBound}. With $y=e^*\mathcal R_o e\ge m_oV_o$,
+Cauchy--Schwarz gives
 \[
-\begin{aligned}
- -y+2\Real(e_o^*W_o d)
- &\le s_d-(\sqrt y-\sqrt{s_d})^2\\
- &\le s_d-\Delta_o(t,V_o).
-\end{aligned}
+ \lvert e^*W_o d\rvert^2\le y\,d^*D_o^{-1}d\le y s_d .
 \]
-The secant slope $\ell(t)$ of $\Delta_o(t,\cdot)$
-between $V_o$ and $\tau_o$ lies in $[0,m_o]$ (take
-zero at equality). Hence
+Hence the process contribution in \eqref{eq:storageIdentity}
+is at most
 \[
- \frac{d}{dt}(\tau_o-V_o)\ge
- -(\alpha_o+\ell(t))(\tau_o-V_o).
+ -y+2\sqrt{ys_d}\le f(s_d,V_o),\quad
+ f(s,x)=s-[\sqrt{m_o[x]_+}-\sqrt s]_+^2 .
 \]
-Integration gives coverage. At fixed measurements the level does not affect the
-estimate or $s_d$. Subtraction gives the exact improvement
-\begin{equation}\label{eq:levelSaving}
- \tau_o^{\rm lin}(t)-\tau_o(t)=
- \int_a^t e^{-\alpha_o(t-v)}\Delta_o(v)\,dv .
-\end{equation}
-The level decreases relative to the linear bound precisely when $m_o\tau_o>s_d$ on a set
-of positive measure in $[a,t]$.
+The secant slopes in $x$ lie in $[-m_o,0]$. For
+$s<m_o[x]_+$ the function equals
+$2\sqrt{m_o[x]_+s}-m_o[x]_+$, and otherwise equals $s$.
+Thus it increases strictly in $s$. The level does not
+enter \eqref{eq:observerFlow}, so scalar comparison
+gives both inequalities in \eqref{eq:targetCover}.
+The second is strict if the selected supply is smaller
+on a set of positive measure in $[a,t]$.
 Using the actual inputs gives
 \[
  \dot V_o+\alpha_o V_o+|\nu|^2\le |v_o|^2+\|d(X)\|_{Q_o}^2 .
@@ -569,7 +600,7 @@ in the disk lifts to $e=P_oL^*v/(LP_oL^*)$ in the
 ellipsoid. For $L=L_u$ this disk accounts only for
 initial relative estimation error.
 \paragraph{One bound for correction and error}
-Set $\Phi(u)=e^{N_3u}$, $\bar s_d=\|b(\bar X_{\max})\|_{Q_o}^2$,
+Set $\Phi(u)=e^{N_3u}$,
 $a_o(u)=e^{-\alpha_o u}$ and
 $b_o(u)=(1-a_o(u))(\epsilon_\rho^2+\bar s_d)/\alpha_o$.
 On $[t_i,t_i+u]$ take any unit phasor $R$ satisfying
@@ -591,36 +622,34 @@ initial data and measured IMU inputs.
 Under Theorem~\ref{thm:target}, let $\tau_{o,i}=\tau_o(t_i)$,
 $\tau^+=\tau_o(t_i+u)$ and $B_{i,u}=a_o(u)\tau_{o,i}+b_o(u)$.
 Write
-$\mathcal D_{i,u}=\int_{t_i}^{t_i+u}a_o(t_i+u-v)\Delta_o(v)\,dv$.
-For $e^+=(X-\hat X)(t_i+u)$ and every complex row $L$,
+\[
+ \mathcal D_{i,u}=\int_{t_i}^{t_i+u} a_o(t_i+u-v)
+       [\bar s_d-s_d(v)+\Delta_o(v)]\,dv\ge0 .
+\]
+For $e^+=(X-\hat X)(t_i+u)$, $R^+=R(t_i+u)$ and any complex row $L$,
 \begin{equation}\label{eq:budget}
- \boxed{\begin{aligned}
- \tau^++\mathcal J_{i,u}+\mathcal D_{i,u}&\le B_{i,u},\\
- d_{i,u}d_{i,u}^*&\preceq\mathcal J_{i,u}G_o(u),\\
- \lvert L(d_{i,u}+R(t_i+u)e^+)\rvert^2
- &\le B_{i,u} L(G_o(u)+P_o)L^* .
- \end{aligned}}
+\begin{gathered}
+ \tau^++\mathcal J_{i,u}+\mathcal D_{i,u}= B_{i,u},\quad
+ d_{i,u}d_{i,u}^*\preceq\mathcal J_{i,u}G_o(u),\\
+ \lvert L(d_{i,u}+R^+e^+)\rvert^2
+ \le (B_{i,u}-\mathcal D_{i,u})L(G_o(u)+P_o)L^* .
+\end{gathered}
 \end{equation}
 \end{lemma}
 \begin{proof}
-Integrate \eqref{eq:radarLevel} using
-$s_d\le\bar s_d$. In $L d_{i,u}$ put $a_o(v)^{1/2}$
-on the innovation and its reciprocal on the kernel.
-Cauchy--Schwarz gives the second row. Together with
-\eqref{eq:rowRadius} this yields
-\[
- \lvert Ld_{i,u}\rvert+\lvert L R(t_i+u)e^+\rvert
- \le\sqrt{\mathcal J_{i,u}L G_o(u)L^*}+\sqrt{\tau^+ L P_o L^*}.
-\]
-Apply Cauchy--Schwarz again and use the first row.
+Integrate \eqref{eq:radarLevel}. Weighted Cauchy--Schwarz
+in \eqref{eq:innovation} gives the matrix inequality by
+placing the weight $a_o$ on innovation power. Combine
+this bound and \eqref{eq:rowRadius} by Cauchy--Schwarz
+with weights $\sqrt{\mathcal J_{i,u}}$ and $\sqrt{\tau^+}$.
 \end{proof}
-After observing $\tau^+$, the correction alone satisfies
-\[
- \lvert Ld_{i,u}\rvert^2
- \le (B_{i,u}-\tau^+-\mathcal D_{i,u})L G_o(u)L^* .
-\]
-Before observing it, we keep $\mathcal J_{i,u}$ in the
-tracking inequality to cancel it in the joint bound.
+Before observing the interval, $B_{i,u}$ alone suffices.
+For gain comparisons, the diagonal cost at the domain
+bounds remains a common cap independent of the completion.
+A smaller level tightens every observer radius at fixed
+metric. It also increases the entrance factor
+$\sqrt{1-\gamma t_o}$ in \eqref{eq:firstLoss}, so this
+comparison alone does not order the predicted losses.
 
 \subsection{Ego Motion and the Two IMU Error Channels}\label{sec:egoObserver}
 Inertial velocity $c=qv$ satisfies $\dot c=q a_E$.
@@ -1068,10 +1097,10 @@ and the same $k,c$,
 \end{equation}
 \end{lemma}
 \begin{proof}
-Since $\|\nu_R\|_2=|\nu|$, \eqref{eq:radarLevel} gives
+Apply \eqref{eq:budget} on $[t,s]$ with $t_i=t$ to get
 \[
- U_t-U_s=\int_t^s w_\tau(v)
-   \big(\|\nu_R(v)\|_2^2+\bar s_d-s_d(v)+\Delta_o(v)\big)\,dv .
+ U_t-U_s=a_o(\tau-s)(\mathcal J_{i,s-t}+\mathcal D_{i,s-t})
+ \ge\int_t^s w_\tau\|\nu_R\|_2^2\,dv .
 \]
 Weighted Cauchy--Schwarz bounds the absolute integral
 in \eqref{eq:conditioning} by $\sqrt{(U_t-U_s)(V_t-V_s)}$.
@@ -2038,9 +2067,43 @@ Indeed, with $D=U-U_*$ and $k_*=U_*H^\top$,
 \]
 gives $D\succeq0$ by integration.
 \end{proof}
-In particular $y_*/x_*>2h$. On the parabola $A_2=0$, so
-this choice of $z$ gives $c=d$ and $U_+=U_-$.
-For a given triple use Lemma~\ref{lem:gainShape} directly.
+In particular $y_*/x_*>2h$. On the parabola $A_2=0$
+the above completion gives $c=d$ and $U_+=U_-$.
+With $\phi=\Phi(b)$ we have $v_+=\sqrt\phi(0,1,h)^\top$.
+For disturbance radii $\boldsymbol b$, \eqref{eq:sharpBox}
+therefore subtracts
+\[
+ \frac{\phi(q_2 b_2-hq_3 b_3)^2}{1+\phi(q_2+h^2q_3)}
+\]
+from the diagonal cost.
+
+\paragraph{Effect of the third gain at a fixed level}
+On the open parabola, \eqref{eq:gainTest} permits
+$c=d+s$ for $0\le s\le D_c=\Phi(b)/(2a)$. Indeed
+$d+D_c=(b^2-\eta)/(2a)<ab$ since $a^2=2b+\mu$.
+Keep $x,y$ fixed and write $U(s)$ for the least
+completion at $z(s)=z(0)+s$. Put $r=x-2h$,
+$L=y-2h^2$ and $g(s)=\sqrt{2as(D_c-s)(2d+s)}$.
+Substituting $d_1=0$, $d_2d_3=g(s)$ in
+\eqref{eq:gainCompletion} gives
+\[
+ U(s)-U(0)=
+ \begin{bmatrix}0&0&s\\0&-s&rs\\s&rs&Ls-g(s)\end{bmatrix}.
+\]
+For $T=\bar T>0$ set $B=L+\max\{r^2,4r/T\}>0$.
+At $s=4adD_c/(B^2+4ad)$ we have
+$g(s)^2/s^2=B^2(1+s/(2d))>B^2$.
+Thus the lower block is negative definite by its
+Schur complement. For $L_T=(1,T,T^2/2)$,
+\[
+ L_T[U(s)-U(0)]L_T^\top
+ =\tfrac{T^4}{4}\big[(L+4r/T)s-g(s)\big]<0 .
+\]
+At equal positive levels this reduces the radius for
+every nonzero velocity and acceleration row $(0,l_2,l_3)$
+and for $L_T$. Changing $z$ changes the observer dynamics.
+Initial coverage, the level evolution and the operating
+and terminal constraints must be checked anew.
 
 \paragraph{Directional loss at fixed feedback}
 Let $F_b=A+GK+hI$ be Hurwitz. For each prescribed

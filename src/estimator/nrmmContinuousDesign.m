@@ -48,8 +48,8 @@ function cfg = nrmmContinuousDesign(cfg, rates, samples)
     b = [er*cfg.rangeMax;ea+er*cfg.relativeSpeedMax;jerk+er*lc];
     radar = bestMetric(b,ey,rates,rows,samples);
     % The metric and dissipation matrix both carry the factor chi.
-    radar.reserveRatePerS = nrmmContinuousObserver.reserveRate( ...
-        radar.w,radar.alpha,radar.chi);
+    [radar.reserveRatePerS,radar.processMetric] = ...
+        nrmmContinuousObserver.reserveRate(radar.w,radar.alpha,radar.chi);
     radar.reference = rows(2,:);
     radar.duration = h;
     % A quadratic Lyapunov estimate for the IMU filter F holds under

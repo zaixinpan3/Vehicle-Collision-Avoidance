@@ -2,7 +2,7 @@ classdef nrmmContinuousObserver
 % Numerical realization of continuous injection on reconstructed sensor signals.
 % The ODE tolerances do not certify floating-point or integration error.
     methods (Static)
-        function rate = reserveRate(w,alpha,chi)
+        function [rate,processMetric] = reserveRate(w,alpha,chi)
             % Smallest generalized eigenvalue (1/s). Scale both matrices
             % together and verify the lower bound in the physical metric.
             chain = diag([1 1],1);
@@ -12,6 +12,36 @@ classdef nrmmContinuousObserver
             [~,flag] = chol(reserve-rate*w);
             assert(isfinite(rate) && rate>0 && flag==0,'nrmmFlow:reserve', ...
                 'The radar metric has no verified positive dissipation rate.');
+            % Use the entire reserve, including any full-rank LMI slack.
+            % Pad the Schur complement and check it in the original units.
+            factor = chol(reserve,'lower')\w;
+            processMetric = factor.'*factor;
+            processMetric = processMetric+sqrt(eps)*diag(diag(processMetric));
+            [~,flag] = chol([reserve w;w processMetric]);
+            assert(flag==0 && all(isfinite(processMetric),'all'),'nrmmFlow:processMetric', ...
+                'Cannot verify the radar process bound in the design metric.');
+        end
+
+        function value = radarBox(metric,b)
+            % Maximum of d'*metric*d on three complex disks of radii b.
+            % The real positive definite metric uses the observer level scale.
+            pairs = [metric(1,2)*b(1)*b(2);metric(1,3)*b(1)*b(3); ...
+                metric(2,3)*b(2)*b(3)];
+            value = diag(metric).'*b.^2+2*sum(abs(pairs));
+            if prod(sign(pairs))<0
+                % For magnitudes p <= q <= r the triangle side ratios
+                % to the longest are p/q and p/r. Start with opposing
+                % phases, then add the saving when the triangle closes.
+                sides = sort(abs(pairs));
+                p = sides(1);
+                pq = p/sides(2);
+                pr = p/sides(3);
+                value = value-4*p;
+                excess = (pq-1)+pr;
+                if excess>0
+                    value = value+p*(excess/pq)*(excess/pr);
+                end
+            end
         end
 
         function loss = dissipationLoss(level,processSupply,rate)
@@ -32,22 +62,21 @@ classdef nrmmContinuousObserver
             channels = [gyro*distance;cfg.accelerationError+gyro*speed;r.limits(3)];
             assert(all(channels<=r.limits), ...
                 'nrmmFlow:channel','Invalid prediction bounds for the radar channels.');
-            active = r.limits>0;
-            fractions = channels(active)./r.limits(active);
+            process = nrmmContinuousObserver.radarBoxSupply(r,channels);
             % The two rotated endpoint errors have total interpolation
             % weight at most h/2. The inertial chord costs at most A*h^2/8.
             epsilon = min(r.epsilon,cfg.radarError+acceleration*h^2/8+gyro*distance*h/2);
-            rate = min(r.alpha,r.chi*epsilon^2+sum(r.beta(active).*fractions.^2));
+            rate = min(r.alpha,r.chi*epsilon^2+process);
             next = exp(-r.alpha*h)*current-expm1(-r.alpha*h)*rate/r.alpha;
         end
 
-        function value = radarProcessSupply(design,physical,estimated)
-            % The gyro work cancels only in the full metric. Ratios above
-            % one are allowed in the estimated-state supply.
+        function value = radarBoxSupply(design,b)
+            value = nrmmContinuousObserver.radarBox(design.processMetric,b);
+            % The diagonal LMI only covers the active channel subspace.
+            % Keep its cap there to preserve the normalized forecast budget.
             active = design.limits>0;
-            value = physical;
-            if all(estimated(~active)==0)
-                ratios = estimated(active)./design.limits(active);
+            if all(b(~active)==0)
+                ratios = b(active)./design.limits(active);
                 value = min(value,sum(design.beta(active).*ratios.^2));
             end
         end
@@ -60,7 +89,7 @@ classdef nrmmContinuousObserver
             r = cfg.flow.radar;
             e = cfg.flow.ego;
             assert(isfield(r,'lmiMargin') && r.lmiMargin>0 && r.duration==cfg.sampleTime ...
-                && isfield(r,'reserveRatePerS') && r.reserveRatePerS>0, ...
+                && isfield(r,'reserveRatePerS') && r.reserveRatePerS>0 && isfield(r,'processMetric'), ...
                 'nrmmFlow:design','Regenerate the fixed-chain design before admission.');
             assert(abs(x(1))<=cfg.rangeMax+cfg.radarError && ...
                 abs(x(2))<=cfg.relativeSpeedMax+rx(2), ...
@@ -145,7 +174,9 @@ classdef nrmmContinuousObserver
             b = [er*min(range,cfg.rangeMax); ...
                 cfg.accelerationError+er*min(speed+h*rate,cfg.relativeSpeedMax);...
                 jerk+er*cfg.flow.lc];
-            [omega,physical] = supply(r,b);
+            assert(all(b<=r.limits),'nrmmFlow:channel','Radar channel exceeds its design limit.');
+            physical = nrmmContinuousObserver.radarBoxSupply(r,b);
+            omega = r.gamma+physical;
             decay = exp(-r.alpha*h);
             budget = decay*state.tau-expm1(-r.alpha*h)*omega/r.alpha;
             % Both the uncorrected center and the innovation Gramian
@@ -194,7 +225,7 @@ function tau = initialScale(design,radii)
     tau = tau+1e-10*max(1,tau);
 end
 
-function [value,process] = supply(d,b)
+function value = egoSupply(d,b)
     assert(all(b<=d.limits),'nrmmFlow:channel','Process channel exceeds its design limit.');
     on = d.limits>0;
     process = sum(d.beta(on).*(b(on)./d.limits(on)).^2);
@@ -219,7 +250,7 @@ function dy = flow(t,y,input)
     dz = e.f*z+e.gain*position;
     du = e.f*u-rotation*u+[0;input.a];
     er = cfg.yawRateError;
-    omega = supply(e,er*abs(u)+[0;cfg.accelerationError]);
+    omega = egoSupply(e,er*abs(u)+[0;cfg.accelerationError]);
     dc = (-2*e.alpha+rotation)*y(8)+e.chi*conj(u(1))*residual;
     ds = -e.alpha*y(9)+omega+2*hypot(e.alpha,er)*abs(y(8)) ...
         -e.chi*(abs(residual)^2+abs(u(1))^2);
@@ -231,7 +262,7 @@ function dy = flow(t,y,input)
         ds = ds+weight*(cue.chord^2-2);
     end
     estimated = er*abs(x)+[0;cfg.accelerationError;input.mismatch];
-    process = nrmmContinuousObserver.radarProcessSupply(r,input.processSupply,estimated);
+    process = min(input.processSupply,nrmmContinuousObserver.radarBoxSupply(r,estimated));
     % gamma = chi*epsilon_radar^2 stays outside the process square.
     loss = nrmmContinuousObserver.dissipationLoss(y(10),process,r.reserveRatePerS);
     dTau = -r.alpha*y(10)+r.gamma+process-r.chi*abs(nu)^2-loss;

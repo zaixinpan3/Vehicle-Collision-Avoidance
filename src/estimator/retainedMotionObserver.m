@@ -30,10 +30,12 @@ classdef retainedMotionObserver
             % The three Bernstein rows enclose every position forecast.
             % Multiplying velocity by h puts both outputs in metres.
             rows = [1 0 0;1 t/2 0;1 t t^2/2;0 h 0;0 h h*t];
-            relative = forecastMetric(c.noise(4),forcing+c.noise(3)*domain, ...
-                rows,rates,initial,c.historySeconds);
-            relative.reserveRatePerS = nrmmContinuousObserver.reserveRate( ...
-                relative.w,relative.rate,1);
+            bounds = forcing+c.noise(3)*domain;
+            relative = forecastMetric(c.noise(4),bounds,rows,rates,initial,c.historySeconds);
+            [relative.reserveRatePerS,relative.processMetric] = ...
+                nrmmContinuousObserver.reserveRate(relative.w,relative.rate,1);
+            relative.processCap = min(relative.penalty.'*bounds.^2, ...
+                nrmmContinuousObserver.radarBox(relative.processMetric,bounds));
             p = relative.p;
             % L_u is componentwise nonnegative, so the triangle inequality
             % gives this lower bound on the unit-level radius curvature.
@@ -53,6 +55,9 @@ classdef retainedMotionObserver
         function state = initialize(p,rho,velocity,velocityError,c)
             % Use the position fixes, a bounded inertial velocity and no heading prior.
             r = [c.noise(4);c.relativeSpeed;c.targetAcceleration];
+            assert(isfield(c.observer.relative,'processCap') && ...
+                isfield(c.observer.relative,'processMetric'),'retainedPcbf:observerDesign', ...
+                'Regenerate the relative observer design before initialization.');
             state = [rho;0;0;r.'*abs(c.observer.relative.w)*r];
             if c.useEgo
                 r = [c.noise(1);velocityError];
@@ -70,8 +75,9 @@ classdef retainedMotionObserver
             % Replacing the estimate by the true state adds a skew term
             % to the energy derivative. Each entire supply is valid.
             forcing = [0;c.noise(2);c.jerk];
-            domain = [c.range;c.relativeSpeed;c.targetAcceleration];
-            supply = min(r.penalty.'*(forcing+c.noise(3)*[abs(x) domain]).^2);
+            bounds = forcing+c.noise(3)*abs(x);
+            supply = min([r.processCap, r.penalty.'*bounds.^2, ...
+                nrmmContinuousObserver.radarBox(r.processMetric,bounds)]);
             loss = nrmmContinuousObserver.dissipationLoss( ...
                 state(4),supply,r.reserveRatePerS);
             rate = [r.chain*x-1i*gyro*x-[0;acceleration;0]+r.gain*innovation; ...
