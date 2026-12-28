@@ -95,14 +95,14 @@ choose the metric to retain innovation power in the
 error bound.
 Acceleration can help estimate heading \cite{Hua2010}.
 The ego observer supplies a body-velocity disk for the
-target course and heading bounds. Its accuracy depends
+target course and sideslip bounds. Its accuracy depends
 on the information available before feedback admission.
 
 The target course includes sideslip
 \cite[eq.~(77)]{SharmaAlaiRajamani2026}. When sideslip varies,
 course rate alone cannot identify yaw rate. We combine a
 bound on their difference with a joint projection of velocity
-and acceleration error to enclose the target heading.
+and acceleration error to bound sideslip.
 
 \paragraph{Feasibility under feedback}
 Model predictive control (MPC) can use reachable-set
@@ -128,8 +128,9 @@ interpolates reachable sets with time-dependent error
 bounds \cite{FrehseEtAl2011SpaceEx}. Guthrie
 \cite[Assumptions~1--2]{Guthrie2022} uses support functions
 and enlarges the convex hull of endpoint bodies to cover
-swept motion. We pair the target heading and position
-bounds at the two ends of a trajectory segment. Interpolating
+swept motion. At each endpoint we project the target
+corners directly from the admissible directions of travel
+on the unit circle and the sideslip interval. Interpolating
 the motion of a fixed body point before minimizing over
 points avoids differentiating the support of a rotating
 rectangle at a change of supporting corner.
@@ -518,10 +519,9 @@ $V_F=\bar q_k\dot p_C$ satisfies, for $0\le u\le\bar T$,
 \end{equation}
 Indeed $V_F(t_k)=v_k+s_k$ and $\dot V_F(t_k)=a_{C,k}$.
 Integrate the jerk bound and apply
-\eqref{eq:rowRadius} and \eqref{eq:bodyDisk}. No global heading estimate
-enters this projection.
+\eqref{eq:rowRadius} and \eqref{eq:bodyDisk}. The ego heading estimate enters through $\check v_k$.
 
-\begin{proposition}[Heading with varying sideslip]\label{prop:heading}
+\begin{proposition}[Sideslip at an observed entrance]\label{prop:heading}
 Write $l=l_{r,C}$, $V_C=|w|$, $\chi_C=\psi_C+\beta_C$
 and $\psi_R=\psi_C-\psi_E$. Under \eqref{eq:targetBicycle}
 and Assumption~\ref{ass:sensors}, on a common angle lift,
@@ -568,35 +568,25 @@ Concavity of the lower bound and convexity of the upper
 bound reduce both extrema to the reciprocal speed endpoints.
 \end{proof}
 
-For a time or arc $I$ in absolute time put
+If the entrance disk contains zero, use the prior
+$\mathcal I_k=\mathcal B_\beta$. On the observed segment,
+let $I\subseteq[0,T]$ be a closed interval or a singleton.
+The rate bound gives
 \begin{equation}\label{eq:slipReach}
-\begin{aligned}
- b_k(I)&=B_\beta\max_{v\in I}|v-t_k|,\\
- \mathcal I_\beta(I)&=\mathcal B_\beta\cap
-   \big(\mathcal I_k\oplus[-b_k(I),b_k(I)]\big).
-\end{aligned}
+ \mathcal I_\beta(I)=\mathcal B_\beta\cap
+ \big(\mathcal I_k\oplus[-B_\beta\max I,B_\beta\max I]\big).
 \end{equation}
-For a local arc $I_i$ in a segment with entrance
-time $t_j$, use $I=t_j+I_i$. Intersect certified bounds
-only for the same physical interval. An empty intersection
-signals inconsistent bounds. If the velocity disk contains
-zero at $t_k$, use $\mathcal B_\beta$ in place of
-$\mathcal I_k$ and retain any valid course bounds.
-For $I=\{t_j\}$ write $\mathcal I_\beta(I)=[\beta_-,\beta_+]$.
-At lead $0\le u=t_j-t_k\le\bar T$, if $r_j^V=R_k^V(u)<|Z_j^V|$
-with $Z_j^V=\widehat V_k(u)$, subtract this sideslip
-interval from the course arc in \eqref{eq:velocityDisk}
-to enclose $\phi(t_j)=\psi_C(t_j)-\psi_E(t_k)$ with center and half-width
-\begin{equation}\label{eq:headingArc}
-\begin{aligned}
- \hat\phi_j&=\arg Z^V_j-(\beta_-+\beta_+)/2,\\
- \Delta_j&=\arcsin(r^V_j/|Z^V_j|)+(\beta_+-\beta_-)/2 .
-\end{aligned}
+Use $\mathcal I_\beta(I)=\mathcal B_\beta$ on future segments
+and the terminal witness.
+
+In the entrance axes of any segment starting at $t_k$,
+the definition of sideslip gives, for $0\le u\le T$,
+\begin{equation}\label{eq:headingProduct}
+ \boxed{e^{\ii\phi(u)}
+ =\frac{V_F(t_k+u)}{|V_F(t_k+u)|}\,e^{-\ii\beta_C(t_k+u)} .}
 \end{equation}
-At $j=k$ the arc bounds $\psi_R$. For
-$\epsilon_q=\mathfrak r_k((0,0,1))<1$,
-$\arg\hat q_k+\hat\phi_k$ estimates $\psi_C$ within
-$\min\{\pi,\Delta_k+\arcsin\epsilon_q\}$ by \eqref{eq:egoRead}.
+Section~\ref{sec:endpoints} uses this product directly
+to project each target corner.
 
 \section{Continuous Feedback in Relative Coordinates}\label{sec:errors}
 A segment starts at local time zero. We use the current
@@ -834,9 +824,9 @@ With $|r|\le r_+$ set $\Theta_\tau=[-r_+\tau,r_+\tau]$.
 The projection loss for fixed $n$ is bounded by
 \begin{equation}\label{eq:rotationLoss}
  \delta_R(\tau)=\max_{y\in\mathcal V_\rho}
- \big\{\ip n y+T_y(-n,\Theta_\tau)\big\},
+ \big\{\ip n y+T_y(-n,e^{\ii\Theta_\tau})\big\},
 \end{equation}
-where $T_y$ is the rotated point projection in
+where $e^{\ii I}=\{e^{\ii v}:v\in I\}$ and $T_y$ is defined in
 \eqref{eq:footprintSupport}. Indeed, for fixed $\theta$
 the loss $\ip n{(1-e^{\ii\theta})\hat\rho}$ is linear
 in $\hat\rho$. It suffices to check the vertices.
@@ -916,22 +906,47 @@ Evaluate the sinusoid at both interval ends and at
 $2\beta=\arg(-D_z^B+2\ii E_z^B)$ modulo $2\pi$ if
 the peak lies in the interval.
 
-For unit $n$, $\Phi=[\hat\phi-\Delta,\hat\phi+\Delta]$
-and $z\ne0$, the closest angle to $n$ gives
+For $v\in\mathbb S^1$ and a nonempty compact set
+$\mathcal Q\subseteq\mathbb S^1$, write
+$d_{\mathbb S^1}(v,\mathcal Q)=\min_{q\in\mathcal Q}|\arg(\bar v q)|$
+using the principal argument. For unit $n$ and $z\ne0$,
 \begin{equation}\label{eq:footprintSupport}
 \begin{aligned}
- T_z(n,\Phi)&=\max_{\phi\in\Phi}\ip n{e^{\ii\phi}z}\\
- &=|z|\cos([|\arg(\bar n e^{\ii\hat\phi}z)|-\Delta]_+).
+ T_z(n,\mathcal Q)&=\max_{q\in\mathcal Q}\ip n{qz}\\
+ &=|z|\cos d_{\mathbb S^1}(n\bar z/|z|,\mathcal Q).
 \end{aligned}
 \end{equation}
-Use the principal argument and set $T_0=0$.
-Maximizing over ego corners and the yaw range $\Theta_i$
-gives $H_{E,i}=\max_{\theta\in\Theta_i}h_E(n_i,\theta)$.
+Set $T_0=0$. For the ego yaw range $\Theta_i$ on $I_i$,
+take $H_{E,i}$ as the maximum of $T_z(n_i,e^{\ii\Theta_i})$
+over the ego corners.
 
 For $I_i=[a_i,b_i]$ put $\tau_0=a_i$, $\tau_1=b_i$,
 $\ell_i=b_i-a_i$ and $s=(\tau-a_i)/\ell_i$.
-Let $\Phi_r$ cover the target heading in the entrance
-axes at $\tau_r$. For $r=0,1$ set $T_{r,z}=T_z(-n_i,\Phi_r)$ and
+For $r=0,1$, let $\mathcal A_r$ cover the target directions
+of travel at $\tau_r$ in the segment entrance axes
+(Section~\ref{sec:finiteRows}). Put
+$I_{\beta,r}=\mathcal I_\beta(\{\tau_r\})=[\mu_r-h_r,\mu_r+h_r]$.
+By \eqref{eq:headingProduct}, the target orientations lie in
+$\mathcal A_r e^{-\ii I_{\beta,r}}$. For each target corner,
+\begin{equation}\label{eq:courseSupport}
+ \boxed{\begin{aligned}
+ q_z&=-n_i\bar z/R_C,\\
+ T_{r,z}&=T_z(-n_i,\mathcal A_r e^{-\ii I_{\beta,r}})\\
+ &=R_C\cos\!\left(
+ [d_{\mathbb S^1}(q_z e^{\ii\mu_r},\mathcal A_r)-h_r]_+
+ \right).
+ \end{aligned}}
+\end{equation}
+Indeed, $q_z$ aligns $z$ with $-n_i$. At course $q$,
+varying sideslip reduces the angular mismatch
+$|\arg(\overline{q_z e^{\ii\mu_r}}q)|$ by up to $h_r$,
+down to zero. Minimizing over $q\in\mathcal A_r$ gives
+\eqref{eq:courseSupport} even for disconnected sets.
+The maximum is exact over the Cartesian product of
+the course and sideslip sets. Their physical dependence
+may further restrict the orientations.
+
+For the position bound use
 \begin{equation}\label{eq:arcEnds}
  L_r=\begin{cases}
  \mathcal O_0(n_i),&\text{observed segment and }\tau_r=0,\\
@@ -951,7 +966,7 @@ throughout $I_i$. For each $z\in\mathcal V_C$ put
 
 \begin{theorem}[Continuous projection]\label{thm:interval}
 Suppose the hypotheses of Lemma~\ref{lem:rigid} hold and the endpoint
-projections, heading intervals and acceleration bounds
+projections, orientation sets and acceleration bounds
 cover the motion. The signed projection difference
 in \eqref{eq:projectionRow} satisfies
 \begin{equation}\label{eq:pointRow}
@@ -1044,7 +1059,7 @@ trajectories up to domain exit. The actuator state is
 known and Assumption~\ref{ass:extent} holds. The speed
 band, readout bounds and lift in Section~\ref{sec:errors}
 hold for all compatible motions on the certified domain.
-The heading bounds at each arc endpoint and the
+The orientation sets at each arc endpoint and the
 coefficients $C_z$ cover all such motions on every
 certified segment. The first entrance
 lies inside the sensing and operating domains. All
@@ -1211,18 +1226,47 @@ are affine in time. Hence the same tube margin at
 $z(0)$ and $z(T)$ suffices for all actuator states.
 Use \eqref{eq:stateRows} with $a=0$ for the rates.
 
-\paragraph{Heading in the entrance axes}
-If $|\alpha|\le\alpha_+$ and $|r|\le r_+$, the course
-at $\tau$ in the entrance axes has modulus at most
-$\alpha_++r_+\tau$ on the chosen lift. At the observed
-entrance, a certified initial course interval enlarged by
-$\bar a_C\tau/V_-$ also covers that course, since the
-angular speed of $\dot p_C$ is at most $\bar a_C/V_-$.
-Subtract the endpoint interval in \eqref{eq:slipReach}
-from each course interval. For \eqref{eq:gammaBody} use
-the whole physical arc, with $V_{i,+}=V_+$ valid.
-Full-enclosure tests may use $\mathcal B_\beta$ throughout. Apply \eqref{eq:footprintSupport}
-and retain the corner bounds as in Section~\ref{sec:proofs}.
+\paragraph{Directions of travel at the endpoints}
+In the entrance axes the target travels along
+$e^{\ii(\alpha+\theta)}$. Thus $|\alpha|\le\alpha_+$ and
+$|r|\le r_+$ give the common arc
+\[
+ \mathcal A_r^0=\{q\in\mathbb S^1:|\arg q|\le\alpha_++r_+\tau_r\}.
+\]
+Use $\mathcal A_r=\mathcal A_r^0$ on future segments and the
+terminal witness. On the observed segment put
+$W_r=\widehat V_k(\tau_r)$ and $R_r=R_k^V(\tau_r)$.
+Intersect the arc with the directions allowed by
+\eqref{eq:velocityDisk} and the speed band,
+\begin{equation}\label{eq:courseSet}
+ \mathcal A_r=\{q\in\mathcal A_r^0:
+       \exists v\in[V_-,V_+],\ |vq-W_r|\le R_r\}.
+\end{equation}
+Squaring the disk constraint and dividing by $2v>0$
+gives $\ip{W_r}q\ge f(v)$, where
+\[
+ f(v)=\tfrac12\big(v+(|W_r|^2-R_r^2)/v\big).
+\]
+Minimizing $f$ on the speed band reduces the disk test to
+\[
+ \ip{W_r}q\ge f(v_*),\quad
+ v_*=\operatorname{proj}_{[V_-,V_+]}\sqrt{[|W_r|^2-R_r^2]_+}.
+\]
+For $W_r=0$ this admits every direction if $R_r\ge V_-$
+and none otherwise. For $W_r\ne0$ it selects an arc,
+possibly a point, the full circle or the empty set.
+This test remains valid for disks containing zero.
+The separate feedback readout requirements in
+Section~\ref{sec:errors} still apply.
+
+An empty course or sideslip set signals inconsistent
+bounds. In \eqref{eq:courseSupport} the distance is zero
+if the query belongs to $\mathcal A_r$. Otherwise test
+the endpoints of each arc lying in the other, at most
+four points, even across the argument cut.
+For \eqref{eq:gammaBody} use $\mathcal I_\beta(I_i)$ over
+the entire arc and $V_{i,+}=V_+$. All geometric data
+are fixed before solving the SOCP.
 
 \paragraph{Initial inclusion with new observations}
 Only $\alpha$ and $r$ in $x$ need intervals. Let $v_l$
@@ -1269,10 +1313,15 @@ $\mathcal C_f(d_k^\star)$.
 
 At the newly observed entrance, \eqref{eq:uniformEnd}
 allows $\mathcal O_0$ to replace $\underline L_0$.
-Keep all positive-time endpoint bounds in \eqref{eq:arcEnds}
-and the same normals, heading and acceleration bounds.
-Compatible data may tighten each corner bound. No peak
-increases, including on the appended segment when $N=1$.
+Keep the positive-time position bounds, normals and
+ego bounds at their physical times. By \eqref{eq:courseSet}
+and \eqref{eq:slipReach}, the new course and sideslip sets
+are subsets of those used for the full enclosure.
+Thus $T_{r,z}$ in \eqref{eq:courseSupport} and $A_{z,i}$
+in \eqref{eq:gammaBody} cannot increase. Both endpoint
+values and the chord coefficient in \eqref{eq:cornerChord}
+are therefore nonincreasing. This preserves every peak
+bound, including on the appended segment when $N=1$.
 The hard tests remain valid on the covered enclosure.
 Thus the shifted plan is feasible with the same gap
 and slacks $(\xi_1^\star,\ldots,\xi_{N-1}^\star,0)$.

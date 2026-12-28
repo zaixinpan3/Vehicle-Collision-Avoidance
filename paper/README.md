@@ -67,14 +67,13 @@ does not guarantee admission.
   \(\dot\tau_o=-\alpha_o\tau_o+s_o-|\nu|^2\).
 - The ego observer uses a fixed forgetting rate \(\omega>0\).
   Project the inertial velocity and heading phasor errors separately
-  to bound body velocity for the target course and heading intervals.
+  to bound body velocity for the target velocity disk.
 - The target follows the kinematic bicycle yaw law with positive
   speed and absolutely continuous sideslip. Bound the sideslip
   rate by \(B_\beta\) in rad/s. Expand the sideslip interval to
-  each endpoint for heading and over the entire arc for corner
+  each endpoint for corner support and over the full arc for corner
   acceleration. The additional bound is
   \(|z|V_{i,+}B_\beta/l_{r,C}\) in \(\mathrm{m/s^2}\).
-  Inferring course from a velocity disk requires it to exclude zero.
   The independent total jerk bound in \(\mathrm{m/s^3}\) includes
   rotation of centripetal acceleration. The constant-gain observer
   can have persistent tracking error during a uniform turn.
@@ -90,6 +89,29 @@ does not guarantee admission.
   cover every compatible exit with one successor. Appendix D uses
   a repeatable transition in a fixed compact convex graph. The
   center repeats while the physical state can change.
+
+## Corner projections on the unit circle
+
+At each endpoint the operating bounds on course and yaw rate give
+a common arc of travel directions in the segment entrance axes.
+Future segments and the terminal witness use this arc and the full
+sideslip range. For the observed segment, intersect the arc with
+directions allowed by the velocity disk and the positive speed band.
+For example, a disk centered at \(10+0\mathrm i\) m/s with radius
+10 m/s and a minimum speed of 10 m/s limits directions to
+\(\pm60^\circ\) before intersection. The disk contains zero, so it
+cannot provide the separate course readout required by feedback.
+
+For each corner, find the course that aligns it with the negative
+normal at the midpoint of the sideslip interval. Reduce its angular
+distance to the admissible directions by the sideslip half-width,
+clamping at zero. The corner radius times the cosine of this angle
+gives the maximum projection over the product of the two sets.
+Reject empty sets as inconsistent. These calculations precede the
+SOCP. A shift can only shrink the sets on a newly observed segment,
+so it preserves the previous corner bounds. The comparison is for
+the same segment and data. It does not imply uniformly tighter
+projections than the earlier course-rate extrapolation.
 
 ## Comparing projection bounds
 
@@ -128,6 +150,13 @@ an offline upper bound on \(g\). Changing the observer, model or
 terminal constraints requires a separate comparison.
 
 ## Reproducible checks
+
+Run `python scripts/verifyCornerSupport.py` with NumPy to compare
+the disk direction test with projection onto a radial speed segment.
+The [corner check](../scripts/verifyCornerSupport.py) independently
+bisects the feasible angle and maximizes the projection on lifted
+intervals. It checks the shift inequality for the support and covers
+disconnected intersections, tangencies, zero centers and empty sets.
 
 Run `python scripts/verifySingleSocp.py` from the repository root with
 NumPy, SciPy and Clarabel. The [verification script](../scripts/verifySingleSocp.py)
