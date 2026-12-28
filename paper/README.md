@@ -62,10 +62,12 @@ does not guarantee admission.
 - The radar metric \(W_o\) satisfies the strict dissipation inequality.
   The process weight \(W_oR_o^{-1}W_o\) gives an exact maximum over
   three independent complex disks. Physical errors can be correlated.
-  The basic update uses a constant supply. Appendix B gives an
-  optional sharper supply with nonlinear dissipation correction,
-  an instantaneous forgetting schedule and the smallest velocity
-  disk for the ego ellipsoid and unit heading constraint.
+  Compute \(s_o=\epsilon_\rho^2+S_\sharp(b_{\max})\) once from
+  the sensor and motion bounds. The radar level evolves as
+  \(\dot\tau_o=-\alpha_o\tau_o+s_o-|\nu|^2\).
+- The ego observer uses a fixed forgetting rate \(\omega>0\).
+  Project the inertial velocity and heading phasor errors separately
+  to bound body velocity for the target course and heading intervals.
 - The target follows the kinematic bicycle yaw law with positive
   speed and absolutely continuous sideslip. Bound the sideslip
   rate by \(B_\beta\) in rad/s. Expand the sideslip interval to

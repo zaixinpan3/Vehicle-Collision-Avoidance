@@ -369,13 +369,19 @@ Define the process weight and its exact complex box maximum by
  M_o=W_oR_o^{-1}W_o,\qquad
  S_\sharp(b)=\max_{|d_i|\le b_i}d^*M_od .
 \end{equation}
-Appendix~\ref{app:ego} evaluates this maximum in closed form.
-Let $\bar X=(D,U_s,\bar a_C)^\top$ and
-$b(x)=(0,\epsilon_a,J_m)^\top+\epsilon_r|x|$ componentwise.
-Set $\bar s_d=S_\sharp(b(\bar {X}))$ and
-$s_o=\epsilon_\rho^2+\bar s_d$. The basic update is
+The motion and sensor bounds give a fixed
+vector of disturbance radii
+\[
+ b_{\max}=(0,\epsilon_a,J_m)^\top
+       +\epsilon_r(D,U_s,\bar a_C)^\top .
+\]
+Evaluate $S_\sharp(b_{\max})$ once using Appendix~\ref{app:ego}.
+The radar error level then evolves according to
 \begin{equation}\label{eq:basicLevel}
- \dot\tau_o=-\alpha_o\tau_o+s_o-|\nu|^2 .
+ \boxed{\begin{aligned}
+ s_o&=\epsilon_\rho^2+S_\sharp(b_{\max}),\\
+ \dot\tau_o&=-\alpha_o\tau_o+s_o-|\nu|^2 .
+ \end{aligned}}
 \end{equation}
 
 \begin{theorem}[Radar error coverage]\label{thm:target}
@@ -383,30 +389,31 @@ Under Assumption~\ref{ass:sensors}, let $e_o=X-\hat X$,
 $V_o=e_o^*W_oe_o$ and $V_o(a)\le\tau_o(a)$.
 Throughout the sensing domain the observer satisfies
 \begin{equation}\label{eq:observerInterface}
- \boxed{V_o\le\tau_o,\qquad
- \dot\tau_o+\alpha_o\tau_o+|\nu|^2\le s_o .}
+ \boxed{\tau_o(t)-V_o(t)\ge e^{-\alpha_o(t-a)}
+             [\tau_o(a)-V_o(a)]\ge0 .}
 \end{equation}
 The error is input-to-state stable (ISS) with respect
 to the radar and IMU errors and target jerk.
 \end{theorem}
 \begin{proof}
-In \eqref{eq:storageIdentity} use $A=N_3-\ii rI$,
-$G=I$, $n=v_o$ and $d(x)=\ii n_rx+(0,n_a,j_C)^\top$
-at $x=\hat X$. Replacing $\hat X$ by $X$ adds
-$\ii n_re_o$, whose real inner product with $W_oe_o$
-vanishes. Completing the square gives
+Write \eqref{eq:chain} with the measured rate $r_m=r+n_r$
+and subtract \eqref{eq:observerFlow}. In \eqref{eq:storageIdentity}
+this gives $A=N_3-\ii r_m I$, $G=I$, $n=v_o$ and
+\[
+ d_o=\ii n_rX+(0,n_a,j_C)^\top,\qquad
+ \lvert d_o\rvert\le b_{\max} .
+\]
+The bound holds componentwise. Completing the square yields
 \[
  \dot V_o+\alpha_o V_o+|\nu|^2
- \le |v_o|^2+d(X)^*M_o d(X)\le s_o .
+ \le |v_o|^2+d_o^*M_o d_o\le s_o .
 \]
-Comparison with \eqref{eq:basicLevel} proves coverage.
-Since $|X|\le\bar{X}$ componentwise, the first upper
-bound is at most a constant times the squared input norm.
+Subtracting this inequality from \eqref{eq:basicLevel} and
+integrating proves \eqref{eq:observerInterface}. Since
+$X$ is bounded, $|v_o|^2+d_o^*M_o d_o$ is at most
+a constant times the squared norm of $(v_o,n_r,n_a,j_C)$.
 Integration gives ISS.
 \end{proof}
-For the same gain and metric, only \eqref{eq:observerInterface}
-is needed from the level calculation. The optional update in
-Appendix~\ref{app:ego} also satisfies these inequalities.
 
 Write $\Sigma_k=\tau_o(t_k)P_o$ and $\dot L_u=(0,1,u)$.
 For every complex row $L$, Cauchy--Schwarz gives
@@ -435,8 +442,8 @@ and remove any zero columns. Then $G_Ed_E=B_E f$ with
 $|f_j|\le1$ since $|q|=1$. The estimated phasor is
 unconstrained.
 
-Choose $\alpha_E>0$, $M_E(a)\succ0$ and bounds
-$0<\omega_-\le\omega_+$. Write $M=M_E$,
+Fix $\alpha_E>0$, $M_E(a)\succ0$ and a constant
+forgetting rate $\omega>0$. Write $M=M_E$,
 $\hat\xi_E=(\hat p_E,\hat c,\hat q)^\top$ and
 $\nu_E=p_m-H\hat\xi_E$. Propagate
 \begin{equation}\label{eq:egoFlow}
@@ -466,9 +473,7 @@ dissipation matrix after discounting, and
 $|e_E^*M B_E f|\le\sqrt{V_E b_E}$
 by Cauchy--Schwarz.
 
-Use any well-posed schedule with $\omega\in[\omega_-,\omega_+]$,
-including a constant. Appendix~\ref{app:ego} gives an
-instantaneous choice. Set $\Sigma_E=\tau_E M^{-1}$.
+Set $\Sigma_E=\tau_E M^{-1}$.
 
 Suppose $e_E(a)^*M_E(a)e_E(a)\le\tau_E(a)$.
 Under Assumption~\ref{ass:sensors}, the following bounds
@@ -485,17 +490,20 @@ Appendix~\ref{app:ego} gives the initialization
 and proves coverage.
 
 \paragraph{Body velocity}
-The target readout requires a certified disk
-\begin{equation}\label{eq:bodyDisk}
- \lvert v_k-\check v_k\rvert\le d_{v,k}.
-\end{equation}
-For example, take $\check v_k=\overline{\hat q}_k\hat c_k$ and
+At $t_k$, suppress time indices and expand
 \[
- d_{v,k}=\mathfrak r_k([0,1,0])+|\hat c_k|\mathfrak r_k([0,0,1]).
+ v-\overline{\hat q}\hat c
+ =\bar q(c-\hat c)+\overline{(q-\hat q)}\hat c .
 \]
-This follows by expanding $\bar q c-\overline{\hat q}\hat c$
-and using $|q|=1$. Appendix~\ref{app:ego} gives the
-smallest disk for the same ellipsoid and unit heading.
+Since $|q|=1$, projecting the two errors separately
+using \eqref{eq:egoRead} gives
+\begin{equation}\label{eq:bodyDisk}
+\begin{aligned}
+ \check v_k&=\overline{\hat q_k}\hat c_k,\\
+ d_{v,k}&=\mathfrak r_k([0,1,0])+|\hat c_k|\mathfrak r_k([0,0,1]),\\
+ \lvert v_k-\check v_k\rvert &\le d_{v,k}.
+\end{aligned}
+\end{equation}
 
 \paragraph{Target velocity}
 In the ego axes frozen at $t_k$ the target velocity
@@ -712,7 +720,7 @@ the stability test through $J$. Use $E=\sqrt j B$,
 $f=\boldsymbol d/\sqrt j$ so $B\boldsymbol d=Ef$ and $\|f\|_2\le1$.
 
 \subsection{Joint storage within and across segments}\label{sec:gainDesign}
-With $s_o$ from \eqref{eq:observerInterface}, set $a_o(u)=e^{-\alpha_o u}$
+With $s_o$ from \eqref{eq:basicLevel}, set $a_o(u)=e^{-\alpha_o u}$
 and $b_o(u)=s_o(1-a_o(u))/\alpha_o$. Initialize both
 observers with valid coverage at absolute time $a\le0$
 (Appendix~\ref{app:ego}). Maintain the sensing and motion
@@ -768,18 +776,18 @@ gives $(x(T),\tau_o(T))\in\mathcal E(c')$.
 By convexity \eqref{eq:gain} holds pointwise with
 $\mathsf F_i$ replaced by $J+GK$. Apply it to $(Pe,-\nu_R,-f)$
 and use \eqref{eq:errorFlow}. Together with the observer
-bound \eqref{eq:observerInterface} this gives
+level equation \eqref{eq:basicLevel} this gives
 \[
 \begin{aligned}
  \tfrac{d}{d\tau}\|e\|_P^2+\alpha_o\|e\|_P^2
     &\le \sigma+\gamma|\nu|^2,\\
  \gamma(\dot\tau_o+\alpha_o\tau_o)
-    &\le \gamma(s_o-|\nu|^2).
+    &= \gamma(s_o-|\nu|^2).
 \end{aligned}
 \]
 Adding cancels the innovation power. The remaining
 bound holds before measurements arrive. Integration proves
-\eqref{eq:joint}. Integrating \eqref{eq:observerInterface} also gives
+\eqref{eq:joint}. Integrating \eqref{eq:basicLevel} also gives
 $\tau_o(u)\le a_o(u)\tau_o(0)+b_o(u)\le\bar\tau_o$. In the product norm of
 $(P^{1/2}e,\sqrt{\gamma\tau_o})$, translating the
 center costs at most $\|c'-z(T)\|_P$. Hence the new
@@ -1370,40 +1378,6 @@ triangle or opposing the longest side with the other two.
 Exactness refers to independent complex disks. A shared
 gyro error can restrict the physical inputs further.
 
-\paragraph{Optional radar level update}
-Use the smaller of two valid supplies,
-\begin{equation}\label{eq:forcingBound}
- \bar s_d=S_\sharp(b(\bar X)),\qquad
- s_d=\min\{S_\sharp(b(\hat X)),\bar s_d\}.
-\end{equation}
-Let $m_o>0$ be the largest scalar with $R_o\succeq m_o W_o$.
-The correction $\Delta_o(t,x)=[\sqrt{m_o[x]_+}-\sqrt{s_d(t)}]_+^2$
-retains the dissipation left after bounding the input.
-With $\Delta_o=\Delta_o(t,\tau_o)$, propagate
-\begin{equation}\label{eq:radarLevel}
- \boxed{\dot\tau_o=-\alpha_o\tau_o+\epsilon_\rho^2+s_d
-                         -|\nu|^2-\Delta_o .}
-\end{equation}
-As in Theorem~\ref{thm:target}, the two representatives
-of the disturbance have identical cross terms. Both
-boxes in \eqref{eq:forcingBound} therefore bound this term.
-For $y=e_o^*R_oe_o\ge m_oV_o$,
-Cauchy--Schwarz gives
-\[
-\begin{aligned}
- -y+2\Real(e_o^*W_od)&\le -y+2\sqrt{ys_d}\\
- &=s_d-(\sqrt y-\sqrt{s_d})^2\\
- &\le s_d-\Delta_o(t,V_o).
-\end{aligned}
-\]
-Hence $V_o$ is a subsolution of \eqref{eq:radarLevel}.
-The correction is nondecreasing and $m_o$-Lipschitz
-in its second argument, so scalar comparison proves coverage.
-Since $s_d\le\bar s_d$ and $\Delta_o\ge0$,
-\eqref{eq:observerInterface} holds. At the same initial
-level and measurement history this update gives a level
-no larger than \eqref{eq:basicLevel} by comparison.
-
 \paragraph{Initialization}
 Given componentwise bounds $|e(a)|\le\mathbf r$, set
 $\tau(a)=\mathbf r^\top|M(a)|\mathbf r$ with entrywise
@@ -1428,7 +1402,7 @@ feasible. A tighter certified prior can permit $a=t_0$.
 
 \paragraph{Ego coverage}
 Let $\Phi_E(s,t)$ propagate the homogeneous ego model
-from $t$ to $s$ and $w(s,t)=\exp(-\int_s^t(\alpha_E+\omega)\,dv)$.
+from $t$ to $s$ and $w(s,t)=e^{-(\alpha_E+\omega)(t-s)}$.
 By variation of constants in \eqref{eq:egoFlow},
 \[
  M_E(t)\succeq w(a,t)\Phi_E(a,t)^*M_E(a)\Phi_E(a,t)\succ0
@@ -1440,70 +1414,6 @@ gives $\dot\tau_E-\dot V_E\ge-\alpha_E(\tau_E-V_E)$,
 which proves \eqref{eq:egoLevel}. These bounds hold on
 each finite sensing interval. Without excitation the
 heading uncertainty can prevent a course readout.
-
-\paragraph{Instantaneous forgetting rate}
-For $\Sigma_E=\tau_E M^{-1}$ the only term of
-$\dot{\Sigma_E}$ that depends on $\omega$ at a fixed
-observer state is $(\omega\tau_E+b_E/\omega)M^{-1}$.
-Minimizing the scalar factor for $\tau_E>0$ gives
-\begin{equation}\label{eq:egoSchedule}
- \boxed{\omega=\min\{\omega_+,\max\{\omega_-,\sqrt{b_E/\tau_E}\}\}.}
-\end{equation}
-Use $\omega_+$ at zero level with $b_E>0$ and
-$\omega_-$ whenever $b_E=0$. This minimizes the
-instantaneous growth of every fixed quadratic projection.
-
-\paragraph{Tightening the disk in \eqref{eq:bodyDisk}}
-At $t_k$ suppress the time argument. For $\tau_E>0$ take
-the $(c,q)$ principal block of $\Sigma_E$ and set
-\[
- \Sigma_{cq}=\begin{bmatrix}A&B\\\bar B&C\end{bmatrix},
- \qquad b=B/C,\quad S=A-|B|^2/C .
-\]
-Write $\hat q=r_q u$, $r_q=|\hat q|$, $|u|=1$,
-with $u=1$ at $r_q=0$. Put $w=\bar u(\hat c-b\hat q)$.
-For $x=\Real(\bar u q)$ define
-\[
- D(x)=C-(1-r_q)^2-2r_q(1-x),\quad f(x)=\sqrt{SD(x)/C}
-\]
-on $I=\{x\in[-1,1]:D(x)\ge0\}$, nonempty by coverage.
-
-Given only \eqref{eq:egoLevel} and $|q|=1$, the unique
-smallest disk $|v_k-\check v_k|\le d_{v,k}$ is
-\begin{equation}\label{eq:tightBodyDisk}
- \boxed{\begin{aligned}
- F(x)&=|w|\sqrt{1-x^2}+f(x),\quad x_*\in\arg\max_{x\in I}F(x),\\
- \check v_k&=b+w x_*,\qquad d_{v,k}=F(x_*).
- \end{aligned}}
-\end{equation}
-At zero level the disk is the point $\overline{\hat q}\hat c$.
-
-Eliminating position by a Schur complement yields
-the projected ellipsoid
-\[
- \frac{|c-\hat c-b(q-\hat q)|^2}{S}+\frac{|q-\hat q|^2}{C}\le1 .
-\]
-Since $v=\bar q c$, each $x\in I$ gives two disks of
-radius $f(x)$ centered at $b+w(x\pm\ii\sqrt{1-x^2})$.
-They contain two points $2F(x)$ apart with midpoint
-$b+wx$. Hence $F(x_*)$ is a lower bound and attaining
-it fixes the center.
-
-The farthest distance at $x$ from that center is
-$H(x)=|w|\sqrt{1+x_*^2-2x_*x}+f(x)$.
-If $|w|r_q D(1)>0$, $F$ is strictly concave, increasing
-near the left endpoint and decreasing near $1$. Thus
-$x_*$ is interior. The concave function $H$ satisfies
-$H'(x_*)=F'(x_*)=0$, so its maximum is $H(x_*)=F(x_*)$.
-For $r_q=0$ take $x_*=0$. For $r_q>0$ and either
-$w=0$ or $D(1)=0$ take $x_*=1$. In each case
-$H(x)\le F(x_*)$ follows directly.
-
-In the interior case, bisection on $I\cap[0,1]$ finds
-the unique root of $F'(x)=0$, equivalently
-\[
- \lvert w\rvert x\sqrt{C D(x)}=r_q\sqrt{S(1-x^2)} .
-\]
 
 \section{Vehicle Dynamics and Operating Bounds}\label{app:vehicle}
 \subsection{Coupled slopes and the saturation remainder}
