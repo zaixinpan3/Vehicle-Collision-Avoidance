@@ -5,41 +5,46 @@ control barrier function (PCBF) for two moving vehicles. Each update
 plans \(N\) continuous feedback segments of duration \(T\) seconds and
 executes the first. The horizon always spans \(NT\) seconds.
 
-## The three steps in the argument
+## Three steps in the argument
 
-1. **Innovation and joint storage.** The ego observer uses an exact
-   complex linear time-varying model, a closed-form discount rate and
-   the unit heading constraint to bound body velocity. The radar
-   observer tracks relative position, relative velocity and target
-   acceleration. The same innovation power that drives the tracking
-   error bound reduces the radar error budget. Its cancellation in
-   joint storage certifies both continuous motion and the next
-   enclosure. Conditioning preserves each fixed directional lower bound.
-2. **Rotating rectangles.** Interpolating the same target corner
-   across an arc preserves its own acceleration and endpoint bounds.
-   At most four second-order cones per arc share the segment slack
-   \(\xi_j\ge0\), measured in metres. A change of supporting corner
-   does not require a new control law.
-3. **Weighted shift.** The formulation keeps the stage slacks of
+1. **Innovation cancellation.** The relative observer estimates
+   position, velocity and target acceleration in rotating ego axes.
+   Innovation power enters tracking and estimation with opposite
+   signs. One common metric certifies the next enclosure and the
+   projection at each endpoint. Only time zero of the observed segment
+   uses the live position bound. All other endpoints use joint storage.
+2. **Continuous separation.** Each corner keeps its own acceleration
+   and endpoint bounds. At most four second-order cones per arc bound
+   the signed peaks by \(\xi_j-d\), in metres, even when the supporting
+   corner changes. The repeatable terminal witness has zero slack
+   and must support the same gap \(d\).
+3. **One signed objective.** Use the segment slacks of
    [Huang et al. (2025), Eq. (8)](https://doi.org/10.23919/ECC65951.2025.11187291)
-   and weights them by \(\lambda^j\) with \(\lambda=2^{1/N}\).
-   Reweighting a fixed problem preserves its feasible plans and zero
-   set. It can increase the first slack. The optimal unweighted sum
-   has no corresponding monotonicity guarantee from this argument.
+   with \(\lambda=2^{1/N}\). Minimize
+   \(F_N=\sum_j\lambda^j\xi_j-d/2\) over nonnegative slacks and gap.
+   If both \(d\) and any \(\xi_i\) are positive, reducing both by the
+   same amount relaxes the other rows and strictly decreases cost.
+   Terminal membership persists by nesting. Thus a single SOCP
+   gives exactly the minimum weighted slack \(H_N=[F_N]_+\) and
+   the largest feasible zero-slack gap \(d^\star=2[-F_N]_+\) when
+   zero slack is feasible. There is no prescribed positive clearance.
 
-With an admissible successor at the observed entrance and robust
-terminal invariance, shifting any optimizer and appending a
-zero-slack segment gives
+For \(F_k=F_N(Z_k)\), a shift with the same gap yields
 
 \[
- H_N(Z_{k+1})\le 2^{-1/N}(H_N(Z_k)-\xi_{0|k}^\star),
- \qquad H_N(Z_{k+N})\le H_N(Z_k)/2 .
+ F_{k+1}\le F_k-(1-\lambda^{-1})[F_k]_+
+                  -\lambda^{-1}\xi_{0|k}^\star .
 \]
 
-The value contracts even when only future segments need relaxation.
-On a compact invariant feasible domain with a continuous value and
-successors, the information state approaches the zero set uniformly.
-The distance to that set need not halve every horizon.
+The positive part at least halves every \(N\) updates. Increasing
+weights can favor future segments at the expense of the first one.
+At zero, contact remains possible. A negative value guarantees a
+projected gap of at least \(-2F_k\) metres from that update onward,
+subject to continued coverage and extension. The certified gap cannot
+decrease. Physical distance can vary. Positive slack gives no strict
+separation guarantee. On a compact invariant feasible domain with a
+continuous slack value and successors, the information state approaches
+the zero-slack set uniformly. The geometric rate applies to the value.
 
 ## Observer startup and feedback admission
 
@@ -57,7 +62,10 @@ does not guarantee admission.
 - The radar metric \(W_o\) satisfies the strict dissipation inequality.
   The process weight \(W_oR_o^{-1}W_o\) gives an exact maximum over
   three independent complex disks. Physical errors can be correlated.
-  The nonlinear dissipation remainder is retained.
+  The basic update uses a constant supply. Appendix B gives an
+  optional sharper supply with nonlinear dissipation correction,
+  an instantaneous forgetting schedule and the smallest velocity
+  disk for the ego ellipsoid and unit heading constraint.
 - The target follows the kinematic bicycle yaw law with positive
   speed and absolutely continuous sideslip. Bound the sideslip
   rate by \(B_\beta\) in rad/s. Expand the sideslip interval to
@@ -74,36 +82,109 @@ does not guarantee admission.
   capacity secant stays finite at full braking if the nominal
   command stays uniformly inside its limits. Certify one gain and
   metric at every increment vertex with the same residual bounds.
-  The fixed reference transition needs a separate projection bound
-  for \((J-A)e\). With fixed data this adds a scalar loss and
-  preserves the online cone structure. Feasibility and the relative
-  conservatism of these bounds depend on the vehicle and domain.
-- The primary terminal condition is \(c_N\in\mathcal C_f\). The terminal
-  law must cover every compatible exit using a common successor.
-  Appendix D gives a repeatable transition test for a fixed compact
-  convex graph. It requires feasibility for the actual data and can
-  exclude centers with other viable successors. There is no deadline
-  for reaching a terminal enclosure.
+  Hard constraints cover both nominal and physical trajectories.
+- Terminal membership \(c_N\in\mathcal C_f(d)\) must be jointly
+  conic in the center and gap. An extension at the same gap must
+  cover every compatible exit with one successor. Appendix D uses
+  a repeatable transition in a fixed compact convex graph. The
+  center repeats while the physical state can change.
 
-## Strict separation at zero slack
+## Comparing projection bounds
 
-Zero slack permits contact. When the weighted optimum is zero,
-a second SOCP maximizes a common gap \(d\ge0\) in metres over
-zero-cost plans. Bound each signed corner peak by \(-d\), including
-the peaks of the full-enclosure terminal witness. No positive gap
-is prescribed. The same witness can be appended and used again
-under the fixed tests in Appendix D. This gives
-\(d_{k+1}^\star\ge d_k^\star\) from any zero-value update.
-A positive optimum certifies strict separation from that update
-onward. Neither a zero gap nor convergence from positive slack
-guarantees strict separation.
+Exact priority holds for fixed projection data. To assess removing
+the earlier fixed-kernel calculation, hold the information state,
+observer update, hard constraints, normals, geometry and terminal
+witness tests fixed. Compare uniform projections U with a version C
+that improves only positive-time first-segment lower bounds. Let
+\(g\) be the greatest such increase, in metres. For the kernel in
+revision `8197c2f`, this is
+
+\[
+ g=\max_{i,r:\tau_r>0}
+ [\sqrt{S(\tau_r)}R_{n_i}-D_{\tau_r|0}(n_i)]_+ .
+\]
+
+Each first-stage peak can increase by at most \(g\) on reverting to U,
+since the two chord weights are nonnegative and sum to one. Adding
+\(g\) to the first slack of a C optimizer preserves its gap under U.
+Conversely every U plan works for C. Reducing a positive C gap by up
+to \(g\) preserves zero slack if the gap covers the loss. Consequently
+
+\[
+ 0\le F_U-F_C\le g,\quad 0\le H_U-H_C\le g,\quad
+ 0\le d_C^\star-d_U^\star\le g .
+\]
+
+Thus \(H_U>g\) rules out zero slack for C, and \(d_C^\star>g\)
+guarantees a positive gap for U. At fixed model data the kernel
+loss at the planning instant is a constant plus nonnegative multiples
+of \(\sqrt{1-\gamma\tau_o(0)}\) and
+\(\sqrt{a_o(\tau)\tau_o(0)+b_o(\tau)}\).
+It is concave in the entrance level. Evaluating both ends of its
+certified level interval for each tested direction and time gives
+an offline upper bound on \(g\). Changing the observer, model or
+terminal constraints requires a separate comparison.
+
+## Reproducible checks
+
+Run `python scripts/verifySingleSocp.py` from the repository root with
+NumPy, SciPy and Clarabel. The [verification script](../scripts/verifySingleSocp.py)
+uses a fixed seed. Each synthetic problem has a scalar plan, one to
+eight segments and four terminal corner rows. Matched endpoint
+slopes make the analytic peak affine in the plan, so two LPs provide
+an independent oracle for the signed SOCP. The comparisons cover all
+three signs, terminal contact, the bounds above for synthetic first-stage
+improvements and 300,000 direct peak versus cone checks. They do not
+measure the benefit of the kernel on a vehicle trajectory.
+
+### A necessary actuator check for one trial design
+
+The script combines the nominal 2,273 kg curb mass from
+[mncavVehicleConfig](../src/config/mncavVehicleConfig.m) with
+[simulation defaults](../src/config/collisionAvoidanceControllerConfig.m)
+for tire friction, road load and sensor bounds. It takes only the
+radar metric from [verifyInnovationTube](../scripts/verifyInnovationTube.m)
+and uses \(\alpha_o=2\) per second. The trial domain includes matched
+straight motion at 15 m/s and uses the acceleration and jerk magnitudes
+of a uniform 50 m radius turn at this speed, 4.5 m/s² and 1.35 m/s³.
+Assume 50 m sensing range and 4 m/s relative speed limit. These are
+illustrative bounds, without vehicle calibration.
+
+At the straight trim, project the shifted shape inequality onto
+longitudinal relative position and speed. Write \(X\) for this
+principal block of \(\Xi\), \(y\) for its cross column with the
+force ratio and \(t=\Xi_{\beta_r\beta_r}\). With
+\(k=(K_{o,1},K_{o,2})^\top\) and equal friction \(\mu\), set
+
+\[
+ L=\begin{bmatrix}0&1\\0&-F_d'(V)/m\end{bmatrix}
+      +\alpha_o I/2,\qquad b=(0,\mu g_{\rm grav})^\top .
+\]
+
+The two rows receive rate feedback only through the actuator state.
+Dropping positive semidefinite residual terms leaves the necessary
+inequality \(LX+XL^\top-by^\top-yb^\top+kk^\top/\gamma\preceq0\).
+Solve \(LG+GL^\top=bb^\top\) and take \(Q=G^{-1}\) for this positive
+definite solution. Tracing against \(Q\) uses
+\(L^\top Q+QL=Qbb^\top Q\). Positivity of the joint shape gives
+\(t-2y^\top Qb+b^\top QXQb>0\). Combining yields
+
+\[
+ t>k^\top Qk/\gamma > (s_o/\alpha_o) k^\top Qk.
+\]
+
+For this trial the required force-ratio radius exceeds 1.0387.
+The hard interval \([-1,1]\) permits a radius of at most one.
+This excludes this metric and domain together, even before testing
+the other vertices. The obstruction is independent of the signed
+objective. For any replacement design verify the common LMI, observer
+warmup and admission, actuator and operating margins, positive terminal
+witness and \(F_0<0\) on one unchanged parameter set.
 
 ## Implementation boundary
 
 The [MATLAB notes](../scripts/pcbfExperiments.md) describe an
 unweighted objective and command admission for strictly certified
-plans. The derivation above assumes continued execution of weighted
-minimizers, including at positive value. The additional solve at zero
-value is part of the manuscript design. This revision
-does not establish that behavior in MATLAB or report a closed-loop
-performance comparison.
+plans. The manuscript assumes continued execution of signed-objective
+minimizers, including at positive values. Neither the numerical checks
+nor the analytical derivation establish closed-loop vehicle performance.

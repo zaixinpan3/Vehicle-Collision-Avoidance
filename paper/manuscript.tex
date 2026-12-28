@@ -27,25 +27,23 @@
 \maketitle
 
 \begin{abstract}
-Radar innovations move the estimated target and reduce the
-remaining estimation error budget. We exploit both effects
+A radar innovation moves the target estimate and reduces
+the remaining estimation error budget. We use both effects
 in an output-feedback predictive control barrier for two
-moving vehicles. Coupled slopes of the modified Fiala tire
-law bound how slip and braking change the lateral forces.
-One feedback gain and a common quadratic metric cancel
-innovation power across the resulting family of error
-dynamics. The joint bound certifies the next enclosure,
-and conditioning preserves directional projections.
-With bounded target sideslip rate, interpolating the
-motion of each corner of the rotating rectangle gives at most four
-second-order cones per arc. A fixed horizon of $N$ segments
-uses one projection slack per segment with weights $2^{j/N}$
-starting at $j=0$. Under robust terminal invariance, shifting
-any optimal plan preserves feasibility and at least halves
-the optimal value every $N$ updates. On a compact invariant
-domain with continuous value, the information state approaches
-the zero-slack set uniformly. Zero slack excludes interior
-overlap. Strict projections also exclude contact.
+moving vehicles. A common quadratic inequality accounts
+for the coupled slopes of the modified Fiala tire law.
+Innovation power cancels in a joint bound that certifies
+the next enclosure and preserves its projection bounds
+when measurements arrive. With bounded target sideslip
+rate, interpolating each moving corner requires at most
+four second-order cones per arc. A single conic program
+minimizes geometrically weighted segment slacks and, when
+they vanish, maximizes the common certified projection gap.
+Under the stated coverage and terminal extension conditions,
+a shift preserves feasibility and at least halves the minimum
+weighted slack every $N$ updates for a horizon of $N$ segments.
+Once positive, the certified gap cannot decrease. Zero
+slack alone allows contact.
 \end{abstract}
 
 \begin{IEEEkeywords}
@@ -96,9 +94,9 @@ an ellipsoid whose projections can be retained. We
 choose the metric to retain innovation power in the
 error bound.
 Acceleration can help estimate heading \cite{Hua2010}.
-The two IMU error channels give a closed formula for
-how fast the ego observer discounts past GNSS positions. Its joint error ellipsoid bounds
-the initial velocity used for prediction.
+The ego observer supplies a body-velocity disk for the
+target course and heading bounds. Its accuracy depends
+on the information available before feedback admission.
 
 The target course includes sideslip
 \cite[eq.~(77)]{SharmaAlaiRajamani2026}. When sideslip varies,
@@ -153,17 +151,17 @@ We make three contributions.
 \begin{enumerate}
 \item We retain the coupled slopes of the modified Fiala law
 in the tracking dynamics. A common storage inequality
-cancels radar innovation power and certifies successor
-inclusion. A fixed prediction kernel bounds the effect
-of new measurements despite uncertain tire slopes.
+cancels radar innovation power, certifies successor
+inclusion and bounds future projections in the same metric.
 \item We interpolate each target corner with its own endpoint
 projections and acceleration bound. A sideslip rate bound
-suffices to account for changes in the corner motion while
-retaining four conic inequalities per arc.
-\item We show that every optimal plan yields geometric
-decay of the weighted slack value under a fixed-horizon
-shift. At zero slack, a second conic solve can preserve a
-positive projection gap under a compatible terminal extension.
+accounts for changes in corner motion while retaining
+at most four projection cones per arc.
+\item We encode two priorities in one second-order cone
+program (SOCP). Every optimizer minimizes weighted slack
+and, at zero slack, maximizes a common projection gap.
+One shift inequality gives geometric slack decay and
+preserves an achieved positive gap.
 \end{enumerate}
 
 \section{Vehicle Dynamics and Measurements}\label{sec:systemDesign}
@@ -298,12 +296,12 @@ At $t_k=kT$ seek a causal feedback policy on
 \begin{equation}\label{eq:horizon}
  \boxed{[t_k,t_{k+N}],\qquad t_{k+N}-t_k=NT .}
 \end{equation}
-Minimize $\sum_{j=0}^{N-1}2^{j/N}\xi_j$, where $\xi_j\ge0$
-relaxes all body projection inequalities on segment $j$. Keep the
-operating and terminal constraints hard. Apply the first
-segment and renew the prediction. We seek conditions
-for recursive feasibility, asymptotic recovery of the
-zero-slack set and strict separation. Write $[x]_+=\max\{0,x\}$.
+Assign one slack $\xi_j\ge0$ to all projection tests on
+segment $j$. First minimize $\sum_{j=0}^{N-1}2^{j/N}\xi_j$.
+When zero slack is feasible, maximize the common certified
+gap $d\ge0$ across the horizon and its terminal extension.
+Operating and terminal constraints remain hard. Apply
+the first segment and renew the prediction at $t_{k+1}$. Write $[x]_+=\max\{0,x\}$.
 
 \subsection{Information and Separation}\label{sec:geometry}
 Within each segment use local time $[0,T]$ and the
@@ -311,16 +309,15 @@ ego axes at its start as common axes. Put
 $p=\overline{q(0)}(p_C-p_E)$, $\theta=\psi_E-\psi_E(0)$
 and $\phi=\psi_C-\psi_E(0)$. Write
 $h_j(n,\psi)=\max_{z\in\mathcal B_j}\ip n{e^{\ii\psi}z}$.
-Write $\xi$ for the slack of the segment under
-consideration. For a unit normal $n$ impose
+Write $\xi$ for the current segment's slack. For a
+unit normal $n$ impose
 \begin{equation}\label{eq:projectionRow}
- \boxed{h_E(n,\theta)+h_C(-n,\phi)\le \ip n p+\xi.}
+ \boxed{h_E(n,\theta)+h_C(-n,\phi)\le \ip n p+\xi-d.}
 \end{equation}
-This compares the largest ego projection with the
-smallest target projection. The slack in metres relaxes
-their ordering. At $\xi=0$ the interiors are disjoint.
-Strict inequality at zero slack separates the closed
-bodies.
+Both $d$ and $\xi$ are in metres. The smallest target
+projection exceeds or equals the largest ego projection
+plus $d-\xi$. At zero slack, $d=0$ excludes interior
+overlap and $d>0$ separates the closed bodies.
 
 Let $Z$ summarize the observation and input history
 through the estimates, feedback memory and certified
@@ -375,24 +372,20 @@ Define the process weight and its exact complex box maximum by
 Appendix~\ref{app:ego} evaluates this maximum in closed form.
 Let $\bar X=(D,U_s,\bar a_C)^\top$ and
 $b(x)=(0,\epsilon_a,J_m)^\top+\epsilon_r|x|$ componentwise.
-Use the smaller of two valid supplies,
-\begin{equation}\label{eq:forcingBound}
- \bar s_d=S_\sharp(b(\bar X)),\qquad
- s_d=\min\{S_\sharp(b(\hat X)),\bar s_d\}.
-\end{equation}
-Let $m_o>0$ be the largest scalar with $R_o\succeq m_o W_o$.
-The correction $\Delta_o(t,x)=[\sqrt{m_o[x]_+}-\sqrt{s_d(t)}]_+^2$
-retains the dissipation left after bounding the input.
-With $\Delta_o=\Delta_o(t,\tau_o)$, propagate
-\begin{equation}\label{eq:radarLevel}
- \boxed{\dot\tau_o=-\alpha_o\tau_o+\epsilon_\rho^2+s_d
-                         -|\nu|^2-\Delta_o .}
+Set $\bar s_d=S_\sharp(b(\bar {X}))$ and
+$s_o=\epsilon_\rho^2+\bar s_d$. The basic update is
+\begin{equation}\label{eq:basicLevel}
+ \dot\tau_o=-\alpha_o\tau_o+s_o-|\nu|^2 .
 \end{equation}
 
 \begin{theorem}[Radar error coverage]\label{thm:target}
 Under Assumption~\ref{ass:sensors}, let $e_o=X-\hat X$,
 $V_o=e_o^*W_oe_o$ and $V_o(a)\le\tau_o(a)$.
-Then $V_o\le\tau_o$ throughout the sensing domain.
+Throughout the sensing domain the observer satisfies
+\begin{equation}\label{eq:observerInterface}
+ \boxed{V_o\le\tau_o,\qquad
+ \dot\tau_o+\alpha_o\tau_o+|\nu|^2\le s_o .}
+\end{equation}
 The error is input-to-state stable (ISS) with respect
 to the radar and IMU errors and target jerk.
 \end{theorem}
@@ -401,24 +394,19 @@ In \eqref{eq:storageIdentity} use $A=N_3-\ii rI$,
 $G=I$, $n=v_o$ and $d(x)=\ii n_rx+(0,n_a,j_C)^\top$
 at $x=\hat X$. Replacing $\hat X$ by $X$ adds
 $\ii n_re_o$, whose real inner product with $W_oe_o$
-vanishes. Thus either box in \eqref{eq:forcingBound}
-bounds the same cross term. For $y=e_o^*R_oe_o\ge m_oV_o$,
-Cauchy--Schwarz gives
+vanishes. Completing the square gives
 \[
-\begin{aligned}
- -y+2\Real(e_o^*W_od)&\le -y+2\sqrt{ys_d}\\
- &=s_d-(\sqrt y-\sqrt{s_d})^2\\
- &\le s_d-\Delta_o(t,V_o).
-\end{aligned}
+ \dot V_o+\alpha_o V_o+|\nu|^2
+ \le |v_o|^2+d(X)^*M_o d(X)\le s_o .
 \]
-Hence $V_o$ is a subsolution of \eqref{eq:radarLevel}.
-The correction is nondecreasing and $m_o$-Lipschitz
-in its second argument, so scalar comparison proves
-coverage. Using $d(X)$ alone and completing the square gives
-$\dot V_o+\alpha_oV_o\le |v_o|^2+d(X)^*M_od(X)$.
-Since $|X|\le\bar X$, the right side is bounded by a
-constant times the squared input norm. Integration gives ISS.
+Comparison with \eqref{eq:basicLevel} proves coverage.
+Since $|X|\le\bar{X}$ componentwise, the first upper
+bound is at most a constant times the squared input norm.
+Integration gives ISS.
 \end{proof}
+For the same gain and metric, only \eqref{eq:observerInterface}
+is needed from the level calculation. The optional update in
+Appendix~\ref{app:ego} also satisfies these inequalities.
 
 Write $\Sigma_k=\tau_o(t_k)P_o$ and $\dot L_u=(0,1,u)$.
 For every complex row $L$, Cauchy--Schwarz gives
@@ -478,19 +466,13 @@ dissipation matrix after discounting, and
 $|e_E^*M B_E f|\le\sqrt{V_E b_E}$
 by Cauchy--Schwarz.
 
-For $\Sigma_E=\tau_E M^{-1}$ the only term of
-$\dot{\Sigma_E}$ that depends on $\omega$ at a fixed
-observer state is $(\omega\tau_E+b_E/\omega)M^{-1}$.
-Minimizing the scalar factor for $\tau_E>0$ gives
-\begin{equation}\label{eq:egoSchedule}
- \boxed{\omega=\min\{\omega_+,\max\{\omega_-,\sqrt{b_E/\tau_E}\}\}.}
-\end{equation}
-Use $\omega_+$ at zero level with $b_E>0$ and
-$\omega_-$ whenever $b_E=0$. This minimizes the
-instantaneous growth of every fixed quadratic projection.
-Under Assumption~\ref{ass:sensors}
-and initial coverage $e_E(a)^*M_E(a)e_E(a)\le\tau_E(a)$,
-the observer on the sensing domain satisfies
+Use any well-posed schedule with $\omega\in[\omega_-,\omega_+]$,
+including a constant. Appendix~\ref{app:ego} gives an
+instantaneous choice. Set $\Sigma_E=\tau_E M^{-1}$.
+
+Suppose $e_E(a)^*M_E(a)e_E(a)\le\tau_E(a)$.
+Under Assumption~\ref{ass:sensors}, the following bounds
+hold throughout the sensing domain
 \begin{equation}\label{eq:egoLevel}
  M_E(t)\succ0,\qquad e_E(t)^*M_E(t)e_E(t)\le\tau_E(t).
 \end{equation}
@@ -502,32 +484,18 @@ In particular, for every complex row $R$,
 Appendix~\ref{app:ego} gives the initialization
 and proves coverage.
 
-\paragraph{Body velocity from a unit heading}
-At $t_k$ suppress the time argument. For $\tau_E>0$ take
-the $(c,q)$ principal block of $\Sigma_E$ and set
-\[
- \Sigma_{cq}=\begin{bmatrix}A&B\\\bar B&C\end{bmatrix},
- \qquad b=B/C,\quad S=A-|B|^2/C .
-\]
-Write $\hat q=r_q u$, $r_q=|\hat q|$, $|u|=1$,
-with $u=1$ at $r_q=0$. Put $w=\bar u(\hat c-b\hat q)$.
-For $x=\Real(\bar u q)$ define
-\[
- D(x)=C-(1-r_q)^2-2r_q(1-x),\quad f(x)=\sqrt{SD(x)/C}
-\]
-on $I=\{x\in[-1,1]:D(x)\ge0\}$, nonempty by coverage.
-
-Given only \eqref{eq:egoLevel} and $|q|=1$, the unique
-smallest disk $|v_k-\check v_k|\le d_{v,k}$ is
+\paragraph{Body velocity}
+The target readout requires a certified disk
 \begin{equation}\label{eq:bodyDisk}
- \boxed{\begin{aligned}
- F(x)&=|w|\sqrt{1-x^2}+f(x),\quad x_*\in\arg\max_{x\in I}F(x),\\
- \check v_k&=b+w x_*,\qquad d_{v,k}=F(x_*).
- \end{aligned}}
+ \lvert v_k-\check v_k\rvert\le d_{v,k}.
 \end{equation}
-At zero level the disk is the point $\overline{\hat q}\hat c$.
-Appendix~\ref{app:ego} proves the formula by
-conditioning the velocity on the unit heading.
+For example, take $\check v_k=\overline{\hat q}_k\hat c_k$ and
+\[
+ d_{v,k}=\mathfrak r_k([0,1,0])+|\hat c_k|\mathfrak r_k([0,0,1]).
+\]
+This follows by expanding $\bar q c-\overline{\hat q}\hat c$
+and using $|q|=1$. Appendix~\ref{app:ego} gives the
+smallest disk for the same ellipsoid and unit heading.
 
 \paragraph{Target velocity}
 In the ego axes frozen at $t_k$ the target velocity
@@ -602,11 +570,13 @@ For a time or arc $I$ in absolute time put
 \end{equation}
 For a local arc $I_i$ in a segment with entrance
 time $t_j$, use $I=t_j+I_i$. Intersect certified bounds
-for the same $I$ when conditioning. An empty intersection
-signals inconsistent bounds.
+only for the same physical interval. An empty intersection
+signals inconsistent bounds. If the velocity disk contains
+zero at $t_k$, use $\mathcal B_\beta$ in place of
+$\mathcal I_k$ and retain any valid course bounds.
 For $I=\{t_j\}$ write $\mathcal I_\beta(I)=[\beta_-,\beta_+]$.
-At lead $u=t_j-t_k$, require $r_j^V=R_k^V(u)<|Z_j^V|$
-where $Z_j^V=\widehat V_k(u)$. Subtract this sideslip
+At lead $0\le u=t_j-t_k\le\bar T$, if $r_j^V=R_k^V(u)<|Z_j^V|$
+with $Z_j^V=\widehat V_k(u)$, subtract this sideslip
 interval from the course arc in \eqref{eq:velocityDisk}
 to enclose $\phi(t_j)=\psi_C(t_j)-\psi_E(t_k)$ with center and half-width
 \begin{equation}\label{eq:headingArc}
@@ -710,7 +680,9 @@ in a finite parameter vector $\pi$ and set
  \omega_u(\tau)&=\bar\omega(\tau)+K(x_m(\tau)-z(\tau)).
  \end{aligned}}
 \end{equation}
-Only the nominal profile is chosen in advance. Let
+Set the actuator rows of $A$ and $g_0$ to zero, so
+$\dot z_u=\bar\omega$. Only the nominal profile is
+chosen in advance. Let
 $\widetilde f_b$ use $\widetilde Y$ at both axles. With
 $e=x-z$, enclose its increment for every admissible
 $(x,z,\vartheta)$ by
@@ -724,7 +696,7 @@ Write $r_b=f_b-\widetilde f_b$. Choose $B$ with $j$
 columns to cover the remaining terms,
 \begin{equation}\label{eq:residualSplit}
 \begin{aligned}
- Bd={}&\widetilde f_b(z,\vartheta)-Az-g_0\\
+ B\boldsymbol d={}&\widetilde f_b(z,\vartheta)-Az-g_0\\
      &+r_b(x,\vartheta)+GKn_b,\qquad |d_l|\le1 .
 \end{aligned}
 \end{equation}
@@ -733,15 +705,14 @@ permitted centers. The second covers saturation at the
 actual state and readout errors. The physical forces in
 \eqref{eq:flowModel} remain unchanged. Subtraction gives
 \begin{equation}\label{eq:errorFlow}
- \boxed{\dot e=(J+GK)e+D_\nu\nu_R+Bd .}
+ \boxed{\dot e=(J+GK)e+D_\nu\nu_R+B\boldsymbol d .}
 \end{equation}
 Thus the tire increment vanishes with $e$ and enters
 the stability test through $J$. Use $E=\sqrt j B$,
-$f=d/\sqrt j$ so $Bd=Ef$ and $\|f\|_2\le1$. Retain
-the columns $B_l$ for directional projections.
+$f=\boldsymbol d/\sqrt j$ so $B\boldsymbol d=Ef$ and $\|f\|_2\le1$.
 
 \subsection{Joint storage within and across segments}\label{sec:gainDesign}
-Set $s_o=\epsilon_\rho^2+\bar s_d$, $a_o(u)=e^{-\alpha_o u}$
+With $s_o$ from \eqref{eq:observerInterface}, set $a_o(u)=e^{-\alpha_o u}$
 and $b_o(u)=s_o(1-a_o(u))/\alpha_o$. Initialize both
 observers with valid coverage at absolute time $a\le0$
 (Appendix~\ref{app:ego}). Maintain the sensing and motion
@@ -782,7 +753,7 @@ domains, every compatible observation satisfies
 \begin{equation}\label{eq:joint}
  \boxed{\begin{aligned}
  \mathcal V&=\|e\|_P^2+\gamma\tau_o,\\
- \dot{\mathcal V}&\le-\alpha_o\mathcal V+\sigma+\gamma s_o-\gamma\Delta_o,\\
+ \dot{\mathcal V}&\le-\alpha_o\mathcal V+\sigma+\gamma s_o,\\
  \mathcal V(\tau)&\le S(\tau):=a_o(\tau)+
         \frac{1-a_o(\tau)}{\alpha_o}(\sigma+\gamma s_o).
  \end{aligned}}
@@ -797,19 +768,18 @@ gives $(x(T),\tau_o(T))\in\mathcal E(c')$.
 By convexity \eqref{eq:gain} holds pointwise with
 $\mathsf F_i$ replaced by $J+GK$. Apply it to $(Pe,-\nu_R,-f)$
 and use \eqref{eq:errorFlow}. Together with the observer
-bound \eqref{eq:radarLevel} this gives
+bound \eqref{eq:observerInterface} this gives
 \[
 \begin{aligned}
  \tfrac{d}{d\tau}\|e\|_P^2+\alpha_o\|e\|_P^2
     &\le \sigma+\gamma|\nu|^2,\\
  \gamma(\dot\tau_o+\alpha_o\tau_o)
-    &\le \gamma(s_o-|\nu|^2-\Delta_o).
+    &\le \gamma(s_o-|\nu|^2).
 \end{aligned}
 \]
-Adding cancels the innovation power and leaves
-$-\gamma\Delta_o\le0$. Dropping only this term gives a
-bound valid before the measurements arrive. Integration proves
-\eqref{eq:joint}. Integrating \eqref{eq:radarLevel} also gives
+Adding cancels the innovation power. The remaining
+bound holds before measurements arrive. Integration proves
+\eqref{eq:joint}. Integrating \eqref{eq:observerInterface} also gives
 $\tau_o(u)\le a_o(u)\tau_o(0)+b_o(u)\le\bar\tau_o$. In the product norm of
 $(P^{1/2}e,\sqrt{\gamma\tau_o})$, translating the
 center costs at most $\|c'-z(T)\|_P$. Hence the new
@@ -871,112 +841,27 @@ is at most $D\min\{2,r_+\tau\}$. Consequently,
 \end{equation}
 by \eqref{eq:rowRadius} and $a n_b=0$.
 
-\subsection{Conditioning on the Observed Innovation}\label{sec:conditioning}
-Fix a future time $\tau$ and put $w_\tau(v)=a_o(\tau-v)$.
-For a square-integrable real
-row $k(v)$ acting on $\nu_R(v)$ and $c\ge0$, set
-\begin{equation}\label{eq:kernelBudget}
-\begin{aligned}
- U_t&=w_\tau(t)\tau_o(t)+s_o\int_t^\tau w_\tau(v)\,dv,\\
- V_t&=c^2+\int_t^\tau\frac{\|k(v)\|_2^2}{w_\tau(v)}\,dv,\qquad
- \Gamma_t(k,c)=\sqrt{U_tV_t}.
-\end{aligned}
-\end{equation}
-\begin{lemma}[Conditioning in a fixed direction]\label{lem:conditioning}
-On any covered observation history, for $t\le s\le\tau$
-and the same $k,c$,
-\begin{equation}\label{eq:conditioning}
- \boxed{\left|\int_t^s k(v)\nu_R(v)\,dv\right|+\Gamma_s
- \le\Gamma_t .}
-\end{equation}
-\end{lemma}
-\begin{proof}
-Differentiate $U_t$ using \eqref{eq:radarLevel} to get
-\[
- -\dot U_t=w_\tau(t)(|\nu|^2+\bar s_d-s_d+\Delta_o)
-           \ge w_\tau(t)\|\nu_R\|_2^2 .
-\]
-Weighted Cauchy--Schwarz bounds the absolute integral
-in \eqref{eq:conditioning} by $\sqrt{(U_t-U_s)(V_t-V_s)}$.
-Adding $\sqrt{U_sV_s}$ and applying Cauchy--Schwarz in
-$\mathbb R^2$ gives $\sqrt{U_tV_t}$.
-\end{proof}
-Thus the observed correction in any fixed direction
-can consume at most the reduction in that direction's
-remaining uncertainty.
-
-\subsection{Conditioned projections of the closed loop}
-The transition generated by $J+GK$ is unknown.
-Use the fixed reference $\Psi(v)=e^{(A+GK)v}$ and
-treat $(J-A)e$ explicitly in the projection. For the
-position row $a$ at $\tau$ put $k(v)=a\Psi(\tau-v)D_\nu$,
-$t_o=\tau_o(0)$, $I_\tau=\int_0^\tau a_o(v)\,dv$ and
-\[
- W_H(\tau)=\int_0^\tau
- \frac{\Psi(v)HH^\top\Psi(v)^\top}{a_o(v)}\,dv .
-\]
-Define the following losses using fixed segment data,
-\begin{equation}\label{eq:firstLoss}
-\begin{aligned}
- M_\tau&=\sqrt{1-\gamma t_o}\,\|a\Psi(\tau)\Xi^{1/2}\|_2\\
- &\quad+\sqrt{I_\tau}\sum_{l=1}^j\sqrt{aW_{B_l}(\tau)a^\top},\\
- C_a(\tau)&=\int_0^\tau\!\sqrt{S(v)}
- \max_i\|a\Psi(\tau-v)(J_i-A)\Xi^{1/2}\|_2\,dv .
-\end{aligned}
-\end{equation}
-One may replace $C_a$ by any certified upper bound.
-With $R_n=\sqrt{a\Xi a^\top+p_o/\gamma}$ and $\tau>0$,
-use the observations through $t\in[0,\tau]$ to form
-\begin{equation}\label{eq:endpointBound}
-\begin{aligned}
- D_{\tau|t}&=M_\tau+C_a(\tau)+\Gamma_t(k,\sqrt{p_o})
-             -\int_0^t k(v)\nu_R(v)\,dv,\\
- \mathcal L_{\tau|t}(n)&=a z(\tau)-\delta_R(\tau)\\
- &\quad-\min\{\sqrt{S(\tau)}R_n,D_{\tau|t}\}.
-\end{aligned}
-\end{equation}
-At the entrance set $\mathcal L_{0|0}=\mathcal O_0$.
-Both losses at planning time $t=0$ are independent
-of the candidate policy and center. Their minimum is
-a scalar offset, so the projection remains affine.
-
-\begin{corollary}[Conditioning a projection]\label{cor:direction}
-For a fixed policy and $0\le t\le s\le\tau$,
+\begin{corollary}[Projection at a measurement update]\label{cor:direction}
+Let $R_n=\sqrt{a\Xi a^\top+p_o/\gamma}$. For any
+covered entrance and any $\tau\in[0,T]$,
 \begin{equation}\label{eq:uniformEnd}
  \boxed{\begin{aligned}
- \underline L_\tau&=a z(\tau)-\delta_R(\tau)-\sqrt{S(\tau)}R_n,\\
- \underline L_\tau&\le\mathcal L_{\tau|0}\le\mathcal L_{\tau|t}
-      \le\mathcal L_{\tau|s}\le\mathcal O_\tau\le\ip n{p(\tau)} .
+ \underline L_\tau(n)&=a z(\tau)-\delta_R(\tau)-\sqrt{S(\tau)}R_n,\\
+ \underline L_\tau(n)&\le\mathcal O_\tau(n)\le\ip n{p(\tau)} .
  \end{aligned}}
 \end{equation}
 \end{corollary}
 \begin{proof}
-Cauchy--Schwarz in \eqref{eq:joint} gives
-$\sqrt{p_o\tau_o(\tau)}-ae(\tau)\le\sqrt{S(\tau)}R_n$.
-For the other bound, vary constants in \eqref{eq:errorFlow}
-using $\Psi$. The additional input satisfies
+Since $a n_b=0$, Cauchy--Schwarz in the product
+norm of \eqref{eq:joint} gives
 \[
-\begin{aligned}
- &|a\Psi(\tau-v)(J-A)e(v)|\\
- &\quad\le\sqrt{S(v)}\max_i
-       \|a\Psi(\tau-v)(J_i-A)\Xi^{1/2}\|_2
-\end{aligned}
+ \sqrt{p_o\tau_o}-ae
+ \le R_n\sqrt{\|e\|_P^2+\gamma\tau_o}
+ \le R_n\sqrt{S(\tau)} .
 \]
-by \eqref{eq:incrementField} and \eqref{eq:joint}.
-The initial error has $P$-norm at most $\sqrt{1-\gamma t_o}$.
-Weighted Cauchy--Schwarz on each residual column uses
-$\int_0^\tau w_\tau |d_l|^2\,dv\le I_\tau$. Hence
-\[
- \left|a e(\tau)-\int_0^\tau k(v)\nu_R(v)\,dv\right|
- \le M_\tau+C_a(\tau).
-\]
-Since $\Gamma_\tau=\sqrt{p_o\tau_o(\tau)}$, both losses
-in \eqref{eq:endpointBound} at $t=\tau$ cover the
-difference from \eqref{eq:liveProjection}. By
-Lemma~\ref{lem:conditioning}, $D_{\tau|t}$ is nonincreasing
-in $t$. Taking its minimum with a constant preserves that
-order and the full-enclosure guarantee. At $\tau=0$ use
-\eqref{eq:boundarySet} directly.
+Substitute in \eqref{eq:liveProjection}. In particular,
+at $\tau=0$ an observed entrance can only improve the
+lower bound for the retained center.
 \end{proof}
 
 \subsection{Projection Slack for Rotating Rectangles}\label{sec:endpoints}
@@ -1037,16 +922,19 @@ gives $H_{E,i}=\max_{\theta\in\Theta_i}h_E(n_i,\theta)$.
 
 For $I_i=[a_i,b_i]$ put $\tau_0=a_i$, $\tau_1=b_i$,
 $\ell_i=b_i-a_i$ and $s=(\tau-a_i)/\ell_i$.
-At time $t<b_i$, let $\Phi_r$ cover the target heading
-in the entrance axes at $\tau_r$. For $r=0,1$ use
+Let $\Phi_r$ cover the target heading in the entrance
+axes at $\tau_r$. For $r=0,1$ set $T_{r,z}=T_z(-n_i,\Phi_r)$ and
 \begin{equation}\label{eq:arcEnds}
- L_r=\mathcal L_{\tau_r|\min(t,\tau_r)}(n_i),\quad
- T_{r,z}=T_z(-n_i,\Phi_r).
+ L_r=\begin{cases}
+ \mathcal O_0(n_i),&\text{observed segment and }\tau_r=0,\\
+ \underline L_{\tau_r}(n_i),&\text{otherwise}.
+ \end{cases}
 \end{equation}
-For unobserved entrances take $L_r=\underline L_{\tau_r}(n_i)$
-from \eqref{eq:uniformEnd}, including at $T$. Thus the
-corner tests are independent of the next center. For $t>a_i$ retain the recorded
-left projection. Bound $-\ip{n_i}{e^{\ii\theta}a_E}\le A_{n,i}$
+Use the second line at both endpoints of every future
+segment and terminal witness. The test at $T$ is
+independent of the next center.
+
+Bound $-\ip{n_i}{e^{\ii\theta}a_E}\le A_{n,i}$
 throughout $I_i$. For each $z\in\mathcal V_C$ put
 \begin{equation}\label{eq:cornerChord}
  C_z=\tfrac12\ell_i^2[A_{n,i}+A_{z,i}]_+,\qquad
@@ -1061,11 +949,11 @@ in \eqref{eq:projectionRow} satisfies
 \begin{equation}\label{eq:pointRow}
  \boxed{\begin{gathered}
  h_E(n_i,\theta)+h_C(-n_i,\phi)-\ip{n_i}p
-    \le\max_{z\in\mathcal V_C}Q_{i,z|t}(s),\\
- Q_{i,z|t}(s)=(1-s)u_{0,z}+s u_{1,z}+C_zs(1-s).
+    \le\max_{z\in\mathcal V_C}Q_{i,z}(s),\\
+ Q_{i,z}(s)=(1-s)u_{0,z}+s u_{1,z}+C_zs(1-s).
  \end{gathered}}
 \end{equation}
-Thus four inequalities $Q_{i,z|t}(s)\le\xi$ suffice,
+Thus four inequalities $Q_{i,z}(s)\le\xi-d$ suffice,
 all with the same slack.
 \end{theorem}
 \begin{proof}
@@ -1078,7 +966,7 @@ Then $f_z(\tau_r)\ge L_r-T_{r,z}$. By \eqref{eq:rigid},
 \]
 almost everywhere. Subtracting $C_zs^2$ from $f_z$
 makes it concave in $s$. Its chord gives
-$H_{E,i}-f_z(\tau)\le Q_{i,z|t}(s)$ for this same corner.
+$H_{E,i}-f_z(\tau)\le Q_{i,z}(s)$ for this same corner.
 Affinity in $z$ puts the minimum projection at a vertex
 at every time, even when the minimizing vertex changes.
 \end{proof}
@@ -1090,46 +978,39 @@ For $C\ge0$ put
      +\frac{[C-|u-v|]_+^2}{4C},
 \end{equation}
 where the correction is zero for $C=0$.
-For $t<b_i$ set $s_t=[t-a_i]_+/\ell_i$ and, for each
-corner, $u_z=Q_{i,z|t}(s_t)$, $v_z=Q_{i,z|t}(1)$ and
-$C'_z=(1-s_t)^2C_z$. The least nonnegative slack
-satisfying all four bounds on the remaining arc is
+Use the signed peak of each corner over the full arc,
 \begin{equation}\label{eq:envelope}
- \boxed{\xi_{i|t}(\pi)=\max_{z\in\mathcal V_C}
-               [\mathfrak m_{C'_z}(u_z,v_z)]_+.}
+ m_{iz}=\mathfrak m_{C_z}(u_{0,z},u_{1,z}) .
 \end{equation}
-For $\xi\ge0$ put $x_z=\xi-u_z$, $y_z=\xi-v_z$.
-Then $\xi_{i|t}(\pi)\le\xi$ if and only if for each
-corner there exists $\omega_z$ satisfying
+Put $x_z=\xi-d-u_{0,z}$ and $y_z=\xi-d-u_{1,z}$.
+Then $m_{iz}\le\xi-d$ if and only if some $\omega_z$
+satisfies
 \begin{equation}\label{eq:arcCone}
  \boxed{\begin{aligned}
- \omega_z&\ge0,\qquad \omega_z\ge C'_z-x_z-y_z,\\
+ \omega_z&\ge0,\qquad \omega_z\ge C_z-x_z-y_z,\\
  \|(x_z-y_z,\omega_z)\|_2&\le x_z+y_z .
  \end{aligned}}
 \end{equation}
 \end{proposition}
 \begin{proof}
-Set $s=s_t+(1-s_t)r$. Each quadratic becomes
-$(1-r)u_z+r v_z+C'_zr(1-r)$. Its peak is at an
-endpoint if $|u_z-v_z|\ge C'_z$ and otherwise at
-$r=(C'_z+v_z-u_z)/(2C'_z)$. Substitution gives
-\eqref{eq:envelope}. On $0\le r\le1$ the desired bound is
+The peak of $Q_{i,z}$ is at an endpoint if
+$|u_{0,z}-u_{1,z}|\ge C_z$ and otherwise at
+$s=(C_z+u_{1,z}-u_{0,z})/(2C_z)$. Substitution gives
+\eqref{eq:envelope}. On $[0,1]$ the required bound is
 \[
- (1-r)x_z+r y_z\ge C'_zr(1-r).
+ (1-s)x_z+s y_z\ge C_zs(1-s).
 \]
-The endpoints require $x_z,y_z\ge0$. Dividing inside
-the interval by $r(1-r)$ gives the infimum
+The endpoints require $x_z,y_z\ge0$. In the interior
+the infimum of $x_z/s+y_z/(1-s)$ is
 $(\sqrt{x_z}+\sqrt{y_z})^2$ by Cauchy--Schwarz,
-with endpoint limits when one term vanishes.
-Thus $[C'_z-x_z-y_z]_+\le2\sqrt{x_zy_z}$, equivalently
-\eqref{eq:arcCone}. For $C'_z=0$ the two endpoint
-inequalities suffice.
+with endpoint limits when either term vanishes.
+Thus $[C_z-x_z-y_z]_+\le2\sqrt{x_zy_z}$, equivalently
+\eqref{eq:arcCone}. For $C_z=0$ the endpoints suffice.
 \end{proof}
-The maximum in \eqref{eq:envelope} is convex and
-nonincreasing in $L_0,L_1$ since it is the supremum
-of affine functions with nonpositive slopes and zero.
-Any single quadratic majorizing all four corner bounds
-requires at least this slack at fixed data.
+A signed peak is convex and nonincreasing in the endpoint
+lower bounds, as a supremum of affine functions with
+nonpositive slopes. Its sign matters when testing a
+positive gap.
 
 \subsection{Coverage of the continuous motion}
 Fix the gain, affine model, increment vertices and
@@ -1173,15 +1054,16 @@ respects the hard limits and ends in $\mathcal E(c')$.
 Throughout each arc it gives
 \begin{equation}\label{eq:coverage}
  h_E(n_i,\theta)+h_C(-n_i,\phi)
- \le\ip{n_i}p+\xi_{i|0}(\pi).
+ \le\ip{n_i}p+\max_{z\in\mathcal V_C}m_{iz}.
 \end{equation}
 \end{lemma}
 \begin{proof}
 Up to first boundary contact the observers remain
 covered. Theorem~\ref{thm:joint} gives $\mathcal V\le1$.
-The reserves in \eqref{eq:stateRows} and the strict
-bounds \eqref{eq:sensingRows} exclude domain exit
-by continuity. This validates \eqref{eq:joint} up to
+The reserves in \eqref{eq:stateRows}, the nominal
+domain tests in Section~\ref{sec:finiteRows} and
+\eqref{eq:sensingRows} exclude first exit of either
+trajectory by continuity. This validates \eqref{eq:joint} up to
 $T$, including the successor inclusion. Corollary~\ref{cor:direction} bounds both
 endpoints of each arc. Apply Theorem~\ref{thm:interval}
 and Proposition~\ref{prop:arcSlack}.
@@ -1196,32 +1078,35 @@ $\mathcal E(c)$. Bound omitted variables uniformly over
 compatible histories.
 
 \begin{definition}[Certified segment]\label{def:segment}
-Write $c\xrightarrow{\pi,\xi}c'$ when \eqref{eq:policy}
+Write $c\xrightarrow[d]{\pi,\xi}c'$ when \eqref{eq:policy}
 with $z(0)=c$ satisfies the hard tests of
 Lemma~\ref{lem:prefix}, \eqref{eq:successor} and
-$\xi_{i|0}(\pi)\le\xi$ on each arc for these starts.
+$m_{iz}\le\xi-d$ for every corner on each arc for these starts.
 \end{definition}
 Use a common model, gain, metric and profile family.
 Keep each retained segment's certified data at its physical time.
 Intersect new information with the predicted enclosure,
 so $\mathcal X(Z^+)\subseteq\mathcal E(c')$.
 
-\begin{assumption}[Robust terminal invariance]\label{ass:terminal}
-There exist a nonempty terminal set $\mathcal C_f$ of
-enclosure centers and an admissible terminal law
-$\kappa_f$ such that at every possible terminal time,
+\begin{assumption}[Terminal extension at the same gap]\label{ass:terminal}
+Let $\mathcal C_f(0)\ne\varnothing$ and require
+$\mathcal C_f(d)\subseteq\mathcal C_f(d')$ whenever
+$0\le d'\le d$. At every possible terminal time require
 \begin{equation}\label{eq:terminalAssumption}
- \boxed{\forall c\in\mathcal C_f\quad
-   \exists\,c'\in\mathcal C_f:\quad
-       c\xrightarrow{\kappa_f(c),\,0}c'.}
+ \boxed{\begin{gathered}
+ \forall d\ge0,\quad\forall c\in\mathcal C_f(d),\quad
+ \exists\,\pi_f,\ c'\in\mathcal C_f(d)\\
+ \text{such that}\quad c\xrightarrow[d]{\pi_f,\,0}c'.
+ \end{gathered}}
 \end{equation}
-One choice of $c'$ must cover all exits from
-$\mathcal E(c)$ under $\kappa_f(c)$ for every compatible
-observation history.
+The same policy and successor must cover all exits
+from $\mathcal E(c)$ for all compatible histories.
+The sets may be empty at positive gaps.
 \end{assumption}
-Appendix~\ref{app:terminal} gives a construction.
+Appendix~\ref{app:terminal} gives a conic construction.
 
-\subsection{Geometrically weighted segment slacks}
+\subsection{Two priorities in one conic program}
+
 Let $\mathcal C(Z)$ be a certified set of initial
 parameters $c$ with $\mathcal X(Z)\subseteq\mathcal E(c)$.
 It must admit the preceding prediction's first successor
@@ -1233,36 +1118,65 @@ and $N+1$ centers jointly.
 As in Huang et al.~\cite[eq.~(8)]{HuangWangMargellosGoulart2025},
 assign each stage its own nonnegative slack. Here a stage
 covers all corners and arcs of one continuous segment.
-Use $\lambda=2^{1/N}$ and define
+Set $\lambda=2^{1/N}$ and
+$W(\boldsymbol\xi)=\sum_{j=0}^{N-1}\lambda^j\xi_j$.
+At each update solve
 \begin{equation}\label{eq:barrier}
  \boxed{\begin{aligned}
- H_N(Z)=\min_{c,\pi,\boldsymbol\xi}\quad&\sum_{j=0}^{N-1}\lambda^j\xi_j\\
- \mathrm{s.t.}\quad &c_0\in\mathcal C(Z),\quad c_N\in\mathcal C_f,\\
- &c_j\xrightarrow{\pi_j,\xi_j}c_{j+1},\quad\xi_j\ge0,\\
- &0\le j<N .
+ F_N(Z)=\min_{c,\pi,\boldsymbol\xi,d}\quad
+     &W(\boldsymbol\xi)-d/2\\
+ \mathrm{s.t.}\quad &c_0\in\mathcal C(Z),\quad c_N\in\mathcal C_f(d),\\
+ &c_j\xrightarrow[d]{\pi_j,\xi_j}c_{j+1},\\
+ &d\ge0,\quad \xi_j\ge0,\quad 0\le j<N .
  \end{aligned}}
 \end{equation}
-Set $H_N=+\infty$ for infeasibility and assume finite
-minima are attained. Apply the first segment of the chosen optimizer and
-renew the $N$-segment prediction. Section~\ref{sec:proofs}
-specifies selection for strict separation. The weights lie in $[1,2)$.
-For the unweighted minimum $h_N$ over the same plans,
-\[
- h_N\le H_N\le\lambda^{N-1}h_N .
-\]
-Thus feasibility and the zero set are unchanged. Giving
-later slacks more weight can increase the first slack.
-The shift does not guarantee monotonicity of $h_N$.
+The gap enters only the corner rows, terminal membership
+and objective. Let $H_N(Z)$ be the minimum of $W$ with
+$d=0$. Set both values to $+\infty$ for infeasibility
+and assume finite minima are attained. Apply the first
+segment of any optimizer of \eqref{eq:barrier}.
 
-With fixed gains and geometry, \eqref{eq:envelope}
-is convex and nonincreasing in both endpoint projections.
-Thus continuous concave projections and closed convex hard
-constraints give a convex program. Compact plan domains
-and a feasible cost bound ensure attainment. With finite
-second-order cone representations of the hard constraints
-and projection hypographs, \eqref{eq:arcCone} gives a
-second-order cone program (SOCP) with at most four
-projection cones per arc.
+\begin{proposition}[Exact priority]\label{prop:priority}
+The feasible plans projected onto $(c,\pi,\boldsymbol\xi)$
+are the same as for $d=0$ with the same projection data.
+Every optimizer satisfies
+\begin{equation}\label{eq:priority}
+ \boxed{\begin{aligned}
+ H_N(Z)&=W(\boldsymbol\xi^\star)=[F_N(Z)]_+,\\
+ d^\star&=2[-F_N(Z)]_+ .
+ \end{aligned}}
+\end{equation}
+At $H_N=0$, $d^\star$ is the largest common gap among
+zero-slack plans with a terminal extension at that gap.
+\end{proposition}
+\begin{proof}
+Setting $d=0$ relaxes every peak test and preserves
+terminal membership by nesting. Conversely all plans
+with $d=0$ are allowed. If $d>0$ and some $\xi_i>0$,
+decrease both by $\varepsilon=\min\{d,\xi_i\}$.
+The difference $\xi_i-d$ is unchanged. All other peak
+tests relax and terminal membership persists.
+The cost decreases by $(\lambda^i-1/2)\varepsilon>0$.
+Hence $d^\star\sum_j\xi_j^\star=0$. For $H_N>0$
+every optimizer has $d^\star=0$ and cost $H_N$.
+For $H_N=0$ a zero-cost candidate exists, so every
+optimizer has zero slacks and maximizes $d$.
+\end{proof}
+
+Any gap coefficient strictly between zero and the smallest
+stage weight enforces these priorities, with corresponding
+rescaling of \eqref{eq:priority}. Increasing weights can
+reduce future slacks at the expense of the first segment.
+With fixed geometric data, affine projections and finite
+second-order cone representations of the hard tests and
+joint $(c_N,d)$ membership, \eqref{eq:arcCone} gives one
+SOCP with at most four projection cones per arc.
+For attainment, take a compact domain of hard-feasible
+plans, continuous signed peaks and a closed terminal graph.
+Write $m_{jiz}$ for peak \eqref{eq:envelope} on segment
+$j$. For any first-stage peak $m_{0iz}$,
+$W-d/2\ge\xi_0-d/2\ge d/2+m_{0iz}$. Thus a feasible
+cost sublevel bounds $d$ and then every slack.
 
 \subsection{Finite constraints for the prediction segments}\label{sec:finiteRows}
 Take one arc per segment and a constant nominal
@@ -1272,15 +1186,19 @@ The nominal state is affine in $(c,\bar\omega)$ by
 \eqref{eq:policy}, so \eqref{eq:successor} uses one cone.
 
 \paragraph{Operating rows}
-Let $m$ bound $|\dot x|$ componentwise inside a local
-box, including the observer terms. For each state face
-$a x\le b$ and covering interval $[v,v+d]$ require
+Let $m$ bound both $|\dot x|$ and $|\dot z|$ componentwise
+on the certified boxes, including the observer terms in
+$\dot x$. For each common state face $a x\le b$ and
+covering interval $[v,v+\Delta_v]$ require
 \[
- a z(v)+\|a\Xi^{1/2}\|_2+d|a|m<b .
+ a z(v)+\|a\Xi^{1/2}\|_2+\Delta_v|a|m<b .
 \]
 Implement the strict inequality with a fixed positive
 reserve. The last term covers motion to any first
-boundary contact. The nominal actuator coordinates
+boundary contact of either trajectory. Check additional
+nominal faces with the same time reserve and no tube term.
+
+The nominal actuator coordinates
 are affine in time. Hence the same tube margin at
 $z(0)$ and $z(T)$ suffices for all actuator states.
 Use \eqref{eq:stateRows} with $a=0$ for the rates.
@@ -1318,7 +1236,7 @@ inclusion. The endpoint $\eta=1$ always accepts
 $c_0=c^-$. Thus a single conic constraint per vertex
 allows recentering while preserving the shifted plan.
 \section{Recursive Feasibility and Recovery}\label{sec:proofs}
-\begin{theorem}[Contraction under a shift]\label{thm:shift}
+\begin{theorem}[Slack contraction and gap preservation]\label{thm:shift}
 Under Assumptions~\ref{ass:sensors}, \ref{ass:coverage}
 and~\ref{ass:terminal}, suppose feedback is admitted as
 in Section~\ref{sec:gainDesign} and each later inclusion
@@ -1328,7 +1246,8 @@ For every compatible measurement history,
 \begin{equation}\label{eq:slackOrder}
  \boxed{\begin{aligned}
  H_N(Z_{k+1})&\le\lambda^{-1}(H_N(Z_k)-\xi_{0|k}^\star),\\
- H_N(Z_k)&\le 2^{-k/N}H_N(Z_0).
+ H_N(Z_k)&\le 2^{-k/N}H_N(Z_0),\\
+ H_N(Z_k)=0&\ \Longrightarrow\ d_{k+1}^\star\ge d_k^\star .
  \end{aligned}}
 \end{equation}
 \end{theorem}
@@ -1336,29 +1255,38 @@ For every compatible measurement history,
 Suppress $k$ on an optimal plan. Lemma~\ref{lem:prefix}
 and the entrance test give $c_1\in\mathcal C(Z_{k+1})$. Keep segments
 $1,\ldots,N-1$ at their physical times and append the
-zero-slack extension of $c_N$ from Assumption~\ref{ass:terminal}.
-Its successor belongs to $\mathcal C_f$.
+zero-slack extension of $c_N$ at the same gap $d_k^\star$
+by Assumption~\ref{ass:terminal}. Its successor belongs to
+$\mathcal C_f(d_k^\star)$.
 
 At the newly observed entrance, \eqref{eq:uniformEnd}
-preserves both endpoint lower bounds on every arc.
-Retain the certified heading and acceleration bounds
-or tighten each corner bound using compatible data.
-By \eqref{eq:pointRow} no corner peak increases.
-This also applies to the appended segment when $N=1$.
-All hard tests remain valid on the covered enclosure.
-Hence $(\xi_1^\star,\ldots,\xi_{N-1}^\star,0)$ is feasible.
-Its cost is
-\[
- \sum_{j=1}^{N-1}\lambda^{j-1}\xi_j^\star
-   =\lambda^{-1}(H_N(Z_k)-\xi_0^\star).
-\]
-Minimization and iteration prove \eqref{eq:slackOrder}.
-Multiplying the first bound by $\lambda^{k+1}$ and summing
-also gives $\sum_{k\ge0}\lambda^k\xi_{0|k}^\star\le H_N(Z_0)$.
+allows $\mathcal O_0$ to replace $\underline L_0$.
+Keep all positive-time endpoint bounds in \eqref{eq:arcEnds}
+and the same normals, heading and acceleration bounds.
+Compatible data may tighten each corner bound. No peak
+increases, including on the appended segment when $N=1$.
+The hard tests remain valid on the covered enclosure.
+Thus the shifted plan is feasible with the same gap
+and slacks $(\xi_1^\star,\ldots,\xi_{N-1}^\star,0)$.
+Its weighted slack is $\lambda^{-1}(H_N(Z_k)-\xi_{0|k}^\star)$.
+Subtracting $d_k^\star/2$ and using \eqref{eq:priority}
+gives, with $F_k=F_N(Z_k)$,
+\begin{equation}\label{eq:signedShift}
+ \boxed{F_{k+1}\le F_k-(1-\lambda^{-1})[F_k]_+
+                  -\lambda^{-1}\xi_{0|k}^\star .}
+\end{equation}
+If $F_k>0$, the right side is nonnegative since
+$F_k\ge\xi_{0|k}^\star$. Take positive parts to obtain
+the first bound in \eqref{eq:slackOrder}. If $F_k\le0$,
+then $F_{k+1}\le F_k\le0$. Equation~\eqref{eq:priority}
+gives zero slack and a nondecreasing gap. Iteration
+proves the geometric bound. Multiplying the first bound
+by $\lambda^{k+1}$ and summing also gives
+$\sum_{k\ge0}\lambda^k\xi_{0|k}^\star\le H_N(Z_0)$.
 \end{proof}
 
 \paragraph{Recovery}
-The set $\mathcal S_N=\{Z:H_N(Z)=0\}$ is invariant and
+The set $\mathcal S_N=\{Z:F_N(Z)\le0\}$ is invariant and
 $H_N(Z_{k+N})\le H_N(Z_k)/2$, even if the first slack
 vanishes. On a nonempty compact feasible domain $\mathcal D$
 invariant under all compatible updates, assume continuous
@@ -1375,54 +1303,16 @@ this minimum uniformly, hence $\operatorname{dist}(Z_k,\mathcal S)\to0$.
 Continuity and nonincrease give stability. The rate concerns the value alone. There is
 no terminal arrival deadline.
 
-\paragraph{Strict separation at zero slack}
-Zero slack excludes interior overlap but permits contact.
-To select among zero-cost plans, let $m_{jiz}$ denote
-the signed peak $\mathfrak m_{C_z}(u_{0,z},u_{1,z})$
-for corner $z$ on arc $i$ of segment $j$, before the
-positive part in \eqref{eq:envelope}. For this selection
-only, suppose $\mathcal C_f(0)=\mathcal C_f$ and each
-$c\in\mathcal C_f(d)\subseteq\mathcal C_f$ admits a
-full-enclosure extension with all peaks at most $-d$
-and a common successor in $\mathcal C_f(d)$ at every
-appended time. Appendix~\ref{app:terminal} realizes this
-property for a repeatable terminal witness.
-
-When $H_N(Z_k)=0$, let $\mathcal P_0(Z_k)$ be the set of
-plans feasible in \eqref{eq:barrier} with all
-$\xi_j=0$. Select a maximizer of
-\begin{equation}\label{eq:strictProjection}
- \boxed{\begin{aligned}
- d_k^\star=\max_{c,\pi,d}\quad &d\\
- \mathrm{s.t.}\quad &(c,\pi)\in\mathcal P_0(Z_k),\quad d\ge0,\\
- &m_{jiz}\le-d\quad\text{for all }j,i,z,\\
- &c_N\in\mathcal C_f(d).
- \end{aligned}}
-\end{equation}
-The primary solution is feasible at $d=0$. The optimizer
-chooses the common gap in metres. Compact zero-cost plan sets, continuous
-peaks and a closed terminal membership graph ensure
-attainment. Under the conic assumptions of Section~\ref{sec:control},
-joint second-order cone constraints on $(c_N,d)$
-give a second SOCP.
-Use \eqref{eq:arcCone} with $x_z=-d-u_{0,z}$ and
-$y_z=-d-u_{1,z}$ on each full arc. These rows replace
-the weak peak tests. The secondary solve
-leaves the weighted optimum at zero.
-
-Shift the selected plan as in Theorem~\ref{thm:shift}.
-The retained peaks cannot increase. Extend at the
-same $d_k^\star$ to obtain a feasible candidate for the
-next selection. Consequently
-\[
- \boxed{H_N(Z_k)=0\quad\Longrightarrow\quad
-              d_{k+1}^\star\ge d_k^\star .}
-\]
-If $d_k^\star>0$, Theorem~\ref{thm:interval} gives
-a projected gap of at least $d_k^\star$ for all $t\ge t_k$.
-In particular $d_0^\star>0$ proves \eqref{eq:goal}.
-Value contraction alone gives no strict separation
-guarantee during recovery.
+\paragraph{Strict separation}
+For $F_k<0$, Lemma~\ref{lem:prefix} and \eqref{eq:priority}
+give a gap of at least $-2F_k$ metres on every executed
+arc from $t_k$ onward under continued coverage. In
+particular $F_0<0$ proves \eqref{eq:goal}. The guarantee
+concerns a certified lower bound along the selected
+normals. The physical distance need not increase.
+At $F_k=0$ the interiors remain disjoint but contact is
+possible. During positive-slack recovery the value bound
+alone gives no strict separation guarantee.
 
 \appendices
 \section{Separation and Target Motion}\label{app:motion}
@@ -1438,7 +1328,7 @@ and $t\in I_i$,
 The two points share a time and history. The covers
 are disjoint throughout all these motions exactly when
 $0\notin\mathcal U_i$ \cite{GilbertJohnsonKeerthi1988}.
-A common weak projection row bounds $\ip n x$ by $\xi$
+The projection row bounds $\ip n x$ by $\xi-d$
 on $K=\overline{\operatorname{conv}}\mathcal U_i$.
 A sufficient condition for strict separation is
 $0\notin K$. Indeed, for $x_*=\operatorname{proj}_K(0)$,
@@ -1480,6 +1370,40 @@ triangle or opposing the longest side with the other two.
 Exactness refers to independent complex disks. A shared
 gyro error can restrict the physical inputs further.
 
+\paragraph{Optional radar level update}
+Use the smaller of two valid supplies,
+\begin{equation}\label{eq:forcingBound}
+ \bar s_d=S_\sharp(b(\bar X)),\qquad
+ s_d=\min\{S_\sharp(b(\hat X)),\bar s_d\}.
+\end{equation}
+Let $m_o>0$ be the largest scalar with $R_o\succeq m_o W_o$.
+The correction $\Delta_o(t,x)=[\sqrt{m_o[x]_+}-\sqrt{s_d(t)}]_+^2$
+retains the dissipation left after bounding the input.
+With $\Delta_o=\Delta_o(t,\tau_o)$, propagate
+\begin{equation}\label{eq:radarLevel}
+ \boxed{\dot\tau_o=-\alpha_o\tau_o+\epsilon_\rho^2+s_d
+                         -|\nu|^2-\Delta_o .}
+\end{equation}
+As in Theorem~\ref{thm:target}, the two representatives
+of the disturbance have identical cross terms. Both
+boxes in \eqref{eq:forcingBound} therefore bound this term.
+For $y=e_o^*R_oe_o\ge m_oV_o$,
+Cauchy--Schwarz gives
+\[
+\begin{aligned}
+ -y+2\Real(e_o^*W_od)&\le -y+2\sqrt{ys_d}\\
+ &=s_d-(\sqrt y-\sqrt{s_d})^2\\
+ &\le s_d-\Delta_o(t,V_o).
+\end{aligned}
+\]
+Hence $V_o$ is a subsolution of \eqref{eq:radarLevel}.
+The correction is nondecreasing and $m_o$-Lipschitz
+in its second argument, so scalar comparison proves coverage.
+Since $s_d\le\bar s_d$ and $\Delta_o\ge0$,
+\eqref{eq:observerInterface} holds. At the same initial
+level and measurement history this update gives a level
+no larger than \eqref{eq:basicLevel} by comparison.
+
 \paragraph{Initialization}
 Given componentwise bounds $|e(a)|\le\mathbf r$, set
 $\tau(a)=\mathbf r^\top|M(a)|\mathbf r$ with entrywise
@@ -1517,7 +1441,43 @@ which proves \eqref{eq:egoLevel}. These bounds hold on
 each finite sensing interval. Without excitation the
 heading uncertainty can prevent a course readout.
 
-\paragraph{Proof of the velocity disk in \eqref{eq:bodyDisk}}
+\paragraph{Instantaneous forgetting rate}
+For $\Sigma_E=\tau_E M^{-1}$ the only term of
+$\dot{\Sigma_E}$ that depends on $\omega$ at a fixed
+observer state is $(\omega\tau_E+b_E/\omega)M^{-1}$.
+Minimizing the scalar factor for $\tau_E>0$ gives
+\begin{equation}\label{eq:egoSchedule}
+ \boxed{\omega=\min\{\omega_+,\max\{\omega_-,\sqrt{b_E/\tau_E}\}\}.}
+\end{equation}
+Use $\omega_+$ at zero level with $b_E>0$ and
+$\omega_-$ whenever $b_E=0$. This minimizes the
+instantaneous growth of every fixed quadratic projection.
+
+\paragraph{Tightening the disk in \eqref{eq:bodyDisk}}
+At $t_k$ suppress the time argument. For $\tau_E>0$ take
+the $(c,q)$ principal block of $\Sigma_E$ and set
+\[
+ \Sigma_{cq}=\begin{bmatrix}A&B\\\bar B&C\end{bmatrix},
+ \qquad b=B/C,\quad S=A-|B|^2/C .
+\]
+Write $\hat q=r_q u$, $r_q=|\hat q|$, $|u|=1$,
+with $u=1$ at $r_q=0$. Put $w=\bar u(\hat c-b\hat q)$.
+For $x=\Real(\bar u q)$ define
+\[
+ D(x)=C-(1-r_q)^2-2r_q(1-x),\quad f(x)=\sqrt{SD(x)/C}
+\]
+on $I=\{x\in[-1,1]:D(x)\ge0\}$, nonempty by coverage.
+
+Given only \eqref{eq:egoLevel} and $|q|=1$, the unique
+smallest disk $|v_k-\check v_k|\le d_{v,k}$ is
+\begin{equation}\label{eq:tightBodyDisk}
+ \boxed{\begin{aligned}
+ F(x)&=|w|\sqrt{1-x^2}+f(x),\quad x_*\in\arg\max_{x\in I}F(x),\\
+ \check v_k&=b+w x_*,\qquad d_{v,k}=F(x_*).
+ \end{aligned}}
+\end{equation}
+At zero level the disk is the point $\overline{\hat q}\hat c$.
+
 Eliminating position by a Schur complement yields
 the projected ellipsoid
 \[
@@ -1681,50 +1641,42 @@ generators and concatenate the force, nominal defect
 and $GK\mathcal N$ generators to form $B$. Use a single
 zero column if all bounds vanish.
 For the derivative bounds in Section~\ref{sec:finiteRows}
-use the physical field with
+use both $|Az+G\bar\omega+g_0|$ on the nominal domain
+and the physical field with
 $|\nu|\le\epsilon_\rho+\sqrt{\bar\tau_o(P_o)_{11}}$.
 All operating, metric and projection bounds must hold
 for the same fixed data.
 
 \section{A Repeatable Terminal Transition}\label{app:terminal}
 Fix common full-enclosure tests valid at every appended
-time, including the model, gain, normals, geometric bounds
+time, including the model, gain, normals, geometric bounds,
 operating reserves, tire bounds and increment vertices.
-Take compact convex center and
-profile domains with finite conic descriptions. On these
-domains let $\mathcal G$ be the closed convex graph of
-triples satisfying Definition~\ref{def:segment} with
-zero slack for the entire entrance enclosure. Use
-\eqref{eq:uniformEnd} and the finite constraints of
-Section~\ref{sec:finiteRows}. Set
+Use compact convex center and profile domains with finite
+second-order cone descriptions. Let $\mathcal G_d$ be
+the closed convex graph of triples satisfying
+Definition~\ref{def:segment} for the full entrance enclosure
+with $\xi=0$ and signed peaks at most $-d$. Use
+\eqref{eq:uniformEnd} and Section~\ref{sec:finiteRows}. Set
 \begin{equation}\label{eq:tailAnchor}
- \boxed{\mathcal C_f=\{c:\exists\pi_f,\ (c,\pi_f,c)\in\mathcal G\}.}
+ \boxed{\mathcal C_f(d)=\{c:\exists\pi_f,\ (c,\pi_f,c)\in\mathcal G_d\}.}
 \end{equation}
-Membership uses one conic witness $\pi_f$. Select any
-such profile as $\kappa_f(c)$. Every compatible exit lies
-in $\mathcal E(c)$ by \eqref{eq:successor}. Repetition
-therefore proves Assumption~\ref{ass:terminal} whenever
-\eqref{eq:tailAnchor} is nonempty. Only the enclosure
-center repeats. The witness adds no stage to the weighted
-objective.
+Include $\pi_f$ in \eqref{eq:barrier} without a stage
+cost. The witness uses \eqref{eq:arcCone} with $\xi=0$.
+Membership is jointly conic in the center and gap, closed
+by compactness of the profile domain and preserved when
+$d$ decreases. Every compatible exit lies in $\mathcal E(c)$
+by \eqref{eq:successor}. After a shift, append this
+profile and reuse it as the witness at the repeated
+center. This proves Assumption~\ref{ass:terminal} whenever
+$\mathcal C_f(0)$ is nonempty.
 
-For \eqref{eq:strictProjection}, define $\mathcal C_f(d)$
-by \eqref{eq:tailAnchor} with every signed corner peak
-of the witness bounded by $-d$. Optimize $\pi_f$ jointly
-with the plan and $d$. These rows use the same cones.
-The resulting membership graph is closed by continuity
-of the peaks and compactness of the profile domain.
-The constraints are jointly conic in the center and gap.
-After a shift, append the selected witness and reuse it
-at the repeated center as the new witness. The fixed
-full-enclosure data certify both uses at the same gap.
-
-For the fixed graph $\mathcal G$, \eqref{eq:tailAnchor}
-is nonempty exactly when an infinite certified path exists. Indeed, for any
-such path, convexity gives
+For each fixed $d$, \eqref{eq:tailAnchor} is nonempty
+exactly when an infinite certified path exists in
+$\mathcal G_d$. For any such path, convexity gives
 \[
- \frac1L\sum_{j=0}^{L-1}(c_j,\pi_j,c_{j+1})\in\mathcal G .
+ \frac1L\sum_{j=0}^{L-1}(c_j,\pi_j,c_{j+1})\in\mathcal G_d .
 \]
+
 The mean exit minus the mean entrance is $(c_L-c_0)/L$,
 which tends to zero. Compactness gives a limit along
 a subsequence of the form $(c,\pi_f,c)$. The converse
