@@ -65,20 +65,21 @@ does not guarantee admission.
   Compute \(s_o=\epsilon_\rho^2+S_\sharp(b_{\max})\) once from
   the sensor and motion bounds. The radar level evolves as
   \(\dot\tau_o=-\alpha_o\tau_o+s_o-|\nu|^2\).
-- The IMU propagates a disk for ego body velocity. At a GNSS fix,
-  compare the prediction with disks from retained triples of fixes
-  spaced by \(h\) seconds. Each triple eliminates current velocity
-  and bounds the rotation on the unit circle. Keep the center and
-  radius of the smallest candidate together, preferring the prediction
-  on ties, then the shortest lag. An empty rotation set contradicts
-  the assumed bounds. Zero error bounds and a nonzero average velocity
-  difference \(D_h\) give exact recovery. Weak excitation can leave
-  the disk too large for feedback.
-- Course feedback requires a valid readout throughout each segment,
-  including both sides of each correction. The correction can change
-  the measured course while the state and radar level in the joint
-  storage remain continuous. The proof assumes exact IMU integrals.
-  A sampled implementation needs bounds on integration and timing errors.
+- Two constant-gain filters represent the family
+  \(\hat z_E(\zeta)=x_E+\zeta b_E\) for all unit headings. A separate
+  auxiliary path ends at the true heading at each evaluation time.
+  The innovation inequality holds along that path. Integration gives
+  pointwise conditional error coverage. The auxiliary innovation is
+  unavailable online and does not enter the radar storage.
+- The ego filter needs a continuous-time position signal with bounded
+  error. A sampled GNSS receiver requires a certified reconstruction
+  between fixes. At each correction, intersect the propagated arc with
+  the position test and retain a shortest covering arc. Empty sets
+  signal inconsistent bounds. No window history is needed.
+- Use the full body-velocity radius, including the arc contribution,
+  to derive target course and sideslip bounds. Course feedback needs
+  a valid readout between corrections and on both sides of each one.
+  The readout can jump while the joint storage remains continuous.
 - The target follows the kinematic bicycle yaw law with positive
   speed and absolutely continuous sideslip. Bound the sideslip
   rate by \(B_\beta\) in rad/s. Expand the sideslip interval to
@@ -162,41 +163,53 @@ terminal constraints requires a separate comparison.
 
 ## Reproducible checks
 
-Run `python scripts/verifyEgoDisk.py` with NumPy. A fixed seed covers
-64,000 triples and 128,000 propagation steps with piecewise constant
-IMU signals, zero or bounded noise, and zero or varying acceleration.
-The test tolerance is \(10^{-9}\) m/s. The integral of predicted
-speed uses 16-point Gauss quadrature. These are numerical checks.
+### Ego observer
 
-The script also starts at zero estimated velocity with radius 20 m/s
-and uses all 10 Hz GNSS triples for 6 s. The synthetic body velocity
-is 15 m/s along the forward axis, the initial heading is zero and
-the acceleration limit is 3 m/s². Constant position, acceleration
-and gyro biases are \(0.04\,\mathrm i\) m, 0.03 m/s² and 0.0015 rad/s.
-Their magnitudes equal the simulation bounds in
-`src/config/collisionAvoidanceControllerConfig.m`. The position bias
-cancels in displacement differences.
+Run `python scripts/verifyEgoDisk.py` with NumPy, SciPy, CVXPY and Clarabel.
+The grid runs from 0.25 to 4.00 s⁻¹ in steps of 0.01 s⁻¹. For numerical
+scaling, the metric and supply weights are divided by 100 and the
+objective is multiplied by 100. The script requires a margin of
+\(10^{-6}\) on the scaled inequalities and checks all original matrix
+and scalar residuals after recovering the gain.
 
-| Yaw rate (rad/s) | Disk radius at 6 s (m/s) | Center error (m/s) | Prior LTV radius (m/s) |
+The example uses the simulation bounds from
+`src/config/collisionAvoidanceControllerConfig.m` for position (0.04 m),
+acceleration (0.03 m/s²) and yaw rate (0.0015 rad/s). The assumed
+physical acceleration limit is 3 m/s² and the initial speed bound
+is 20 m/s. Among 376 designs, the smallest conditional velocity
+objective occurred at 1.04 s⁻¹. The gain was approximately
+\((2.60988,2.04859)^\top\), with steady conditional radii of
+0.08684 m and 0.09640 m/s. The search establishes a grid result only.
+
+The script checks the innovation inequality, numerical integrals of
+the supply, disconnected arcs and inconsistent cuts. In 128,000
+synthetic samples it checks the conditional ellipsoid, heading arc
+and body disk, including both limits at 25,600 corrections. The
+zero-noise cases reuse the gain with reduced bounds. The tests use
+piecewise constant body acceleration, yaw rate and sensor biases,
+matrix exponential propagation, 20 ms checks and 100 ms corrections.
+
+For the following comparison, the true forward speed is 15 m/s.
+The sensor biases are constant at the stated magnitudes, directed
+along the imaginary axis for position and the real axis for acceleration,
+with positive gyro bias. The prior two-window results can be reproduced
+by running the script at `334e814:scripts/verifyEgoDisk.py`. Both designs start
+without heading information. Only the new filter uses a continuous
+position signal. The comparison excludes any repeated-pole design.
+
+| Yaw rate (rad/s) | Two windows at 6 s (m/s) | LMI at 6 s (m/s) | LMI at 20 s (m/s) |
 | ---: | ---: | ---: | ---: |
-| 0 | 15.073 | 14.969 | 58.990 |
-| 0.02 | 3.118 | 1.565 | 6.165 |
-| 0.20 | 0.389 | 0.215 | 0.949 |
+| 0 | 15.073 | 16.265 | 15.096 |
+| 0.02 | 3.118 | 16.263 | 11.784 |
+| 0.20 | 0.389 | 12.207 | 1.394 |
 
-The last column is a separate comparison using the continuous GNSS
-model in `ed82d66:paper/manuscript.tex`. To reproduce it, use the same
-motion and biases, \(\hat\xi_E(0)=(p_m(0),0,0)^\top\),
-\(M_E(0)=\operatorname{diag}(1,(0.04/20)^2,0.04^2)\),
-\(\tau_E(0)=3(0.04)^2\) and \(\alpha_E=\omega=0.5\) s⁻¹.
-Integrate the metric, \(y=M_E\hat\xi_E\) and level with DOP853
-(relative tolerance \(10^{-10}\), absolute tolerance \(10^{-13}\),
-maximum step 0.02 s), using
-\(\dot y=H^*p_m-(A_E^*+(\alpha_E+\omega)I)y\).
-Recover \(\hat\xi_E\) by solving the metric system and use the direct
-body-velocity projection. The rates and initial metric are illustrative.
-The sensor schedules differ and a smaller radius need not improve
-the center estimate. These cases establish neither performance with
-real sensors nor feedback admission.
+These are body-velocity radii. At 0.20 rad/s and 6 s the conditional
+term is 1.255 m/s and the arc adds 10.953 m/s. The objective omits
+both the transient and the arc width. The numerical checks establish
+neither feedback admission nor real-sensor or closed-loop performance.
+
+### Projection and barrier
+
 
 Run `python scripts/verifyCornerSupport.py` with NumPy to compare
 the disk direction test with projection onto a radial speed segment.
