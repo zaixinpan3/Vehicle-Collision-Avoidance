@@ -65,9 +65,20 @@ does not guarantee admission.
   Compute \(s_o=\epsilon_\rho^2+S_\sharp(b_{\max})\) once from
   the sensor and motion bounds. The radar level evolves as
   \(\dot\tau_o=-\alpha_o\tau_o+s_o-|\nu|^2\).
-- The ego observer uses a fixed forgetting rate \(\omega>0\).
-  Project the inertial velocity and heading phasor errors separately
-  to bound body velocity for the target velocity disk.
+- The IMU propagates a disk for ego body velocity. At a GNSS fix,
+  compare the prediction with disks from retained triples of fixes
+  spaced by \(h\) seconds. Each triple eliminates current velocity
+  and bounds the rotation on the unit circle. Keep the center and
+  radius of the smallest candidate together, preferring the prediction
+  on ties, then the shortest lag. An empty rotation set contradicts
+  the assumed bounds. Zero error bounds and a nonzero average velocity
+  difference \(D_h\) give exact recovery. Weak excitation can leave
+  the disk too large for feedback.
+- Course feedback requires a valid readout throughout each segment,
+  including both sides of each correction. The correction can change
+  the measured course while the state and radar level in the joint
+  storage remain continuous. The proof assumes exact IMU integrals.
+  A sampled implementation needs bounds on integration and timing errors.
 - The target follows the kinematic bicycle yaw law with positive
   speed and absolutely continuous sideslip. Bound the sideslip
   rate by \(B_\beta\) in rad/s. Expand the sideslip interval to
@@ -150,6 +161,42 @@ an offline upper bound on \(g\). Changing the observer, model or
 terminal constraints requires a separate comparison.
 
 ## Reproducible checks
+
+Run `python scripts/verifyEgoDisk.py` with NumPy. A fixed seed covers
+64,000 triples and 128,000 propagation steps with piecewise constant
+IMU signals, zero or bounded noise, and zero or varying acceleration.
+The test tolerance is \(10^{-9}\) m/s. The integral of predicted
+speed uses 16-point Gauss quadrature. These are numerical checks.
+
+The script also starts at zero estimated velocity with radius 20 m/s
+and uses all 10 Hz GNSS triples for 6 s. The synthetic body velocity
+is 15 m/s along the forward axis, the initial heading is zero and
+the acceleration limit is 3 m/s². Constant position, acceleration
+and gyro biases are \(0.04\,\mathrm i\) m, 0.03 m/s² and 0.0015 rad/s.
+Their magnitudes equal the simulation bounds in
+`src/config/collisionAvoidanceControllerConfig.m`. The position bias
+cancels in displacement differences.
+
+| Yaw rate (rad/s) | Disk radius at 6 s (m/s) | Center error (m/s) | Prior LTV radius (m/s) |
+| ---: | ---: | ---: | ---: |
+| 0 | 15.073 | 14.969 | 58.990 |
+| 0.02 | 3.118 | 1.565 | 6.165 |
+| 0.20 | 0.389 | 0.215 | 0.949 |
+
+The last column is a separate comparison using the continuous GNSS
+model in `ed82d66:paper/manuscript.tex`. To reproduce it, use the same
+motion and biases, \(\hat\xi_E(0)=(p_m(0),0,0)^\top\),
+\(M_E(0)=\operatorname{diag}(1,(0.04/20)^2,0.04^2)\),
+\(\tau_E(0)=3(0.04)^2\) and \(\alpha_E=\omega=0.5\) s⁻¹.
+Integrate the metric, \(y=M_E\hat\xi_E\) and level with DOP853
+(relative tolerance \(10^{-10}\), absolute tolerance \(10^{-13}\),
+maximum step 0.02 s), using
+\(\dot y=H^*p_m-(A_E^*+(\alpha_E+\omega)I)y\).
+Recover \(\hat\xi_E\) by solving the metric system and use the direct
+body-velocity projection. The rates and initial metric are illustrative.
+The sensor schedules differ and a smaller radius need not improve
+the center estimate. These cases establish neither performance with
+real sensors nor feedback admission.
 
 Run `python scripts/verifyCornerSupport.py` with NumPy to compare
 the disk direction test with projection onto a radial speed segment.

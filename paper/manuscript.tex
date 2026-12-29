@@ -94,9 +94,11 @@ an ellipsoid whose projections can be retained. We
 choose the metric to retain innovation power in the
 error bound.
 Acceleration can help estimate heading \cite{Hua2010}.
-The ego observer supplies a body-velocity disk for the
-target course and sideslip bounds. Its accuracy depends
-on the information available before feedback admission.
+We propagate an ego body-velocity disk with the IMU.
+Comparing two GNSS displacements constrains the unknown
+rotation on the unit circle. The resulting velocity
+bound combines with the relative velocity estimate
+to bound target course and sideslip.
 
 The target course includes sideslip
 \cite[eq.~(77)]{SharmaAlaiRajamani2026}. When sideslip varies,
@@ -333,7 +335,135 @@ The actuator state remains continuous. Appendix~\ref{app:motion}
 relates this projection to exact separation.
 
 \section{State Estimation and Uncertainty Bounds}\label{sec:estimator}
-Both observers use the same energy identity. For
+\subsection{Ego Body-Velocity Observer}\label{sec:egoObserver}
+To recover target velocity from relative velocity we need
+a disk for ego velocity in body axes. The IMU propagates
+this disk between GNSS fixes. Comparing displacements
+over two nested windows eliminates the unknown current
+velocity and constrains the rotation into body axes.
+
+\subsubsection{IMU prediction}
+With $q=e^{\ii\psi_E}$, body velocity $v=v_x+\ii v_y$
+and inertial acceleration $a_E$ in body axes,
+\begin{equation}\label{eq:egoKinematics}
+ \dot p_E=qv,\qquad \ddot p_E=qa_E,\qquad
+ \dot v=a_E-\ii r v .
+\end{equation}
+Start at $a\le0$ with $|v(a)-\hat v(a)|\le r_v(a)$.
+Between fixes propagate
+\begin{equation}\label{eq:egoFlow}
+ \boxed{\dot{\hat v}=a_m-\ii r_m\hat v,\qquad
+ \dot r_v=\epsilon_a+\epsilon_r|\hat v|.}
+\end{equation}
+
+\subsubsection{GNSS correction}
+At a fix time $t$, let $\zeta=\bar q(t)\in\mathbb S^1$.
+Consider each $h>0$ with fixes at $t,t-h,t-2h$ and
+IMU history over $[t-2h,t]\subseteq[a,t]$ in the
+retained record. For $\ell\in\{h,2h\}$ put
+\begin{equation}\label{eq:egoIntegrals}
+\begin{aligned}
+ g(s)&=\exp\!\left(-\ii\int_{t-s}^t r_m(u)\,du\right)a_m(t-s),\\
+ Y_\ell&=\frac{p_m(t)-p_m(t-\ell)}{\ell},\\
+ B_\ell&=\int_0^\ell(1-s/\ell)g(s)\,ds .
+\end{aligned}
+\end{equation}
+Here $Y_\ell$ estimates average inertial velocity. The
+weighted acceleration integral $B_\ell$ corrects the
+rotated average to the current velocity. Write
+$D_h=Y_h-Y_{2h}$, $A_h=B_{2h}-B_h$ and
+$b=\bar a_E\epsilon_r$ with $|a_E|\le\bar a_E$.
+We show below that
+\begin{equation}\label{eq:egoLag}
+\begin{aligned}
+ \lvert v(t)-B_h-\zeta Y_h\rvert&\le R_h,\qquad
+ \lvert\zeta D_h-A_h\rvert\le\eta_h,\\
+ R_h&=2\epsilon_p/h+\epsilon_a h/2+bh^2/6,\\
+ \eta_h&=2\epsilon_p/h+\epsilon_a h/2+bh^2/2.
+\end{aligned}
+\end{equation}
+Squaring the second inequality and using $|\zeta|=1$
+gives the admissible arc
+\begin{equation}\label{eq:egoArc}
+\begin{aligned}
+ \mathcal U_h&=\{z\in\mathbb S^1:\Real(\bar d_h z)\ge c_h\},\\
+ d_h&=\overline{D_h}A_h,\quad
+ c_h=(|D_h|^2+|A_h|^2-\eta_h^2)/2 .
+\end{aligned}
+\end{equation}
+If $c_h>|d_h|$, the arc is empty and the data contradict
+the bounds. Stop certification in that case. Otherwise
+the smallest disk enclosing $\mathcal U_h$ has center and radius
+\begin{equation}\label{eq:egoArcDisk}
+ m_h=\begin{cases}
+ c_h d_h/|d_h|^2,&c_h>0,\\
+ 0,&c_h\le0,
+ \end{cases}
+ \qquad \rho_h=\sqrt{1-|m_h|^2}.
+\end{equation}
+The first inequality in \eqref{eq:egoLag} now gives the candidate
+\begin{equation}\label{eq:egoCandidate}
+ \boxed{(\hat v_h,r_{v,h})=(B_h+m_hY_h,\ R_h+|Y_h|\rho_h).}
+\end{equation}
+Among the prediction and the candidates choose the
+pair of least radius. Prefer the prediction on ties,
+then the shortest lag. With no triple retain the prediction.
+Any finite subset of available lags preserves coverage.
+At coincident GNSS and control updates, correct first.
+
+\begin{proposition}[Body-velocity coverage]\label{prop:ego}
+Suppose \eqref{eq:sensorBounds} holds, $|a_E|\le\bar a_E$
+and the initial disk covers $v(a)$. For locally finite
+fix times, throughout the certified interval,
+\begin{equation}\label{eq:bodyDisk}
+ \lvert v(t)-\hat v(t)\rvert\le r_v(t).
+\end{equation}
+With zero GNSS and IMU error bounds, any evaluated triple with
+$D_h\ne0$ recovers the exact velocity at its last fix.
+\end{proposition}
+\begin{proof}
+Between fixes $e=v-\hat v$ satisfies
+$\dot e=-\ii r e-n_a+\ii n_r\hat v$.
+Rotation preserves magnitude, so $d|e|/dt\le\dot r_v$
+almost everywhere.
+
+Put $f(s)=\zeta\ddot p_E(t-s)$. The integrated gyro
+error is bounded by $\epsilon_r s$, so
+$|e^{\ii x}-1|\le|x|$ gives $|f(s)-g(s)|\le\epsilon_a+bs$.
+Integrating \eqref{eq:egoKinematics} backwards yields
+\[
+ v(t)=\zeta\frac{p_E(t)-p_E(t-\ell)}{\ell}
+       +\int_0^\ell(1-s/\ell)f(s)\,ds .
+\]
+For $\ell=h$ the kernel has integral $h/2$ and first
+moment $h^2/6$, giving $R_h$. Subtract the identities
+before bounding the errors. The GNSS term becomes
+$[n_p(t)-2n_p(t-h)+n_p(t-2h)]/(2h)$ up to rotation,
+with magnitude at most $2\epsilon_p/h$. The difference
+kernel $k(s)=[1-s/(2h)]_+-[1-s/h]_+$ is nonnegative
+on $[0,2h]$ with integral $h/2$ and first moment $h^2/2$.
+This proves the bound $\eta_h$.
+
+For $c_h>0$ the chord midpoint $m_h$ satisfies
+$\Real(\bar m_h z)\ge |m_h|^2$ on the arc. Hence
+$|z-m_h|^2\le1-|m_h|^2$, with the chord endpoints a
+diameter of the disk. For $c_h\le0$ the arc contains
+antipodes, including when $d_h=0$. This proves
+\eqref{eq:egoArcDisk}. Since $\zeta\in\mathcal U_h$, each
+candidate covers $v(t)$. Selection preserves coverage by
+induction. With $R_h=\eta_h=0$ and $D_h\ne0$, the arc
+is $\{A_h/D_h\}$ and the selected radius is zero.
+\end{proof}
+
+At constant inertial velocity with exact measurements,
+$D_h=A_h=0$ and the triple gives no heading information.
+With zero error bounds the predicted radius stays constant.
+The bounds assume exact integration
+of the IMU history. Sampled implementations
+must account for interpolation and quadrature errors.
+
+\subsection{Target Translation in Ego Axes}\label{sec:targetObserver}
+The radar gain follows from an energy identity. For
 $\dot e=Ae-L\nu+Gd$, $\nu=Ce+n$, let $M=M^*\succ0$
 be locally absolutely continuous and $V=e^*Me$.
 With $L=M^{-1}C^*$ and decay rate $\alpha>0$, put
@@ -349,7 +479,6 @@ term $2\Real(e^*(C^*-ML)\nu)$ must vanish for arbitrary
 $\nu$ to admit a bound independent of $\nu$ after
 subtracting $\|n\|^2$. This fixes the gain.
 
-\subsection{Target Translation in Ego Axes}\label{sec:targetObserver}
 Choose $\alpha_o>0$ and a real symmetric $W_o\succ0$
 satisfying the linear matrix inequality
 \begin{equation}\label{eq:chainLmi}
@@ -424,102 +553,21 @@ For every complex row $L$, Cauchy--Schwarz gives
 For $L\ne0$ equality holds along $P_oL^*$, with arbitrary
 phase. The image is therefore the entire disk.
 
-\subsection{Ego Motion and the Two IMU Error Channels}\label{sec:egoObserver}
-Inertial velocity $c=qv$ satisfies $\dot c=q a_E$.
-With $\xi_E=(p_E,c,q)^\top$ the measured IMU signals
-give the exact linear time-varying model
-\begin{equation}\label{eq:egoLtv}
-\begin{aligned}
- \dot\xi_E&=A_E\xi_E+G_E d_E,\qquad p_m=H\xi_E+n_p,\\
- A_E&=\begin{bmatrix}0&1&0\\0&0&a_m\\0&0&\ii r_m\end{bmatrix},
- \qquad
- d_E=-q\begin{bmatrix}n_a\\ \ii n_r\end{bmatrix}.
-\end{aligned}
-\end{equation}
-Here $G_E=[e_2,e_3]$ selects the last two coordinates.
-Normalize the disturbances by their error bounds. Form
-$B_E=G_E\operatorname{diag}(\epsilon_a,\epsilon_r)$
-and remove any zero columns. Then $G_Ed_E=B_E f$ with
-$|f_j|\le1$ since $|q|=1$. The estimated phasor is
-unconstrained.
-
-Fix $\alpha_E>0$, $M_E(a)\succ0$ and a constant
-forgetting rate $\omega>0$. Write $M=M_E$,
-$\hat\xi_E=(\hat p_E,\hat c,\hat q)^\top$ and
-$\nu_E=p_m-H\hat\xi_E$. Propagate
-\begin{equation}\label{eq:egoFlow}
-\boxed{\begin{aligned}
- \dot{\hat\xi}_E&=A_E\hat\xi_E+M^{-1}H^*\nu_E,\\
- \dot M&=H^*H-A_E^*M-MA_E-(\alpha_E+\omega)M,\\
- \dot\tau_E&=-\alpha_E\tau_E+\epsilon_p^2+b_E/\omega-|\nu_E|^2 .
-\end{aligned}}
-\end{equation}
-Write $C_E=B_E^*M B_E$. The two IMU channels give
-\begin{equation}\label{eq:egoBox}
- b_E=\max_{|f_j|\le1} f^* C_E f=\mathbf1^\top|C_E|\mathbf1 ,
-\end{equation}
-where the absolute value is entrywise. In this complex
-box the two phases can align the only off-diagonal
-pair. With fewer channels the formula is immediate.
-For $e_E=\xi_E-\hat\xi_E$ and $V_E=\|e_E\|_{M}^2$, \eqref{eq:storageIdentity} gives
-\[
-\begin{aligned}
- \dot V_E+\alpha_E V_E+|\nu_E|^2
- &\le\epsilon_p^2-\omega V_E+2\sqrt{b_EV_E}\\
- &\le\epsilon_p^2+b_E/\omega .
-\end{aligned}
-\]
-Indeed the metric equation leaves $\omega M$ as the
-dissipation matrix after discounting, and
-$|e_E^*M B_E f|\le\sqrt{V_E b_E}$
-by Cauchy--Schwarz.
-
-Set $\Sigma_E=\tau_E M^{-1}$.
-
-Suppose $e_E(a)^*M_E(a)e_E(a)\le\tau_E(a)$.
-Under Assumption~\ref{ass:sensors}, the following bounds
-hold throughout the sensing domain
-\begin{equation}\label{eq:egoLevel}
- M_E(t)\succ0,\qquad e_E(t)^*M_E(t)e_E(t)\le\tau_E(t).
-\end{equation}
-In particular, for every complex row $R$,
-\begin{equation}\label{eq:egoRead}
- \lvert R e_E(t_l)\rvert\le
- \mathfrak r_l(R):=\sqrt{R\Sigma_E(t_l)R^*}.
-\end{equation}
-Appendix~\ref{app:ego} gives the initialization
-and proves coverage.
-
-\paragraph{Body velocity}
-At $t_k$, suppress time indices and expand
-\[
- v-\overline{\hat q}\hat c
- =\bar q(c-\hat c)+\overline{(q-\hat q)}\hat c .
-\]
-Since $|q|=1$, projecting the two errors separately
-using \eqref{eq:egoRead} gives
-\begin{equation}\label{eq:bodyDisk}
-\begin{aligned}
- \check v_k&=\overline{\hat q_k}\hat c_k,\\
- d_{v,k}&=\mathfrak r_k([0,1,0])+|\hat c_k|\mathfrak r_k([0,0,1]),\\
- \lvert v_k-\check v_k\rvert &\le d_{v,k}.
-\end{aligned}
-\end{equation}
-
 \paragraph{Target velocity}
+Use $(\hat v_k,r_{v,k})$ after any correction at $t_k$.
 In the ego axes frozen at $t_k$ the target velocity
 $V_F=\bar q_k\dot p_C$ satisfies, for $0\le u\le\bar T$,
 \begin{equation}\label{eq:velocityDisk}
 \begin{aligned}
  |V_F(t_k+u)-\widehat V_k(u)|&\le R_k^V(u),\\
- \widehat V_k(u)&=\check v_k+\dot L_u\hat X_k,\\
- R_k^V(u)&=d_{v,k}+\sqrt{\dot L_u\Sigma_k\dot L_u^*}
+ \widehat V_k(u)&=\hat v_k+\dot L_u\hat X_k,\\
+ R_k^V(u)&=r_{v,k}+\sqrt{\dot L_u\Sigma_k\dot L_u^*}
                          +J_m u^2/2 .
 \end{aligned}
 \end{equation}
 Indeed $V_F(t_k)=v_k+s_k$ and $\dot V_F(t_k)=a_{C,k}$.
 Integrate the jerk bound and apply
-\eqref{eq:rowRadius} and \eqref{eq:bodyDisk}. The ego heading estimate enters through $\check v_k$.
+\eqref{eq:rowRadius} and \eqref{eq:bodyDisk}.
 
 \begin{proposition}[Sideslip at an observed entrance]\label{prop:heading}
 Write $l=l_{r,C}$, $V_C=|w|$, $\chi_C=\psi_C+\beta_C$
@@ -538,7 +586,7 @@ $\mathcal T=\{1/U_+,1/U_-\}$. Define
 \begin{aligned}
  \lambda_k&=\hat a_{C,k}/Z,\quad \Omega_k=\Imag\lambda_k,\quad
  L_\lambda=(0,-\lambda_k,1),\\
- r_\lambda&=\sqrt{L_\lambda\Sigma_k L_\lambda^*}+|\lambda_k|d_{v,k},\\
+ r_\lambda&=\sqrt{L_\lambda\Sigma_k L_\lambda^*}+|\lambda_k|r_{v,k},\\
  H_\pm(t)&=l\big((\Omega_k\pm B_\beta)t\pm r_\lambda t^2\big).
 \end{aligned}
 \]
@@ -559,7 +607,7 @@ so its magnitude is bounded by $B_\beta$ at sample times too. Since $w=v+s$,
 \eqref{eq:rowRadius} and \eqref{eq:bodyDisk} give
 \[
  \lvert a_{C,k}-\lambda_k w_k\rvert
- =|L_\lambda e_{o,k}-\lambda_k(v_k-\check v_k)|\le r_\lambda .
+ =|L_\lambda e_{o,k}-\lambda_k(v_k-\hat v_k)|\le r_\lambda .
 \]
 Thus $|\Omega(t_k)-\Omega_k|\le r_\lambda t$ with
 $t=1/V_C(t_k)$. Solving \eqref{eq:targetHeading} for
@@ -608,10 +656,12 @@ pairs for planar entries and define
 \end{equation}
 The estimates and actuator states are known. The fixed
 readout box $\mathcal N$ bounds the errors in the course
-and gyro entries. For a course measurement from
-\eqref{eq:velocityDisk} at zero lead, require the disk
-to exclude zero and its tangent angle to be at most
-$\epsilon_\alpha$. Only the image $K\mathcal N$ affects
+and gyro entries. When feedback uses the course, apply
+\eqref{eq:velocityDisk} at zero lead with current data throughout
+the segment, including both limits at fixes. Require the
+disk to exclude zero and its tangent angle to be at most
+$\epsilon_\alpha$. The correction can change $x_m$ but leaves $x$
+and $\tau_o$ unchanged. Only the image $K\mathcal N$ affects
 the actuator rates. A coordinate with zero gain column
 may have a fixed placeholder in $x_m$, with its error
 bounded over the operating region. The corresponding
@@ -1054,8 +1104,10 @@ Use \eqref{eq:stateRows} over $[0,T]$ with positive
 reserves on the state faces. Section~\ref{sec:finiteRows}
 gives finite sufficient tests.
 \begin{assumption}[Models and information]\label{ass:coverage}
-The closed loop has unique absolutely continuous
-trajectories up to domain exit. The actuator state is
+Up to domain exit the closed loop has unique trajectories.
+The physical and radar states are locally absolutely continuous.
+The ego disk follows \eqref{eq:egoFlow} between locally finite
+corrections. The actuator state is
 known and Assumption~\ref{ass:extent} holds. The speed
 band, readout bounds and lift in Section~\ref{sec:errors}
 hold for all compatible motions on the certified domain.
@@ -1081,8 +1133,10 @@ Throughout each arc it gives
 \end{equation}
 \end{lemma}
 \begin{proof}
-Up to first boundary contact the observers remain
-covered. Theorem~\ref{thm:joint} gives $\mathcal V\le1$.
+Up to first boundary contact both observers remain
+covered by Proposition~\ref{prop:ego} and Theorem~\ref{thm:target}.
+The joint storage has no jump at a velocity correction
+within a segment. Theorem~\ref{thm:joint} gives $\mathcal V\le1$.
 The reserves in \eqref{eq:stateRows}, the nominal
 domain tests in Section~\ref{sec:finiteRows} and
 \eqref{eq:sensingRows} exclude first exit of either
@@ -1428,17 +1482,17 @@ Exactness refers to independent complex disks. A shared
 gyro error can restrict the physical inputs further.
 
 \paragraph{Initialization}
-Given componentwise bounds $|e(a)|\le\mathbf r$, set
-$\tau(a)=\mathbf r^\top|M(a)|\mathbf r$ with entrywise
-absolute values. Use $M(a)=W_o$ for the target and
-$M(a)=M_E(a)$ for the ego vehicle. With valid
-initial fixes set $\hat X(a)=(\rho_m(a),0,0)^\top$,
-$\hat\xi_E(a)=(p_m(a),0,0)^\top$. A speed bound
-$|v(a)|\le V_{E,0}$, \eqref{eq:motionBounds} and $|q|=1$ give
+An initial speed bound $|v(a)|\le V_{E,0}$ gives
+$(\hat v(a),r_v(a))=(0,V_{E,0})$.
+Use only IMU and GNSS data from the certified interval.
+With a valid initial radar fix set
+$\hat X(a)=(\rho_m(a),0,0)^\top$. By \eqref{eq:motionBounds},
+a covering level is
 \begin{equation}\label{eq:egoInit}
- \mathbf r_E=(\epsilon_p,V_{E,0},1)^\top,\qquad
- \mathbf r_o=(\epsilon_\rho,U_s,\bar a_C)^\top .
+ \mathbf r_o=(\epsilon_\rho,U_s,\bar a_C)^\top,\qquad
+ \tau_o(a)=\mathbf r_o^\top|W_o|\mathbf r_o .
 \end{equation}
+Here the absolute value is entrywise.
 
 The cold start in \eqref{eq:egoInit} gives
 $\tau_o(a)\ge U_s^2(W_o)_{22}$. Cauchy--Schwarz gives
@@ -1448,21 +1502,6 @@ $\sqrt{\bar\tau_o(P_o)_{22}}\ge U_s$, contradicting
 \eqref{eq:sensingRows}. With this prior one needs
 $a<t_0$. Earlier observations need not make admission
 feasible. A tighter certified prior can permit $a=t_0$.
-
-\paragraph{Ego coverage}
-Let $\Phi_E(s,t)$ propagate the homogeneous ego model
-from $t$ to $s$ and $w(s,t)=e^{-(\alpha_E+\omega)(t-s)}$.
-By variation of constants in \eqref{eq:egoFlow},
-\[
- M_E(t)\succeq w(a,t)\Phi_E(a,t)^*M_E(a)\Phi_E(a,t)\succ0
-\]
-since the omitted integral has positive semidefinite
-integrand $w(s,t)\Phi_E(s,t)^*H^*H\Phi_E(s,t)$.
-Subtracting the energy inequality from the level equation
-gives $\dot\tau_E-\dot V_E\ge-\alpha_E(\tau_E-V_E)$,
-which proves \eqref{eq:egoLevel}. These bounds hold on
-each finite sensing interval. Without excitation the
-heading uncertainty can prevent a course readout.
 
 \section{Vehicle Dynamics and Operating Bounds}\label{app:vehicle}
 \subsection{Coupled slopes and the saturation remainder}
