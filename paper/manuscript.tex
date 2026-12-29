@@ -368,54 +368,71 @@ projection along one fixed body direction. The domain
 excludes steady straight travel at constant speed with
 zero measurement error.
 
-Use a constant complex gain $L_E$ in
+With the GNSS innovation $\tilde y_E=p_m-C_E\hat z_E$,
+use a constant complex gain $L_E$ in
 \begin{equation}\label{eq:egoFlow}
- \boxed{\dot{\hat z}_E=A_m\hat z_E+L_E(p_m-C_E\hat z_E).}
+ \boxed{\dot{\hat z}_E=A_m\hat z_E+L_E\tilde y_E.}
 \end{equation}
-Write $\hat z_E=(\hat p_E,\hat c_E,\hat q)^\top$.
-For $e_E=z_E-\hat z_E=(e_p,e_c,e_q)^\top$ we obtain
+Write $\hat z_E=(\hat p_E,\hat c_E,\hat q)^\top$ and
+$e_E=z_E-\hat z_E=(e_p,e_c,e_q)^\top$. With
+$g_E=(q n_a,\ii q n_r)^\top$ we have
 \begin{equation}\label{eq:egoErr}
- \begin{aligned}
- \dot e_E&=(A_m-L_E C_E)e_E-[L_E,G_E]w_E,\\
- w_E&=(n_p,q n_a,\ii q n_r)^\top .
- \end{aligned}
+ \dot e_E=A_m e_E-L_E\tilde y_E-G_Eg_E,\quad
+ \tilde y_E=C_Ee_E+n_p .
 \end{equation}
-As $|q|=1$, the componentwise radii of $w_E$ are
-$\epsilon_E=(\epsilon_p,\epsilon_a,\epsilon_r)^\top$.
+Since $|q|=1$, the entries of $w_E=(n_p,g_E^\top)^\top$
+have magnitude at most $\epsilon_p,\epsilon_a,\epsilon_r$,
+respectively.
 
 \subsubsection{A common invariant ellipsoid}
-Fix $\lambda_E>0$. For $P_E=P_E^*\succ0$,
-$Y_E=P_E L_E$ and diagonal $S_E\succeq0$, put
-$X_j=P_E A_E(a_j,r_j)-Y_E C_E$, $Z_E=[Y_E,P_EG_E]$
-and $\operatorname{He}(X)=X+X^*$. Require
+Fix $\lambda_E>0$. Take $P_E=P_E^*\succ0$,
+$s_p>0$, $S_g=\operatorname{diag}(s_a,s_r)\succeq0$ and
+$S_E=\operatorname{diag}(s_p,S_g)$. For $A_j=A_E(a_j,r_j)$
+and $\operatorname{He}(X)=X+X^*$, set
+\[
+ Q_{E,j}=s_p C_E^*C_E-\operatorname{He}(P_E A_j)-\lambda_E P_E .
+\]
+Impose one $5\times5$ Hermitian inequality per vertex
+and a common noise budget,
 \begin{equation}\label{eq:egoLmi}
-\begin{gathered}
+\boxed{\begin{gathered}
  \begin{bmatrix}
- \operatorname{He}(X_j)+\lambda_E P_E & -Z_E\\
- -Z_E^*&-S_E
- \end{bmatrix}\preceq0\quad\text{for every }j,\\
- b_E=\epsilon_E^\top S_E\epsilon_E/\lambda_E\le1 .
-\end{gathered}
+ Q_{E,j}&P_E G_E\\
+ G_E^*P_E&S_g
+ \end{bmatrix}\succeq0\quad\text{for every }j,\\
+ \lambda_E b_E:=s_p\epsilon_p^2+s_a\epsilon_a^2+
+ s_r\epsilon_r^2\le\lambda_E .
+\end{gathered}}
 \end{equation}
+Recover the gain directly from the metric,
+\begin{equation}\label{eq:egoGain}
+ \boxed{L_E=s_pP_E^{-1}C_E^*.}
+\end{equation}
+Appendix~\ref{app:ego} proves both the lossless gain
+reduction and the following feasibility criterion.
 
 \begin{proposition}[Ego error coverage]\label{prop:ego}
 For any finite vertex set, \eqref{eq:egoLmi} admits a solution
 with $P_E\succ0$ exactly when $0\notin\operatorname{co}\{a_j\}$,
 with no prescribed radius limit. Under
 Assumption~\ref{ass:egoDomain} and \eqref{eq:sensorBounds},
-any such design makes $V_E=e_E^*P_E e_E\le1$
-robustly positively invariant.
+the gain \eqref{eq:egoGain} makes the ellipsoid
+$V_E=e_E^*P_E e_E\le1$ robustly positively invariant.
 \end{proposition}
 \begin{proof}
-Appendix~\ref{app:ego} proves the feasibility criterion.
-Affinity extends the vertex inequalities to $A_m$.
-Evaluation on $(e_E,w_E)$ using \eqref{eq:egoErr} gives
+The matrix $M_E(A_j)$ in \eqref{eq:egoLmi} depends
+affinely on $A_j$, so $M_E(A_m)\succeq0$. For
+$\eta_E=(e_E^\top,g_E^\top)^\top$, substituting
+$P_E L_E=s_p C_E^*$ in \eqref{eq:egoErr} gives
 \begin{equation}\label{eq:egoDissipation}
- \dot V_E+\lambda_E V_E\le w_E^*S_Ew_E
- \le\lambda_E b_E .
+\begin{aligned}
+ \dot V_E+\lambda_E V_E+s_p|\tilde y_E|^2
+ &=w_E^*S_Ew_E-\eta_E^*M_E(A_m)\eta_E\\
+ &\le w_E^*S_Ew_E\le\lambda_E b_E .
+\end{aligned}
 \end{equation}
-Thus for $t\ge s$,
-$V_E(t)\le b_E+(V_E(s)-b_E)e^{-\lambda_E(t-s)}$.
+Dropping the innovation term and integrating gives
+$V_E(t)\le b_E+(V_E(s)-b_E)e^{-\lambda_E(t-s)}$ for $t\ge s$.
 \end{proof}
 
 \subsubsection{Design for body velocity}
@@ -430,7 +447,7 @@ Nonexpansiveness gives $|q-m_E|\le|e_q|$, so
 \end{aligned}
 \end{equation}
 At each trial rate minimize $d_c+\bar v_E^2d_q$ over
-$P_E,Y_E,S_E,d_c,d_q$ subject to \eqref{eq:egoLmi},
+$P_E,s_p,s_a,s_r,d_c,d_q$ subject to \eqref{eq:egoLmi},
 $P_E\succ0$ and
 \begin{equation}\label{eq:egoObjective}
  \begin{bmatrix}
@@ -439,13 +456,9 @@ $P_E\succ0$ and
 \end{equation}
 Include \eqref{eq:egoPrior} for a cold start. Fixing the
 rate keeps $\lambda_E P_E$ linear. Retain the smallest
-verified bound over the offline grid and use
+verified bound over the offline grid. On $V_E\le1$ use
 \begin{equation}\label{eq:bodyDisk}
- \boxed{\begin{aligned}
- L_E&=P_E^{-1}Y_E,\qquad \hat v=\bar m_E\hat c_E,\\
- \lvert v-\hat v\rvert&\le r_v=\sqrt{d_c+\bar v_E^2d_q}
- \quad (V_E\le1).
- \end{aligned}}
+ \boxed{\hat v=\bar m_E\hat c_E,\quad |v-\hat v|\le r_v=\sqrt{d_c+\bar v_E^2d_q}.}
 \end{equation}
 The Schur complement shows that the diagonal matrix bounds
 $G_E^*P_E^{-1}G_E$ from above.
@@ -1455,23 +1468,28 @@ turn contributes $-u_C V_C\Omega^2$ and can cause
 persistent tracking error.
 
 \section{Observer Bounds}\label{app:ego}
+\paragraph{Eliminating the ego gain}
+Suppose some gain satisfies
+$\dot V_E+\lambda_E V_E\le w_E^*S_Ew_E$
+at each vertex for all $e_E,w_E$. In this quadratic test
+take $n_p=-C_Ee_E$. The innovation vanishes, so the gain
+drops out of \eqref{eq:egoErr}. The supply minus
+$\dot V_E+\lambda_E V_E$ then equals
+$\eta_E^*M_E(A_j)\eta_E$ for every $\eta_E$.
+This proves the matrix inequality in \eqref{eq:egoLmi}.
+Its first diagonal entry gives $s_p\ge\lambda_E(P_E)_{11}>0$.
+Conversely, \eqref{eq:egoGain} gives the stronger
+\eqref{eq:egoDissipation} with the same metric and weights.
+Thus eliminating the gain preserves the noise budget,
+the initial bound and the velocity objective.
+
 \paragraph{Feasibility in Proposition~\ref{prop:ego}}
-Write $P=P_E$, $\lambda=\lambda_E$ and
-$S_E=\operatorname{diag}(s_p,S_g)$ locally.
+Write $P=P_E$ and $\lambda=\lambda_E$ locally.
 If a vertex combination has $a=0$, its matrix satisfies
 $A_E(0,r)e_3=\ii r e_3$ and $C_Ee_3=0$ for the third
-coordinate vector $e_3$. On $e_3$ the top block in
-\eqref{eq:egoLmi} gives $\lambda P_{33}>0$, a contradiction.
-
-In any feasible design $s_p>0$. Otherwise the zero
-diagonal forces $Y_E=0$, contradicting the top block
-on the first coordinate vector. Taking the Schur complement
-of $-s_p$ leaves the gain terms
-\[
- -s_p C_E^*C_E+
- \frac{(Y_E-s_p C_E^*)(Y_E-s_p C_E^*)^*}{s_p}.
-\]
-Thus $Y_E=s_p C_E^*$ is lossless for this synthesis.
+coordinate vector $e_3$. The corresponding convex
+combination of $Q_{E,j}$ has quadratic form
+$-\lambda P_{33}<0$ on $e_3$, contradicting \eqref{eq:egoLmi}.
 
 Conversely, strict separation gives $|d|=1$ and
 $\Real(\bar d a_j)\ge\delta>0$ for every $j$.
@@ -1493,7 +1511,7 @@ blocks of $M_j$ negative definite. Increase $P_{11}$ to
 make $P\succ0$. Then increase $s_p$ until
 $M_j-s_p C_E^*C_E\prec0$ for all $j$ and take
 $S_g$ a sufficiently large multiple of $I_2$ to absorb
-the cross block $-PG_E$. Scaling $P,Y_E,S_E$ together
+the cross block $PG_E$. Scaling $P,S_E$ together
 enforces the supply budget without changing the gain.
 This test concerns arbitrary scheduling in the hull.
 A particular trajectory can carry more information.

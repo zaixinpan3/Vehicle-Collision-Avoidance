@@ -77,8 +77,12 @@ the joint tracking and radar storage.
   GNSS fixes. Sampled fixes alone do not establish that bound.
 - At fixed positive decay rate, the common full-state quadratic test
   is feasible exactly when the measured acceleration hull excludes
-  zero, before imposing any radius cap. The proof constructs a metric
-  and eliminates the gain variable by completing a square. Check the
+  zero, before imposing any radius cap. The proof constructs a metric.
+  Setting the position innovation to zero in the unrestricted quadratic
+  test eliminates the gain. Recover \(L_E=s_pP_E^{-1}C_E^*\) from the
+  reduced 5 by 5 Hermitian LMI. The resulting dissipation inequality
+  retains the GNSS innovation power with weight \(s_p\). Only radar
+  innovation power enters the joint tracking storage. Check the
   joint acceleration and yaw-rate hull including measurement errors
   during startup, every maneuver and all terminal repetitions.
   A turn followed by steady straight travel falls outside this design.
@@ -196,8 +200,12 @@ rate separately from the smallest radius found on that grid.
 The solver uses congruence scaling and a 1e-6 reserve in the scaled
 constraints. It retries inaccurate solves with a different decomposition
 or scaling. All 113 retained designs had optimal solver status and
-positive residuals on the original eight block inequalities, metric,
-noise budget, initial coverage and velocity constraints. The script
+positive residuals on both vertex forms, the metric, noise budget,
+initial coverage and velocity constraints. At all eight vertices the
+script subtracts the weighted innovation square from the full 6 by 6
+quadratic form and checks that the remaining matrix equals the embedded
+5 by 5 block, including zero entries in the position-noise row and
+column. This checks all 904 design and vertex pairs. The script
 constructs a maximizing error and unit chord for each design.
 The grid and floating-point checks do not prove a global optimum.
 

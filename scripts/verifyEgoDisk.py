@@ -73,17 +73,30 @@ def synthesis(factor):
 
 
 def check(design, lam, lead):
-    """Check the original Hermitian inequalities in physical coordinates."""
+    """Check both vertex forms and the innovation identity in physical units."""
     p, gain, s, d0, d = design
     z = p @ np.hstack([gain, G])
     eta = np.exp(-lam * lead)
     b = s @ NOISE**2 / lam
     residuals = [min(s), 1 - b, 1 - eta * (d0 @ PRIOR**2) - (1 - eta) * b]
     blocks = [p, np.diag(d0) - p, np.block([[p, G], [G.T, np.diag(d)]])]
+    # Coordinates are (e_p, e_c, e_q, n_p, q n_a, i q n_r).
+    innovation = np.array([[1, 0, 0, 1, 0, 0]])
+    keep = [0, 1, 2, 4, 5]
     for vertex in VERTICES:
-        x = p @ (dynamics(*vertex) - gain @ C)
-        blocks.append(np.block([[-x - x.conj().T - lam * p, z],
-                                [z.conj().T, np.diag(s)]]))
+        a = dynamics(*vertex)
+        pa = p @ a
+        q = s[0] * C.T @ C - pa - pa.conj().T - lam * p
+        reduced = np.block([[q, p @ G], [G.T @ p, np.diag(s[1:])]])
+        x = p @ (a - gain @ C)
+        full = np.block([[-x - x.conj().T - lam * p, z],
+                         [z.conj().T, np.diag(s)]])
+        # Subtract s_p |C e + n_p|^2 from the full dissipation margin.
+        lifted = np.zeros_like(full)
+        lifted[np.ix_(keep, keep)] = reduced
+        np.testing.assert_allclose(full - s[0] * innovation.T @ innovation,
+                                   lifted, rtol=1e-11, atol=1e-10)
+        blocks.extend([reduced, full])
     residuals.extend(np.linalg.eigvalsh(block)[0] for block in blocks)
     if not np.all(np.isfinite(residuals)) or min(residuals) <= 0:
         raise ValueError((lam, lead, residuals))
