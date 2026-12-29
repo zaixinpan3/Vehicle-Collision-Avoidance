@@ -1,255 +1,189 @@
-"""Check the conditional ego observer in the manuscript using synthetic data.
-
-Run with Python 3, NumPy, SciPy, CVXPY and Clarabel. Units are m, s and rad.
-The filter uses a continuously available position signal. GNSS cuts are
-discrete. The numerical checks do not certify a sampled implementation.
-"""
-
-from dataclasses import dataclass
+"""Synthesize and independently check the paper's continuous ego observer."""
+import warnings
+from itertools import product
 
 import cvxpy as cp
 import numpy as np
-from scipy.linalg import expm
+from scipy.integrate import solve_ivp
 
 
-A = np.array([[0., 1.], [0., 0.]])
-B = np.array([[0.], [1.]])
-H = np.array([[1., 0.]])
-# Position, accelerometer, gyro and physical acceleration bounds in SI units.
-BOUNDS = (0.04, 0.03, 0.0015, 3.)
-V0 = 20.
-TOL = 1e-9
+SPEED = 23.0  # m/s
+NOISE = np.array([0.025, 0.035, 0.002])  # m, m/s^2, rad/s
+PRIOR = np.array([NOISE[0], SPEED, 1.0])
+C = np.eye(3)[:1]
+G = np.eye(3)[:, 1:]
+VERTICES = tuple(product((-0.5, 0.5), (2.5, 3.5), (0.12, 0.24)))
 
 
-@dataclass
-class Design:
-    rate: float
-    metric: np.ndarray
-    gain: np.ndarray
-    weights: tuple
-    cost: float
-    minimum_slack: float
+def dynamics(ax, ay, yaw):
+    return np.array([[0, 1, 0], [0, 0, ax + 1j * ay], [0, 0, 1j * yaw]])
 
 
-def supply(rate, bounds):
-    ep, ea, er, limit = bounds
-    drift = limit * er / rate
-    return np.array([ep**2, ea**2 + 2 * ea * drift + 2 * drift**2])
-
-
-def synthesize(rates, bounds):
-    """Solve scaled SDPs, then check the original inequalities independently."""
-    scale = 100.
-    p = cp.Variable((2, 2), symmetric=True)
-    sp, sa, cost = cp.Variable(3)
+def synthesis(factor):
+    """Congruence scaling for the reduced SDP. Eliminate Y by completing the square."""
     rate = cp.Parameter(nonneg=True)
-    noise = cp.Parameter(2, nonneg=True)
+    eta = cp.Parameter(nonneg=True)
+    supply_factor = cp.Parameter(nonneg=True)
+    scale = factor * np.diag([0.04, 0.15, 0.05])
+    initial = np.diag([0.0025, 0.08, 0.0125])
+    metric = cp.Variable((3, 3), hermitian=True)
+    weights = cp.Variable(3)
+    prior = cp.Variable(3)
+    limits = cp.Variable(2)
+    p = np.linalg.inv(scale) @ metric @ np.linalg.inv(scale)
+    noise = cp.sum(weights)
+    output = scale @ G @ np.diag([1, SPEED])
     margin = 1e-6
-    q = sp * (H.T @ H) - A.T @ p - p @ A - rate * p
-    first = cp.bmat([[q, p @ B], [B.T @ p, cp.reshape(sa, (1, 1), order='C')]])
-    second = cp.bmat([[p, B], [B.T, cp.reshape(cost, (1, 1), order='C')]])
-    problem = cp.Problem(cp.Minimize(cost), [
-        p >> margin * np.eye(2), sp >= margin, sa >= margin,
-        first >> margin * np.eye(3), second >> margin * np.eye(3),
-        scale * (noise[0] * sp + noise[1] * sa) <= rate - margin])
-    designs = []
-    for lam in rates:
+    tests = [
+        metric >> margin * np.eye(3),
+        weights >= margin,
+        noise <= rate - margin,
+        cp.diag(prior) - initial @ p @ initial >> margin * np.eye(3),
+        eta * (prior @ (PRIOR / initial.diagonal())**2) + supply_factor * noise <= 1 - margin,
+        cp.bmat([[metric, output], [output.T, cp.diag(limits)]]) >> margin * np.eye(5),
+    ]
+    for vertex in VERTICES:
+        pa = scale @ p @ dynamics(*vertex) @ scale
+        cross = scale @ p @ G @ np.diag(NOISE[1:])
+        top = (weights[0] / NOISE[0]**2 * scale @ C.T @ C @ scale
+               - pa - pa.H - rate * metric)
+        tests.append(cp.bmat([[top, cross], [cross.H, cp.diag(weights[1:])]])
+                     >> margin * np.eye(5))
+    problem = cp.Problem(cp.Minimize(cp.sum(limits)), tests)
+
+    def solve(lam, lead, chordal):
         rate.value = lam
-        noise.value = supply(lam, bounds)
-        problem.solve(solver='CLARABEL', tol_gap_abs=1e-9, tol_feas=1e-9,
-                      tol_gap_rel=1e-9, warm_start=False)
+        eta.value = np.exp(-lam * lead)
+        supply_factor.value = (1 - eta.value) / lam
+        # Retry inaccurate solutions with another decomposition or congruence.
+        with warnings.catch_warnings():
+            warnings.filterwarnings("ignore", message="Solution may be inaccurate.*",
+                                    category=UserWarning)
+            problem.solve(solver="CLARABEL", warm_start=False,
+                          chordal_decomposition_enable=chordal,
+                          tol_gap_abs=1e-6, tol_gap_rel=1e-6, tol_feas=1e-7)
         if problem.status != cp.OPTIMAL:
-            raise RuntimeError((lam, problem.status))
-        metric = scale * p.value
-        pos, acc = scale * sp.value, scale * sa.value
-        tc = cost.value / scale
-        gain = pos * np.linalg.solve(metric, H.T)
-        residual = pos * H.T @ H - A.T @ metric - metric @ A - lam * metric
-        blocks = [metric, np.block([[residual, metric @ B], [B.T @ metric, np.array([[acc]])]]),
-                  np.block([[metric, B], [B.T, np.array([[tc]])]])]
-        slacks = [pos, acc, lam - noise.value @ [pos, acc]]
-        slacks.extend(np.linalg.eigvalsh(block)[0] for block in blocks)
-        if not np.all(np.asarray(slacks) > 0):
-            raise ValueError((lam, slacks))
-        np.testing.assert_allclose(metric @ gain, pos * H.T, atol=1e-10)
-        designs.append(Design(lam, metric, gain, (pos, acc), tc, min(slacks)))
-    return min(designs, key=lambda d: d.cost)
+            return None
+        s = weights.value / NOISE**2
+        d0 = prior.value / initial.diagonal()**2
+        d = limits.value / np.array([1, SPEED**2])
+        gain = np.linalg.solve(p.value, s[0] * C.T)
+        return p.value, gain, s, d0, d
+    return solve
 
 
-def levels(design, times, bounds):
-    ep = bounds[0]
-    initial = np.array([ep, V0])
-    start = initial @ abs(design.metric) @ initial
-    steady = supply(design.rate, bounds) @ design.weights / design.rate
-    return steady + (start - steady) * np.exp(-design.rate * times)
+def check(design, lam, lead):
+    """Check the original Hermitian inequalities in physical coordinates."""
+    p, gain, s, d0, d = design
+    z = p @ np.hstack([gain, G])
+    eta = np.exp(-lam * lead)
+    b = s @ NOISE**2 / lam
+    residuals = [min(s), 1 - b, 1 - eta * (d0 @ PRIOR**2) - (1 - eta) * b]
+    blocks = [p, np.diag(d0) - p, np.block([[p, G], [G.T, np.diag(d)]])]
+    for vertex in VERTICES:
+        x = p @ (dynamics(*vertex) - gain @ C)
+        blocks.append(np.block([[-x - x.conj().T - lam * p, z],
+                                [z.conj().T, np.diag(s)]]))
+    residuals.extend(np.linalg.eigvalsh(block)[0] for block in blocks)
+    if not np.all(np.isfinite(residuals)) or min(residuals) <= 0:
+        raise ValueError((lam, lead, residuals))
+    radius = np.sqrt(d[0] + SPEED**2 * d[1])
+    return radius, min(residuals)
 
 
-def correct(midpoint, half, y, b, radius):
-    """Enclose the prior arc intersected with |y - q b| <= radius."""
-    # All angles are local to the prior midpoint. Work on three lifts to
-    # preserve both components of disconnected intersections.
-    mag = abs(y) * abs(b)
-    if abs(abs(y) - abs(b)) > radius + 1e-12:
-        raise ValueError("Empty heading cut")
-    if mag == 0 or radius >= abs(y) + abs(b):
-        return midpoint, half
-    # 1 - cos(width) avoids subtracting two large squared norms.
-    gap = (radius**2 - (abs(y) - abs(b))**2) / (2 * mag)
-    width = 2 * np.arcsin(np.sqrt(np.clip(gap / 2, 0, 1)))
-    angle = np.angle(y * np.conj(b * midpoint))
-    pieces = []
-    for center in (angle - 2*np.pi, angle, angle + 2*np.pi):
-        left, right = max(-half, center - width), min(half, center + width)
-        if left <= right + 1e-12:
-            pieces.append((left, max(left, right)))
-    if not pieces:
-        raise ValueError("Empty heading intersection")
-    # First consider the gap that contains the cut of the prior lift.
-    lo, hi = pieces[0][0], pieces[-1][1]
-    for first, second in zip(pieces, pieces[1:]):
-        if second[0] - first[1] > 2*np.pi - (hi - lo):
-            lo, hi = second[0], first[1] + 2*np.pi
-    return midpoint * np.exp(0.5j * (lo + hi)), (hi - lo) / 2
+def check_output(p, radius):
+    """Construct an extremizer over the relaxed, instantaneous state set."""
+    h = G.T @ np.linalg.solve(p, G)
+    a, b, d = h[0, 0].real, h[0, 1], h[1, 1].real
+    exact = np.sqrt(a + 2 * SPEED * abs(b) + SPEED**2 * d)
+    diagonal = np.diag([a + SPEED * abs(b), d + abs(b) / SPEED])
+    assert abs(np.linalg.eigvalsh(diagonal - h)[0]) < 1e-10
+    row = np.array([0, 1, SPEED * np.exp(1j * np.angle(b))])
+    e = np.linalg.solve(p, row.conj()) / exact
+    assert abs(e.conj() @ p @ e - 1) < 1e-10
+    assert abs(abs(e[1]) + SPEED * abs(e[2]) - exact) < 1e-10
+    assert exact <= radius + 1e-10 and 0 < abs(e[2]) <= 2
+    q = np.exp(1j * (np.angle(e[2]) + np.arccos(abs(e[2]) / 2)))
+    m = q - e[2]
+    c = SPEED * np.exp(1j * np.angle(m.conjugate() * e[1] * e[2]))
+    assert abs(abs(m) - 1) < 1e-10
+    assert abs(abs(q.conjugate() * c - m.conjugate() * (c - e[1])) - exact) < 1e-10
 
 
-def check_dissipation(design):
-    """Test the full innovation inequality and the integrated supply envelope."""
-    from scipy.integrate import quad
+def simulate(design, lead, radius):
+    """Continuous GNSS. Sixteen turns with analytic truth and bounded errors."""
+    p, gain, *_ = design
+    peak = np.zeros(2)
+    times = np.linspace(lead, lead + 10, 1001)
+    for k in range(16):
+        phase = k * np.pi / 8
+        speed = 15 + k % 6
+        yaw = (2.6 + 0.8 * k / 15) / speed
+        assert 0.12 <= yaw - NOISE[2] <= yaw + NOISE[2] <= 0.24
+        assert 2.5 <= speed * yaw - NOISE[1] <= speed * yaw + NOISE[1] <= 3.5
 
-    rng = np.random.default_rng(614)
-    errors = rng.normal(size=(2, 4096)) + 1j * rng.normal(size=(2, 4096))
-    noise, drift = rng.normal(size=(2, 4096)) + 1j * rng.normal(size=(2, 4096))
-    innovation = (H @ errors).ravel() + noise
-    derivative = A @ errors - design.gain * innovation + B * drift
-    weighted = (design.metric @ errors).conj()
-    energy = np.sum(weighted * errors, axis=0).real
-    change = 2 * np.sum(weighted * derivative, axis=0).real
-    sp, sa = design.weights
-    demand = change + design.rate * energy + sp * abs(innovation)**2
-    assert np.all(demand <= sp * abs(noise)**2 + sa * abs(drift)**2 + TOL)
-    ep, ea, er, limit = BOUNDS
-    steady = levels(design, np.inf, BOUNDS)
+        def truth(t):
+            q = np.exp(1j * (phase + yaw * t))
+            pos = speed * (q - np.exp(1j * phase)) / (1j * yaw)
+            return pos, speed * q, q
 
-    def integrand(s):
-        return np.exp(-design.rate * s) * (sp * ep**2 + sa * (ea + er * limit * s)**2)
+        def flow(t, estimate):
+            pos = truth(t)[0]
+            u = phase + (k % 4) * t
+            pm = pos + NOISE[0] * np.exp(1j * u)
+            am = 1j * speed * yaw + NOISE[1] * np.exp(-1.3j * u)
+            rm = yaw + NOISE[2] * np.cos(0.7 * u)
+            _, c, q = estimate
+            return np.array([c, q * am, 1j * rm * q]) + gain[:, 0] * (pm - estimate[0])
 
-    np.testing.assert_allclose(quad(integrand, 0, np.inf)[0], steady, rtol=TOL)
-    for h in (0., 0.02, 1., 6., 20.):
-        assert quad(integrand, 0, h)[0] <= -np.expm1(-design.rate * h) * steady + TOL
-
-
-def check_arcs():
-    def cut(prior, angle, half):
-        return correct(1., prior, np.exp(1j * angle), 1., 2 * np.sin(half / 2))
-
-    # Two components on opposite sides of the prior midpoint.
-    mid, half = cut(2., np.pi, 2.)
-    np.testing.assert_allclose([mid, half], [1., 2.], atol=TOL)
-    mid, half = cut(3., np.pi, 1.)
-    np.testing.assert_allclose([mid, half], [-1., 1.], atol=TOL)
-    np.testing.assert_allclose(cut(np.pi, np.pi, 0.), [-1., 0.], atol=TOL)
-    assert correct(1j, 1., 0j, 0j, 0.) == (1j, 1.)
-    for y, b in [(1., 0.), (-1., 1.)]:
-        try:
-            correct(1., 0.1, y, b, 0.2)
-        except ValueError:
-            continue
-        raise AssertionError("Inconsistent data accepted")
+        initial = [NOISE[0] * np.exp(1j * phase), 0j, 0j]
+        solution = solve_ivp(flow, (0, times[-1]), initial, t_eval=times,
+                             method="DOP853", atol=1e-11, rtol=1e-10)
+        assert solution.success and len(solution.t) == len(times)
+        error = np.array(truth(times)) - solution.y
+        level = (error.conj() * (p @ error)).sum(axis=0).real
+        _, c, q = solution.y
+        velocity = np.conj(q) * c / np.maximum(1, abs(q))
+        peak = np.maximum(peak, [max(level), max(abs(velocity - speed))])
+    assert peak[0] <= 1 + 1e-9 and peak[1] <= radius + 1e-9
+    return peak
 
 
-def transitions(design, yaw, measured_yaw, dt):
-    """Exact linear flows for constant body acceleration, rates and sensor biases."""
-    f = A - design.gain @ H
-    # State order is x_p, x_c, p, c, q*a, n_p. The last two inputs are
-    # reset from the physical state and current bias at every step.
-    flow = np.zeros((6, 6), complex)
-    flow[:2, :2] = f
-    flow[:2, [2, 5]] = design.gain
-    flow[2, 3] = flow[3, 4] = 1
-    flow[4, 4] = 1j * yaw
-    body = np.zeros((3, 3), complex)
-    body[:2, :2] = f - 1j * measured_yaw * np.eye(2)
-    body[:2, 2:] = B
-    return expm(flow * dt)[:4], expm(body * dt)[:2]
-
-
-def replay(design, yaw, count, bounds, seed, uniform=False):
-    """Check both sides of corrections every 100 ms over a 20 s interval."""
-    rng = np.random.default_rng(seed)
-    ep, ea, er, limit = bounds
-    dt, steps = 0.02, 1000
-    time = np.arange(steps + 1) * dt
-    tau = levels(design, time, bounds)
-    rp, rc = np.sqrt(np.diag(np.linalg.inv(design.metric))[:, None] * tau)
-    q = np.ones(count, complex)
-    state = np.zeros((count, 4), complex)
-    state[:, 3] = 15 if uniform else rng.uniform(5., V0, count)
-    body = np.zeros((count, 2), complex)
-    mid, half = q.copy(), np.full(count, np.pi)
-    flows = {s: transitions(design, yaw, yaw + s * er, dt) for s in [-1, 1]}
-
-    def phases():
-        return np.exp(1j * rng.uniform(-np.pi, np.pi, count))
-
-    def readout(k):
-        assert np.all(abs(np.angle(q * mid.conj())) <= half + TOL)
-        m = np.maximum(np.cos(half), 0) * mid
-        center = body[:, 1] + np.conj(m) * state[:, 1]
-        size = rc[k] + abs(state[:, 1]) * np.sqrt(np.maximum(0, 1 - abs(m)**2))
-        assert np.all(abs(np.conj(q) * state[:, 3] - center) <= size + TOL)
-        return size
-
-    for k in range(1, steps + 1):
-        if uniform:
-            a = np.full(count, 15j * yaw)
-            noise, bias, sign = 1j * ep, ea, 1
-        elif k % 25 == 1:
-            a, noise, bias = limit * phases(), ep * phases(), ea * phases()
-            sign = rng.choice([-1, 1])
-        if k == 1:
-            state[:, 0] = noise
-        flow, body_flow = flows[sign]
-        state = np.column_stack((state, q * a, np.broadcast_to(noise, count))) @ flow.T
-        body = np.column_stack((body, a + bias)) @ body_flow.T
-        q *= np.exp(1j * yaw * dt)
-        mid *= np.exp(1j * (yaw + sign * er) * dt)
-        half = np.minimum(np.pi, half + er * dt)
-        error = state[:, 2:] - state[:, :2] - q[:, None] * body
-        energy = np.sum((error @ design.metric) * error.conj(), axis=1).real
-        assert np.all(energy <= tau[k] * (1 + TOL) + TOL)
-        assert np.all(abs(error[:, 0]) <= rp[k] + TOL)
-        assert np.all(abs(error[:, 1]) <= rc[k] + TOL)
-        size = readout(k)
-        if k % 5 == 0:
-            y = state[:, 2] + noise - state[:, 0]
-            for j in range(count):
-                mid[j], half[j] = correct(mid[j], half[j], y[j], body[j, 0], rp[k] + ep)
-            revised = readout(k)
-            assert np.all(revised <= size + TOL)
-            if uniform and k in (300, 1000):
-                # For a uniform turn the physical speed stays exactly 15 m/s.
-                np.testing.assert_allclose(state[:, 3], 15 * q, atol=1e-10, rtol=0)
-                print(f"Yaw {yaw:g} rad/s at {time[k]:g} s, position {rp[k]:.6f} m, "
-                      f"conditional {rc[k]:.6f} + heading {revised[0]-rc[k]:.6f} "
-                      f"= body radius {revised[0]:.6f} m/s")
-    return count * steps
+def main():
+    solvers = [synthesis(factor) for factor in (1.0, 1.25)]
+    trials = [(6, 2125, range(1750, 2501, 25)),
+              (12.5, 1100, range(900, 1301, 10)),
+              (25, 580, range(480, 681, 5))]
+    for lead, reference, grid in trials:
+        results = {}
+        retries = 0
+        for index in grid:
+            lam = index / 1000
+            for attempt, (solve, chordal) in enumerate(product(solvers, (False, True))):
+                try:
+                    design = solve(lam, lead, chordal)
+                except cp.error.SolverError:
+                    continue
+                if design is None:
+                    continue
+                radius, margin = check(design, lam, lead)
+                break
+            else:
+                raise RuntimeError(f"No reliable solution for {lead} s at {lam} /s")
+            retries += attempt
+            check_output(design[0], radius)
+            results[index] = (radius, margin, design)
+        best = min(grid, key=lambda i: results[i][0])
+        radius, margin, design = results[reference]
+        peak = simulate(design, lead, radius)
+        print(f"{lead:g} s, {len(grid)} trials, {retries} retries, "
+              f"minimum residual {min(item[1] for item in results.values()):.3g}")
+        print(f"Grid minimum {best / 1000:g} /s, {results[best][0]:.7f} m/s")
+        print(f"Reference {reference / 1000:g} /s, {radius:.7f} m/s, "
+              f"minimum residual {margin:.3g}")
+        print(f"Gain {design[1].ravel()}, peak V {peak[0]:.6f}, "
+              f"peak error {peak[1]:.6f} m/s")
 
 
 if __name__ == "__main__":
-    check_arcs()
-    rates = np.arange(25, 401) / 100
-    design = synthesize(rates, BOUNDS)
-    check_dissipation(design)
-    print(f"{len(rates)} SDPs, grid choice {design.rate:g} 1/s")
-    print("P =", design.metric, "L =", design.gain.ravel())
-    print("Weights =", *design.weights, "minimum residual =", design.minimum_slack)
-    radii = np.sqrt(levels(design, np.inf, BOUNDS) * np.diag(np.linalg.inv(design.metric)))
-    print(f"Conditional radii {radii[0]:.6f} m and {radii[1]:.6f} m/s")
-    total = 0
-    for j, yaw in enumerate((0., 0.02, 0.2, -0.45)):
-        for exact in (False, True):
-            bounds = (0., 0., 0., BOUNDS[3]) if exact else BOUNDS
-            total += replay(design, yaw, 16, bounds, 20261228 + 2*j + exact)
-    print(f"{total} time samples, {total//5} corrections, tolerance {TOL:g}")
-    for yaw in (0., 0.02, 0.2):
-        replay(design, yaw, 1, BOUNDS, 0, uniform=True)
+    main()

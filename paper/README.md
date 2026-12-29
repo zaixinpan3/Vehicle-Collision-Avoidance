@@ -48,7 +48,7 @@ the zero-slack set uniformly. The geometric rate applies to the value.
 
 ## Observer startup and feedback admission
 
-Initialize both observers with error coverage at \(a\le0\). The broad
+Initialize both observers with certified priors at \(a\le0\). The broad
 relative-velocity prior in Appendix B gives
 \(\tau_o(a)(P_o)_{22}\ge U_s^2\), so it cannot satisfy the strict
 sensing test at startup. Use the covered level at feedback admission
@@ -56,6 +56,12 @@ sensing test at startup. Use the covered level at feedback admission
 Require valid readouts, sensing and operating bounds and a feasible
 initial plan with the entrance inclusion. Earlier observation alone
 does not guarantee admission.
+
+The cold ego prior uses the first position fix, zero velocity estimate
+and zero heading estimate. The diagonal prior constraint propagates the
+initial error bound over the chosen warmup. Require \(V_E(t_0)\le1\)
+before using the constant ego radius. The ego storage is separate from
+the joint tracking and radar storage.
 
 ## Assumptions and scope
 
@@ -65,21 +71,25 @@ does not guarantee admission.
   Compute \(s_o=\epsilon_\rho^2+S_\sharp(b_{\max})\) once from
   the sensor and motion bounds. The radar level evolves as
   \(\dot\tau_o=-\alpha_o\tau_o+s_o-|\nu|^2\).
-- Two constant-gain filters represent the family
-  \(\hat z_E(\zeta)=x_E+\zeta b_E\) for all unit headings. A separate
-  auxiliary path ends at the true heading at each evaluation time.
-  The innovation inequality holds along that path. Integration gives
-  pointwise conditional error coverage. The auxiliary innovation is
-  unavailable online and does not enter the radar storage.
-- The ego filter needs a continuous-time position signal with bounded
-  error. A sampled GNSS receiver requires a certified reconstruction
-  between fixes. At each correction, intersect the propagated arc with
-  the position test and retain a shortest covering arc. Empty sets
-  signal inconsistent bounds. No window history is needed.
-- Use the full body-velocity radius, including the arc contribution,
-  to derive target course and sideslip bounds. Course feedback needs
-  a valid readout between corrections and on both sides of each one.
-  The readout can jump while the joint storage remains continuous.
+- A single GNSS innovation updates ego position, inertial velocity and
+  heading. Only the output projects the heading estimate onto the unit
+  disk. The continuous observer needs a position error bound between
+  GNSS fixes. Sampled fixes alone do not establish that bound.
+- At fixed positive decay rate, the common full-state quadratic test
+  is feasible exactly when the measured acceleration hull excludes
+  zero, before imposing any radius cap. The proof constructs a metric
+  and eliminates the gain variable by completing a square. Check the
+  joint acceleration and yaw-rate hull including measurement errors
+  during startup, every maneuver and all terminal repetitions.
+  A turn followed by steady straight travel falls outside this design.
+- The output LMI captures the exact ellipsoidal maximum of
+  \(|e_c|+\bar v_E |e_q|\). If the ellipsoid bounds \(|e_q|\) by 2,
+  a unit chord and a suitable velocity direction attain this maximum
+  in the instantaneous model with only the speed and heading constraints.
+  A physical trajectory can impose additional restrictions.
+- Check course accuracy continuously using the sum of the ego disk
+  radius and the radar relative-velocity radius. The observer sector
+  condition alone implies neither course accuracy nor a feasible plan.
 - The target follows the kinematic bicycle yaw law with positive
   speed and absolutely continuous sideslip. Bound the sideslip
   rate by \(B_\beta\) in rad/s. Expand the sideslip interval to
@@ -165,48 +175,41 @@ terminal constraints requires a separate comparison.
 
 ### Ego observer
 
-Run `python scripts/verifyEgoDisk.py` with NumPy, SciPy, CVXPY and Clarabel.
-The grid runs from 0.25 to 4.00 s⁻¹ in steps of 0.01 s⁻¹. For numerical
-scaling, the metric and supply weights are divided by 100 and the
-objective is multiplied by 100. The script requires a margin of
-\(10^{-6}\) on the scaled inequalities and checks all original matrix
-and scalar residuals after recovering the gain.
+Run `python -W error scripts/verifyEgoDisk.py` with NumPy, SciPy, CVXPY
+and Clarabel. This example assumes a continuous GNSS input and bounds
+of 0.025 m, 0.035 m/s² and 0.002 rad/s on the three errors. The speed
+cap is 23 m/s. The eight measured vertices combine longitudinal
+acceleration ±0.5 m/s², lateral acceleration 2.5 or 3.5 m/s² and yaw
+rate 0.12 or 0.24 rad/s. These are illustrative inputs, separate from
+the MATLAB configuration.
 
-The example uses the simulation bounds from
-`src/config/collisionAvoidanceControllerConfig.m` for position (0.04 m),
-acceleration (0.03 m/s²) and yaw rate (0.0015 rad/s). The assumed
-physical acceleration limit is 3 m/s² and the initial speed bound
-is 20 m/s. Among 376 designs, the smallest conditional velocity
-objective occurred at 1.04 s⁻¹. The gain was approximately
-\((2.60988,2.04859)^\top\), with steady conditional radii of
-0.08684 m and 0.09640 m/s. The search establishes a grid result only.
+For each warmup, the script solves the reduced LMI on the indicated
+rate grid (lower, step, upper in s⁻¹). It checks the specified reference
+rate separately from the smallest radius found on that grid.
 
-The script checks the innovation inequality, numerical integrals of
-the supply, disconnected arcs and inconsistent cuts. In 128,000
-synthetic samples it checks the conditional ellipsoid, heading arc
-and body disk, including both limits at 25,600 corrections. The
-zero-noise cases reuse the gain with reduced bounds. The tests use
-piecewise constant body acceleration, yaw rate and sensor biases,
-matrix exponential propagation, 20 ms checks and 100 ms corrections.
+| Warmup (s) | Grid (s⁻¹) | Reference rate (s⁻¹) | Reference radius (m/s) | Grid choice (s⁻¹) | Grid radius (m/s) | Peak sampled error at reference rate (m/s) |
+|---:|:---|---:|---:|---:|---:|---:|
+| 6 | 1.75, 0.025, 2.50 | 2.125 | 3.3423 | 2.150 | 3.3409 | 0.808 |
+| 12.5 | 0.90, 0.010, 1.30 | 1.100 | 1.6312 | 1.100 | 1.6312 | 0.373 |
+| 25 | 0.48, 0.005, 0.68 | 0.580 | 1.1161 | 0.580 | 1.1161 | 0.277 |
 
-For the following comparison, the true forward speed is 15 m/s.
-The sensor biases are constant at the stated magnitudes, directed
-along the imaginary axis for position and the real axis for acceleration,
-with positive gyro bias. The prior two-window results can be reproduced
-by running the script at `334e814:scripts/verifyEgoDisk.py`. Both designs start
-without heading information. Only the new filter uses a continuous
-position signal. The comparison excludes any repeated-pole design.
+The solver uses congruence scaling and a 1e-6 reserve in the scaled
+constraints. It retries inaccurate solves with a different decomposition
+or scaling. All 113 retained designs had optimal solver status and
+positive residuals on the original eight block inequalities, metric,
+noise budget, initial coverage and velocity constraints. The script
+constructs a maximizing error and unit chord for each design.
+The grid and floating-point checks do not prove a global optimum.
 
-| Yaw rate (rad/s) | Two windows at 6 s (m/s) | LMI at 6 s (m/s) | LMI at 20 s (m/s) |
-| ---: | ---: | ---: | ---: |
-| 0 | 15.073 | 16.265 | 15.096 |
-| 0.02 | 3.118 | 16.263 | 11.784 |
-| 0.20 | 0.389 | 12.207 | 1.394 |
-
-These are body-velocity radii. At 0.20 rad/s and 6 s the conditional
-term is 1.255 m/s and the arc adds 10.953 m/s. The objective omits
-both the transient and the arc width. The numerical checks establish
-neither feedback admission nor real-sensor or closed-loop performance.
+The reference designs use 16 independent synthetic constant-speed turns
+each. Speed ranges from 15 to 20 m/s and lateral acceleration from
+2.6 to 3.4 m/s². Analytic trajectories drive the continuous observer
+with bounded biases and oscillatory errors. The checks cover 1,001
+times per turn from admission through the next 10 s. Across 48,048
+samples the largest ego level was 0.619 rounded up. No sample violated
+the ellipsoid or body-velocity bound within 1e-9 tolerance. The tests
+cover kinematics only. Fiala compatibility, real sensors, PCBF admission
+and a repeatable terminal maneuver remain unverified.
 
 ### Projection and barrier
 

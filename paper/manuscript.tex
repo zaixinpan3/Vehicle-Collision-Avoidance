@@ -39,7 +39,7 @@ rate, interpolating each moving corner requires at most
 four second-order cones per arc. A single conic program
 minimizes geometrically weighted segment slacks and, when
 they vanish, maximizes the common certified projection gap.
-Under the stated coverage and terminal extension conditions,
+Under the stated acceleration-sector, coverage and terminal extension conditions,
 a shift preserves feasibility and at least halves the minimum
 weighted slack every $N$ updates for a horizon of $N$ segments.
 Once positive, the certified gap cannot decrease. Zero
@@ -94,12 +94,12 @@ an ellipsoid whose projections can be retained. We
 choose the metric to retain innovation power in the
 error bound.
 Acceleration can help estimate heading \cite{Hua2010}.
-Two linear filters represent position and velocity
-estimates for every candidate ego heading. A Lyapunov
-inequality determines their common gain. GNSS measurements
-restrict the heading to an arc on the unit circle. The
-resulting body-velocity disk combines with relative
-velocity to bound target course and sideslip.
+One GNSS innovation corrects position, inertial velocity
+and heading. A common quadratic bound on the three
+errors exists at any prescribed decay rate when the
+measured acceleration hull excludes zero. We design
+the gain for the body-velocity error that enters the
+target course and sideslip bounds.
 
 The target course includes sideslip
 \cite[eq.~(77)]{SharmaAlaiRajamani2026}. When sideslip varies,
@@ -153,7 +153,9 @@ retained bounds to survive the next measurement.
 
 We make three contributions.
 \begin{enumerate}
-\item We retain the coupled slopes of the modified Fiala law
+\item We characterize feasibility of a common quadratic
+ego observer certificate and minimize a body-velocity bound.
+We retain the coupled slopes of the modified Fiala law
 in the tracking dynamics. A common storage inequality
 cancels radar innovation power, certifies successor
 inclusion and bounds future projections in the same metric.
@@ -338,142 +340,119 @@ relates this projection to exact separation.
 \section{State Estimation and Uncertainty Bounds}\label{sec:estimator}
 \subsection{Ego Body-Velocity Observer}\label{sec:egoObserver}
 
-\subsubsection{Two filters for all headings}
-Write $c_E=\dot p_E$, $q=e^{\ii\psi_E}$,
-$v=\bar q c_E$ and $z_E=(p_E,c_E)^\top$. With
-$A_E=\left[\begin{smallmatrix}0&1\\0&0\end{smallmatrix}\right]$,
-$B_E=(0,1)^\top$ and $H_E=(1,0)$, the kinematics give
+\subsubsection{A single position innovation}
+Write $c_E=\dot p_E=q v$, $q=e^{\ii\psi_E}$,
+$z_E=(p_E,c_E,q)^\top$ and $C_E=[1,0,0]$.
+Let $G_E$ contain the last two columns of $I_3$. Set
 \begin{equation}\label{eq:egoKinematics}
- \dot z_E=A_E z_E+B_E q a_E,\qquad p_m=H_Ez_E+n_p .
+ A_E(a,r)=\begin{bmatrix}0&1&0\\0&0&a\\0&0&\ii r\end{bmatrix},
+ \qquad A_m=A_E(a_m, r_m).
 \end{equation}
-We use a continuous-time GNSS position signal for the filter
-and its point values for heading corrections. If only fixes
-are available, a causal reconstruction must satisfy the
-same error bound between fixes.
+Since $\dot c_E=q a_E$, the dynamics satisfy
+\[
+ \dot z_E=A_m z_E-G_E(q n_a,\ii q n_r)^\top,
+ \qquad p_m=C_E z_E+n_p .
+\]
+A sampled GNSS receiver requires a causal position signal
+satisfying \eqref{eq:sensorBounds} also between fixes.
 
-For a constant gain $L_E$ set $F_E=A_E-L_EH_E$.
-Represent the estimate for every heading by
-\begin{equation}\label{eq:egoFamily}
- \hat z_E(\zeta)=x_E+\zeta b_E,\qquad \zeta\in\mathbb S^1 .
-\end{equation}
-Two complex two-vectors suffice. Propagate
+\begin{assumption}[Ego maneuver domain]\label{ass:egoDomain}
+From initialization through the certified interval,
+$|v|\le\bar v_E$ for some $\bar v_E>0$. The measured
+pair $(a_m, r_m)$ lies in the convex hull of finitely
+many $(a_j,r_j)\in\mathbb C\times\mathbb R$ with
+$0\notin\operatorname{co}\{a_j\}$.
+\end{assumption}
+Every measured acceleration has a strictly positive
+projection along one fixed body direction. The domain
+excludes steady straight travel at constant speed with
+zero measurement error.
+
+Use a constant complex gain $L_E$ in
 \begin{equation}\label{eq:egoFlow}
- \boxed{\begin{aligned}
- \dot x_E&=F_E x_E+L_Ep_m,\\
- \dot b_E+\ii r_m b_E&=F_E b_E+B_Ea_m .
- \end{aligned}}
+ \boxed{\dot{\hat z}_E=A_m\hat z_E+L_E(p_m-C_E\hat z_E).}
 \end{equation}
-Along any candidate with $\dot\zeta=\ii r_m\zeta$,
-the rotation terms cancel, giving
-$\dot{\hat z}_E=F_E\hat z_E+L_Ep_m+B_E\zeta a_m$.
-Initialize $x_E(a)=(p_m(a),0)^\top$ and $b_E(a)=0$.
-Write $x_E=(x_p,x_c)^\top$ and $b_E=(b_p,b_c)^\top$.
+Write $\hat z_E=(\hat p_E,\hat c_E,\hat q)^\top$.
+For $e_E=z_E-\hat z_E=(e_p,e_c,e_q)^\top$ we obtain
+\begin{equation}\label{eq:egoErr}
+ \begin{aligned}
+ \dot e_E&=(A_m-L_E C_E)e_E-[L_E,G_E]w_E,\\
+ w_E&=(n_p,q n_a,\ii q n_r)^\top .
+ \end{aligned}
+\end{equation}
+As $|q|=1$, the componentwise radii of $w_E$ are
+$\epsilon_E=(\epsilon_p,\epsilon_a,\epsilon_r)^\top$.
 
-\subsubsection{Lyapunov synthesis}
-We bound $e_E=z_E-\hat z_E(q)=(e_p,e_c)^\top$,
-the error evaluated at the true current heading.
-For a trial rate $\lambda_E>0$ define
-$J_E=\bar a_E\epsilon_r$ and
-\begin{equation}\label{eq:egoSupply}
- \Delta_E=\epsilon_a^2+2\epsilon_a J_E/\lambda_E
-                     +2J_E^2/\lambda_E^2 .
-\end{equation}
-For this rate, minimize $t_c$ over real symmetric
-$P_E\succ0$, $s_p,s_a>0$ and $t_c$ subject to
+\subsubsection{A common invariant ellipsoid}
+Fix $\lambda_E>0$. For $P_E=P_E^*\succ0$,
+$Y_E=P_E L_E$ and diagonal $S_E\succeq0$, put
+$X_j=P_E A_E(a_j,r_j)-Y_E C_E$, $Z_E=[Y_E,P_EG_E]$
+and $\operatorname{He}(X)=X+X^*$. Require
 \begin{equation}\label{eq:egoLmi}
-\boxed{\begin{gathered}
- Q_E=s_pH_E^\top H_E-A_E^\top P_E-P_EA_E-\lambda_EP_E,\\
- \begin{bmatrix}Q_E&P_EB_E\\ B_E^\top P_E&s_a\end{bmatrix}
- \succeq0,\quad
- \begin{bmatrix}P_E&B_E\\ B_E^\top&t_c\end{bmatrix}
- \succeq0,\\
- s_p\epsilon_p^2+s_a\Delta_E\le\lambda_E .
-\end{gathered}}
+\begin{gathered}
+ \begin{bmatrix}
+ \operatorname{He}(X_j)+\lambda_E P_E & -Z_E\\
+ -Z_E^*&-S_E
+ \end{bmatrix}\preceq0\quad\text{for every }j,\\
+ b_E=\epsilon_E^\top S_E\epsilon_E/\lambda_E\le1 .
+\end{gathered}
 \end{equation}
-The second inequality on the middle line gives
-$B_E^\top P_E^{-1}B_E\le t_c$. This bounds the squared
-steady-state conditional velocity radius, before accounting
-for heading uncertainty. The term $\lambda_EP_E$ is bilinear
-if the rate varies. Compare feasible designs over an offline
-rate grid, enforcing positive numerical margins, and set
-\begin{equation}\label{eq:egoGain}
- \boxed{L_E=s_pP_E^{-1}H_E^\top.}
-\end{equation}
-Any feasible design suffices for coverage. For zero noise
-one can retain a gain designed with positive bounds and
-recompute the level below.
 
-\begin{proposition}[Conditional error coverage]\label{prop:ego}
-Assume \eqref{eq:sensorBounds}, $|a_E|\le\bar a_E$ and
-$|c_E(a)|\le V_{E,0}$. Let
-$r_0=(\epsilon_p,V_{E,0})^\top$ and
-$\tau_0=r_0^\top |P_E|r_0$ with entrywise absolute values.
-Then \eqref{eq:egoFlow} and \eqref{eq:egoLmi}--\eqref{eq:egoGain}
-give, throughout the certified interval,
-\begin{equation}\label{eq:egoBounds}
-\begin{aligned}
- e_E(t)^*P_E e_E(t)&\le \tau_E(t),\\
- \tau_E(t)&=\tau_\infty+(\tau_0-\tau_\infty)
-                         e^{-\lambda_E(t-a)},\\
- \tau_\infty&=(s_p\epsilon_p^2+s_a\Delta_E)/\lambda_E\le1 .
-\end{aligned}
-\end{equation}
+\begin{proposition}[Ego error coverage]\label{prop:ego}
+For any finite vertex set, \eqref{eq:egoLmi} admits a solution
+with $P_E\succ0$ exactly when $0\notin\operatorname{co}\{a_j\}$,
+with no prescribed radius limit. Under
+Assumption~\ref{ass:egoDomain} and \eqref{eq:sensorBounds},
+any such design makes $V_E=e_E^*P_E e_E\le1$
+robustly positively invariant.
 \end{proposition}
-Appendix~\ref{app:ego} proves the bound and derives
-\eqref{eq:egoGain} by completing the innovation square.
-Weighted Cauchy--Schwarz gives
-\begin{equation}\label{eq:egoRead}
+\begin{proof}
+Appendix~\ref{app:ego} proves the feasibility criterion.
+Affinity extends the vertex inequalities to $A_m$.
+Evaluation on $(e_E,w_E)$ using \eqref{eq:egoErr} gives
+\begin{equation}\label{eq:egoDissipation}
+ \dot V_E+\lambda_E V_E\le w_E^*S_Ew_E
+ \le\lambda_E b_E .
+\end{equation}
+Thus for $t\ge s$,
+$V_E(t)\le b_E+(V_E(s)-b_E)e^{-\lambda_E(t-s)}$.
+\end{proof}
+
+\subsubsection{Design for body velocity}
+Project the heading estimate onto the unit disk only at
+the output, $m_E=\hat q/\max\{1,|\hat q|\}$.
+Nonexpansiveness gives $|q-m_E|\le|e_q|$, so
+\begin{equation}\label{eq:egoProduct}
 \begin{aligned}
- \lvert e_p\rvert&\le R_p=\sqrt{\tau_E(P_E^{-1})_{11}},\\
- \lvert e_c\rvert&\le R_c=\sqrt{\tau_E(P_E^{-1})_{22}} .
+ \lvert v-\bar m_E\hat c_E\rvert
+ &=|\bar m_E e_c+(\bar q-\bar m_E)c_E|\\
+ &\le |e_c|+\bar v_E|e_q| .
 \end{aligned}
 \end{equation}
-
-\subsubsection{Heading memory and body velocity}
-Keep a closed arc $\mathcal Q$ with unit midpoint
-$\hat q$ and half-width $\Delta\in[0,\pi]$. Start with
-the full circle or a certified prior. Propagate
-$\dot{\hat q}=\ii r_m\hat q$ and increase $\Delta$
-at rate $\epsilon_r$ up to $\pi$. At each control
-update and at any additional locally finite correction
-times, replace the arc by a shortest closed arc covering
-\begin{equation}\label{eq:egoArc}
- \mathcal Q^-\cap\{\zeta\in\mathbb S^1:
- \lvert p_m-x_p-\zeta b_p\rvert\le R_p+\epsilon_p\}.
+At each trial rate minimize $d_c+\bar v_E^2d_q$ over
+$P_E,Y_E,S_E,d_c,d_q$ subject to \eqref{eq:egoLmi},
+$P_E\succ0$ and
+\begin{equation}\label{eq:egoObjective}
+ \begin{bmatrix}
+ P_E&G_E\\ G_E^*&\operatorname{diag}(d_c,d_q)
+ \end{bmatrix}\succeq0 .
 \end{equation}
-Correct before planning. The test is a half-plane cut
-on the unit circle. For a disconnected intersection
-remove a largest open gap, breaking ties deterministically.
-An empty intersection signals inconsistent bounds or data.
-When $b_p=0$ a consistent test retains the prior.
-
-The gyro error bound preserves coverage during propagation.
-Since $p_m-x_p=q b_p+e_p+n_p$, \eqref{eq:egoRead}
-preserves $q\in\mathcal Q$ at corrections. Set
-$m=[\cos\Delta]_+\hat q$. Then
-$|q-m|\le\sqrt{1-|m|^2}$ by the arc geometry.
-Using $v=b_c+\bar q x_c+\bar q e_c$ gives
+Include \eqref{eq:egoPrior} for a cold start. Fixing the
+rate keeps $\lambda_E P_E$ linear. Retain the smallest
+verified bound over the offline grid and use
 \begin{equation}\label{eq:bodyDisk}
  \boxed{\begin{aligned}
- \hat v&=b_c+\bar m x_c,\qquad |v-\hat v|\le r_v,\\
- r_v&=R_c+|x_c|\sqrt{1-|m|^2}.
+ L_E&=P_E^{-1}Y_E,\qquad \hat v=\bar m_E\hat c_E,\\
+ \lvert v-\hat v\rvert&\le r_v=\sqrt{d_c+\bar v_E^2d_q}
+ \quad (V_E\le1).
  \end{aligned}}
 \end{equation}
-Only the filters and arc are carried forward.
-
-At a correction with $b_p\ne0$, the cut lies in a disk
-of radius $\rho=(R_p+\epsilon_p)/|b_p|$. For $\rho<1$
-the disk subtends a half-angle at most $\arcsin\rho$.
-Thus $\sqrt{1-|m|^2}\le\min\{1,\rho\}$.
-With zero error bounds, suppose $|b_p|$ stays uniformly
-positive along a subsequence of corrections with bounded
-time gaps. Then $R_p,R_c$ decay exponentially and the
-arc width cannot grow between those corrections.
-As $F_E^\top P_E+P_E F_E\preceq-\lambda_E P_E$,
-the bounded input in \eqref{eq:egoFlow} keeps $b_E$ bounded.
-Hence $|x_c|\le |c_E|+|b_c|+R_c$ grows at most linearly
-and $r_v\to0$. Without excitation the heading uncertainty
-can preclude an accurate course readout.
+The Schur complement shows that the diagonal matrix bounds
+$G_E^*P_E^{-1}G_E$ from above.
+On $V_E\le1$, maximizing $|e_c+u e_q|$ over $|u|\le\bar v_E$
+gives the right side of \eqref{eq:egoProduct}, bounded
+by $r_v$ by weighted Cauchy--Schwarz. Appendix~\ref{app:ego}
+establishes exactness for this objective.
 
 \subsection{Target Translation in Ego Axes}\label{sec:targetObserver}
 The radar gain follows from an energy identity. For
@@ -567,7 +546,7 @@ For $L\ne0$ equality holds along $P_oL^*$, with arbitrary
 phase. The image is therefore the entire disk.
 
 \paragraph{Target velocity}
-Use $(\hat v_k,r_{v,k})$ after the heading correction at $t_k$.
+Use the ego disk \eqref{eq:bodyDisk} at $t_k$ with $\hat v_k=\hat v(t_k)$ and $r_{v,k}=r_v$.
 In the ego axes frozen at $t_k$ the target velocity
 $V_F=\bar q_k\dot p_C$ satisfies, for $0\le u\le\bar T$,
 \begin{equation}\label{eq:velocityDisk}
@@ -671,10 +650,8 @@ The estimates and actuator states are known. The fixed
 readout box $\mathcal N$ bounds the errors in the course
 and gyro entries. When feedback uses the course, apply
 \eqref{eq:velocityDisk} at zero lead with current data throughout
-the segment, including both limits at heading corrections. Require the
-disk to exclude zero and its tangent angle to be at most
-$\epsilon_\alpha$. A heading correction can change $x_m$ but leaves $x$
-and $\tau_o$ unchanged. Only the image $K\mathcal N$ affects
+the segment. Require the disk to exclude zero and its tangent
+angle to be at most $\epsilon_\alpha$. Only the image $K\mathcal N$ affects
 the actuator rates. A coordinate with zero gain column
 may have a fixed placeholder in $x_m$, with its error
 bounded over the operating region. The corresponding
@@ -775,7 +752,7 @@ $f=\boldsymbol d/\sqrt j$ so $B\boldsymbol d=Ef$ and $\|f\|_2\le1$.
 \subsection{Joint storage within and across segments}\label{sec:gainDesign}
 With $s_o$ from \eqref{eq:basicLevel}, set $a_o(u)=e^{-\alpha_o u}$
 and $b_o(u)=s_o(1-a_o(u))/\alpha_o$. Initialize both
-observers with valid coverage at absolute time $a\le0$
+observers with certified priors at absolute time $a\le0$
 (Appendix~\ref{app:ego}). Maintain the sensing and motion
 assumptions from observer startup through admission at
 $t_0=0$ and throughout feedback.
@@ -783,6 +760,7 @@ For the feedback interval fix a cap satisfying
 \begin{equation}\label{eq:admissionCap}
  \boxed{\bar\tau_o\ge\max\{\tau_o(t_0),s_o/\alpha_o\}.}
 \end{equation}
+Certify $V_E(t_0)\le1$ by \eqref{eq:egoPrior} or a tighter prior.
 Admit feedback only with both observers covered, valid
 readout and domain bounds including \eqref{eq:sensingRows},
 and a feasible initial plan satisfying the entrance
@@ -1119,8 +1097,9 @@ gives finite sufficient tests.
 \begin{assumption}[Models and information]\label{ass:coverage}
 Up to domain exit the closed loop has unique trajectories.
 The physical and radar states are locally absolutely continuous.
-The filters \eqref{eq:egoFlow} evolve continuously through
-locally finite heading corrections. The actuator state is
+Assumption~\ref{ass:egoDomain} holds for all compatible
+motions and errors from initialization through every
+segment and terminal continuation. The actuator state is
 known and Assumption~\ref{ass:extent} holds. The speed
 band, readout bounds and lift in Section~\ref{sec:errors}
 hold for all compatible motions on the certified domain.
@@ -1148,8 +1127,7 @@ Throughout each arc it gives
 \begin{proof}
 Up to first boundary contact both observers remain
 covered by Proposition~\ref{prop:ego} and Theorem~\ref{thm:target}.
-The joint storage has no jump at a heading correction
-within a segment. Theorem~\ref{thm:joint} gives $\mathcal V\le1$.
+Theorem~\ref{thm:joint} gives $\mathcal V\le1$.
 The reserves in \eqref{eq:stateRows}, the nominal
 domain tests in Section~\ref{sec:finiteRows} and
 \eqref{eq:sensingRows} exclude first exit of either
@@ -1477,55 +1455,88 @@ turn contributes $-u_C V_C\Omega^2$ and can cause
 persistent tracking error.
 
 \section{Observer Bounds}\label{app:ego}
-\paragraph{Proof of Proposition~\ref{prop:ego}}
-Fix the evaluation time $t$. For $a\le u\le t$ define
+\paragraph{Feasibility in Proposition~\ref{prop:ego}}
+Write $P=P_E$, $\lambda=\lambda_E$ and
+$S_E=\operatorname{diag}(s_p,S_g)$ locally.
+If a vertex combination has $a=0$, its matrix satisfies
+$A_E(0,r)e_3=\ii r e_3$ and $C_Ee_3=0$ for the third
+coordinate vector $e_3$. On $e_3$ the top block in
+\eqref{eq:egoLmi} gives $\lambda P_{33}>0$, a contradiction.
+
+In any feasible design $s_p>0$. Otherwise the zero
+diagonal forces $Y_E=0$, contradicting the top block
+on the first coordinate vector. Taking the Schur complement
+of $-s_p$ leaves the gain terms
 \[
- \zeta_t(u)=q(t)\exp\!\left(-\ii\int_u^t r_m(s)\,ds\right).
+ -s_p C_E^*C_E+
+ \frac{(Y_E-s_p C_E^*)(Y_E-s_p C_E^*)^*}{s_p}.
 \]
-This auxiliary trajectory follows the measured yaw rate
-and ends at the true heading. Write
-$e_t=z_E-x_E-\zeta_t b_E$. By \eqref{eq:egoFlow},
-\begin{equation}\label{eq:egoAuxError}
+Thus $Y_E=s_p C_E^*$ is lossless for this synthesis.
+
+Conversely, strict separation gives $|d|=1$ and
+$\Real(\bar d a_j)\ge\delta>0$ for every $j$.
+Choose $0<t<\delta/\lambda$ and put
+\[
+ P_{22}=1,\quad P_{23}=-td,\quad P_{33}=2t^2,\quad P_{13}=0 .
+\]
+The trailing block of $P$ is positive definite. For
+$M_j=\operatorname{He}(P A_E(a_j,r_j))+\lambda P$,
+\[
 \begin{aligned}
- \dot e_t&=F_Ee_t-L_En_p+B_Ed_t,\\
- d_t(u)&=q(u)a_E(u)-\zeta_t(u)a_m(u),\\
- \lvert d_t(u)\rvert&\le\epsilon_a+J_E(t-u).
+ (M_j)_{33}&\le-2t(\delta-\lambda t),\\
+ (M_j)_{23}&=a_j+(\lambda+\ii r_j)P_{23},\\
+ (M_j)_{22}&=2\Real P_{12}+\lambda .
+\end{aligned}
+\]
+A sufficiently negative real $P_{12}$ makes all trailing
+blocks of $M_j$ negative definite. Increase $P_{11}$ to
+make $P\succ0$. Then increase $s_p$ until
+$M_j-s_p C_E^*C_E\prec0$ for all $j$ and take
+$S_g$ a sufficiently large multiple of $I_2$ to absorb
+the cross block $-PG_E$. Scaling $P,Y_E,S_E$ together
+enforces the supply budget without changing the gain.
+This test concerns arbitrary scheduling in the hull.
+A particular trajectory can carry more information.
+
+\paragraph{Sharpness of the velocity bound}
+For fixed $P_E$, write
+$G_E^*P_E^{-1}G_E=
+[\begin{smallmatrix}a&b\\\bar b&d\end{smallmatrix}]$.
+Maximizing the squared row radius for $[1,u]$ over
+$|u|\le\bar v_E$ gives
+\[
+ \max_{V_E\le1}(|e_c|+\bar v_E|e_q|)^2
+ =a+2\bar v_E|b|+\bar v_E^2d .
+\]
+The choices $d_c=a+\bar v_E|b|$ and $d_q=d+|b|/\bar v_E$
+attain this value in \eqref{eq:egoObjective} since the
+diagonal majorant leaves a positive semidefinite difference
+of determinant zero.
+
+If $d\le4$, equality also holds for the worst output
+error over the instantaneous constraints $V_E\le1$,
+$|q|=1$ and $|c_E|\le\bar v_E$ alone. For a maximizing
+error, $|e_q|\le\sqrt d\le2$. Choose unit phasors $q$
+and $\hat q$ with difference $e_q$ by taking a chord
+of that length and direction. Then $m_E=\hat q$.
+Choose $|c_E|=\bar v_E$ so that $\bar e_q c_E$ and
+$\bar m_E e_c$ align whenever both are nonzero.
+This attains equality in \eqref{eq:egoProduct}. A vehicle
+model or measurement history may exclude these states.
+
+\paragraph{Ego initialization}
+Use the first GNSS fix to set $\hat z_E(a)=(p_m(a),0,0)^\top$. For
+$h=t_0-a$ and $\eta=e^{-\lambda_E h}$ impose
+\begin{equation}\label{eq:egoPrior}
+\begin{aligned}
+ P_E&\preceq D_0,\qquad u_0=(\epsilon_p,\bar v_E,1)^\top,\\
+ \eta u_0^\top D_0 u_0+(1-\eta)b_E&\le1
 \end{aligned}
 \end{equation}
-Indeed $|q(u)-\zeta_t(u)|\le\epsilon_r (t-u)$.
-Since $b_E(a)=0$, the initial error is independent of $t$.
-
-Let $V_t=e_t^*P_Ee_t$ and $Y=P_EL_E$.
-For $\dot V_t+\lambda_EV_t\le s_p|n_p|^2+s_a|d_t|^2$,
-completing both disturbance squares gives the condition
-\[
- -Q_E+\frac{P_EB_EB_E^\top P_E}{s_a}
- +\frac{(Y-s_pH_E^\top)(Y-s_pH_E^\top)^\top}{s_p}
- \preceq0 .
-\]
-The last term is positive semidefinite. Setting it to zero
-is lossless for this test and yields \eqref{eq:egoGain}.
-The first block inequality in \eqref{eq:egoLmi} now suffices.
-Retaining the innovation square with $\nu_t=H_Ee_t+n_p$
-gives
-\begin{equation}\label{eq:egoDissipation}
- \dot V_t+\lambda_EV_t+s_p|\nu_t|^2
- \le s_p|n_p|^2+s_a|d_t|^2 .
-\end{equation}
-This derivative is in $u$ for fixed $t$. The auxiliary
-innovation depends on the unknown final heading and
-is used only in the proof.
-
-Put $h=t-a$ and $f(s)=s_p\epsilon_p^2+s_a(\epsilon_a+J_Es)^2$.
-Dropping the nonnegative innovation term and integrating,
-\[
- V_t(t)\le e^{-\lambda_E h}\tau_0+
-                    \int_0^h e^{-\lambda_E s} f(s)\,ds .
-\]
-The integral over $[0,\infty)$ equals $\tau_\infty$
-by \eqref{eq:egoSupply}. Its tail from $h$ is at least
-$e^{-\lambda_E h}\tau_\infty$ since $f(h+s)\ge f(s)$.
-As $e_t(t)=e_E(t)$, this proves \eqref{eq:egoBounds}.
+with real diagonal $D_0$. Since $|e_E(a)|\le u_0$
+componentwise, \eqref{eq:egoDissipation} gives $V_E(t_0)\le1$.
+The initial error may lie outside the invariant ellipsoid.
+The maneuver and sensor bounds must hold during warmup.
 
 \paragraph{The complex box in \eqref{eq:sharpBox}}
 Write $M=M_o$. A maximum occurs at $|d_i|=b_i$
@@ -1544,20 +1555,18 @@ triangle or opposing the longest side with the other two.
 Exactness refers to independent complex disks. A shared
 gyro error can restrict the physical inputs further.
 
-\paragraph{Initialization}
-Initialize the ego filters and heading arc as in
-Section~\ref{sec:egoObserver} with a certified initial speed bound.
+\paragraph{Radar initialization}
 
 With a valid initial radar fix set
 $\hat X(a)=(\rho_m(a),0,0)^\top$. By \eqref{eq:motionBounds},
 a covering level is
-\begin{equation}\label{eq:egoInit}
+\begin{equation}\label{eq:radarInit}
  \mathbf r_o=(\epsilon_\rho,U_s,\bar a_C)^\top,\qquad
  \tau_o(a)=\mathbf r_o^\top|W_o|\mathbf r_o .
 \end{equation}
 Here the absolute value is entrywise.
 
-The cold start in \eqref{eq:egoInit} gives
+The cold start in \eqref{eq:radarInit} gives
 $\tau_o(a)\ge U_s^2(W_o)_{22}$. Cauchy--Schwarz gives
 $(W_o)_{22}(P_o)_{22}\ge1$ since $P_o=W_o^{-1}$.
 Thus a cap covering $\tau_o(a)$ would imply
@@ -1609,6 +1618,9 @@ $\vartheta$ use the radii in \eqref{eq:rowRadius} at
 $\bar\tau_o$ for $s-\hat s$ and $a_C-\hat a_C$.
 Substitute $v=V_Ce^{\ii\alpha}-s$, $a_m=a_E(v,r,u)+n_a$
 and $r_m=r+n_r$ in \eqref{eq:relativeFlow}.
+For each operating point verify $|v|\le\bar v_E$ and
+include the entire sensor error set around $(a_E,r)$
+in the joint hull of Assumption~\ref{ass:egoDomain}.
 Verify forward rolling, the slip chart, the physical
 acceleration bounds and \eqref{eq:sensingRows}. Enclose
 all smooth derivative rows along these segments and
@@ -1712,6 +1724,9 @@ for the same fixed data.
 Fix common full-enclosure tests valid at every appended
 time, including the model, gain, normals, geometric bounds,
 operating reserves, tire bounds and increment vertices.
+The same measured acceleration sector must hold on every
+repetition. A transient turn followed by steady straight
+travel cannot establish this condition.
 Use compact convex center and profile domains with finite
 second-order cone descriptions. Let $\mathcal G_d$ be
 the closed convex graph of triples satisfying
