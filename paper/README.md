@@ -57,11 +57,12 @@ Require valid readouts, sensing and operating bounds and a feasible
 initial plan with the entrance inclusion. Earlier observation alone
 does not guarantee admission.
 
-The cold ego prior uses the first position fix, zero velocity estimate
-and zero heading estimate. The diagonal prior constraint propagates the
-initial error bound over the chosen warmup. Require \(V_E(t_0)\le1\)
-before using the constant ego radius. The ego storage is separate from
-the joint tracking and radar storage.
+For a cold start, take the first GNSS fix as origin and initialize the
+three complex ego estimates to zero. Choose a positive definite shape
+matrix and cover the initial errors using the position error, speed
+cap and unit heading magnitude. Propagate the estimate, Riccati
+matrix and scalar level through warmup and every feedback segment.
+Only radar innovation power cancels in the joint tracking storage.
 
 ## Assumptions and scope
 
@@ -71,29 +72,26 @@ the joint tracking and radar storage.
   Compute \(s_o=\epsilon_\rho^2+S_\sharp(b_{\max})\) once from
   the sensor and motion bounds. The radar level evolves as
   \(\dot\tau_o=-\alpha_o\tau_o+s_o-|\nu|^2\).
-- A single GNSS innovation updates ego position, inertial velocity and
-  heading. Only the output projects the heading estimate onto the unit
-  disk. The continuous observer needs a position error bound between
-  GNSS fixes. Sampled fixes alone do not establish that bound.
-- At fixed positive decay rate, the common full-state quadratic test
-  is feasible exactly when the measured acceleration hull excludes
-  zero, before imposing any radius cap. The proof constructs a metric.
-  Setting the position innovation to zero in the unrestricted quadratic
-  test eliminates the gain. Recover \(L_E=s_pP_E^{-1}C_E^*\) from the
-  reduced 5 by 5 Hermitian LMI. The resulting dissipation inequality
-  retains the GNSS innovation power with weight \(s_p\). Only radar
-  innovation power enters the joint tracking storage. Check the
-  joint acceleration and yaw-rate hull including measurement errors
-  during startup, every maneuver and all terminal repetitions.
-  A turn followed by steady straight travel falls outside this design.
-- The output LMI captures the exact ellipsoidal maximum of
-  \(|e_c|+\bar v_E |e_q|\). If the ellipsoid bounds \(|e_q|\) by 2,
-  a unit chord and a suitable velocity direction attain this maximum
-  in the instantaneous model with only the speed and heading constraints.
-  A physical trajectory can impose additional restrictions.
-- Check course accuracy continuously using the sum of the ego disk
-  radius and the radar relative-velocity radius. The observer sector
-  condition alone implies neither course accuracy nor a feasible plan.
+- In rotating axes the ego coordinates are position relative to a fixed
+  origin, body velocity and conjugate heading. The measured GNSS
+  position enters a homogeneous row. Its error bound must hold between
+  fixes. The gyro error multiplies the estimated state in the error
+  equation, giving a rank-one term in the Riccati flow.
+- The exact velocity projection of the error ellipsoid has radius
+  \(\sqrt{\tau_E(t)(\Sigma_E(t))_{22}}\). Coverage needs no fixed
+  acceleration direction. With zero measured acceleration and a zero
+  initial estimate, the estimate stays zero regardless of GNSS position.
+- The optional \(\kappa>0\) term uses unit heading magnitude and may
+  introduce bias. Its motion-independent upper bound in Appendix B
+  exceeds the speed cap. That limitation applies to the bound alone.
+  The alternative test uses the distance of elapsed time from the
+  span of a constant and measured position on each window. This distance
+  vanishes for exact constant nonzero inertial velocity. A uniform lower
+  bound must account for all admissible sensor errors when using this test.
+  Neither test requires a history buffer in the observer.
+- When using course feedback, certify the angle bound continuously
+  through terminal repetitions. Include both ego and radar uncertainty.
+  A small current disk alone does not establish future accuracy.
 - The target follows the kinematic bicycle yaw law with positive
   speed and absolutely continuous sideslip. Bound the sideslip
   rate by \(B_\beta\) in rad/s. Expand the sideslip interval to
@@ -179,45 +177,33 @@ terminal constraints requires a separate comparison.
 
 ### Ego observer
 
-Run `python -W error scripts/verifyEgoDisk.py` with NumPy, SciPy, CVXPY
-and Clarabel. This example assumes a continuous GNSS input and bounds
-of 0.025 m, 0.035 m/s² and 0.002 rad/s on the three errors. The speed
-cap is 23 m/s. The eight measured vertices combine longitudinal
-acceleration ±0.5 m/s², lateral acceleration 2.5 or 3.5 m/s² and yaw
-rate 0.12 or 0.24 rad/s. These are illustrative inputs, separate from
-the MATLAB configuration.
+Run `python -W error scripts/verifyEgoDisk.py` with NumPy and SciPy.
+The script checks the dissipation identity, a change of origin and
+attainment of the velocity projection on 3,000 random states. It then
+integrates the continuous equations with DOP853, changing origin at
+each second and preserving Hermitian symmetry to roundoff.
 
-For each warmup, the script solves the reduced LMI on the indicated
-rate grid (lower, step, upper in s⁻¹). It checks the specified reference
-rate separately from the smallest radius found on that grid.
+These illustrative inputs are separate from the MATLAB configuration.
+Continuous position, acceleration and yaw rate have error bounds of
+0.025 m, 0.035 m/s² and 0.002 rad/s. The speed cap is 23 m/s. The
+initial shape is diagonal with entries 0.01, 1000 and 3 in SI units.
+The decay rate is 0.5 s⁻¹ and the weights are 0.5 s⁴ and 100 m² s².
+Each entry below gives the body-velocity error and projected radius
+in m/s at 12 s from a cold start.
 
-| Warmup (s) | Grid (s⁻¹) | Reference rate (s⁻¹) | Reference radius (m/s) | Grid choice (s⁻¹) | Grid radius (m/s) | Peak sampled error at reference rate (m/s) |
-|---:|:---|---:|---:|---:|---:|---:|
-| 6 | 1.75, 0.025, 2.50 | 2.125 | 3.3423 | 2.150 | 3.3409 | 0.808 |
-| 12.5 | 0.90, 0.010, 1.30 | 1.100 | 1.6312 | 1.100 | 1.6312 | 0.373 |
-| 25 | 0.48, 0.005, 0.68 | 0.580 | 1.1161 | 0.580 | 1.1161 | 0.277 |
+| Synthetic motion | \(\kappa=0\) | \(\kappa=0.001\) m² |
+|---|---:|---:|
+| Straight at 15 m/s with zero measured acceleration | 15.000 / 30.040 | 15.000 / 22.423 |
+| Turn at 15 m/s and 0.20 rad/s | 0.164 / 0.486 | 0.158 / 0.483 |
+| Reversing lateral acceleration with 15 m/s longitudinal inertial speed | 0.170 / 0.818 | 0.158 / 0.816 |
 
-The solver uses congruence scaling and a 1e-6 reserve in the scaled
-constraints. It retries inaccurate solves with a different decomposition
-or scaling. All 113 retained designs had optimal solver status and
-positive residuals on both vertex forms, the metric, noise budget,
-initial coverage and velocity constraints. At all eight vertices the
-script subtracts the weighted innovation square from the full 6 by 6
-quadratic form and checks that the remaining matrix equals the embedded
-5 by 5 block, including zero entries in the position-noise row and
-column. This checks all 904 design and vertex pairs. The script
-constructs a maximizing error and unit chord for each design.
-The grid and floating-point checks do not prove a global optimum.
-
-The reference designs use 16 independent synthetic constant-speed turns
-each. Speed ranges from 15 to 20 m/s and lateral acceleration from
-2.6 to 3.4 m/s². Analytic trajectories drive the continuous observer
-with bounded biases and oscillatory errors. The checks cover 1,001
-times per turn from admission through the next 10 s. Across 48,048
-samples the largest ego level was 0.619 rounded up. No sample violated
-the ellipsoid or body-velocity bound within 1e-9 tolerance. The tests
-cover kinematics only. Fiala compatibility, real sensors, PCBF admission
-and a repeatable terminal maneuver remain unverified.
+All 7,200 sampled states at 0.01 s intervals satisfied the level and
+velocity inequalities within 1e-8 in SI units. For a 4 s window the
+regularized uniform bound was 668.8 m/s. The script also checks the
+motion-dependent moment conditions and bound on 36 individual windows
+from the turn and reversal using numerical quadrature. These examples
+do not establish a common excitation margin, continuous course accuracy,
+sampled sensor performance, Fiala compatibility or PCBF feasibility.
 
 ### Projection and barrier
 

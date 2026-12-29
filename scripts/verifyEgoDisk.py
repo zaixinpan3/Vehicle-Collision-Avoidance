@@ -1,202 +1,206 @@
-"""Synthesize and independently check the paper's continuous ego observer."""
-import warnings
-from itertools import product
+"""Check the continuous rotating ego observer on synthetic kinematics in SI units."""
 
-import cvxpy as cp
 import numpy as np
-from scipy.integrate import solve_ivp
+from scipy.integrate import quad, solve_ivp
+
+A = np.zeros((3, 3))
+A[0, 1] = 1
+B = np.array([0., 1., 0.])
+ALPHA = 0.5  # 1/s
+WEIGHTS = np.array([0.5, 100.])  # s^4 and m^2 s^2
+EPS = np.array([0.025, 0.035, 0.002])  # m, m/s^2, rad/s
+SPEED = 23.  # m/s
+ACCEL = 3.  # m/s^2
+SIGMA0 = np.diag([0.01, 1000., 3.])
+TAU0 = np.array([EPS[0]**2, SPEED**2, 1.]) @ (1 / SIGMA0.diagonal())
+WINDOW = 4.  # s
+KAPPA = 0.001  # m^2
 
 
-SPEED = 23.0  # m/s
-NOISE = np.array([0.025, 0.035, 0.002])  # m, m/s^2, rad/s
-PRIOR = np.array([NOISE[0], SPEED, 1.0])
-C = np.eye(3)[:1]
-G = np.eye(3)[:, 1:]
-VERTICES = tuple(product((-0.5, 0.5), (2.5, 3.5), (0.12, 0.24)))
+def outer(x):
+    return np.outer(x, x.conj())
 
 
-def dynamics(ax, ay, yaw):
-    return np.array([[0, 1, 0], [0, 0, ax + 1j * ay], [0, 0, 1j * yaw]])
+def supply(kappa):
+    return EPS[0]**2 + WEIGHTS @ EPS[1:]**2 + kappa
 
 
-def synthesis(factor):
-    """Congruence scaling for the reduced SDP. Eliminate Y by completing the square."""
-    rate = cp.Parameter(nonneg=True)
-    eta = cp.Parameter(nonneg=True)
-    supply_factor = cp.Parameter(nonneg=True)
-    scale = factor * np.diag([0.04, 0.15, 0.05])
-    initial = np.diag([0.0025, 0.08, 0.0125])
-    metric = cp.Variable((3, 3), hermitian=True)
-    weights = cp.Variable(3)
-    prior = cp.Variable(3)
-    limits = cp.Variable(2)
-    p = np.linalg.inv(scale) @ metric @ np.linalg.inv(scale)
-    noise = cp.sum(weights)
-    output = scale @ G @ np.diag([1, SPEED])
-    margin = 1e-6
-    tests = [
-        metric >> margin * np.eye(3),
-        weights >= margin,
-        noise <= rate - margin,
-        cp.diag(prior) - initial @ p @ initial >> margin * np.eye(3),
-        eta * (prior @ (PRIOR / initial.diagonal())**2) + supply_factor * noise <= 1 - margin,
-        cp.bmat([[metric, output], [output.T, cp.diag(limits)]]) >> margin * np.eye(5),
-    ]
-    for vertex in VERTICES:
-        pa = scale @ p @ dynamics(*vertex) @ scale
-        cross = scale @ p @ G @ np.diag(NOISE[1:])
-        top = (weights[0] / NOISE[0]**2 * scale @ C.T @ C @ scale
-               - pa - pa.H - rate * metric)
-        tests.append(cp.bmat([[top, cross], [cross.H, cp.diag(weights[1:])]])
-                     >> margin * np.eye(5))
-    problem = cp.Problem(cp.Minimize(cp.sum(limits)), tests)
-
-    def solve(lam, lead, chordal):
-        rate.value = lam
-        eta.value = np.exp(-lam * lead)
-        supply_factor.value = (1 - eta.value) / lam
-        # Retry inaccurate solutions with another decomposition or congruence.
-        with warnings.catch_warnings():
-            warnings.filterwarnings("ignore", message="Solution may be inaccurate.*",
-                                    category=UserWarning)
-            problem.solve(solver="CLARABEL", warm_start=False,
-                          chordal_decomposition_enable=chordal,
-                          tol_gap_abs=1e-6, tol_gap_rel=1e-6, tol_feas=1e-7)
-        if problem.status != cp.OPTIMAL:
-            return None
-        s = weights.value / NOISE**2
-        d0 = prior.value / initial.diagonal()**2
-        d = limits.value / np.array([1, SPEED**2])
-        gain = np.linalg.solve(p.value, s[0] * C.T)
-        return p.value, gain, s, d0, d
-    return solve
+def flow(estimate, sigma, level, pos, accel, rate, kappa):
+    """Use measured position relative to a fixed origin on this interval."""
+    row = np.array([1, 0, -pos])
+    h = outer(row.conj())
+    h[2, 2] += kappa
+    g = np.column_stack((-B, 1j * estimate))
+    correction = h @ estimate
+    dz = A @ estimate - 1j * rate * estimate + B * accel - sigma @ correction
+    ds = (A @ sigma + sigma @ A.T + ALPHA * sigma
+          + (g / WEIGHTS) @ g.conj().T - sigma @ h @ sigma)
+    dtau = supply(kappa) - ALPHA * level - np.vdot(estimate, correction).real
+    # Remove the skew-Hermitian roundoff component of the derivative.
+    return dz, (ds + ds.conj().T) / 2, dtau
 
 
-def check(design, lam, lead):
-    """Check both vertex forms and the innovation identity in physical units."""
-    p, gain, s, d0, d = design
-    z = p @ np.hstack([gain, G])
-    eta = np.exp(-lam * lead)
-    b = s @ NOISE**2 / lam
-    residuals = [min(s), 1 - b, 1 - eta * (d0 @ PRIOR**2) - (1 - eta) * b]
-    blocks = [p, np.diag(d0) - p, np.block([[p, G], [G.T, np.diag(d)]])]
-    # Coordinates are (e_p, e_c, e_q, n_p, q n_a, i q n_r).
-    innovation = np.array([[1, 0, 0, 1, 0, 0]])
-    keep = [0, 1, 2, 4, 5]
-    for vertex in VERTICES:
-        a = dynamics(*vertex)
-        pa = p @ a
-        q = s[0] * C.T @ C - pa - pa.conj().T - lam * p
-        reduced = np.block([[q, p @ G], [G.T @ p, np.diag(s[1:])]])
-        x = p @ (a - gain @ C)
-        full = np.block([[-x - x.conj().T - lam * p, z],
-                         [z.conj().T, np.diag(s)]])
-        # Subtract s_p |C e + n_p|^2 from the full dissipation margin.
-        lifted = np.zeros_like(full)
-        lifted[np.ix_(keep, keep)] = reduced
-        np.testing.assert_allclose(full - s[0] * innovation.T @ innovation,
-                                   lifted, rtol=1e-11, atol=1e-10)
-        blocks.extend([reduced, full])
-    residuals.extend(np.linalg.eigvalsh(block)[0] for block in blocks)
-    if not np.all(np.isfinite(residuals)) or min(residuals) <= 0:
-        raise ValueError((lam, lead, residuals))
-    radius = np.sqrt(d[0] + SPEED**2 * d[1])
-    return radius, min(residuals)
+def shift(delta):
+    transform = np.eye(3, dtype=complex)
+    transform[0, 2] = -delta
+    return transform
 
 
-def check_output(p, radius):
-    """Construct an extremizer over the relaxed, instantaneous state set."""
-    h = G.T @ np.linalg.solve(p, G)
-    a, b, d = h[0, 0].real, h[0, 1], h[1, 1].real
-    exact = np.sqrt(a + 2 * SPEED * abs(b) + SPEED**2 * d)
-    diagonal = np.diag([a + SPEED * abs(b), d + abs(b) / SPEED])
-    assert abs(np.linalg.eigvalsh(diagonal - h)[0]) < 1e-10
-    row = np.array([0, 1, SPEED * np.exp(1j * np.angle(b))])
-    e = np.linalg.solve(p, row.conj()) / exact
-    assert abs(e.conj() @ p @ e - 1) < 1e-10
-    assert abs(abs(e[1]) + SPEED * abs(e[2]) - exact) < 1e-10
-    assert exact <= radius + 1e-10 and 0 < abs(e[2]) <= 2
-    q = np.exp(1j * (np.angle(e[2]) + np.arccos(abs(e[2]) / 2)))
-    m = q - e[2]
-    c = SPEED * np.exp(1j * np.angle(m.conjugate() * e[1] * e[2]))
-    assert abs(abs(m) - 1) < 1e-10
-    assert abs(abs(q.conjugate() * c - m.conjugate() * (c - e[1])) - exact) < 1e-10
+def check_identities(count=3000):
+    rng = np.random.default_rng(20261229)
+
+    def draw(shape=()):
+        return rng.standard_normal(shape) + 1j * rng.standard_normal(shape)
+
+    worst = np.zeros(3)
+    for index in range(count):
+        kappa = KAPPA if index % 2 else 0.
+        pos, vel, accel, delta = draw(4)
+        rate = rng.normal()
+        zeta = np.exp(1j * rng.uniform(-np.pi, np.pi))
+        truth = np.array([zeta * pos, vel, zeta])
+        estimate = draw(3)
+        root = draw((3, 3))
+        sigma = np.eye(3) + root @ root.conj().T
+        ep, ea, er = EPS * rng.uniform(-1., 1., 3)
+        np_, na = np.array([ep, ea]) * np.exp(1j * rng.uniform(-np.pi, np.pi, 2))
+        measured = (accel + na, rate + er, kappa)
+        dz, ds, dtau = flow(estimate, sigma, 1., pos + np_, *measured)
+        de = A @ truth + B * accel - 1j * rate * truth - dz
+        error = truth - estimate
+        pe = np.linalg.solve(sigma, error)
+        energy = np.vdot(error, pe).real
+        derivative = np.vdot(pe, 2 * de - ds @ pe).real
+        g = np.column_stack((-B, 1j * estimate))
+        noise = np.array([na, er])
+        square = np.sqrt(WEIGHTS) * noise - (g.conj().T @ pe) / np.sqrt(WEIGHTS)
+        loss = abs(estimate[0] - (pos + np_) * estimate[2])**2 + kappa * abs(estimate[2])**2
+        rhs = ep**2 + kappa + WEIGHTS @ abs(noise)**2 - np.vdot(square, square).real
+        residual = abs(derivative + ALPHA * energy + loss - rhs)
+        assert abs(dtau + ALPHA + loss - supply(kappa)) < 1e-11
+
+        t = shift(delta)
+        shifted = flow(t @ estimate, t @ sigma @ t.conj().T, 1.,
+                       pos + np_ - delta, *measured)
+        expected = (t @ dz, t @ ds @ t.conj().T, dtau)
+        mismatch = max(np.linalg.norm(x - y) / (1 + np.linalg.norm(y))
+                       for x, y in zip(shifted, expected))
+        radius = np.sqrt(sigma[1, 1].real)
+        boundary = sigma @ B / radius
+        projection = max(abs(boundary[1] - radius),
+                         abs(np.vdot(boundary, np.linalg.solve(sigma, boundary)) - 1))
+        worst = np.maximum(worst, [residual, mismatch, projection])
+    assert np.all(worst < 1e-10), worst
+    print(f"{count} cases, max dissipation, relative shift and projection residuals:", worst)
 
 
-def simulate(design, lead, radius):
-    """Continuous GNSS. Sixteen turns with analytic truth and bounded errors."""
-    p, gain, *_ = design
-    peak = np.zeros(2)
-    times = np.linspace(lead, lead + 10, 1001)
-    for k in range(16):
-        phase = k * np.pi / 8
-        speed = 15 + k % 6
-        yaw = (2.6 + 0.8 * k / 15) / speed
-        assert 0.12 <= yaw - NOISE[2] <= yaw + NOISE[2] <= 0.24
-        assert 2.5 <= speed * yaw - NOISE[1] <= speed * yaw + NOISE[1] <= 3.5
-
-        def truth(t):
-            q = np.exp(1j * (phase + yaw * t))
-            pos = speed * (q - np.exp(1j * phase)) / (1j * yaw)
-            return pos, speed * q, q
-
-        def flow(t, estimate):
-            pos = truth(t)[0]
-            u = phase + (k % 4) * t
-            pm = pos + NOISE[0] * np.exp(1j * u)
-            am = 1j * speed * yaw + NOISE[1] * np.exp(-1.3j * u)
-            rm = yaw + NOISE[2] * np.cos(0.7 * u)
-            _, c, q = estimate
-            return np.array([c, q * am, 1j * rm * q]) + gain[:, 0] * (pm - estimate[0])
-
-        initial = [NOISE[0] * np.exp(1j * phase), 0j, 0j]
-        solution = solve_ivp(flow, (0, times[-1]), initial, t_eval=times,
-                             method="DOP853", atol=1e-11, rtol=1e-10)
-        assert solution.success and len(solution.t) == len(times)
-        error = np.array(truth(times)) - solution.y
-        level = (error.conj() * (p @ error)).sum(axis=0).real
-        _, c, q = solution.y
-        velocity = np.conj(q) * c / np.maximum(1, abs(q))
-        peak = np.maximum(peak, [max(level), max(abs(velocity - speed))])
-    assert peak[0] <= 1 + 1e-9 and peak[1] <= radius + 1e-9
-    return peak
+def motion(kind, t):
+    """Return position, body velocity, conjugate heading and noisy continuous signals."""
+    if kind == "turn":
+        q = np.exp(0.2j * t)
+        pos, c, acc = 75j * (1 - q), 15 * q, 3j * q
+    elif kind == "reversal":
+        pos = 15 * t + 2j * (1 - np.cos(1.2 * t))
+        c = 15 + 2.4j * np.sin(1.2 * t)
+        acc = 2.88j * np.cos(1.2 * t)
+    else:
+        assert kind == "straight"
+        pos, c, acc = 15 * t, 15., 0.
+    zeta = np.conj(c) / abs(c)
+    np_ = EPS[0] * np.exp(0.31j * t)
+    na = 0. if kind == "straight" else EPS[1] * np.exp(-0.53j * t)
+    nr = EPS[2] * np.cos(0.7 * t)
+    return pos, abs(c), zeta, pos + np_, zeta * acc + na, np.imag(acc / c) + nr
 
 
-def main():
-    solvers = [synthesis(factor) for factor in (1.0, 1.25)]
-    trials = [(6, 2125, range(1750, 2501, 25)),
-              (12.5, 1100, range(900, 1301, 10)),
-              (25, 580, range(480, 681, 5))]
-    for lead, reference, grid in trials:
-        results = {}
-        retries = 0
-        for index in grid:
-            lam = index / 1000
-            for attempt, (solve, chordal) in enumerate(product(solvers, (False, True))):
-                try:
-                    design = solve(lam, lead, chordal)
-                except cp.error.SolverError:
-                    continue
-                if design is None:
-                    continue
-                radius, margin = check(design, lam, lead)
-                break
-            else:
-                raise RuntimeError(f"No reliable solution for {lead} s at {lam} /s")
-            retries += attempt
-            check_output(design[0], radius)
-            results[index] = (radius, margin, design)
-        best = min(grid, key=lambda i: results[i][0])
-        radius, margin, design = results[reference]
-        peak = simulate(design, lead, radius)
-        print(f"{lead:g} s, {len(grid)} trials, {retries} retries, "
-              f"minimum residual {min(item[1] for item in results.values()):.3g}")
-        print(f"Grid minimum {best / 1000:g} /s, {results[best][0]:.7f} m/s")
-        print(f"Reference {reference / 1000:g} /s, {radius:.7f} m/s, "
-              f"minimum residual {margin:.3g}")
-        print(f"Gain {design[1].ravel()}, peak V {peak[0]:.6f}, "
-              f"peak error {peak[1]:.6f} m/s")
+def regularized_cap():
+    h = WINDOW
+    sa, sr = WEIGHTS
+    cap = max(TAU0, supply(KAPPA) / ALPHA)
+    beta = ALPHA + 2 * cap / sr
+
+    def integrand(s):
+        x = s / h
+        g, dg, ddg = x*x*(3 - 2*x), 6*x*(1 - x)/h, 6*(1 - 2*x)/h**2
+        f = ((1/sa + 2*SPEED**2/sr)*g**2 + ddg**2
+             + ((SPEED*abs(dg) + EPS[0]*abs(ddg))**2 / KAPPA))
+        return np.exp(beta * (h - s)) * f
+
+    value = np.sqrt(cap * quad(integrand, 0, h, points=[h/2])[0])
+    floor = SPEED * np.sqrt(beta / (ALPHA * -np.expm1(-beta*h)))
+    assert value >= floor > SPEED
+    print(f"Regularized cap {value:.4f} m/s, analytical floor {floor:.4f} m/s")
+    return value
+
+
+def excited_cap(kind, start, kappa):
+    """Numerical check on one measured window, not a uniform excitation certificate."""
+    h = WINDOW
+    grid, weights = np.polynomial.legendre.leggauss(32)
+    s, weights = (grid + 1) * h/2, weights * h/2
+    pm = motion(kind, start + s)[3]
+    design = np.column_stack((np.ones_like(s), pm - pm[0]))
+    root = np.sqrt(weights)
+    coeff = np.linalg.lstsq(root[:, None] * design, root * s, rcond=None)[0]
+    residual = s - design @ coeff
+    distance2 = weights @ abs(residual)**2
+    moments = weights * residual.conj() / distance2
+    np.testing.assert_allclose(moments @ np.column_stack((design, s)), [0, 0, 1],
+                               atol=1e-8, rtol=0.)
+    cap = max(TAU0, supply(kappa) / ALPHA)
+    sa, sr = WEIGHTS
+    beta = ALPHA + 2 * cap / sr
+    integral = weights @ ((h - s) * (EPS[0] + ACCEL * s**2/2)**2)
+    return np.sqrt(cap * np.exp(beta*h) * (1 + h**4/(12*sa) + 2*integral/sr) / distance2)
+
+
+def simulate(kind, kappa, bound):
+    state = np.r_[np.zeros(3, complex), SIGMA0.ravel(), TAU0]
+    origin = motion(kind, 0.)[3]
+    samples = []
+
+    def rhs(t, state):
+        pm, am, rm = motion(kind, t)[3:]
+        dz, ds, dtau = flow(state[:3], state[3:12].reshape(3, 3),
+                            state[-1], pm - origin, am, rm, kappa)
+        return np.concatenate((dz, ds.ravel(), [dtau]))
+
+    for start in range(12):
+        times = np.linspace(start, start + 1, 101)
+        result = solve_ivp(rhs, (start, start + 1), state, t_eval=times,
+                           method="DOP853", rtol=1e-10, atol=1e-12)
+        assert result.success, result.message
+        for t, state in zip(times[1:], result.y.T[1:]):
+            pos, v, zeta = motion(kind, t)[:3]
+            sigma = state[3:12].reshape(3, 3)
+            level = state[-1].real
+            assert np.linalg.norm(sigma - sigma.conj().T) < 1e-8
+            np.linalg.cholesky(sigma)
+            error = np.array([zeta * (pos - origin), v, zeta]) - state[:3]
+            energy = np.vdot(error, np.linalg.solve(sigma, error)).real
+            radius = np.sqrt(level * sigma[1, 1].real)
+            assert energy <= level + 1e-8 and abs(error[1]) <= radius + 1e-8
+            if kind == "straight":
+                assert state[1] == 0 and radius >= v - 1e-8
+            if kappa and t >= WINDOW:
+                assert radius <= bound
+            samples.append((abs(error[1]), radius))
+        if kind != "straight" and times[-1] >= WINDOW:
+            assert radius <= excited_cap(kind, times[-1] - WINDOW, kappa)
+        # A change of coordinates at each second keeps the GNSS row small.
+        new_origin = motion(kind, times[-1])[3]
+        transform = shift(new_origin - origin)
+        sigma = transform @ sigma @ transform.conj().T
+        sigma = (sigma + sigma.conj().T) / 2
+        state = np.r_[transform @ state[:3], sigma.ravel(), level]
+        origin = new_origin
+    print(f"{kind:9} kappa={kappa:.3f}, {len(samples)} samples, "
+          f"final error {samples[-1][0]:.5f}, radius {samples[-1][1]:.5f} m/s")
 
 
 if __name__ == "__main__":
-    main()
+    check_identities()
+    bound = regularized_cap()
+    for name in ("straight", "turn", "reversal"):
+        for weight in (0., KAPPA):
+            simulate(name, weight, bound)
