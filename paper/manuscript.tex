@@ -38,8 +38,9 @@ for the coupled slopes of the modified Fiala tire law.
 Innovation power cancels in a joint bound that certifies
 the next enclosure and preserves its projection bounds
 when measurements arrive. With bounded target sideslip
-rate, interpolating each moving corner requires at most
-four second-order cones per arc. A single conic program
+rate, each observed arc uses at most four projection cones.
+Centered orientation arcs and symmetric sideslip bounds
+reduce this count to at most two on future arcs. A single conic program
 minimizes geometrically weighted segment slacks and, when
 they vanish, maximizes the common certified projection gap.
 Under the stated coverage, readout and terminal extension conditions,
@@ -157,15 +158,15 @@ retained bounds to survive the next measurement.
 We make three contributions.
 \begin{enumerate}
 \item We project a rotating GNSS--IMU error ellipsoid
-onto ego body velocity. Both observers retain innovation power in their error bounds.
+onto ego body velocity. One innovation identity covers both observers.
 We retain the coupled slopes of the modified Fiala law
 in the tracking dynamics. A common storage inequality
 cancels radar innovation power, certifies successor
 inclusion and bounds future projections in the same metric.
 \item We interpolate each target corner with its own endpoint
 projections and acceleration bound. A sideslip rate bound
-accounts for changes in corner motion while retaining
-at most four projection cones per arc.
+accounts for changes in corner motion. Symmetry reduces
+future arcs to at most two projection cones each.
 \item We encode two priorities in one second-order cone
 program (SOCP). Every optimizer minimizes weighted slack
 and, at zero slack, maximizes a common projection gap.
@@ -198,7 +199,7 @@ We model simultaneous steering and braking with a dynamic
 bicycle of mass $m$, yaw inertia $I_z$ and axle distances
 $l_f,l_r$. Let $v=v_x+\ii v_y$ and $r$ denote body
 velocity and yaw rate. With steering $\delta$, longitudinal command
-$\beta_r\in[-1,1]$, drag $F_d$ and wheel forces $F_i=F_{x,i}+\ii F_{y,i}$,
+$\gamma\in[-1,1]$, drag $F_d$ and wheel forces $F_i=F_{x,i}+\ii F_{y,i}$,
 \begin{equation}\label{eq:egoDynamics}
 \begin{aligned}
  \dot p_E&=qv,\qquad \dot\psi_E=r,\\
@@ -206,7 +207,7 @@ $\beta_r\in[-1,1]$, drag $F_d$ and wheel forces $F_i=F_{x,i}+\ii F_{y,i}$,
  I_z\dot r&=l_f\Imag(e^{\ii\delta}F_f)-l_r F_{y,r}.
 \end{aligned}
 \end{equation}
-Each axle follows the modified Fiala tire law \cite[eq.~(4)]{GrayAliGaoHedrickBorrelli2013}, detailed in Appendix~\ref{app:vehicle}, in which the longitudinal command $\beta_r$ reduces the available lateral tire capacity at axle $i$ according to the friction circle $D_i=\mu_i F_{z,i}\sqrt{1-\beta_r^2}$, where $\mu_i$ is the road--tire friction coefficient and $F_{z,i}$ is the static axle load. Let $u=(\delta,\beta_r)$ be absolutely continuous.
+Each axle follows the modified Fiala tire law \cite[eq.~(4)]{GrayAliGaoHedrickBorrelli2013}, detailed in Appendix~\ref{app:vehicle}, in which the longitudinal command $\gamma$ reduces the available lateral tire capacity at axle $i$ according to the friction circle $D_i=\mu_i F_{z,i}\sqrt{1-\gamma^2}$, where $\mu_i$ is the road--tire friction coefficient and $F_{z,i}$ is the static axle load. Let $u=(\delta,\gamma)$ be absolutely continuous.
 Write $\omega_u=\dot u$. We impose $u_-\le u\le u_+$,
 $|\omega_u|\le\dot u_+$ componentwise and require
 forward rolling ($v_x>0$) throughout.
@@ -341,7 +342,40 @@ The actuator state remains continuous. Appendix~\ref{app:motion}
 relates this projection to exact separation.
 
 \section{State Estimation and Uncertainty Bounds}\label{sec:estimator}
-\subsection{Ego Body-Velocity Observer}\label{sec:egoObserver}
+
+Both observers use the same innovation identity. The ego
+observer adapts its metric, while the radar observer uses
+a constant metric and passes its remaining error budget
+to the controller.
+
+\begin{lemma}[Innovation dissipation]\label{lem:innovation}
+Let $\mathcal D_\omega=d/dt+\ii\omega$ for a real rate
+$\omega$. Suppose $\mathcal D_\omega e=Ae-L\nu+d$,
+$\nu=Ce+n$, and $P=P^*\succ0$ is locally absolutely
+continuous. For $V=e^* Pe$, $\alpha>0$ and
+$L=P^{-1}C^*$, put
+$Q=C^* C-A^* P-PA-\dot P-\alpha P$. Then
+\begin{equation}\label{eq:storageIdentity}
+ \dot V+\alpha V+\|\nu\|^2
+ =\|n\|^2-e^* Qe+2\Real(e^* Pd).
+\end{equation}
+If the right side is bounded above by $S$, propagate
+$\dot\tau=-\alpha\tau+S-\|\nu\|^2$. For $t\ge a$,
+\[
+ \tau(t)-V(t)\ge e^{-\alpha(t-a)}[\tau(a)-V(a)] .
+\]
+\end{lemma}
+\begin{proof}
+The common rotation contributes $2\Real(-\ii\omega V)=0$.
+In the derivative of $V$, substitute
+$2\Real((Ce)^*\nu)=\|Ce\|^2+\|\nu\|^2-\|n\|^2$.
+Integrating the inequality for $\tau-V$ proves the bound.
+\end{proof}
+For unrestricted errors, unit noise weight permits at most
+unit innovation weight, as seen at $e=d=0$. At equality,
+a bound independent of $\nu$ after subtracting $\|n\|^2$
+requires $PL=C^*$ to cancel the cross term for every $\nu$.
+\subsection{Ego Observer}\label{sec:egoObserver}
 
 \subsubsection{Homogeneous observation in rotating axes}
 Write $\zeta=\bar q$, $v=\zeta\dot p_E$,
@@ -413,19 +447,18 @@ $w_E=(n_a,n_r)^\top$,
 \begin{equation}\label{eq:egoErr}
  \nabla_r e_E=A_Ee_E+\Sigma_E H_m\hat z_E+G_E w_E .
 \end{equation}
-The gyro error multiplies the known estimate. The common
-rotation contributes zero to $\dot V_E$. Omit subscripts
-$E$ locally. Substitute $\dot P=-P\dot\Sigma P$ and use
-$e^*H_m e+2\Real(e^*H_m\hat z)
-=z^*H_m z-\hat z^*H_m\hat z$ to obtain
+The gyro error multiplies the known estimate. Apply
+Lemma~\ref{lem:innovation} with $C=[C_m^\top,\sqrt\kappa\, b_3]^\top$,
+$n=-Cz_E$, $\nu=-C\hat z_E$ and $d=G_Ew_E$.
+Then $C^*C=H_m$ and $-P_E^{-1}C^*\nu=\Sigma_EH_m\hat z_E$.
+Differentiating the inverse in \eqref{eq:egoFlow} gives
+$Q=P_EG_E W^{-1}G_E^*P_E$. Completing the process
+square in \eqref{eq:storageIdentity} yields
 \begin{equation}\label{eq:egoDissipation}
-\begin{aligned}
- \dot V+\alpha V+\hat z^*H_m\hat z
- &=|n_p|^2+\kappa+w^*Ww\\
- &\quad-\|W^{1/2}w-W^{-1/2}G^*Pe\|_2^2\\
- &\le S_E .
-\end{aligned}
+ \dot V_E+\alpha_E V_E+\|\nu\|^2
+ \le |n_p|^2+\kappa+w_E^*Ww_E\le S_E .
 \end{equation}
+
 Thus $\tau_E-V_E$ is at least its initial value times
 $e^{-\alpha_E(t-a)}$. Weighted Cauchy--Schwarz gives
 \eqref{eq:bodyDisk}. Errors proportional to $\Sigma_E b$
@@ -441,29 +474,14 @@ $a_m=0$ and a zero initial estimate stays zero. The
 kinematics permit distinct headings with the same data,
 so the radius must cover the entire speed in this case.
 
-\subsection{Target Translation in Ego Axes}\label{sec:targetObserver}
-The radar gain follows from an energy identity. For
-$\dot e=Ae-L\nu+Gd$, $\nu=Ce+n$, let $M=M^*\succ0$
-be locally absolutely continuous and $V=e^*Me$.
-With $L=M^{-1}C^*$ and decay rate $\alpha>0$, put
-$R=C^*C-A^*M-MA-\dot M-\alpha M$. Expansion gives
-\begin{equation}\label{eq:storageIdentity}
- \dot V+\alpha V+\|\nu\|^2
- =\|n\|^2-e^*Re+2\Real(e^*MGd).
-\end{equation}
-This innovation coefficient is sharp under unit noise
-weight and unrestricted errors. Setting $e=d=0$ rules out
-a larger coefficient. At equality of the weights the
-term $2\Real(e^*(C^*-ML)\nu)$ must vanish for arbitrary
-$\nu$ to admit a bound independent of $\nu$ after
-subtracting $\|n\|^2$. This fixes the gain.
+\subsection{Target Observer}\label{sec:targetObserver}
 
-Choose $\alpha_o>0$ and a real symmetric $W_o\succ0$
+Choose $\alpha_o>0$ and a real symmetric $P_o\succ0$
 satisfying the linear matrix inequality
 \begin{equation}\label{eq:chainLmi}
- R_o=H^\top H-N_3^\top W_o-W_oN_3-\alpha_o W_o\succ0 .
+ R_o=H^\top H-N_3^\top P_o-P_oN_3-\alpha_o P_o\succ0 .
 \end{equation}
-Here $H=(1,0,0)$. Set $P_o=W_o^{-1}$, $K_o=P_oH^\top$,
+Here $H=(1,0,0)$. Set $K_o=P_o^{-1}H^\top$,
 $\hat X=(\hat\rho,\hat s,\hat a_C)^\top$ and
 $\nu=\rho_m-H\hat X$. Propagate
 \begin{equation}\label{eq:observerFlow}
@@ -475,7 +493,7 @@ so the gain stays fixed during ego turns. The bound on $j_C$ includes the rotati
 
 Define the process weight and its exact complex box maximum by
 \begin{equation}\label{eq:sharpBox}
- M_o=W_oR_o^{-1}W_o,\qquad
+ M_o=P_oR_o^{-1}P_o,\qquad
  S_\sharp(b)=\max_{|d_i|\le b_i}d^*M_od .
 \end{equation}
 The motion and sensor bounds give a fixed
@@ -495,7 +513,7 @@ The radar error level then evolves according to
 
 \begin{theorem}[Radar error coverage]\label{thm:target}
 Under Assumption~\ref{ass:sensors}, let $e_o=X-\hat X$,
-$V_o=e_o^*W_oe_o$ and $V_o(a)\le\tau_o(a)$.
+$V_o=e_o^*P_oe_o$ and $V_o(a)\le\tau_o(a)$.
 Throughout the sensing domain the observer satisfies
 \begin{equation}\label{eq:observerInterface}
  \boxed{\tau_o(t)-V_o(t)\ge e^{-\alpha_o(t-a)}
@@ -507,7 +525,7 @@ to the radar and IMU errors and target jerk.
 \begin{proof}
 Write \eqref{eq:chain} with the measured rate $r_m=r+n_r$
 and subtract \eqref{eq:observerFlow}. In \eqref{eq:storageIdentity}
-this gives $A=N_3-\ii r_m I$, $G=I$, $n=v_o$ and
+use $A=N_3$, $C=H$, $\omega=r_m$, $Q=R_o$, $n=v_o$ and $d=d_o$ with
 \[
  d_o=\ii n_rX+(0,n_a,j_C)^\top,\qquad
  \lvert d_o\rvert\le b_{\max} .
@@ -517,19 +535,18 @@ The bound holds componentwise. Completing the square yields
  \dot V_o+\alpha_o V_o+|\nu|^2
  \le |v_o|^2+d_o^*M_o d_o\le s_o .
 \]
-Subtracting this inequality from \eqref{eq:basicLevel} and
-integrating proves \eqref{eq:observerInterface}. Since
+Lemma~\ref{lem:innovation} now gives \eqref{eq:observerInterface}. Since
 $X$ is bounded, $|v_o|^2+d_o^*M_o d_o$ is at most
 a constant times the squared norm of $(v_o,n_r,n_a,j_C)$.
 Integration gives ISS.
 \end{proof}
 
-Write $\Sigma_k=\tau_o(t_k)P_o$ and $\dot L_u=(0,1,u)$.
+Write $\Sigma_k=\tau_o(t_k)P_o^{-1}$ and $\dot L_u=(0,1,u)$.
 For every complex row $L$, Cauchy--Schwarz gives
 \begin{equation}\label{eq:rowRadius}
- \max_{e^*W_oe\le\tau_o(t_k)}|Le|=\sqrt{L\Sigma_kL^*}.
+ \max_{e^*P_oe\le\tau_o(t_k)}|Le|=\sqrt{L\Sigma_kL^*}.
 \end{equation}
-For $L\ne0$ equality holds along $P_oL^*$, with arbitrary
+For $L\ne0$ equality holds along $P_o^{-1}L^*$, with arbitrary
 phase. The image is therefore the entire disk.
 
 \paragraph{Target velocity}
@@ -669,7 +686,7 @@ values when comparing two states.
 
 \paragraph{Coupled tire increments}
 For each axle write $y=C_i\tan\alpha_i$ and
-$D_i=\mu_i F_{z,i}\sqrt{1-\beta_r^2}$, both in force units.
+$D_i=\mu_i F_{z,i}\sqrt{1-\gamma^2}$, both in force units.
 Write $Y(y,D_i)=F_{y,i}$ for the modified Fiala law in
 Appendix~\ref{app:vehicle}. For any two input pairs,
 \begin{equation}\label{eq:tireTriangle}
@@ -733,8 +750,8 @@ actual state and readout errors. The physical forces in
  \boxed{\dot e=(J+GK)e+D_\nu\nu_R+B\boldsymbol d .}
 \end{equation}
 Thus the tire increment vanishes with $e$ and enters
-the stability test through $J$. Use $E=\sqrt j B$,
-$f=\boldsymbol d/\sqrt j$ so $B\boldsymbol d=Ef$ and $\|f\|_2\le1$.
+the stability test through $J$. Keep the individual bounds on
+the $j$ entries of $\boldsymbol d$.
 
 \subsection{Joint storage within and across segments}\label{sec:gainDesign}
 With $s_o$ from \eqref{eq:basicLevel}, set $a_o(u)=e^{-\alpha_o u}$
@@ -756,20 +773,22 @@ and a feasible initial plan satisfying the entrance
 inclusion in Section~\ref{sec:control}. Subsequent segments
 use local time zero at their own entrances.
 
-Choose $\gamma,\sigma>0$ with $\gamma\bar\tau_o<1$ and
-$\gamma s_o+\sigma<\alpha_o$. For $\Xi\succ0$ let
+Choose $\gamma_o>0$ and a diagonal
+$\Lambda=\operatorname{diag}(\sigma_1,\ldots,\sigma_j)\succ0$.
+Set $\sigma=\operatorname{tr}\Lambda$ and require $\gamma_o\bar\tau_o<1$ and
+$\gamma_o s_o+\sigma<\alpha_o$. For $\Xi\succ0$ let
 $P=\Xi^{-1}$. Fix $K$ and put $\mathsf F_i=J_i+GK$.
-Require the same $\Xi,\gamma,\sigma$ at every vertex,
+Require the same $\Xi,\gamma_o,\Lambda$ at every vertex,
 \begin{equation}\label{eq:gain}
  \boxed{\begin{bmatrix}
- -\mathsf F_i\Xi-\Xi \mathsf F_i^\top-\alpha_o\Xi & D_\nu & E\\
- D_\nu^\top &\gamma I&0\\
- E^\top &0&\sigma I
+ -\mathsf F_i\Xi-\Xi \mathsf F_i^\top-\alpha_o\Xi & D_\nu & B\\
+ D_\nu^\top &\gamma_o I&0\\
+ B^\top &0&\Lambda
  \end{bmatrix}\succeq0 .}
 \end{equation}
 Define the entrance enclosure in the current axes by
 \begin{equation}\label{eq:boundarySet}
- \mathcal E(c)=\{(x,\tau_o):\ \|x-c\|_P^2+\gamma\tau_o\le1,
+ \mathcal E(c)=\{(x,\tau_o):\ \|x-c\|_P^2+\gamma_o\tau_o\le1,
                        \ 0\le\tau_o\le\bar\tau_o\}.
 \end{equation}
 
@@ -780,10 +799,10 @@ for both observers. Within the vehicle and sensing
 domains, every compatible observation satisfies
 \begin{equation}\label{eq:joint}
  \boxed{\begin{aligned}
- \mathcal V&=\|e\|_P^2+\gamma\tau_o,\\
- \dot{\mathcal V}&\le-\alpha_o\mathcal V+\sigma+\gamma s_o,\\
+ \mathcal V&=\|e\|_P^2+\gamma_o\tau_o,\\
+ \dot{\mathcal V}&\le-\alpha_o\mathcal V+\sigma+\gamma_o s_o,\\
  \mathcal V(\tau)&\le S(\tau):=a_o(\tau)+
-        \frac{1-a_o(\tau)}{\alpha_o}(\sigma+\gamma s_o).
+        \frac{1-a_o(\tau)}{\alpha_o}(\sigma+\gamma_o s_o).
  \end{aligned}}
 \end{equation}
 In particular $S(\tau)\le1$. Any center $c'$ satisfying
@@ -794,22 +813,24 @@ gives $(x(T),\tau_o(T))\in\mathcal E(c')$.
 \end{theorem}
 \begin{proof}
 By convexity \eqref{eq:gain} holds pointwise with
-$\mathsf F_i$ replaced by $J+GK$. Apply it to $(Pe,-\nu_R,-f)$
-and use \eqref{eq:errorFlow}. Together with the observer
+$\mathsf F_i$ replaced by $J+GK$. Apply it to $(Pe,-\nu_R,-\boldsymbol d)$
+and use \eqref{eq:errorFlow} with
+$\boldsymbol d^\top\Lambda\boldsymbol d
+\le\sum_l\sigma_l=\sigma$. Together with the observer
 level equation \eqref{eq:basicLevel} this gives
 \[
 \begin{aligned}
  \tfrac{d}{d\tau}\|e\|_P^2+\alpha_o\|e\|_P^2
-    &\le \sigma+\gamma|\nu|^2,\\
- \gamma(\dot\tau_o+\alpha_o\tau_o)
-    &= \gamma(s_o-|\nu|^2).
+    &\le \sigma+\gamma_o|\nu|^2,\\
+ \gamma_o(\dot\tau_o+\alpha_o\tau_o)
+    &= \gamma_o(s_o-|\nu|^2).
 \end{aligned}
 \]
 Adding cancels the innovation power. The remaining
 bound holds before measurements arrive. Integration proves
 \eqref{eq:joint}. Integrating \eqref{eq:basicLevel} also gives
 $\tau_o(u)\le a_o(u)\tau_o(0)+b_o(u)\le\bar\tau_o$. In the product norm of
-$(P^{1/2}e,\sqrt{\gamma\tau_o})$, translating the
+$(P^{1/2}e,\sqrt{\gamma_o\tau_o})$, translating the
 center costs at most $\|c'-z(T)\|_P$. Hence the new
 norm is at most $\sqrt{S(T)}+\delta=1$.
 \end{proof}
@@ -823,8 +844,12 @@ By the Schur complement
 \eqref{eq:gain} is equivalent at each vertex to
 \begin{equation}\label{eq:shape}
  \mathsf F_i\Xi+\Xi \mathsf F_i^\top+\alpha_o\Xi+
- D_\nu D_\nu^\top/\gamma+EE^\top/\sigma\preceq0 .
+ D_\nu D_\nu^\top/\gamma_o+B\Lambda^{-1}B^\top\preceq0 .
 \end{equation}
+The choice $\Lambda=(\sigma/j)I$ gives
+$jBB^\top/\sigma$, the bound from enclosing the box in
+a ball of radius $\sqrt j$. Optimizing the diagonal at
+fixed $B$ includes this choice at no online cost.
 The common metric covers arbitrary variation of $J$
 within the certified hull. Feasibility must be checked
 jointly with the assumed domains and residual bounds.
@@ -845,7 +870,7 @@ support preserves their common direction
 \cite[Secs.~2--3]{GirardLeGuernic2008}.
 
 Let $a$ extract $\ip n{\hat\rho}$ from $x$ for a
-unit normal $n$, and put $p_o=(P_o)_{11}$. In
+unit normal $n$, and put $p_o=(P_o^{-1})_{11}$. In
 the entrance axes $p=e^{\ii\theta}\rho$. Rotation
 preserves the error disk of $\rho$, so only its center
 $\hat\rho$ needs a change of axes. Let $\mathcal V_\rho$
@@ -870,7 +895,7 @@ is at most $D\min\{2,r_+\tau\}$. Consequently,
 by \eqref{eq:rowRadius} and $a n_b=0$.
 
 \begin{corollary}[Projection at a measurement update]\label{cor:direction}
-Let $R_n=\sqrt{a\Xi a^\top+p_o/\gamma}$. For any
+Let $R_n=\sqrt{a\Xi a^\top+p_o/\gamma_o}$. For any
 covered entrance and any $\tau\in[0,T]$,
 \begin{equation}\label{eq:uniformEnd}
  \boxed{\begin{aligned}
@@ -884,7 +909,7 @@ Since $a n_b=0$, Cauchy--Schwarz in the product
 norm of \eqref{eq:joint} gives
 \[
  \sqrt{p_o\tau_o}-ae
- \le R_n\sqrt{\|e\|_P^2+\gamma\tau_o}
+ \le R_n\sqrt{\|e\|_P^2+\gamma_o\tau_o}
  \le R_n\sqrt{S(\tau)} .
 \]
 Substitute in \eqref{eq:liveProjection}. In particular,
@@ -1076,8 +1101,8 @@ limits, course and yaw ranges, and acceleration bounds
 there. For sensing require throughout the region
 \begin{equation}\label{eq:sensingRows}
  \begin{aligned}
- \lvert\hat\rho\rvert+\sqrt{\bar\tau_o(P_o)_{11}}&<D,\\
- \lvert\hat s\rvert+\sqrt{\bar\tau_o(P_o)_{22}}&<U_s .
+ \lvert\hat\rho\rvert+\sqrt{\bar\tau_o(P_o^{-1})_{11}}&<D,\\
+ \lvert\hat s\rvert+\sqrt{\bar\tau_o(P_o^{-1})_{22}}&<U_s .
  \end{aligned}
 \end{equation}
 Use \eqref{eq:stateRows} over $[0,T]$ with positive
@@ -1220,6 +1245,19 @@ For $H_N=0$ a zero-cost candidate exists, so every
 optimizer has zero slacks and maximizes $d$.
 \end{proof}
 
+\paragraph{Minimal weights for the shift}
+Write $W_w(\xi)=\sum_{j=0}^{N-1}w_j\xi_j$ with $w_0=1$.
+Let $S\xi=(\xi_1,\ldots,\xi_{N-1},0)$. Then
+\[
+ W_w(S\xi)\le\lambda^{-1}(W_w(\xi)-\xi_0)
+ \quad\text{for every }\xi\ge0
+\]
+holds exactly when $w_j\ge\lambda w_{j-1}$ for
+$1\le j<N$. Test each coordinate vector for necessity
+and sum the weighted inequalities for sufficiency.
+Thus $\lambda^j$ is the componentwise smallest choice
+for this contraction, with equality for every sequence.
+
 Any gap coefficient strictly between zero and the smallest
 stage weight enforces these priorities, with corresponding
 rescaling of \eqref{eq:priority}. Increasing weights can
@@ -1227,7 +1265,8 @@ reduce future slacks at the expense of the first segment.
 With fixed geometric data, affine projections and finite
 second-order cone representations of the hard tests and
 joint $(c_N,d)$ membership, \eqref{eq:arcCone} gives one
-SOCP with at most four projection cones per arc.
+SOCP. The next subsection bounds the number of
+projection cones after removing redundant rows.
 For attainment, take a compact domain of hard-feasible
 plans, continuous signed peaks and a closed terminal graph.
 Write $m_{jiz}$ for peak \eqref{eq:envelope} on segment
@@ -1302,10 +1341,49 @@ For \eqref{eq:gammaBody} use $\mathcal I_\beta(I_i)$ over
 the entire arc and $V_{i,+}=V_+$. All geometric data
 are fixed before solving the SOCP.
 
+\begin{proposition}[Redundant corners]\label{prop:prune}
+Fix the geometry of one arc. Remove a corner $z$ if
+a retained corner $w$ satisfies $B_w(s)\ge B_z(s)$
+on $[0,1]$, where
+\[
+ B_z(s)=(1-s)T_{0,z}+sT_{1,z}+C_zs(1-s).
+\]
+On future and terminal arcs using $\mathcal A_r^0$ and
+$\mathcal B_\beta$, put $u=-n_i$. It suffices to retain
+\[
+ z=x+\ii b_C^B\operatorname{sgn}(\Imag u),
+ \qquad x\in\{-a_C^B,a_C^B\},
+\]
+taking either common sign at zero. If $\Real u\ge0$,
+only $x=a_C^B$ is needed.
+\end{proposition}
+\begin{proof}
+The difference $Q_{i,z}-B_z$ in \eqref{eq:pointRow}
+is common to all corners. Test $B_z-B_w$ at both ends
+and at any interior maximum of the quadratic.
+For the stated future data each endpoint orientation set
+is a full arc centered at angle zero, possibly the entire
+circle. For half-width $b$ the support equals
+$R_C\cos\big([|\arg(\bar u z)|-b]_+\big)$. It is nondecreasing
+in $\ip u z$, since all corners have radius $R_C$.
+Matching the sign of the imaginary coordinate to $\Imag u$
+therefore improves or preserves both endpoint supports.
+Reflection leaves $C_z$ unchanged by the symmetric sideslip
+interval in \eqref{eq:gammaBody}. Changing $x$ from
+$-a_C^B$ to $a_C^B$ increases $D_z^B$, so $C_z$ cannot
+decrease. For $\Real u\ge0$ this change also preserves
+or improves both supports.
+\end{proof}
+Use the general test on the observed segment, whose
+direction sets may be disconnected. Keep one representative
+of tied rows. With one arc per segment and a terminal
+self-loop, the count is at most $4+2(N-1)+2=2N+4$
+projection cones, including at $N=1$.
+
 \paragraph{Initial inclusion with new observations}
 Only $\alpha$ and $r$ in $x$ need intervals. Let $v_l$
 be the vertices of a box covering the current state and
-$R=\sqrt{1-\gamma\tau_o}$ for the observed level.
+$R=\sqrt{1-\gamma_o\tau_o}$ for the observed level.
 For the previous predicted center $c^-$ require some
 $0\le\eta\le1$ such that for every $l$,
 \begin{equation}\label{eq:bridge}
@@ -1354,8 +1432,9 @@ are subsets of those used for the full enclosure.
 Thus $T_{r,z}$ in \eqref{eq:courseSupport} and $A_{z,i}$
 in \eqref{eq:gammaBody} cannot increase. Both endpoint
 values and the chord coefficient in \eqref{eq:cornerChord}
-are therefore nonincreasing. This preserves every peak
-bound, including on the appended segment when $N=1$.
+are therefore nonincreasing. Compare all four corners before applying
+Proposition~\ref{prop:prune} again. The retained indices
+may change. This preserves every peak bound, including on the appended segment when $N=1$.
 The hard tests remain valid on the covered enclosure.
 Thus the shifted plan is feasible with the same gap
 and slacks $(\xi_1^\star,\ldots,\xi_{N-1}^\star,0)$.
@@ -1404,6 +1483,80 @@ normals. The physical distance need not increase.
 At $F_k=0$ the interiors remain disjoint but contact is
 possible. During positive-slack recovery the value bound
 alone gives no strict separation guarantee.
+
+\section{Numerical Feasibility at a Steady Turn}\label{sec:witness}
+We check the sufficient conditions together on one restricted
+motion class. The ego vehicle has mass 2273~kg, wheelbase
+3.089~m and friction coefficient 0.85. Its longitudinal
+trim speed is 10~m/s. Both vehicles turn at
+$\Omega=0.005$~rad/s at trim, with $\rho=6.5$~m
+and $s=\ii\Omega\rho$. The target continues at its
+fixed speed $V_C=|v+s|$ and course rate $\Omega$.
+Its sideslip is constant with
+$\sin\beta_C=1.6\,\Omega/V_C$ for a rear distance of
+1.6~m. Use $N=10$, $T=0.05$~s and $n=1$ throughout.
+The sensor bounds are synthetic and continuous, including
+between fixes. In SI units,
+\[
+ (\epsilon_p,\epsilon_a,\epsilon_r,\epsilon_\rho)
+ =(5\cdot10^{-6},10^{-3},10^{-5},10^{-4}).
+\]
+
+We fix the nominal center at trim with zero nominal
+rates. This restricts the search to one repeatable policy,
+with feedback active on the full entrance enclosure.
+We bound the Fiala derivatives over the entire operating
+box, retaining the shared lateral force rows. The resulting
+scaled Jacobian has 24 independent interval coefficients.
+For each uncertain term $\theta ab^\top$, $|\theta|\le1$,
+in the scaled Jacobian, bound its contribution to the
+left side of \eqref{eq:shape} by
+$\eta aa^\top+Xbb^\top X/\eta$ for scaled shape $X$
+and $\eta>0$. A Schur complement thus tests all sign
+vertices together. With $\alpha_o=1.2$~s$^{-1}$ the
+scaled block matrix has minimum eigenvalue above 0.02.
+We obtain $\gamma_o s_o+\operatorname{tr}\Lambda
+\le1.165$~s$^{-1}$. The tube occupies at most 86\% of
+each box half-width. The steering rate stays below
+0.018~rad/s (limit 0.04~rad/s) and the force-ratio rate
+below 0.049~s$^{-1}$ (limit 0.5~s$^{-1}$).
+
+For \eqref{eq:egoExcited} take $\kappa=0$ and $h=20$~s.
+Use $\bar v_E=11$~m/s and $\bar a_E=1.8$~m/s$^2$.
+On every window compare $p_m$ with
+$p_{\rm ref}=p_C-6.5e^{\ii(\chi_C-\alpha_0)}$,
+where $\alpha_0$ is the trim course in ego axes.
+The position and course half-widths
+$(0.025\,{\rm m},0.012\,{\rm m},0.0015\,{\rm rad})$
+and radar position radius below 0.00113~m bound
+$\|p_m-p_{\rm ref}\|_\infty$ by 0.04~m.
+Center the signals by subtracting their window means.
+If the centered reference has norm $H$ in $L^2$,
+the sine of the angle between the two centered position
+lines is at most $0.04\sqrt h/H$. Subtracting this
+projector error times the centered time norm from the
+reference distance of 0.33334~s$^{3/2}$ gives $\delta\ge0.31$~s$^{3/2}$.
+This argument applies up to first exit, including windows
+spanning segment boundaries. The resulting velocity and
+course bounds are 3.19~m/s and 0.489~rad, within the
+0.55~rad readout allowance.
+
+For admission take a noiseless trim history of length $h$,
+a cold ego start, an exact initial radar state and known
+initial course. Integrating the gyro error allows
+$0.0002$~rad course uncertainty at admission. Including
+target jerk gives a squared entrance norm plus radar
+budget below 0.59. Under the subsequent bounded errors
+the successor reserve exceeds $0.0008$. Even using
+circumscribed disks, the uniform projection gap exceeds
+1.11~m. Repeating the same center yields a terminal
+self-loop at $d=0.5$~m and a zero-slack plan with
+$F_N\le-0.25$~m. The SOCP restricted to this policy
+with uniform disk bounds attains a gap of 1.114~m
+(rounded). The floating-point check in
+\texttt{verifyJointWitness.py} concerns this motion,
+prior and sensing contract. Performance with sampled
+sensors and varying target maneuvers remains open.
 
 \appendices
 \section{Separation and Target Motion}\label{app:motion}
@@ -1535,7 +1688,7 @@ requires a common $\delta$ over all compatible histories.
 
 \paragraph{Course readout}
 For any uniform cap $\bar r_v$, let
-$R_*=\bar r_v+\sqrt{\bar\tau_o(P_o)_{22}}$.
+$R_*=\bar r_v+\sqrt{\bar\tau_o(P_o^{-1})_{22}}$.
 Since $|\hat v+\hat s|\ge V_--R_*$,
 $R_*\le(V_--R_*)\sin\epsilon_\alpha$ suffices for
 $0<\epsilon_\alpha<\pi/2$ given the cap throughout feedback.
@@ -1564,15 +1717,15 @@ $\hat X(a)=(\rho_m(a),0,0)^\top$. By \eqref{eq:motionBounds},
 a covering level is
 \begin{equation}\label{eq:radarInit}
  \mathbf r_o=(\epsilon_\rho,U_s,\bar a_C)^\top,\qquad
- \tau_o(a)=\mathbf r_o^\top|W_o|\mathbf r_o .
+ \tau_o(a)=\mathbf r_o^\top|P_o|\mathbf r_o .
 \end{equation}
 Here the absolute value is entrywise.
 
 The cold start in \eqref{eq:radarInit} gives
-$\tau_o(a)\ge U_s^2(W_o)_{22}$. Cauchy--Schwarz gives
-$(W_o)_{22}(P_o)_{22}\ge1$ since $P_o=W_o^{-1}$.
+$\tau_o(a)\ge U_s^2(P_o)_{22}$. Cauchy--Schwarz gives
+$(P_o)_{22}(P_o^{-1})_{22}\ge1$ for the inverse pair.
 Thus a cap covering $\tau_o(a)$ would imply
-$\sqrt{\bar\tau_o(P_o)_{22}}\ge U_s$, contradicting
+$\sqrt{\bar\tau_o(P_o^{-1})_{22}}\ge U_s$, contradicting
 \eqref{eq:sensingRows}. With this prior one needs
 $a<t_0$. Earlier observations need not make admission
 feasible. A tighter certified prior can permit $a=t_0$.
@@ -1580,7 +1733,7 @@ feasible. A tighter certified prior can permit $a=t_0$.
 \section{Vehicle Dynamics and Operating Bounds}\label{app:vehicle}
 \subsection{Coupled slopes and the saturation remainder}
 For axle $i=f,r$ put $L_i=\mu_i F_{z,i}$,
-$F_{x,i}=\beta_r L_i$ and $D_i=L_i\sqrt{1-\beta_r^2}$.
+$F_{x,i}=\gamma L_i$ and $D_i=L_i\sqrt{1-\gamma^2}$.
 On the chart $|\alpha_i|<\pi/2$ use
 $\alpha_f=\arctan((v_y+l_fr)/v_x)-\delta$ and
 $\alpha_r=\arctan((v_y-l_rr)/v_x)$. The modified Fiala
@@ -1628,7 +1781,7 @@ all smooth derivative rows along these segments and
 use bounded secants for the road load.
 
 \paragraph{Capacity at full braking}
-Write $b=\beta_r(x)$, $b_0=\beta_r(z)$ for the actual
+Write $b=\gamma(x)$, $b_0=\gamma(z)$ for the actual
 and nominal commands. Require $|b_0|\le b_*<1$.
 A fixed such bound follows from the actuator tightening
 in \eqref{eq:stateRows} since the corresponding diagonal
@@ -1656,7 +1809,7 @@ force increment using the exact product rule
  e^{\ii\delta(x)}\Delta\widetilde F_f+
  \widetilde F_f(z)\Delta(e^{\ii\delta}),
 \]
-including $\Delta F_{x,f}=L_f\Delta\beta_r$. Here
+including $\Delta F_{x,f}=L_f\Delta\gamma$. Here
 $\widetilde F_i=F_{x,i}+\ii\widetilde Y_i$.
 For the lateral body components $\widetilde Y_f^b=
 \Imag(e^{\ii\delta}\widetilde F_f)$ and
@@ -1717,7 +1870,7 @@ zero column if all bounds vanish.
 For the derivative bounds in Section~\ref{sec:finiteRows}
 use both $|Az+G\bar\omega+g_0|$ on the nominal domain
 and the physical field with
-$|\nu|\le\epsilon_\rho+\sqrt{\bar\tau_o(P_o)_{11}}$.
+$|\nu|\le\epsilon_\rho+\sqrt{\bar\tau_o(P_o^{-1})_{11}}$.
 All operating, metric and projection bounds must hold
 for the same fixed data.
 

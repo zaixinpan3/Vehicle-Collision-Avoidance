@@ -74,8 +74,79 @@ def reference_support(normal, corner, domain, center, width, mu, half):
     return peak
 
 
+def symmetric_rows(rng, count):
+    """Full centered arcs, symmetric slip and the corresponding chord data."""
+    u = np.exp(1j * rng.uniform(-np.pi, np.pi, count))
+    u[:4] = [1., -1., 1j, -1j]
+    x, y, axle = rng.uniform(.2, 4., (3, count))
+    angle = rng.uniform(0., np.pi, (count, 2))
+    angle[:3] = [[0., 0.], [np.pi, np.pi], [0., np.pi]]
+    slip = rng.uniform(0., 1.5, count)
+    slip[::7] = 0.
+    length = rng.uniform(.01, .6, count)
+    ego = rng.uniform(-5., 3., count)
+    acceleration = rng.uniform(.05, 8., count)
+    speed_rate = rng.uniform(0., 2., count)
+    ends, curvature, keep = [], [], []
+    for sx, sy in ((1, 1), (1, -1), (-1, 1), (-1, -1)):
+        z = sx * x + 1j * sy * y
+        ends.append([reference_support(-u, z, arc, 0., np.pi, 0., slip) for arc in angle.T])
+        d = 2 * z.real / axle + (abs(z) / axle)**2
+        e = -z.imag / axle
+        peak = np.clip(np.arctan2(2 * e, -d) / 2, -slip, slip)
+        gain = np.sqrt(1 + d * np.sin(peak)**2 + e * np.sin(2 * peak))
+        bound = gain * acceleration + abs(z) * speed_rate / axle
+        curvature.append(length**2 / 2 * np.maximum(ego + bound, 0.))
+        keep.append(((sy > 0) == (u.imag >= 0)) & ((sx > 0) | (u.real < 0)))
+    return np.transpose(ends, (2, 0, 1)), np.array(curvature).T, np.array(keep).T
+
+
+def prune(ends, curvature):
+    """Remove dominated rows in one arc, keeping one copy of each tie."""
+    keep = np.ones(len(ends), dtype=bool)
+    for z in range(len(keep)):
+        for w in np.flatnonzero(keep):
+            if w == z:
+                continue
+            a, b = ends[z] - ends[w]
+            c = curvature[z] - curvature[w]
+            peak = max(a, b)
+            if c > abs(a - b):
+                peak += (c - abs(a - b))**2 / (4 * c)
+            if peak <= 0.:
+                keep[z] = False
+                break
+    return keep
+
+
+def check_dominance(rng):
+    def envelope(ends, c):
+        diff = abs(ends[:, :, 0] - ends[:, :, 1])
+        excess = np.maximum(0., c - diff)**2
+        return ends.max(axis=2) + np.divide(excess, 4 * c, out=np.zeros_like(c), where=c > 0)
+
+    count = 15000
+    ends, c, keep = symmetric_rows(rng, count)
+    common = rng.uniform(-5., 5., (count, 1, 2))
+    peaks = envelope(ends + common, c)
+    full = peaks.max(axis=1)
+    reduced = np.where(keep, peaks, -np.inf).max(axis=1)
+    assert set(keep.sum(axis=1)) == {1, 2}
+    error = np.max(abs(full - reduced))
+    assert error < 1e-11
+    # With unequal curvature, dominance at both endpoints can fail inside.
+    assert prune(np.array([[0., 0.], [-1., -1.]]), np.array([0., 5.])).all()
+    assert prune(np.zeros((4, 2)), np.zeros(4)).sum() == 1
+    # A reflection-symmetric arc centered at pi reverses x dominance.
+    support_at_pi = [reference_support(np.float64(-1.), z, np.pi, np.pi, .1, 0., 0.)
+                     for z in (2 + 1j, -2 + 1j)]
+    assert support_at_pi[0] < support_at_pi[1]
+    print(f"{count} symmetric arcs, max peak difference {error:.3g} m")
+
+
 def main():
     rng = np.random.default_rng(162713)
+    check_dominance(np.random.default_rng(32842))
     count = 30000
     low = rng.uniform(1, 15, count)
     high = low + rng.uniform(0, 25, count)
