@@ -106,9 +106,11 @@ matrix test changes.
   vanishes for exact constant nonzero inertial velocity. A uniform lower
   bound must account for all admissible sensor errors when using this test.
   Neither test requires a history buffer in the observer.
-- When using course feedback, certify the angle bound continuously
-  through terminal repetitions. Include both ego and radar uncertainty.
-  A small current disk alone does not establish future accuracy.
+- Course feedback may use any causal angle readout with a certified
+  error bound on the common lift throughout the horizon and terminal
+  continuation. The direction of the current velocity disk center
+  qualifies if the disk excludes zero and its tangent half-angle
+  stays within that bound. Include both ego and radar uncertainty.
 - The target follows the kinematic bicycle yaw law with positive
   speed and absolutely continuous sideslip. Bound the sideslip
   rate by \(B_\beta\) in rad/s. Expand the sideslip interval to
@@ -154,10 +156,18 @@ so it preserves the previous corner bounds. The comparison is for
 the same segment and data. It does not imply uniformly tighter
 projections than the earlier course-rate extrapolation.
 
-All corners share the affine endpoint losses. A retained corner
-dominates another when their geometric chord difference stays
-nonnegative, tested at both endpoints and any interior minimum.
-Keep one copy of ties. For full arcs centered at angle zero and
+The same condition tests an online cone and a pair of corners.
+For any signed \(C\), require \(x,y\ge0\) and
+\([C-x-y]_+^2\le4xy\). Online, use the endpoint margins
+\(x=\xi-d-u_{0,z}\), \(y=\xi-d-u_{1,z}\) and \(C=C_z\).
+The cone bounds the absolute value of its auxiliary variable,
+so the only linear row needed for it is \(\omega\ge C-x-y\).
+
+To test whether \(w\) dominates \(z\), the common affine terms cancel.
+Use \(x=T_{0,w}-T_{0,z}\), \(y=T_{1,w}-T_{1,z}\) and \(C=C_z-C_w\).
+The pruning check converts the supplied coefficients to exact
+fractions before subtraction to preserve tangencies. Keep one copy
+of ties. For full arcs centered at angle zero and
 symmetric sideslip intervals, take the sign of the imaginary part
 of \(-n\) for each fixed longitudinal coordinate. Either sign works
 at zero. If \(\operatorname{Re}(-n)\ge0\) the front corner alone
@@ -254,19 +264,18 @@ eight segments and four terminal corner rows. Matched endpoint
 slopes in the original 640 solves make the analytic peak affine in the plan, so two LPs provide
 an independent oracle for the signed SOCP. The comparisons cover all
 three signs, terminal contact, the bounds above for synthetic first-stage
-improvements and 300,000 direct peak versus cone checks. They do not
-measure the benefit of the kernel on a vehicle trajectory.
+improvements and 300,000 comparisons of the criterion, peak and
+cone with positive, zero and negative curvature. All agreed. The
+maximum objective discrepancy in the LP comparison was below 2e-11 m.
 
-A separate test compares the complete peak against the symmetry
-reduction on 15,000 arcs, including axis normals and full circles.
-The 80 paired SOCP tests share both endpoint maps across the
-corners and check the returned plans against all original rows.
-The largest value, slack or gap difference was below 7e-9 m.
-Nine of the 160 solves returned `AlmostSolved` with primal and dual
-residuals and absolute gap below 1e-7. The largest original-row
-violation over all 160 solves was below 7e-11 m. Independently
-minimizing the full scalar convex value over the plan interval gave
-an objective difference below 3e-9 m in all 160 comparisons.
+The symmetry reduction preserved the full peak on 15,000 arcs,
+including axis normals and full circles. The 80 paired SOCP tests
+share both endpoint maps across corners and check the returned plans
+against all original rows. With Clarabel 0.11.1 all 160 solves returned
+`Solved`. The largest discrepancy in value, weighted slack or gap was
+below 1.4e-10 m, and the largest original-row violation was below
+3.5e-11 m. Independent scalar minimization of the full value agreed
+within 6e-10 m. These checks use synthetic scalar plans.
 
 ### A necessary actuator check for one trial design
 
@@ -312,91 +321,9 @@ objective. For any replacement design verify the common LMI, observer
 warmup and admission, actuator and operating margins, positive terminal
 witness and \(F_0<0\) on one unchanged parameter set.
 
-### A common numerical witness
-
-Run from the project root with assertions enabled. The checks used
-Python 3.13, NumPy 2.6.0, SciPy 1.18.1, CVXPY 1.10.0 and Clarabel 0.11.1.
-
-```sh
-python -W error scripts/verifyCornerSupport.py
-python -W error scripts/verifySingleSocp.py
-python -W error scripts/verifyJointWitness.py
-```
-
-The [joint check](../scripts/verifyJointWitness.py) constructs one
-feasible operating point for the continuous theory. The fixed center
-and nominal zero rates leave the same nonzero feedback active at every
-stage. The target maintains its speed and course rate of 0.005 rad/s
-throughout warmup, the horizon and the terminal continuation. Its
-constant sideslip satisfies the bicycle yaw equation. The true relative
-position at trim is 6.5 m ahead. The ego trim has longitudinal speed
-10 m/s, lateral speed 0.004941 m/s and steering angle 0.001688 rad.
-The target speed is about 10.00007 m/s.
-
-- Mass, geometry, inertia and axle stiffnesses use the nominal
-  [MnCAV parameters](../src/config/mncavVehicleConfig.m). Friction is
-  0.85. Both footprints are centered rectangles. The ego dimensions
-  are 5.189 by 2.022 m and target dimensions are 4.8 by 1.9 m.
-- Only the **synthetic** sensor and slew bounds come from
-  [retainedPcbfConfig](../src/config/retainedPcbfConfig.m).
-  The noise caps are 5 micrometres for GNSS, 0.001 m/s² for the
-  accelerometer, 0.00001 rad/s for the gyro and 0.0001 m for radar.
-  Position bounds apply continuously. The 10 m range and 1 m/s
-  relative speed limits apply throughout the tube.
-- The initial target course in ego axes and radar state are known
-  at the start of a 20 s noiseless trim history. The radar level
-  starts at its cap \(s_o/\alpha_o\). Propagate the actual jerk
-  through the constant-rate error dynamics by a matrix exponential.
-  At admission the course interval includes the full integrated gyro
-  error of 0.0002 rad. The ego observer starts at zero with
-  \(\alpha_E=1/h\), \(h=20\) s, \(\kappa=0\) and a diagonal shape
-  covering the broad prior. All stated noise bounds apply after admission.
-
-The operating half-widths in state order are
-\((0.025,0.012,0.04,0.046,0.0015,0.006,0.0018,0.014)\) in SI units.
-Take the constant nominal field at the center to be zero. The measured
-state has a course error allowance of 0.55 rad. The script verifies this
-allowance on every window using the circular reference from the paper.
-Before any first exit, the operating box and radar coverage keep measured
-position within 0.04 m of this reference, including on windows crossing
-admission. Subtract the window mean and use the distance between the two
-line projectors to obtain a lower bound of 0.31 s\(^{3/2}\) in the
-motion-dependent test. No sampled trajectory stands in for this bound.
-
-The tire inputs stay inside the tangent cut at 0.1. Shared front and
-rear force rows map into both relative acceleration and yaw acceleration.
-At the center, the two hidden relative-velocity errors use correlated
-columns plus independent interval remainders. The other columns cover
-sensor errors, target acceleration, course and trim residuals. Holding
-hidden data fixed in the increment, the Jacobian has 24 independent
-scalar intervals. The SDP bounds all \(2^{24}\) sign choices by Young's
-inequality without enumerating them. It scales state coordinates by box
-half-widths and normalizes generator columns. The reported eigenvalue
-refers to this scaled sufficient test. A separate Schur calculation
-checks the returned metric and multipliers. The center remains fixed,
-so the support tests hold over the full segment without time sampling.
-
-| Check | Numerical result | Required |
-|---|---:|---:|
-| Scaled matrix and Schur margins | ≥ 0.024 | > 0 |
-| Joint supply | 1.164 /s | < 1.2 /s |
-| Largest tube radius relative to its half-width | 0.8501 or less | < 1 |
-| Steering and force-ratio rate magnitudes | ≤ 0.01767 rad/s and 0.04877 /s | ≤ 0.04 rad/s and 0.5 /s |
-| Ego velocity and course error caps | 3.189 m/s and 0.489 rad | Course ≤ 0.55 rad |
-| Entrance level at zero bridge weight | ≤ 0.586 | ≤ 1 |
-| Successor reserve | > 0.00087 | ≥ 0 for the repeated center |
-| Uniform projection gap | > 1.11 m | ≥ 0.5 m |
-
-For ten 0.05 s segments and one repeatable terminal transition,
-the script uses a common forward normal and enclosing circles for
-both vehicles. This stronger test gives one distinct cone per segment.
-The restricted SOCP yields about 1.114 m and a value of −0.5568 m.
-The explicit feasible plan at \(d=0.5\) m gives \(F_N\le-0.25\) m
-for any formulation admitting that plan and its bounds. Equality
-with the unrestricted optimum is unnecessary. This is floating-point
-evidence for a narrow motion class. It assumes a tight prior and
-continuous synthetic signals. Sensor calibration, sampled operation,
-a full maneuvering target class and closed-loop performance remain open.
+The [steady-turn check](../scripts/verifyJointWitness.md) and
+[standalone script](../scripts/verifyJointWitness.py) document the
+separate fixed-policy feasibility test and its limitations.
 
 ## Implementation boundary
 

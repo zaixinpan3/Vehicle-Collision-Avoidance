@@ -652,10 +652,13 @@ pairs for planar entries and define
 \end{equation}
 The estimates and actuator states are known. The fixed
 readout box $\mathcal N$ bounds the errors in the course
-and gyro entries. When feedback uses the course, apply
-\eqref{eq:velocityDisk} at zero lead with current data throughout
-the segment. Require the disk to exclude zero and its tangent
-angle to be at most $\epsilon_\alpha$. Only the image $K\mathcal N$ affects
+and gyro entries. Course feedback may use any causal
+readout $\alpha_m$ satisfying $|\alpha_m-\alpha|\le
+\epsilon_\alpha$ on the common lift throughout every
+certified segment. The center direction of the current
+zero-lead disk in \eqref{eq:velocityDisk} suffices if the
+disk excludes zero and its tangent half-angle is at most
+$\epsilon_\alpha$. Only the image $K\mathcal N$ affects
 the actuator rates. A coordinate with zero gain column
 may have a fixed placeholder in $x_m$, with its error
 bounded over the operating region. The corresponding
@@ -1049,46 +1052,59 @@ Affinity in $z$ puts the minimum projection at a vertex
 at every time, even when the minimizing vertex changes.
 \end{proof}
 
-\begin{proposition}[One cone per corner]\label{prop:arcSlack}
-For $C\ge0$ put
-\begin{equation}\label{eq:arcPeak}
- \mathfrak m_C(u,v)=\max\{u,v\}
-     +\frac{[C-|u-v|]_+^2}{4C},
-\end{equation}
-where the correction is zero for $C=0$.
-Use the signed peak of each corner over the full arc,
-\begin{equation}\label{eq:envelope}
- m_{iz}=\mathfrak m_{C_z}(u_{0,z},u_{1,z}) .
-\end{equation}
-Put $x_z=\xi-d-u_{0,z}$ and $y_z=\xi-d-u_{1,z}$.
-Then $m_{iz}\le\xi-d$ if and only if some $\omega_z$
-satisfies
+\begin{lemma}[Nonnegativity on an arc]\label{lem:arc}
+For real $x,y,C$, write $\mathcal D(x,y,C)$ for the condition
+\[
+ x,y\ge0,\qquad C\le(\sqrt{x}+\sqrt{y})^2 .
+\]
+Then $\mathcal D(x,y,C)$ holds if and only if
+\[
+ (1-s)x+sy\ge Cs(1-s)\quad\text{for all }s\in[0,1].
+\]
+Equivalently, some $\omega\in\mathbb R$ satisfies
 \begin{equation}\label{eq:arcCone}
+ \boxed{\omega\ge C-x-y,\qquad
+ \|(x-y,\omega)\|_2\le x+y .}
+\end{equation}
+\end{lemma}
+\begin{proof}
+The endpoints require $x,y\ge0$. Divide by $s(1-s)$
+in the interior. By Cauchy--Schwarz,
+\[
+ \inf_{0<s<1}\left(\frac{x}{s}+\frac{y}{1-s}\right)
+ =(\sqrt{x}+\sqrt{y})^2 .
+\]
+For $x,y>0$ take $s=\sqrt{x}/(\sqrt{x}+\sqrt{y})$.
+If either vanishes, use the corresponding endpoint limit.
+The cone is equivalent to $x,y\ge0$ and
+$|\omega|\le2\sqrt{xy}$. Thus \eqref{eq:arcCone} is feasible
+exactly when $x,y\ge0$ and $C-x-y\le2\sqrt{xy}$.
+\end{proof}
+
+The same test generates the constraints and removes
+redundant ones. For each corner define the signed peak
+\begin{equation}\label{eq:envelope}
+ m_{iz}=\max_{0\le s\le1} Q_{i,z}(s).
+\end{equation}
+By Lemma~\ref{lem:arc}, the online condition is
+\[
+ m_{iz}\le\xi-d
+ \iff \mathcal D(\xi-d-u_{0,z},\xi-d-u_{1,z},C_z).
+\]
+Before optimization, compare two corners on the same arc.
+The terms $H_{E,i}-L_r$ cancel in their difference.
+With $\Delta_r=T_{r,w}-T_{r,z}$, the lemma gives
+\begin{equation}\label{eq:dominance}
  \boxed{\begin{aligned}
- \omega_z&\ge0,\qquad \omega_z\ge C_z-x_z-y_z,\\
- \|(x_z-y_z,\omega_z)\|_2&\le x_z+y_z .
+ &Q_{i,w}(s)\ge Q_{i,z}(s)\quad\forall s\in[0,1]\\
+ &\quad\iff \mathcal D(\Delta_0,\Delta_1,C_z-C_w).
  \end{aligned}}
 \end{equation}
-\end{proposition}
-\begin{proof}
-The peak of $Q_{i,z}$ is at an endpoint if
-$|u_{0,z}-u_{1,z}|\ge C_z$ and otherwise at
-$s=(C_z+u_{1,z}-u_{0,z})/(2C_z)$. Substitution gives
-\eqref{eq:envelope}. On $[0,1]$ the required bound is
-\[
- (1-s)x_z+s y_z\ge C_zs(1-s).
-\]
-The endpoints require $x_z,y_z\ge0$. In the interior
-the infimum of $x_z/s+y_z/(1-s)$ is
-$(\sqrt{x_z}+\sqrt{y_z})^2$ by Cauchy--Schwarz,
-with endpoint limits when either term vanishes.
-Thus $[C_z-x_z-y_z]_+\le2\sqrt{x_zy_z}$, equivalently
-\eqref{eq:arcCone}. For $C_z=0$ the endpoints suffice.
-\end{proof}
-A signed peak is convex and nonincreasing in the endpoint
-lower bounds, as a supremum of affine functions with
-nonpositive slopes. Its sign matters when testing a
-positive gap.
+Here $C_z-C_w$ can have either sign. A retained $w$
+satisfying \eqref{eq:dominance} makes the row for $z$
+redundant. Keep one copy of tied rows. Each signed peak
+is convex and nonincreasing in the endpoint lower bounds
+as a supremum of affine functions with nonpositive slopes.
 
 \subsection{Coverage of the continuous motion}
 Fix the gain, affine model, increment vertices and
@@ -1148,7 +1164,7 @@ domain tests in Section~\ref{sec:finiteRows} and
 trajectory by continuity. This validates \eqref{eq:joint} up to
 $T$, including the successor inclusion. Corollary~\ref{cor:direction} bounds both
 endpoints of each arc. Apply Theorem~\ref{thm:interval}
-and Proposition~\ref{prop:arcSlack}.
+and \eqref{eq:envelope}.
 \end{proof}
 
 \section{A Fixed-Horizon Predictive Barrier}\label{sec:control}
@@ -1265,8 +1281,8 @@ reduce future slacks at the expense of the first segment.
 With fixed geometric data, affine projections and finite
 second-order cone representations of the hard tests and
 joint $(c_N,d)$ membership, \eqref{eq:arcCone} gives one
-SOCP. The next subsection bounds the number of
-projection cones after removing redundant rows.
+SOCP. Proposition~\ref{prop:prune} below reduces the
+number of projection cones for symmetric arcs.
 For attainment, take a compact domain of hard-feasible
 plans, continuous signed peaks and a closed terminal graph.
 Write $m_{jiz}$ for peak \eqref{eq:envelope} on segment
@@ -1341,13 +1357,7 @@ For \eqref{eq:gammaBody} use $\mathcal I_\beta(I_i)$ over
 the entire arc and $V_{i,+}=V_+$. All geometric data
 are fixed before solving the SOCP.
 
-\begin{proposition}[Redundant corners]\label{prop:prune}
-Fix the geometry of one arc. Remove a corner $z$ if
-a retained corner $w$ satisfies $B_w(s)\ge B_z(s)$
-on $[0,1]$, where
-\[
- B_z(s)=(1-s)T_{0,z}+sT_{1,z}+C_zs(1-s).
-\]
+\begin{proposition}[Symmetric orientation arcs]\label{prop:prune}
 On future and terminal arcs using $\mathcal A_r^0$ and
 $\mathcal B_\beta$, put $u=-n_i$. It suffices to retain
 \[
@@ -1358,9 +1368,6 @@ taking either common sign at zero. If $\Real u\ge0$,
 only $x=a_C^B$ is needed.
 \end{proposition}
 \begin{proof}
-The difference $Q_{i,z}-B_z$ in \eqref{eq:pointRow}
-is common to all corners. Test $B_z-B_w$ at both ends
-and at any interior maximum of the quadratic.
 For the stated future data each endpoint orientation set
 is a full arc centered at angle zero, possibly the entire
 circle. For half-width $b$ the support equals
@@ -1372,11 +1379,13 @@ Reflection leaves $C_z$ unchanged by the symmetric sideslip
 interval in \eqref{eq:gammaBody}. Changing $x$ from
 $-a_C^B$ to $a_C^B$ increases $D_z^B$, so $C_z$ cannot
 decrease. For $\Real u\ge0$ this change also preserves
-or improves both supports.
+or improves both supports. In each comparison the retained
+corner has $\Delta_0,\Delta_1\ge0$ and $C_z-C_w\le0$,
+so \eqref{eq:dominance} holds.
 \end{proof}
-Use the general test on the observed segment, whose
-direction sets may be disconnected. Keep one representative
-of tied rows. With one arc per segment and a terminal
+Use \eqref{eq:dominance} directly on the observed segment,
+whose direction sets may be disconnected.
+With one arc per segment and a terminal
 self-loop, the count is at most $4+2(N-1)+2=2N+4$
 projection cones, including at $N=1$.
 
@@ -1432,9 +1441,9 @@ are subsets of those used for the full enclosure.
 Thus $T_{r,z}$ in \eqref{eq:courseSupport} and $A_{z,i}$
 in \eqref{eq:gammaBody} cannot increase. Both endpoint
 values and the chord coefficient in \eqref{eq:cornerChord}
-are therefore nonincreasing. Compare all four corners before applying
-Proposition~\ref{prop:prune} again. The retained indices
-may change. This preserves every peak bound, including on the appended segment when $N=1$.
+are therefore nonincreasing. Compare all four corners before pruning
+again by \eqref{eq:dominance}. The retained indices may
+change. This preserves every peak bound, including on the appended segment when $N=1$.
 The hard tests remain valid on the covered enclosure.
 Thus the shifted plan is feasible with the same gap
 and slacks $(\xi_1^\star,\ldots,\xi_{N-1}^\star,0)$.
@@ -1458,15 +1467,15 @@ $\sum_{k\ge0}\lambda^k\xi_{0|k}^\star\le H_N(Z_0)$.
 \paragraph{Recovery}
 The set $\mathcal S_N=\{Z:F_N(Z)\le0\}$ is invariant and
 $H_N(Z_{k+N})\le H_N(Z_k)/2$, even if the first slack
-vanishes. On a nonempty compact feasible domain $\mathcal D$
+vanishes. On a nonempty compact feasible domain $\mathcal D_{\rm f}$
 invariant under all compatible updates, assume continuous
 $H_N$ and existence of successors. Then
-$\mathcal S=\mathcal S_N\cap\mathcal D$ is uniformly
-asymptotically stable relative to $\mathcal D$.
+$\mathcal S=\mathcal S_N\cap\mathcal D_{\rm f}$ is uniformly
+asymptotically stable relative to $\mathcal D_{\rm f}$.
 Indeed, any infinite sequence has a limit point in
 $\mathcal S$ by compactness and \eqref{eq:slackOrder}.
 For any open neighborhood of $\mathcal S$ with nonempty
-complement in $\mathcal D$, $H_N$ has a positive minimum
+complement in $\mathcal D_{\rm f}$, $H_N$ has a positive minimum
 on that complement.
 Boundedness and \eqref{eq:slackOrder} drive the value below
 this minimum uniformly, hence $\operatorname{dist}(Z_k,\mathcal S)\to0$.
@@ -1483,80 +1492,6 @@ normals. The physical distance need not increase.
 At $F_k=0$ the interiors remain disjoint but contact is
 possible. During positive-slack recovery the value bound
 alone gives no strict separation guarantee.
-
-\section{Numerical Feasibility at a Steady Turn}\label{sec:witness}
-We check the sufficient conditions together on one restricted
-motion class. The ego vehicle has mass 2273~kg, wheelbase
-3.089~m and friction coefficient 0.85. Its longitudinal
-trim speed is 10~m/s. Both vehicles turn at
-$\Omega=0.005$~rad/s at trim, with $\rho=6.5$~m
-and $s=\ii\Omega\rho$. The target continues at its
-fixed speed $V_C=|v+s|$ and course rate $\Omega$.
-Its sideslip is constant with
-$\sin\beta_C=1.6\,\Omega/V_C$ for a rear distance of
-1.6~m. Use $N=10$, $T=0.05$~s and $n=1$ throughout.
-The sensor bounds are synthetic and continuous, including
-between fixes. In SI units,
-\[
- (\epsilon_p,\epsilon_a,\epsilon_r,\epsilon_\rho)
- =(5\cdot10^{-6},10^{-3},10^{-5},10^{-4}).
-\]
-
-We fix the nominal center at trim with zero nominal
-rates. This restricts the search to one repeatable policy,
-with feedback active on the full entrance enclosure.
-We bound the Fiala derivatives over the entire operating
-box, retaining the shared lateral force rows. The resulting
-scaled Jacobian has 24 independent interval coefficients.
-For each uncertain term $\theta ab^\top$, $|\theta|\le1$,
-in the scaled Jacobian, bound its contribution to the
-left side of \eqref{eq:shape} by
-$\eta aa^\top+Xbb^\top X/\eta$ for scaled shape $X$
-and $\eta>0$. A Schur complement thus tests all sign
-vertices together. With $\alpha_o=1.2$~s$^{-1}$ the
-scaled block matrix has minimum eigenvalue above 0.02.
-We obtain $\gamma_o s_o+\operatorname{tr}\Lambda
-\le1.165$~s$^{-1}$. The tube occupies at most 86\% of
-each box half-width. The steering rate stays below
-0.018~rad/s (limit 0.04~rad/s) and the force-ratio rate
-below 0.049~s$^{-1}$ (limit 0.5~s$^{-1}$).
-
-For \eqref{eq:egoExcited} take $\kappa=0$ and $h=20$~s.
-Use $\bar v_E=11$~m/s and $\bar a_E=1.8$~m/s$^2$.
-On every window compare $p_m$ with
-$p_{\rm ref}=p_C-6.5e^{\ii(\chi_C-\alpha_0)}$,
-where $\alpha_0$ is the trim course in ego axes.
-The position and course half-widths
-$(0.025\,{\rm m},0.012\,{\rm m},0.0015\,{\rm rad})$
-and radar position radius below 0.00113~m bound
-$\|p_m-p_{\rm ref}\|_\infty$ by 0.04~m.
-Center the signals by subtracting their window means.
-If the centered reference has norm $H$ in $L^2$,
-the sine of the angle between the two centered position
-lines is at most $0.04\sqrt h/H$. Subtracting this
-projector error times the centered time norm from the
-reference distance of 0.33334~s$^{3/2}$ gives $\delta\ge0.31$~s$^{3/2}$.
-This argument applies up to first exit, including windows
-spanning segment boundaries. The resulting velocity and
-course bounds are 3.19~m/s and 0.489~rad, within the
-0.55~rad readout allowance.
-
-For admission take a noiseless trim history of length $h$,
-a cold ego start, an exact initial radar state and known
-initial course. Integrating the gyro error allows
-$0.0002$~rad course uncertainty at admission. Including
-target jerk gives a squared entrance norm plus radar
-budget below 0.59. Under the subsequent bounded errors
-the successor reserve exceeds $0.0008$. Even using
-circumscribed disks, the uniform projection gap exceeds
-1.11~m. Repeating the same center yields a terminal
-self-loop at $d=0.5$~m and a zero-slack plan with
-$F_N\le-0.25$~m. The SOCP restricted to this policy
-with uniform disk bounds attains a gap of 1.114~m
-(rounded). The floating-point check in
-\texttt{verifyJointWitness.py} concerns this motion,
-prior and sensing contract. Performance with sampled
-sensors and varying target maneuvers remains open.
 
 \appendices
 \section{Separation and Target Motion}\label{app:motion}

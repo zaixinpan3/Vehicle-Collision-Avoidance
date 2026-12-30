@@ -47,8 +47,9 @@ def signed(weights, slopes, ends, curvature, stages=None, full=None, stats=None)
     size = 2 + n + count
     unit = np.eye(size)
     plan, gap = unit[:2]
-    linear = [plan, -plan, -gap, *(-unit[2:])]
-    rhs = [1., 1.] + [0.] * (size - 1)
+    # The cone bounds |omega|. Only the gap and stage slacks need signs.
+    linear = [plan, -plan, -gap, *(-unit[2:2 + n])]
+    rhs = [1., 1.] + [0.] * (n + 1)
     soc, offsets = [], []
     for i, ((u, v), c, slope) in enumerate(zip(ends, curvature, slopes)):
         row = -gap
@@ -176,16 +177,20 @@ def check_reductions(rng):
 
 
 def check_peaks(rng):
+    from verifyCornerSupport import arc_nonnegative
+
     count = 300_000
     ends = rng.uniform(-2, 2, (count, 2))
-    curvature = rng.uniform(0, 4, count)
+    curvature = rng.uniform(-4, 4, count)
     curvature[::4] = 0.
     peak = peaks(ends, curvature)
     threshold = peak + rng.choice([-1., 1.], count) * rng.uniform(1e-5, 1, count)
     x, y = threshold - ends.T
     cone = np.hypot(x - y, np.maximum(0, curvature - x - y)) <= x + y
-    assert np.array_equal(cone, peak <= threshold)
-    print(f"{count} peak/cone comparisons, no mismatches")
+    criterion = arc_nonnegative(x, y, curvature)
+    np.testing.assert_array_equal(criterion, peak <= threshold)
+    np.testing.assert_array_equal(criterion, cone)
+    print(f"{count} signed curvature comparisons of criterion, peak and cone, no mismatches")
 
 
 def screen_longitudinal_trim():

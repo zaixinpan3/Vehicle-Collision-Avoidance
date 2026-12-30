@@ -259,6 +259,8 @@ def readout(c, speed, rad, h):
     assert rad[0] < .00113 and distance <= .04
     delta = norm_t * (np.sqrt(1 - cosine**2) - np.sqrt(h) * .04 / norm_ref)
     assert delta > .31
+    print(f"Reference offset <= {distance:.9f} m, reference distance "
+          f"{norm_t*np.sqrt(1-cosine**2):.9f} s^(3/2), perturbed bound {delta:.9f} s^(3/2)")
     delta = .31  # round the lower bound down, s^(3/2)
     j = EP**2 * h**2 / 2 + EP * EGO_ACC * h**4 / 12 + EGO_ACC**2 * h**6 / 120
     sa = h**2 * EP / (np.sqrt(12) * EA)
@@ -268,12 +270,18 @@ def readout(c, speed, rad, h):
     prior = np.array([EP, 11., 1.])
     shape = 3.01 * prior**2 / tau
     assert (prior**2 / shape).sum() < tau
+    print(f"Ego alpha {1/h:.6g}/s, kappa 0, sa {sa:.10g} s^4, sr {sr:.10g} m^2 s^2, "
+          f"initial level {tau:.10g}, initial shape diagonal {shape} in SI units")
     rv = np.sqrt(tau * np.exp(1 + 2 * tau * h / sr) *
                  (1 + h**4 / (12 * sa) + 2 * j / sr)) / delta
     combined = rv + rad[1]
     assert combined < (speed - combined) * np.sin(COURSE)
     angle = np.arcsin(combined / (speed - combined))
     assert rv < 3.19 and angle < .489
+    # A constant course readout at trim also fits the very same readout
+    # box and generator bounds. Keep the original K, Xi and noise budget.
+    assert WIDTH[4] <= COURSE
+    print(f"Constant course readout cap from the operating box {WIDTH[4]} rad")
     print(f"Window distance >= {delta} s^(3/2), ego cap {rv:.6f} m/s, "
           f"course cap {angle:.6f} rad < {COURSE} rad")
 
@@ -339,7 +347,7 @@ def check_segment(c, speed, p_inv, supply, rad, xi, gamma, sigma):
     # is therefore -clearance, attained at the arc midpoint.
     slack = cp.Variable(N, nonneg=True)
     d = cp.Variable(nonneg=True)
-    aux = cp.Variable(N + 1, nonneg=True)
+    aux = cp.Variable(N + 1)
     x = cp.hstack([slack, 0.]) - d + clearance + chord
     constraints = [aux >= 4 * chord - 2 * x]
     constraints += [cp.SOC(2 * x[j], cp.hstack([0., aux[j]])) for j in range(N + 1)]

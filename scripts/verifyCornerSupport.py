@@ -4,6 +4,8 @@ Speeds are in m/s, angles in radians and body coordinates in metres.
 Run with Python 3 and NumPy. No vehicle or observer simulation is involved.
 """
 
+from fractions import Fraction
+
 import numpy as np
 
 
@@ -101,19 +103,22 @@ def symmetric_rows(rng, count):
     return np.transpose(ends, (2, 0, 1)), np.array(curvature).T, np.array(keep).T
 
 
+def arc_nonnegative(x, y, c):
+    """Test (1-s)x + sy >= c*s*(1-s) for the entire unit interval."""
+    excess = c - x - y
+    return (x >= 0) & (y >= 0) & ((excess <= 0) | (excess**2 <= 4 * x * y))
+
+
 def prune(ends, curvature):
-    """Remove dominated rows in one arc, keeping one copy of each tie."""
-    keep = np.ones(len(ends), dtype=bool)
-    for z in range(len(keep)):
+    """Compare the supplied coefficients exactly and keep one copy of ties."""
+    # Convert before subtraction so roundoff at tangency cannot discard a row.
+    rows = [(Fraction(a), Fraction(b), Fraction(c))
+            for (a, b), c in zip(ends, curvature)]
+    keep = np.ones(len(rows), dtype=bool)
+    for z, (a, b, c) in enumerate(rows):
         for w in np.flatnonzero(keep):
-            if w == z:
-                continue
-            a, b = ends[z] - ends[w]
-            c = curvature[z] - curvature[w]
-            peak = max(a, b)
-            if c > abs(a - b):
-                peak += (c - abs(a - b))**2 / (4 * c)
-            if peak <= 0.:
+            u, v, k = rows[w]
+            if w != z and arc_nonnegative(u - a, v - b, c - k):
                 keep[z] = False
                 break
     return keep
@@ -137,6 +142,14 @@ def check_dominance(rng):
     # With unequal curvature, dominance at both endpoints can fail inside.
     assert prune(np.array([[0., 0.], [-1., -1.]]), np.array([0., 5.])).all()
     assert prune(np.zeros((4, 2)), np.zeros(4)).sum() == 1
+    # Tangency at the boundary and in the interior. One upward floating
+    # point step in the curvature makes the removed corner necessary.
+    for a, b, limit in [(0., 1., 1.), (1., 0., 1.), (1., 4., 9.)]:
+        rows = np.array([[a, b], [0., 0.]])
+        np.testing.assert_array_equal(prune(rows, np.array([0., limit])), [True, False])
+        assert prune(rows, np.array([0., np.nextafter(limit, np.inf)])).all()
+    # A negative curvature difference still requires both endpoint tests.
+    assert arc_nonnegative(0, 0, -1) and not arc_nonnegative(-1, 1, -10)
     # A reflection-symmetric arc centered at pi reverses x dominance.
     support_at_pi = [reference_support(np.float64(-1.), z, np.pi, np.pi, .1, 0., 0.)
                      for z in (2 + 1j, -2 + 1j)]
