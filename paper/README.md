@@ -7,35 +7,31 @@ executes the first. The horizon always spans \(NT\) seconds.
 
 ## Three steps in the argument
 
-1. **Innovation cancellation.** The relative observer estimates
-   position, velocity and target acceleration in rotating ego axes.
-   Innovation power enters tracking and estimation with opposite
-   signs. One common metric certifies the next enclosure and the
-   projection at each endpoint. Only time zero of the observed segment
-   uses the live position bound. All other endpoints use joint storage.
-2. **Continuous separation.** Each corner keeps its own acceleration
-   and endpoint bounds. Up to four projection cones on an observed arc
-   and two on each symmetric future or terminal arc bound the peaks
-   by \(\xi_j-d\), in metres, even when the supporting
-   corner changes. The repeatable terminal witness has zero slack
-   and must support the same gap \(d\).
-3. **One signed objective.** Use the segment slacks of
-   [Huang et al. (2025), Eq. (8)](https://doi.org/10.23919/ECC65951.2025.11187291)
-   with \(\lambda=2^{1/N}\). Minimize
-   \(F_N=\sum_j\lambda^j\xi_j-d/2\) over nonnegative slacks and gap.
-   If both \(d\) and any \(\xi_i\) are positive, reducing both by the
-   same amount relaxes the other rows and strictly decreases cost.
-   Terminal membership persists by nesting. Thus a single SOCP
-   gives exactly the minimum weighted slack \(H_N=[F_N]_+\) and
-   the largest feasible zero-slack gap \(d^\star=2[-F_N]_+\) when
-   zero slack is feasible. There is no prescribed positive clearance.
+1. **Innovation dissipation.** For \(y=Ce+n\), \(L=\Sigma C^{\mathsf H}/R\)
+   and \(P=\Sigma^{-1}\), completing the disturbance square uses
+   \(\dot\Sigma=A\Sigma+\Sigma A^{\mathsf H}+\alpha\Sigma+GG^{\mathsf H}-RLL^{\mathsf H}\).
+   The ego metric evolves with the measurements. The radar metric is fixed.
+   Only radar innovation power enters tracking and estimation with opposite signs.
+2. **Continuous projection.** The four corners share the same endpoint
+   position bounds. Their largest peak depends on \(L_0-L_1\) and a
+   common affine term. Linear rows and at most one rotated cone per
+   arc enforce the complete bound.
+3. **Fixed clearance.** Choose \(d>0\) in metres and require the same
+   gap on the terminal extension. Minimize the weighted stage slacks
+   \(B_N(Z)=\min\sum_{j=0}^{N-1}\lambda^j\xi_j\), with \(\lambda=2^{1/N}\).
+   The stage slacks follow
+   [Huang et al. (2025), Eq. (8)](https://doi.org/10.23919/ECC65951.2025.11187291).
 
-For \(F_k=F_N(Z_k)\), a shift with the same gap yields
-
-\[
- F_{k+1}\le F_k-(1-\lambda^{-1})[F_k]_+
-                  -\lambda^{-1}\xi_{0|k}^\star .
-\]
+A shift gives \(B_N(Z_{k+1})\le\lambda^{-1}(B_N(Z_k)-\xi_{0|k}^{\rm opt})\).
+Every executed arc has projected clearance at least
+\(d-\xi_{0|k}^{\rm opt}\ge d-B_N(Z_k)\). For \(0<\varepsilon<d\),
+the sublevel \(B_N\le d-\varepsilon\) is invariant under the coverage
+and terminal assumptions. Admission in this sublevel certifies at least
+\(\varepsilon\) metres from the first segment. With \(B_N(Z_0)>d-\varepsilon\),
+continued feasibility and coverage give entry within
+\(\lceil N\log_2(B_N(Z_0)/(d-\varepsilon))\rceil\) updates. The bound
+does not guarantee clearance before entry. Exact zero slack can take
+infinitely many updates. A zero projected gap permits contact.
 
 Among weight sequences with \(w_0=1\), the chosen weights are
 componentwise minimal for the stated shift bound on every nonnegative
@@ -43,15 +39,16 @@ slack vector. Testing a unit slack at index \(j\ge1\) requires
 \(w_j\ge\lambda w_{j-1}\). Summing these inequalities against the
 slacks proves sufficiency.
 
-The positive part at least halves every \(N\) updates. Increasing
-weights can favor future segments at the expense of the first one.
-At zero, contact remains possible. A negative value guarantees a
-projected gap of at least \(-2F_k\) metres from that update onward,
-subject to continued coverage and extension. The certified gap cannot
-decrease. Physical distance can vary. Positive slack gives no strict
-separation guarantee. On a compact invariant feasible domain with a
-continuous slack value and successors, the information state approaches
-the zero-slack set uniformly. The geometric rate applies to the value.
+## Recentering after a measurement
+
+Use the observed radar level to fix \(R^2=1-\gamma_o\tau_o\). At
+each vertex \(v\) of the observation box impose
+\(\|v-c_0\|_P^2\le R^2+\eta(\|v-c^-\|_P^2-R^2)\) with a common
+\(\eta\in[0,1]\). Each row uses one rotated cone. The difference is
+convex in the physical state, so the constraint covers the intersection of the
+box and prior ellipsoid. Use \(\eta=0\) at startup. Later \(\eta=1\)
+admits the previously predicted center. This sufficient test includes
+all centers from the triangle test and may include more.
 
 ## Observer startup and feedback admission
 
@@ -69,8 +66,8 @@ three complex ego estimates to zero. Choose a positive definite shape
 matrix and cover the initial errors using the position error, speed
 cap and unit heading magnitude. Propagate the estimate, Riccati
 matrix and scalar level through warmup and every feedback segment.
-With ego observation factor \(J\) satisfying \(J^*J=H_m\), use
-\(n=-Jz_E\), \(\nu=-J\hat z_E\) in the common lemma. The correction
+With unit output weight and ego observation factor \(J\) satisfying \(J^*J=H_m\), use
+\(n=-Jz_E\), \(y=-J\hat z_E\) and \(G=G_EW^{-1/2}\) in the common lemma. The correction
 has the positive sign in the ego error equation. Only radar innovation
 power cancels in the joint tracking storage.
 
@@ -127,8 +124,8 @@ matrix test changes.
   command stays uniformly inside its limits. Certify one gain and
   metric at every increment vertex with the same residual bounds.
   Hard constraints cover both nominal and physical trajectories.
-- Terminal membership \(c_N\in\mathcal C_f(d)\) must be jointly
-  conic in the center and gap. An extension at the same gap must
+- Terminal membership for the chosen gap must have a conic description
+  in the center. A zero-slack extension at that same gap must
   cover every compatible exit with one successor. Appendix D uses
   a repeatable transition in a fixed compact convex graph. The
   center repeats while the physical state can change.
@@ -156,12 +153,9 @@ so it preserves the previous corner bounds. The comparison is for
 the same segment and data. It does not imply uniformly tighter
 projections than the earlier course-rate extrapolation.
 
-The same condition tests an online cone and a pair of corners.
-For any signed \(C\), require \(x,y\ge0\) and
-\([C-x-y]_+^2\le4xy\). Online, use the endpoint margins
-\(x=\xi-d-u_{0,z}\), \(y=\xi-d-u_{1,z}\) and \(C=C_z\).
-The cone bounds the absolute value of its auxiliary variable,
-so the only linear row needed for it is \(\omega\ge C-x-y\).
+A single corner with endpoint margins \(x,y\) and curvature \(C\)
+passes exactly when \(x,y\ge0\) and \([C-x-y]_+^2\le4xy\).
+The same criterion compares any two corners before optimization.
 
 To test whether \(w\) dominates \(z\), the common affine terms cancel.
 Use \(x=T_{0,w}-T_{0,z}\), \(y=T_{1,w}-T_{1,z}\) and \(C=C_z-C_w\).
@@ -175,14 +169,29 @@ suffices. Reflection symmetry of a disconnected set does not give
 this rule. Recompute dominance after each update. The shift proof
 compares all original corners.
 
-With one arc per segment, the total including the terminal self-loop
-is at most \(2N+4\) projection cones, at most 24 for \(N=10\) versus
-44 without pruning. This count excludes the hard constraints.
+## One cone for all corners
+
+Set \(x=L_0-L_1\). For each corner the maximizing fraction is
+the projection of \((x+T_{1,z}-T_{0,z}+C_z)/(2C_z)\) onto \([0,1]\)
+when \(C_z>0\). For zero curvature, compare the two endpoints.
+Split the upper envelope at branch boundaries and intersections.
+Represent each upward slope jump by a positive part. On a curved
+piece of length \(\ell\) starting at \(a\), the contribution per
+unit of curvature is
+\(\min\{u^2/2+\ell v : u+v\ge x-a,\ v\ge0\}\).
+Combine all weighted squares in one rotated cone. An entirely
+piecewise linear envelope needs only linear rows. Recompute the
+pieces when the geometric data change and compare all original
+corners in the shift proof.
+
+One arc per segment plus a terminal self-loop needs at most \(N+1\)
+projection cones. The count excludes the entrance and hard constraints.
+The cone dimension and number of linear rows vary with the pieces.
+This count alone gives no solve-time comparison.
 
 ## Comparing projection bounds
 
-Exact priority holds for fixed projection data. To assess removing
-the earlier fixed-kernel calculation, hold the information state,
+To compare projection bounds, fix the design gap, information state,
 observer update, hard constraints, normals, geometry and terminal
 witness tests fixed. Compare uniform projections U with a version C
 that improves only positive-time first-segment lower bounds. Let
@@ -197,16 +206,10 @@ revision `8197c2f`, this is
 Each first-stage peak can increase by at most \(g\) on reverting to U,
 since the two chord weights are nonnegative and sum to one. Adding
 \(g\) to the first slack of a C optimizer preserves its gap under U.
-Conversely every U plan works for C. Reducing a positive C gap by up
-to \(g\) preserves zero slack if the gap covers the loss. Consequently
-
-\[
- 0\le F_U-F_C\le g,\quad 0\le H_U-H_C\le g,\quad
- 0\le d_C^\star-d_U^\star\le g .
-\]
-
-Thus \(H_U>g\) rules out zero slack for C, and \(d_C^\star>g\)
-guarantees a positive gap for U. At fixed model data the kernel
+Conversely every U plan works for C. Consequently the corresponding
+minimum weighted slacks satisfy \(0\le B_U-B_C\le g\). If
+\(B_C+g\le d-\varepsilon\), both tests certify the requested clearance.
+At fixed model data the kernel
 loss at the planning instant is a constant plus nonnegative multiples
 of \(\sqrt{1-\gamma_o\tau_o(0)}\) and
 \(\sqrt{a_o(\tau)\tau_o(0)+b_o(\tau)}\).
@@ -216,6 +219,19 @@ an offline upper bound on \(g\). Changing the observer, model or
 terminal constraints requires a separate comparison.
 
 ## Reproducible checks
+
+### Fixed-gap formulation
+
+Run `python -B -W error scripts/verifyArcCertificate.py` with Python 3.13,
+NumPy, SciPy, CVXPY and Clarabel. The [check](../scripts/verifyArcCertificate.py)
+differentiates both storage functions and tests entrance inclusion,
+strict improvement, the full arc envelope and the clearance recurrence.
+It solves paired conic programs with the same affine data, first with
+one cone per corner and then with the combined representation. Every
+returned plan is checked against the unmerged peaks.
+
+The remaining checks use separate assumptions or an earlier objective.
+They do not verify the complete fixed-gap vehicle controller.
 
 ### Ego observer
 
@@ -316,10 +332,9 @@ definite solution. Tracing against \(Q\) uses
 For this trial the required force-ratio radius exceeds 1.0387.
 The hard interval \([-1,1]\) permits a radius of at most one.
 This excludes this metric and domain together, even before testing
-the other vertices. The obstruction is independent of the signed
-objective. For any replacement design verify the common LMI, observer
+the other vertices. The obstruction is independent of the objective. For any replacement design verify the common LMI, observer
 warmup and admission, actuator and operating margins, positive terminal
-witness and \(F_0<0\) on one unchanged parameter set.
+witness and \(B_N(Z_0)\le d-\varepsilon\) on one unchanged parameter set.
 
 The [steady-turn check](../scripts/verifyJointWitness.md) and
 [standalone script](../scripts/verifyJointWitness.py) document the
@@ -329,6 +344,6 @@ separate fixed-policy feasibility test and its limitations.
 
 The [MATLAB notes](../scripts/pcbfExperiments.md) describe an
 unweighted objective and command admission for strictly certified
-plans. The manuscript assumes continued execution of signed-objective
-minimizers, including at positive values. Neither the numerical checks
+plans. The manuscript assumes continued execution of fixed-gap
+weighted-slack minimizers under the stated coverage conditions. Neither the numerical checks
 nor the analytical derivation establish closed-loop vehicle performance.
