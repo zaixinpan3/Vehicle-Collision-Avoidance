@@ -73,10 +73,29 @@ power cancels in the joint tracking storage.
 
 Write \(P_o\) for the radar metric throughout, \(\gamma\) for the
 longitudinal command and \(\gamma_o\) for the radar storage weight.
-The residual box uses positive diagonal multipliers \(\Lambda\), with
-\(\sigma=\operatorname{tr}\Lambda\). The uniform choice
-\(\Lambda=(\sigma/j)I\) recovers the earlier ball bound. Only the offline
-matrix test changes.
+
+## Offline feedback gain
+
+Fix the observer parameters and cap, the readout box \(\mathcal N\),
+the operating and nominal domains, the increment vertices and the
+generators for the model residual. Use \(P=\Xi^{-1}\) and \(Y=K\Xi\).
+For a state and input vertex pair \((J_x,J_u)\), use the same input
+matrix in \(J_x\Xi+J_uY\) and the readout block \(J_uY\).
+The latter acts on \(P n_b\), recovering \(J_u K n_b\).
+For a fixed input map, take \(J_u=G\) at every vertex.
+
+Choose \(\mu_b>0\) before solving. The readout block has diagonal
+weight \(\mu_b\Xi\). The Schur complement at every readout vertex
+ensures
+\[
+ \operatorname{tr}\Lambda+\mu_b\max_{n\in\mathcal N}n^\top P n\le\sigma .
+\]
+Here the diagonal multiplier \(\Lambda\) covers only residuals
+independent of \(K\). The metric bound on the readout may be
+conservative. Making \(\mu_b\) a decision variable would introduce
+a bilinear product. For fixed data the LMIs give a sufficient storage
+certificate. Recover \(K=Y\Xi^{-1}\) and check the domain, hard
+constraints and terminal extension with that gain and metric.
 
 ## Assumptions and scope
 
@@ -153,28 +172,16 @@ so it preserves the previous corner bounds. The comparison is for
 the same segment and data. It does not imply uniformly tighter
 projections than the earlier course-rate extrapolation.
 
-A single corner with endpoint margins \(x,y\) and curvature \(C\)
-passes exactly when \(x,y\ge0\) and \([C-x-y]_+^2\le4xy\).
-The same criterion compares any two corners before optimization.
-
-To test whether \(w\) dominates \(z\), the common affine terms cancel.
-Use \(x=T_{0,w}-T_{0,z}\), \(y=T_{1,w}-T_{1,z}\) and \(C=C_z-C_w\).
-The pruning check converts the supplied coefficients to exact
-fractions before subtraction to preserve tangencies. Keep one copy
-of ties. For full arcs centered at angle zero and
-symmetric sideslip intervals, take the sign of the imaginary part
-of \(-n\) for each fixed longitudinal coordinate. Either sign works
-at zero. If \(\operatorname{Re}(-n)\ge0\) the front corner alone
-suffices. Reflection symmetry of a disconnected set does not give
-this rule. Recompute dominance after each update. The shift proof
-compares all original corners.
-
 ## One cone for all corners
 
 Set \(x=L_0-L_1\). For each corner the maximizing fraction is
 the projection of \((x+T_{1,z}-T_{0,z}+C_z)/(2C_z)\) onto \([0,1]\)
 when \(C_z>0\). For zero curvature, compare the two endpoints.
-Split the upper envelope at branch boundaries and intersections.
+Split at branch boundaries and intersections. Keep one uppermost
+polynomial per interval and merge adjacent intervals with identical
+polynomials. Removing a dominated corner in advance saves candidate
+branches and can avoid redundant intersection tests. It leaves the
+envelope and its breakpoints unchanged.
 Represent each upward slope jump by a positive part. On a curved
 piece of length \(\ell\) starting at \(a\), the contribution per
 unit of curvature is
@@ -188,6 +195,21 @@ One arc per segment plus a terminal self-loop needs at most \(N+1\)
 projection cones. The count excludes the entrance and hard constraints.
 The cone dimension and number of linear rows vary with the pieces.
 This count alone gives no solve-time comparison.
+
+### Optional preprocessing
+
+To test whether \(w\) dominates \(z\), the common affine terms cancel.
+Let \(x=T_{0,w}-T_{0,z}\), \(y=T_{1,w}-T_{1,z}\) and \(C=C_z-C_w\).
+Discard \(z\) if \(x,y\ge0\) and \([C-x-y]_+^2\le4xy\).
+The pruning check converts the supplied coefficients to exact
+fractions before subtraction to preserve tangencies. Keep one copy
+of ties. For full arcs centered at angle zero and
+symmetric sideslip intervals, take the sign of the imaginary part
+of \(-n\) for each fixed longitudinal coordinate. Either sign works
+at zero. If \(\operatorname{Re}(-n)\ge0\) the front corner alone
+suffices. Reflection symmetry of a disconnected set does not give
+this rule. Recompute dominance after each update. The shift proof
+compares all original corners.
 
 ## Comparing projection bounds
 
@@ -220,15 +242,25 @@ terminal constraints requires a separate comparison.
 
 ## Reproducible checks
 
+### Gain and storage
+
+Run `python -B -W error scripts/verifyGainCertificate.py` with NumPy,
+SciPy, CVXPY and Clarabel. The [check](../scripts/verifyGainCertificate.py)
+solves two synthetic SDPs with normalized coordinates, recovers the
+gains, rebuilds the matrices and checks their quadratic forms against
+the error dynamics for convex mixtures of vertices. It tests the
+algebra independently of any vehicle parameters.
+
 ### Fixed-gap formulation
 
 Run `python -B -W error scripts/verifyArcCertificate.py` with Python 3.13,
 NumPy, SciPy, CVXPY and Clarabel. The [check](../scripts/verifyArcCertificate.py)
 differentiates both storage functions and tests entrance inclusion,
 strict improvement, the full arc envelope and the clearance recurrence.
-It solves paired conic programs with the same affine data, first with
-one cone per corner and then with the combined representation. Every
-returned plan is checked against the unmerged peaks.
+It compares the left tail, slope jumps and curved intervals before
+and after pruning. It solves paired conic programs with the same affine
+data, first with one cone per corner and then with the combined
+representation. Every returned plan is checked against the unmerged peaks.
 
 The remaining checks use separate assumptions or an earlier objective.
 They do not verify the complete fixed-gap vehicle controller.

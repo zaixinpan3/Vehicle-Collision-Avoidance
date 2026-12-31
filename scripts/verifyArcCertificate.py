@@ -177,18 +177,26 @@ def peak(rows, x):
 
 
 def check_envelopes(rng):
+    from verifyCornerSupport import prune
+
     special = [
         [[0, 0, 0]] * 4, [[1, 0, 1]] * 4,
         [[0, 2, 0], [2, 0, 0], [1, 1, 3], [1, 1, 0]],
         [[0, 1, 2], [1, 0, 2], [1, 0, 2], [0, 0, 0]],
     ]
-    worst, points, curved, mixed = 0., 0, 0, 0
+    worst, points, curved, mixed, pruned = 0., 0, 0, 0, 0
     for k in range(1000):
         rows = rng.uniform(-3., 3., (4, 3))
         rows[:, 2] = rng.uniform(.05, 4., 4) * (rng.random(4) > .25)
         if k < len(special):
             rows = np.asarray(special[k], dtype=float)
         left, jumps, curves = envelope(rows)
+        keep = prune(rows[:, :2], rows[:, 2])
+        if not keep.all():
+            # Compare the merged polynomials via the left tail, slope jumps
+            # and curved intervals. Inactive intersections need not coincide.
+            assert envelope(rows[keep]) == (left, jumps, curves)
+            pruned += 1
         ends = [a for a, _ in jumps] + [x for a, h, _ in curves for x in (a, a + h)]
         x = np.r_[rng.uniform(-10., 10., 100), ends, np.nextafter(ends, np.inf),
                   np.nextafter(ends, -np.inf)]
@@ -203,6 +211,8 @@ def check_envelopes(rng):
         curved += bool(curves)
         mixed += bool(curves and jumps)
     assert 0 < mixed < curved < 1000 and worst < 1e-10
+    assert 0 < pruned < 1000
+    print(f"{pruned} pruned envelopes retained every slope jump and curved interval")
     print(f"1000 envelopes, {mixed} with jumps and curvature, {points} points, max error {worst:.3g} m")
 
 

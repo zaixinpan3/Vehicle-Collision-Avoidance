@@ -755,20 +755,21 @@ $(x,z,\vartheta)$ by
  J&\in\operatorname{co}\{J_1,\ldots,J_M\}.
 \end{aligned}
 \end{equation}
-Write $r_b=f_b-\widetilde f_b$. Choose $B$ with $j$
-columns to cover the remaining terms,
+Write $r_b=f_b-\widetilde f_b$. On fixed domains
+choose $B$ with $j$ columns independent of $K$ to cover
+the nominal defect and saturation remainder,
 \begin{equation}\label{eq:residualSplit}
 \begin{aligned}
  B\boldsymbol d={}&\widetilde f_b(z,\vartheta)-Az-g_0\\
-     &+r_b(x,\vartheta)+GKn_b,\qquad |d_l|\le1 .
+     &+r_b(x,\vartheta),\qquad |d_l|\le1 .
 \end{aligned}
 \end{equation}
 The first line covers the nominal defect over all
 permitted centers. The second covers saturation at the
-actual state and readout errors. The physical forces in
+actual state. The physical forces in
 \eqref{eq:flowModel} remain unchanged. Subtraction gives
 \begin{equation}\label{eq:errorFlow}
- \boxed{\dot e=(J+GK)e+D_\nu\nu_R+B\boldsymbol d .}
+ \dot e=(J+GK)e+GKn_b+D_\nu\nu_R+B\boldsymbol d .
 \end{equation}
 Thus the tire increment vanishes with $e$ and enters
 the stability test through $J$. Keep the individual bounds on
@@ -794,27 +795,47 @@ and a feasible initial plan satisfying the entrance
 inclusion in Section~\ref{sec:control}. Subsequent segments
 use local time zero at their own entrances.
 
-Choose $\gamma_o>0$ and a diagonal
-$\Lambda=\operatorname{diag}(\sigma_1,\ldots,\sigma_j)\succ0$.
-Set $\sigma=\operatorname{tr}\Lambda$ and require $\gamma_o\bar\tau_o<1$ and
-$\gamma_o s_o+\sigma<\alpha_o$. For $\Xi\succ0$ let
-$P=\Xi^{-1}$. Fix $K$ and put $\mathsf F_i=J_i+GK$.
-Require the same $\Xi,\gamma_o,\Lambda$ at every vertex,
-\begin{equation}\label{eq:gain}
- \boxed{\begin{bmatrix}
- -\mathsf F_i\Xi-\Xi \mathsf F_i^\top-\alpha_o\Xi & D_\nu & B\\
- D_\nu^\top &\gamma_o I&0\\
- B^\top &0&\Lambda
- \end{bmatrix}\succeq0 .}
+\paragraph{Offline gain synthesis}
+For fixed $K$, one can enclose $GK\mathcal N$ before
+verification. To synthesize $K$ we keep $B$ independent
+of the gain. With $P=\Xi^{-1}$ and $Y=K\Xi$, the readout
+term factors as $GKn_b=(GY)(Pn_b)$.
+Fix $\mu_b>0$, the observer data and cap, $\mathcal N$, $B$, $G$
+and the increment vertices. Seek $\Xi\succ0$, $Y$,
+$\gamma_o>0$, a diagonal $\Lambda\succ0$ and $\sigma$
+satisfying
+\begin{equation}\label{eq:readoutBudget}
+\begin{gathered}
+ \gamma_o\bar\tau_o<1,\qquad \gamma_o s_o+\sigma<\alpha_o,\\
+ \begin{bmatrix}
+ \mu_b\Xi&\mu_b n\\
+ \mu_b n^\top&\sigma-\operatorname{tr}\Lambda
+ \end{bmatrix}\succeq0,\quad n\in\operatorname{vert}(\mathcal N).
+\end{gathered}
 \end{equation}
-Define the entrance enclosure in the current axes by
+Put $M_i=J_i\Xi+GY$, $H_i=-M_i-M_i^\top-\alpha_o\Xi$
+and require
+\begin{equation}\label{eq:gain}
+ \begin{bmatrix}
+ H_i & D_\nu & B & GY\\
+ D_\nu^\top &\gamma_o I&0&0\\
+ B^\top & 0 &\Lambda&0\\
+ (GY)^\top & 0 & 0 &\mu_b\Xi
+ \end{bmatrix}\succeq0,\quad i=1,\ldots,M .
+\end{equation}
+For these data, \eqref{eq:readoutBudget} and \eqref{eq:gain}
+are LMIs in $(\Xi,Y,\gamma_o,\Lambda,\sigma)$.
+Jointly optimizing $\mu_b$ would make $\mu_b\Xi$
+bilinear. This test suffices for joint storage. Recover
+$K=Y\Xi^{-1}$ and check the domains and \eqref{eq:stateRows}
+separately. Define the entrance set by
 \begin{equation}\label{eq:boundarySet}
  \mathcal E(c)=\{(x,\tau_o):\ \|x-c\|_P^2+\gamma_o\tau_o\le1,
                        \ 0\le\tau_o\le\bar\tau_o\}.
 \end{equation}
 
 \begin{theorem}[Joint storage and successor inclusion]\label{thm:joint}
-Suppose \eqref{eq:gain} holds. At segment entry assume
+Suppose \eqref{eq:readoutBudget} and \eqref{eq:gain} hold. At segment entry assume
 $(x(0),\tau_o(0))\in\mathcal E(c)$ and valid error bounds
 for both observers. Within the vehicle and sensing
 domains, every compatible observation satisfies
@@ -833,12 +854,21 @@ In particular $S(\tau)\le1$. Any center $c'$ satisfying
 gives $(x(T),\tau_o(T))\in\mathcal E(c')$.
 \end{theorem}
 \begin{proof}
-By convexity \eqref{eq:gain} holds pointwise with
-$\mathsf F_i$ replaced by $J+GK$. Apply it to $(Pe,-\nu_R,-\boldsymbol d)$
-and use \eqref{eq:errorFlow} with
-$\boldsymbol d^\top\Lambda\boldsymbol d
-\le\sum_l\sigma_l=\sigma$. Together with the observer
-level equation \eqref{eq:basicLevel} this gives
+The Schur complement
+\cite[Sec.~2.1]{BoydElGhaouiFeronBalakrishnan1994}
+and convexity of the squared norm extend the vertex
+bound in \eqref{eq:readoutBudget} to every $n_b\in\mathcal N$.
+Hence
+\[
+ \boldsymbol d^\top\Lambda\boldsymbol d+\mu_b\|n_b\|_P^2
+ \le\operatorname{tr}\Lambda+\mu_b\|n_b\|_P^2\le\sigma .
+\]
+Average \eqref{eq:gain} with the weights of
+\eqref{eq:incrementField} and evaluate its quadratic form
+on $(Pe,-\nu_R,-\boldsymbol d,-Pn_b)$.
+The last column gives the readout term in \eqref{eq:errorFlow}
+because $GYP=GK$. Together with \eqref{eq:basicLevel}
+this yields
 \[
 \begin{aligned}
  \tfrac{d}{d\tau}\|e\|_P^2+\alpha_o\|e\|_P^2
@@ -859,22 +889,6 @@ Both $x(T)$ and the next $x(0)$ use the ego axes at
 the same physical instant. Equation~\eqref{eq:successor}
 therefore closes the prediction without a coordinate
 reset of the observer or a change of feedback gain.
-
-By the Schur complement
-\cite[Sec.~2.1]{BoydElGhaouiFeronBalakrishnan1994},
-\eqref{eq:gain} is equivalent at each vertex to
-\begin{equation}\label{eq:shape}
- \mathsf F_i\Xi+\Xi \mathsf F_i^\top+\alpha_o\Xi+
- D_\nu D_\nu^\top/\gamma_o+B\Lambda^{-1}B^\top\preceq0 .
-\end{equation}
-The choice $\Lambda=(\sigma/j)I$ gives
-$jBB^\top/\sigma$, the bound from enclosing the box in
-a ball of radius $\sqrt j$. Optimizing the diagonal at
-fixed $B$ includes this choice at no online cost.
-The common metric covers arbitrary variation of $J$
-within the certified hull. Feasibility must be checked
-jointly with the assumed domains and residual bounds.
-Stability of individual vertices alone is insufficient.
 
 \subsection{Hard constraints and body projections}
 For a state and rate row $a x+l\omega_u\le c_0$ use
@@ -1070,83 +1084,40 @@ Affinity in $z$ puts the minimum projection at a vertex
 at every time, even when the minimizing vertex changes.
 \end{proof}
 
-\begin{lemma}[Nonnegativity on an arc]\label{lem:arc}
-For real $x,y,C$, write $\mathcal D(x,y,C)$ for the condition
-\[
- x,y\ge0,\qquad C\le(\sqrt{x}+\sqrt{y})^2 .
-\]
-Then $\mathcal D(x,y,C)$ holds if and only if
-\[
- (1-s)x+sy\ge Cs(1-s)\quad\text{for all }s\in[0,1].
-\]
-Equivalently, some $\omega\in\mathbb R$ satisfies
-\begin{equation}\label{eq:arcCone}
- \boxed{\omega\ge C-x-y,\qquad
- \|(x-y,\omega)\|_2\le x+y .}
-\end{equation}
-\end{lemma}
-\begin{proof}
-The endpoints require $x,y\ge0$. Divide by $s(1-s)$
-in the interior. By Cauchy--Schwarz,
-\[
- \inf_{0<s<1}\left(\frac{x}{s}+\frac{y}{1-s}\right)
- =(\sqrt{x}+\sqrt{y})^2 .
-\]
-For $x,y>0$ take $s=\sqrt{x}/(\sqrt{x}+\sqrt{y})$.
-If either vanishes, use the corresponding endpoint limit.
-The cone is equivalent to $x,y\ge0$ and
-$|\omega|\le2\sqrt{xy}$. Thus \eqref{eq:arcCone} is feasible
-exactly when $x,y\ge0$ and $C-x-y\le2\sqrt{xy}$.
-\end{proof}
-
-The same test generates the constraints and removes
-redundant ones. For each corner define the signed peak
-\begin{equation}\label{eq:envelope}
- m_{iz}=\max_{0\le s\le1} Q_{i,z}(s).
-\end{equation}
-By Lemma~\ref{lem:arc}, the online condition is
-\[
- m_{iz}\le\xi-d
- \iff \mathcal D(\xi-d-u_{0,z},\xi-d-u_{1,z},C_z).
-\]
-Before optimization, compare two corners on the same arc.
-The terms $H_{E,i}-L_r$ cancel in their difference.
-With $\Delta_r=T_{r,w}-T_{r,z}$, the lemma gives
-\begin{equation}\label{eq:dominance}
- \boxed{\begin{aligned}
- &Q_{i,w}(s)\ge Q_{i,z}(s)\quad\forall s\in[0,1]\\
- &\quad\iff \mathcal D(\Delta_0,\Delta_1,C_z-C_w).
- \end{aligned}}
-\end{equation}
-Here $C_z-C_w$ can have either sign. A retained $w$
-satisfying \eqref{eq:dominance} makes the row for $z$
-redundant. Keep one copy of tied rows. Each signed peak
-is convex and nonincreasing in the endpoint lower bounds
-as a supremum of affine functions with nonpositive slopes.
-
 \begin{proposition}[One projection cone per arc]\label{prop:aggregate}
-For fixed geometric data on arc $i$, let $x=L_0-L_1$ and set
+Fix the geometry of arc $i$. Write
+$m_{iz}=\max_{0\le s\le1}Q_{i,z}(s)$ for each signed peak.
+For $x=L_0-L_1$ define
 \begin{equation}\label{eq:arcFunction}
 \begin{aligned}
  b_z&=T_{1,z}-T_{0,z}+C_z,\\
  F(x)&=\max_{z,\,0\le s\le1}\{T_{0,z}+(x+b_z)s-C_zs^2\}.
 \end{aligned}
 \end{equation}
-Then $\max_z m_{iz}=H_{E,i}-L_0+F(x)$.
+Then
+\begin{equation}\label{eq:envelope}
+ \max_{z\in\mathcal V_C}m_{iz}=H_{E,i}-L_0+F(x).
+\end{equation}
 The joint bound $\max_z m_{iz}\le\xi-d$ admits an exact
 representation with linear rows and at most one rotated
 second-order cone.
 \end{proposition}
 \begin{proof}
-Collect the common terms in \eqref{eq:pointRow}.
-For each $C_z>0$ the maximizing $s$ is the projection of
-$(x+b_z)/(2C_z)$ onto $[0,1]$. For $C_z=0$ take the better
+Collecting the terms common to all corners in
+\eqref{eq:pointRow} gives \eqref{eq:envelope}. Each peak is
+convex and nonincreasing in $L_0,L_1$ as a supremum of
+affine functions with nonpositive slopes.
+For $C_z>0$ the maximizing $s$ is the projection of
+$(x+b_z)/(2C_z)$ onto $[0,1]$. For $C_z=0$ use the better
 endpoint. Thus $F$ is convex and piecewise quadratic with
 a constant left tail $F_-=\max_z T_{0,z}$ and an affine
-right tail of slope one. Split at the branch endpoints
-and at intersections of distinct polynomial pieces on
-their common domains. On each open interval retain an
-uppermost piece, merging ties. This uses only fixed data.
+right tail of slope one.
+
+Split the branches at their endpoints and at intersections
+of distinct polynomials on their common domains. Keep an
+uppermost polynomial on each interval and merge adjacent
+intervals with the same polynomial. This construction uses
+only the fixed geometry.
 
 By convexity each slope jump
 $J_j=F'_+(t_j)-F'_-(t_j)$ at a breakpoint $t_j$ is
@@ -1219,7 +1190,7 @@ measurements are measurable and locally bounded.
 \begin{lemma}[Coverage on a segment]\label{lem:prefix}
 Under Assumptions~\ref{ass:sensors} and~\ref{ass:coverage},
 start with covered observers in \eqref{eq:boundarySet}.
-Under \eqref{eq:gain}, the stated region checks and
+Under \eqref{eq:readoutBudget}, \eqref{eq:gain}, the stated region checks and
 \eqref{eq:successor}, the feedback \eqref{eq:policy}
 respects the hard limits and ends in $\mathcal E(c')$.
 Throughout each arc it gives
@@ -1319,7 +1290,12 @@ for this contraction, with equality for every sequence.
 
 With fixed geometric data, affine projections and finite
 conic descriptions of the hard and terminal constraints,
-\eqref{eq:oneCone} gives one SOCP. For attainment, take a
+Proposition~\ref{prop:aggregate} gives one SOCP.
+With one arc per segment and a terminal self-loop,
+\eqref{eq:oneCone} uses at most $N+1$ projection cones.
+Their dimensions and the number of linear inequalities
+depend on the envelope. Appendix~\ref{app:motion}
+gives an optional test for pruning dominated corners. For attainment, take a
 compact domain of hard-feasible plans, continuous peaks
 and a closed terminal set. Every feasible cost sublevel
 bounds each slack since $W(\boldsymbol\xi)\ge\lambda^j\xi_j$.
@@ -1390,40 +1366,6 @@ four points, even across the argument cut.
 For \eqref{eq:gammaBody} use $\mathcal I_\beta(I_i)$ over
 the entire arc and $V_{i,+}=V_+$. All geometric data
 are fixed before solving the SOCP.
-
-\begin{proposition}[Symmetric orientation arcs]\label{prop:prune}
-On future and terminal arcs using $\mathcal A_r^0$ and
-$\mathcal B_\beta$, put $u=-n_i$. It suffices to retain
-\[
- z=x+\ii b_C^B\operatorname{sgn}(\Imag u),
- \qquad x\in\{-a_C^B,a_C^B\},
-\]
-taking either common sign at zero. If $\Real u\ge0$,
-only $x=a_C^B$ is needed.
-\end{proposition}
-\begin{proof}
-For the stated future data each endpoint orientation set
-is a full arc centered at angle zero, possibly the entire
-circle. For half-width $b$ the support equals
-$R_C\cos\big([|\arg(\bar u z)|-b]_+\big)$. It is nondecreasing
-in $\ip u z$, since all corners have radius $R_C$.
-Matching the sign of the imaginary coordinate to $\Imag u$
-therefore improves or preserves both endpoint supports.
-Reflection leaves $C_z$ unchanged by the symmetric sideslip
-interval in \eqref{eq:gammaBody}. Changing $x$ from
-$-a_C^B$ to $a_C^B$ increases $D_z^B$, so $C_z$ cannot
-decrease. For $\Real u\ge0$ this change also preserves
-or improves both supports. In each comparison the retained
-corner has $\Delta_0,\Delta_1\ge0$ and $C_z-C_w\le0$,
-so \eqref{eq:dominance} holds.
-\end{proof}
-Use \eqref{eq:dominance} directly on the observed segment,
-whose direction sets may be disconnected.
-Pruning can reduce the number of pieces in \eqref{eq:arcFunction}.
-With one arc per segment and a terminal self-loop,
-\eqref{eq:oneCone} uses at most $N+1$ projection cones.
-Their dimensions and the number of linear rows depend
-on the envelope.
 
 \paragraph{Initial inclusion with new observations}
 Let $v_l$ be the vertices of a box covering the current
@@ -1497,11 +1439,11 @@ are subsets of those used for the full enclosure.
 Thus $T_{r,z}$ in \eqref{eq:courseSupport} and $A_{z,i}$
 in \eqref{eq:gammaBody} cannot increase. Both endpoint
 values and the chord coefficient in \eqref{eq:cornerChord}
-are therefore nonincreasing. Compare all four corners before pruning and rebuilding
-\eqref{eq:arcFunction}. The retained indices and breakpoints
-may change. Every original peak bound still holds at the
-same $d$, including on the appended segment for $N=1$.
-
+are therefore nonincreasing. This comparison holds for all four original
+corners before taking their maximum. Hence the bound in
+\eqref{eq:envelope} persists even if the new measurements
+change the active corners or breakpoints. The argument
+also covers the appended segment when $N=1$.
 The hard tests remain valid on the covered enclosure.
 Thus the shifted plan is feasible with the same gap
 and slacks $(\xi_1^\star,\ldots,\xi_{N-1}^\star,0)$.
@@ -1597,6 +1539,56 @@ $\dot\Omega$. The observer and \eqref{eq:velocityDisk}
 use the independent total jerk bound. Even a uniform
 turn contributes $-u_C V_C\Omega^2$ and can cause
 persistent tracking error.
+
+\paragraph{Optional corner pruning}
+For corners $w,z$ on the same arc let
+$\Delta_r=T_{r,w}-T_{r,z}$, $r=0,1$. The terms
+common to all corners cancel in their difference, giving
+\begin{equation}\label{eq:dominance}
+\begin{aligned}
+ &Q_{i,w}(s)\ge Q_{i,z}(s)\quad\text{for all }s\in[0,1]\\
+ &\quad\iff\quad \Delta_0,\Delta_1\ge0,\quad
+ C_z-C_w\le(\sqrt{\Delta_0}+\sqrt{\Delta_1})^2 .
+\end{aligned}
+\end{equation}
+The endpoint tests give the two signs. On the interior,
+divide by $s(1-s)$ and use
+\[
+ \inf_{0<s<1}\left(\frac{\Delta_0}{s}+\frac{\Delta_1}{1-s}\right)
+ =(\sqrt{\Delta_0}+\sqrt{\Delta_1})^2
+\]
+by Cauchy--Schwarz, with endpoint limits when a difference
+vanishes. This also covers disconnected orientation sets.
+A retained $w$ satisfying \eqref{eq:dominance} allows $z$
+to be discarded. Keep one copy of tied branches.
+Discarding a dominated corner removes candidate branches
+and can save intersection tests. The upper envelope $F$
+and its breakpoints remain unchanged.
+
+\begin{proposition}[Symmetric orientation arcs]\label{prop:prune}
+On future and terminal arcs using $\mathcal A_r^0$ and
+$\mathcal B_\beta$, put $u=-n_i$. It suffices to retain
+\[
+ z=x+\ii b_C^B\operatorname{sgn}(\Imag u),
+ \qquad x\in\{-a_C^B,a_C^B\},
+\]
+taking either common sign at zero. If $\Real u\ge0$,
+only $x=a_C^B$ is needed.
+\end{proposition}
+\begin{proof}
+Each of these endpoint orientation sets
+is a full arc centered at angle zero, possibly the entire
+circle. For half-width $b$ the support equals
+$R_C\cos\big([|\arg(\bar u z)|-b]_+\big)$. It is nondecreasing
+in $\ip u z$, since all corners have radius $R_C$.
+Matching the sign of the imaginary coordinate to $\Imag u$
+therefore improves or preserves both endpoint supports.
+Reflecting $z$ across the real axis preserves $C_z$ by the symmetric sideslip
+interval in \eqref{eq:gammaBody}. Changing $x$ from
+$-a_C^B$ to $a_C^B$ increases $D_z^B$, so $C_z$ cannot
+decrease. For $\Real u\ge0$ this change also preserves
+or improves both supports. Thus \eqref{eq:dominance} holds in each case.
+\end{proof}
 
 \section{Observer Bounds}\label{app:ego}
 \paragraph{Initialization and continuation}
@@ -1866,9 +1858,14 @@ and a scalar remainder of magnitude at most $\epsilon$,
 use the generators $\epsilon g_1,\ldots,\epsilon g_p$.
 Indeed, multiplying the convex weights by the normalized
 remainder gives coefficients in $[-1,1]$. Omit zero
-generators and concatenate the force, nominal defect
-and $GK\mathcal N$ generators to form $B$. Use a single
-zero column if all bounds vanish.
+generators and concatenate the force and nominal defect
+generators to form $B$. Use a single zero column if all
+bounds vanish. The last block in \eqref{eq:gain} accounts
+for $GKn_b$. The same argument applies to paired vertices
+$(J_{x,i},J_{u,i})$ when the input map varies. Use
+$M_i=J_{x,i}\Xi+J_{u,i}Y$ and replace $GY$ by $J_{u,i}Y$
+in the last block column, preserving symmetry. Average
+both blocks with the same convex weights.
 For the derivative bounds in Section~\ref{sec:finiteRows}
 use both $|Az+G\bar\omega+g_0|$ on the nominal domain
 and the physical field with
