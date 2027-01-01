@@ -3,6 +3,11 @@
 import numpy as np
 from scipy.integrate import quad, solve_ivp
 
+if __package__:
+    from .verifyUnitHeadingDisk import velocity_disk
+else:
+    from verifyUnitHeadingDisk import velocity_disk
+
 A = np.zeros((3, 3))
 A[0, 1] = 1
 B = np.array([0., 1., 0.])
@@ -21,11 +26,11 @@ def outer(x):
     return np.outer(x, x.conj())
 
 
-def supply(kappa):
-    return EPS[0]**2 + WEIGHTS @ EPS[1:]**2 + kappa
+def supply(kappa, imu_weights=WEIGHTS):
+    return EPS[0]**2 + imu_weights @ EPS[1:]**2 + kappa
 
 
-def flow(estimate, sigma, level, pos, accel, rate, kappa):
+def flow(estimate, sigma, level, pos, accel, rate, kappa, imu_weights=WEIGHTS):
     """Use measured position relative to a fixed origin on this interval."""
     row = np.array([1, 0, -pos])
     h = outer(row.conj())
@@ -34,8 +39,8 @@ def flow(estimate, sigma, level, pos, accel, rate, kappa):
     correction = h @ estimate
     dz = A @ estimate - 1j * rate * estimate + B * accel - sigma @ correction
     ds = (A @ sigma + sigma @ A.T + ALPHA * sigma
-          + (g / WEIGHTS) @ g.conj().T - sigma @ h @ sigma)
-    dtau = supply(kappa) - ALPHA * level - np.vdot(estimate, correction).real
+          + (g / imu_weights) @ g.conj().T - sigma @ h @ sigma)
+    dtau = supply(kappa, imu_weights) - ALPHA * level - np.vdot(estimate, correction).real
     # Remove the skew-Hermitian roundoff component of the derivative.
     return dz, (ds + ds.conj().T) / 2, dtau
 
@@ -133,7 +138,7 @@ def regularized_cap():
     return value
 
 
-def excited_cap(kind, start, kappa):
+def excited_cap(kind, start, kappa, imu_weights=WEIGHTS):
     """Numerical check on one measured window, not a uniform excitation certificate."""
     h = WINDOW
     grid, weights = np.polynomial.legendre.leggauss(32)
@@ -147,14 +152,14 @@ def excited_cap(kind, start, kappa):
     moments = weights * residual.conj() / distance2
     np.testing.assert_allclose(moments @ np.column_stack((design, s)), [0, 0, 1],
                                atol=1e-8, rtol=0.)
-    cap = max(TAU0, supply(kappa) / ALPHA)
-    sa, sr = WEIGHTS
+    cap = max(TAU0, supply(kappa, imu_weights) / ALPHA)
+    sa, sr = imu_weights
     beta = ALPHA + 2 * cap / sr
     integral = weights @ ((h - s) * (EPS[0] + ACCEL * s**2/2)**2)
     return np.sqrt(cap * np.exp(beta*h) * (1 + h**4/(12*sa) + 2*integral/sr) / distance2)
 
 
-def simulate(kind, kappa, bound):
+def simulate(kind, kappa, bound, imu_weights=WEIGHTS):
     state = np.r_[np.zeros(3, complex), SIGMA0.ravel(), TAU0]
     origin = motion(kind, 0.)[3]
     samples = []
@@ -162,7 +167,7 @@ def simulate(kind, kappa, bound):
     def rhs(t, state):
         pm, am, rm = motion(kind, t)[3:]
         dz, ds, dtau = flow(state[:3], state[3:12].reshape(3, 3),
-                            state[-1], pm - origin, am, rm, kappa)
+                            state[-1], pm - origin, am, rm, kappa, imu_weights)
         return np.concatenate((dz, ds.ravel(), [dtau]))
 
     for start in range(12):
@@ -178,15 +183,17 @@ def simulate(kind, kappa, bound):
             np.linalg.cholesky(sigma)
             error = np.array([zeta * (pos - origin), v, zeta]) - state[:3]
             energy = np.vdot(error, np.linalg.solve(sigma, error)).real
-            radius = np.sqrt(level * sigma[1, 1].real)
-            assert energy <= level + 1e-8 and abs(error[1]) <= radius + 1e-8
+            raw_radius = np.sqrt(level * sigma[1, 1].real)
+            assert energy <= level + 1e-8 and abs(error[1]) <= raw_radius + 1e-8
+            center, radius, _ = velocity_disk(state[1], state[2], sigma[1:, 1:], level)
+            assert abs(v - center) <= radius + 1e-8 and radius <= raw_radius + 1e-8
             if kind == "straight":
                 assert state[1] == 0 and radius >= v - 1e-8
             if kappa and t >= WINDOW:
-                assert radius <= bound
-            samples.append((abs(error[1]), radius))
+                assert raw_radius <= bound
+            samples.append((abs(v - center), radius, abs(error[1]), raw_radius))
         if kind != "straight" and times[-1] >= WINDOW:
-            assert radius <= excited_cap(kind, times[-1] - WINDOW, kappa)
+            assert raw_radius <= excited_cap(kind, times[-1] - WINDOW, kappa, imu_weights)
         # A change of coordinates at each second keeps the GNSS row small.
         new_origin = motion(kind, times[-1])[3]
         transform = shift(new_origin - origin)
@@ -195,12 +202,19 @@ def simulate(kind, kappa, bound):
         state = np.r_[transform @ state[:3], sigma.ravel(), level]
         origin = new_origin
     print(f"{kind:9} kappa={kappa:.3f}, {len(samples)} samples, "
-          f"final error {samples[-1][0]:.5f}, radius {samples[-1][1]:.5f} m/s")
+          f"final error/radius in m/s with unit heading {samples[-1][0]:.5f}/{samples[-1][1]:.5f}, "
+          f"raw {samples[-1][2]:.5f}/{samples[-1][3]:.5f}")
 
 
 if __name__ == "__main__":
     check_identities()
     bound = regularized_cap()
-    for name in ("straight", "turn", "reversal"):
+    motions = ("straight", "turn", "reversal")
+    for name in motions:
         for weight in (0., KAPPA):
             simulate(name, weight, bound)
+    # For R = eps_p^2 the normalized shape and level are R*sigma and level/R.
+    # This rescaling leaves the velocity disk and observer trajectory unchanged.
+    print("Sensor-normalized supply")
+    for name in motions:
+        simulate(name, 0., None, (EPS[0] / EPS[1:])**2)

@@ -7,9 +7,12 @@ executes the first. The horizon always spans \(NT\) seconds.
 
 ## Three steps in the argument
 
-1. **Innovation dissipation.** For \(y=Ce+n\), \(L=\Sigma C^{\mathsf H}/R\)
-   and \(P=\Sigma^{-1}\), completing the disturbance square uses
-   \(\dot\Sigma=A\Sigma+\Sigma A^{\mathsf H}+\alpha\Sigma+GG^{\mathsf H}-RLL^{\mathsf H}\).
+1. **Innovation dissipation.** For independent complex error, innovation
+   and disturbance vectors, the largest innovation weight is \(1/R\).
+   At this weight the gain must be \(L=\Sigma C^{\mathsf H}/R\).
+   The Riccati equation gives the least instantaneous shape derivative
+   for fixed coefficients and current shape. Since the gyro channel
+   depends on the estimate, future velocity radii have no such ordering.
    The ego metric evolves with the measurements. The radar metric is fixed.
    Only radar innovation power enters tracking and estimation with opposite signs.
 2. **Continuous projection.** The four corners share the same endpoint
@@ -110,8 +113,12 @@ constraints and terminal extension with that gain and metric.
   position enters a homogeneous row. Its error bound must hold between
   fixes. The gyro error multiplies the estimated state in the error
   equation, giving a rank-one term in the Riccati flow.
-- The exact velocity projection of the error ellipsoid has radius
-  \(\sqrt{\tau_E(t)(\Sigma_E(t))_{22}}\). Coverage needs no fixed
+- The velocity readout uses the intersection of the full ellipsoid
+  with unit heading. Its minimum enclosing disk has radius at most
+  \(\sqrt{\tau_E(t)(\Sigma_E(t))_{22}}\). Keep the corrected center and
+  radius together for target velocity, sideslip and course. The center
+  can move, so directional bounds can change in either direction.
+  Leave the observer state unchanged. Coverage needs no fixed
   acceleration direction. With zero measured acceleration and a zero
   initial estimate, the estimate stays zero regardless of GNSS position.
 - The optional \(\kappa>0\) term uses unit heading magnitude and may
@@ -267,32 +274,47 @@ They do not verify the complete fixed-gap vehicle controller.
 
 ### Ego observer
 
-Run `python -W error scripts/verifyEgoDisk.py` with NumPy and SciPy.
-The script checks the dissipation identity, a change of origin and
-attainment of the velocity projection on 3,000 random states. It then
-integrates the continuous equations with DOP853, changing origin at
-each second and preserving Hermitian symmetry to roundoff.
+Run `python -B -W error scripts/verifyUnitHeadingDisk.py` with NumPy.
+The reference function `velocity_disk` takes the estimated body velocity in
+m/s, the estimated inertial-to-body rotation, the unscaled trailing
+shape block in that order, and the error level. Its first two outputs
+are the center and radius in m/s. The third is \(t=1/s\) for verification.
+An empty intersection signals inconsistent data.
 
-These illustrative inputs are separate from the MATLAB configuration.
-Continuous position, acceleration and yaw rate have error bounds of
-0.025 m, 0.035 m/s² and 0.002 rad/s. The speed cap is 23 m/s. The
-initial shape is diagonal with entries 0.01, 1000 and 3 in SI units.
-The decay rate is 0.5 s⁻¹ and the weights are 0.5 s⁴ and 100 m² s².
-Each entry below gives the body-velocity error and projected radius
-in m/s at 12 s from a cold start.
+For \(h>0\) the reference code bisects the equivalent increasing equation
+\[
+ (t-h)\big[a_\perp(t+h)+2\beta h/t\big]=\beta\Delta,\qquad
+ \beta=|b|^2/c,\quad
+ h\le t\le\sqrt{h^2+\beta\Delta/a_\perp}.
+\]
+It evaluates the symmetric case \(h=0\) directly. The checks reconstruct
+a diameter in the full complex ellipsoid and compare whole conditional
+disks over sampled heading angles. They cover 3,000 random shapes, 22
+special cases, two empty intersections and 3,000 independent tests of
+the dissipation identity. These floating-point checks use no directed
+rounding.
 
-| Synthetic motion | \(\kappa=0\) | \(\kappa=0.001\) m² |
-|---|---:|---:|
-| Straight at 15 m/s with zero measured acceleration | 15.000 / 30.040 | 15.000 / 22.423 |
-| Turn at 15 m/s and 0.20 rad/s | 0.164 / 0.486 | 0.158 / 0.483 |
-| Reversing lateral acceleration with 15 m/s longitudinal inertial speed | 0.170 / 0.818 | 0.158 / 0.816 |
+Run `python -B -W error scripts/verifyEgoDisk.py` with NumPy and SciPy.
+It checks dissipation, covariance under changes of origin and the raw
+linear projection on 3,000 random states. It integrates the continuous
+equations with DOP853, recenters once per second and checks both velocity
+disks at intervals of 0.01 s. All 10,800 sampled states passed the level
+and velocity checks at tolerance \(10^{-8}\) in SI units.
 
-All 7,200 sampled states at 0.01 s intervals satisfied the level and
-velocity inequalities within 1e-8 in SI units. For a 4 s window the
-regularized uniform bound was 668.8 m/s. The script also checks the
-motion-dependent moment conditions and bound on 36 individual windows
-from the turn and reversal using numerical quadrature. These examples
-do not establish a common excitation margin, continuous course accuracy,
+The script uses synthetic kinematics and continuous position, acceleration
+and yaw rate with error bounds of 0.025 m, 0.035 m/s² and 0.002 rad/s.
+The speed cap is 23 m/s and decay rate is 0.5 s⁻¹. In the script's
+unit-output convention, the initial shape is diagonal with entries
+0.01, 1000 and 3 in SI units. The original runs use IMU weights of
+0.5 s⁴ and 100 m² s² with and without regularization. A second check
+uses \(\kappa=0\) and weights \(R_E/\epsilon_a^2,R_E/\epsilon_{\dot\psi}^2\)
+for \(R_E=\epsilon_p^2\). Multiplying the shape by \(R_E\) and dividing
+the level by \(R_E\) recovers the sensor-normalized equations with total
+supply 3 and the same disk.
+
+The script prints each matched error and radius in m/s at 12 s. Its
+window checks bound the original radius, which also bounds the new one.
+They establish no common excitation margin, continuous course accuracy,
 sampled sensor performance, Fiala compatibility or PCBF feasibility.
 
 ### Projection and barrier

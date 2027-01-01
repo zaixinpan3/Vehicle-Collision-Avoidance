@@ -156,8 +156,10 @@ retained bounds to survive the next measurement.
 
 We make three contributions.
 \begin{enumerate}
-\item We project a rotating GNSS--IMU error ellipsoid
-onto ego body velocity. One innovation identity covers both observers.
+\item Maximizing the innovation weight determines both observer
+gains for a given metric and supply. We derive the smallest disk
+enclosing the velocity projection of the GNSS--IMU ellipsoid
+restricted to unit headings.
 We retain the coupled slopes of the modified Fiala law
 in the tracking dynamics. A common storage inequality
 cancels radar innovation power, certifies successor
@@ -343,53 +345,64 @@ relates this projection to exact separation.
 
 \section{State Estimation and Uncertainty Bounds}\label{sec:estimator}
 
-Both observers use the same innovation identity. The ego
-observer adapts its metric, while the radar observer uses
-a constant metric and passes its remaining error budget
-to the controller.
+Both observers use the same quadratic supply. We first ask
+how much innovation power can be deducted from the error
+budget while retaining a bound for every disturbance.
 
-\begin{lemma}[Innovation dissipation]\label{lem:innovation}
+\begin{lemma}[Sharp innovation dissipation]\label{lem:innovation}
 Let $\mathcal D_\omega=d/dt+\ii\omega$ for real $\omega$ and
-suppose
+consider
 \[
  \mathcal D_\omega e=Ae-Ly+Gw,\qquad y=Ce+n .
 \]
-For $\alpha,R>0$, let $\Sigma=\Sigma^{\mathsf H}\succ0$
-be locally absolutely continuous and satisfy
+Take $\alpha,R>0$, a locally absolutely continuous
+$\Sigma=\Sigma^{\mathsf H}\succ0$, $P=\Sigma^{-1}$ and
+$V=e^{\mathsf H}Pe$. At fixed instantaneous $A,C,G,\Sigma$,
+require
+\begin{equation}\label{eq:innovationBudget}
+ \dot V+\alpha V+\gamma_y\|y\|_2^2
+ \le R^{-1}\|Ce-y\|_2^2+\|w\|_2^2
+\end{equation}
+for all independent complex $e,y,w$, with $L$ and
+$\dot\Sigma$ chosen independently of this triple. The largest
+$\gamma_y$ is $R^{-1}$. At this weight
+\eqref{eq:innovationBudget} holds if and only if
 \begin{equation}\label{eq:match}
 \begin{aligned}
- L&=\Sigma C^{\mathsf H}/R,\\
- \dot\Sigma&=A\Sigma+\Sigma A^{\mathsf H}+\alpha\Sigma
-          +GG^{\mathsf H}-RLL^{\mathsf H}.
+ L&=R^{-1}\Sigma C^{\mathsf H},\qquad \dot\Sigma\succeq\mathcal R(\Sigma),\\
+ \mathcal R(\Sigma)&=A\Sigma+\Sigma A^{\mathsf H}+\alpha\Sigma
+                  +GG^{\mathsf H}-RLL^{\mathsf H}.
 \end{aligned}
 \end{equation}
-With $P=\Sigma^{-1}$ and $V=e^{\mathsf H}Pe$,
-\begin{equation}\label{eq:storageIdentity}
-\begin{aligned}
- \dot V+\alpha V+\|y\|_2^2/R
- &=\|n\|_2^2/R+\|w\|_2^2\\
- &\quad-\|w-G^{\mathsf H}Pe\|_2^2 .
-\end{aligned}
-\end{equation}
-If $\|n\|_2^2/R+\|w\|_2^2\le S$, propagate
-$\dot\tau=-\alpha\tau+S-\|y\|_2^2/R$. For $t\ge s$,
-\[
- \tau(t)-V(t)\ge e^{-\alpha(t-s)}[\tau(s)-V(s)] .
-\]
+Thus the gain is unique and the Riccati equation
+$\dot\Sigma=\mathcal R(\Sigma)$ gives the least instantaneous
+shape derivative in the Loewner order.
 \end{lemma}
 \begin{proof}
+Setting $e=w=0$ forces $\gamma_y\le R^{-1}$.
+At equality the only term involving $y$ in the left
+side minus the right side is
+$2\Real\{e^{\mathsf H}(C^{\mathsf H}/R-PL)y\}$.
+Free variation of $y$ forces $PL=C^{\mathsf H}/R$.
 The rotation contributes $2\Real(-\ii\omega V)=0$.
-Substitute $\dot P=-P\dot\Sigma P$ and $PL=C^{\mathsf H}/R$
-in $\dot V$. The output terms combine by
-$\|Ce\|_2^2-2\Real((Ce)^{\mathsf H}y)=\|n\|_2^2-\|y\|_2^2$.
-Completing the square in $w$ gives \eqref{eq:storageIdentity}.
-Integration gives the bound on $\tau-V$.
+Using $\dot P=-P\dot\Sigma P$ and completing the square gives
+\begin{equation}\label{eq:storageIdentity}
+\begin{aligned}
+ &\dot V+\alpha V+R^{-1}\|y\|_2^2-R^{-1}\|n\|_2^2-\|w\|_2^2\\
+ &\quad=e^{\mathsf H}P(\mathcal R(\Sigma)-\dot\Sigma)Pe
+             -\|w-G^{\mathsf H}Pe\|_2^2 .
+\end{aligned}
+\end{equation}
+Choosing $w=G^{\mathsf H}Pe$ proves necessity of the
+matrix inequality. The identity also proves sufficiency.
 \end{proof}
 
-For unrestricted errors, unit noise weight permits at most
-unit innovation weight, as seen at $e=w=0$. At equality,
-a bound independent of $\nu$ after subtracting $\|n\|^2$
-requires $PL=C^*$ to cancel the cross term for every $\nu$.
+If $R^{-1}\|n\|_2^2+\|w\|_2^2\le S$, propagate
+$\dot\tau=-\alpha\tau+S-R^{-1}\|y\|_2^2$. Then
+\begin{equation}\label{eq:levelComparison}
+ \tau(t)-V(t)\ge e^{-\alpha(t-s)}[\tau(s)-V(s)],\quad t\ge s .
+\end{equation}
+
 \subsection{Ego Observer}\label{sec:egoObserver}
 
 \subsubsection{Homogeneous observation in rotating axes}
@@ -427,7 +440,11 @@ $\nu_E=C_m\hat z_E$, $W=\operatorname{diag}(s_a,s_r)$ and
 \end{aligned}
 \end{equation}
 Start with $\Sigma_E=\Sigma_E^*\succ0$ and a
-covered prior (Appendix~\ref{app:ego}). Propagate
+covered prior (Appendix~\ref{app:ego}). Use
+$C=[C_m^\top,\sqrt\kappa\, b_3]^\top$, $R=1$ and
+$G=G_EW^{-1/2}$ in Lemma~\ref{lem:innovation}.
+Since $C^*C=H_m$, the maximum innovation weight
+fixes $L=\Sigma_E C^*$. Taking Riccati equality gives
 \begin{equation}\label{eq:egoFlow}
 \boxed{\begin{aligned}
  \nabla_{r_m}\hat z_E
@@ -444,17 +461,17 @@ $\lvert\nu_E\rvert^2$. Optional regularization adds
 $\kappa|\hat z_{E,3}|^2$ to this loss and $\kappa$ to
 the supply because $|\zeta|^2=1$. It can bias the
 estimate and provides no heading measurement.
+The pointwise optimum allows complex disturbances,
+including a complex relaxation of the real gyro error.
+Since $G_E$ depends on $\hat z_E$, it gives no ordering
+of future velocity radii.
 
 \begin{proposition}[Ego error coverage]\label{prop:ego}
 Let $e_E=z_E-\hat z_E$, $P_E=\Sigma_E^{-1}$ and
 $V_E=e_E^*P_Ee_E$. Under
 Assumption~\ref{ass:egoDomain} and \eqref{eq:sensorBounds},
 $V_E(a)\le\tau_E(a)$ implies $V_E(t)\le\tau_E(t)$
-throughout the certified interval. The velocity projection is
-\begin{equation}\label{eq:bodyDisk}
- \boxed{\hat v=b^\top\hat z_E,\quad
- \lvert v-\hat v\rvert\le r_v(t)=\sqrt{\tau_E\,b^\top\Sigma_E b}.}
-\end{equation}
+throughout the certified interval.
 \end{proposition}
 \begin{proof}
 Subtract in the true rotating frame. With
@@ -462,24 +479,108 @@ $w_E=(n_a,n_r)^\top$,
 \begin{equation}\label{eq:egoErr}
  \nabla_r e_E=A_Ee_E+\Sigma_E H_m\hat z_E+G_E w_E .
 \end{equation}
-The gyro error multiplies the known estimate. Apply
-Lemma~\ref{lem:innovation} with $R=1$, $\omega=r$,
-$C=[C_m^\top,\sqrt\kappa\, b_3]^\top$, $y=-C\hat z_E$,
-$n=-Cz_E$, $G=G_EW^{-1/2}$ and $w=W^{1/2}w_E$.
-Then $C^*C=H_m$, $-Ly=\Sigma_EH_m\hat z_E$ and
-\eqref{eq:egoFlow} gives \eqref{eq:match}. Thus
-
+The gyro error multiplies the known estimate. Set
+$\omega=r$, $y=-C\hat z_E$, $n=-Cz_E$ and $w=W^{1/2}w_E$.
+Thus $-Ly=\Sigma_E H_m\hat z_E$ and \eqref{eq:storageIdentity}
+gives
 \begin{equation}\label{eq:egoDissipation}
  \dot V_E+\alpha_E V_E+\|y\|^2
  \le |n_p|^2+\kappa+w_E^*Ww_E\le S_E .
 \end{equation}
-
-Thus $\tau_E-V_E$ is at least its initial value times
-$e^{-\alpha_E(t-a)}$. Weighted Cauchy--Schwarz gives
-\eqref{eq:bodyDisk}. Errors proportional to $\Sigma_E b$
-attain every boundary point of this disk over the ellipsoid.
+Apply \eqref{eq:levelComparison} at $s=a$.
 Appendix~\ref{app:ego} proves continuation.
 \end{proof}
+
+\subsubsection{Velocity readout with unit heading}
+The true rotation has unit modulus even when its estimate
+does not. Locally write $(v,\zeta)$ and $(\hat v,\hat\zeta)$ for the
+last two entries of $z_E$ and $\hat z_E$.
+Let $M$ be the trailing principal block of $\Sigma_E$ and put
+$\tau=\tau_E$, with
+\[
+ M=\begin{bmatrix}a&b\\ \bar b&c\end{bmatrix},\quad
+ k=b/c,\quad a_\perp=a-|b|^2/c>0 .
+\]
+Minimizing $V_E$ over the first coordinate leaves the
+quadratic form in $(v-\hat v,\zeta-\hat\zeta)$ with metric
+$M^{-1}$. Completing the square gives the exact constraint
+\begin{equation}\label{eq:headingSlice}
+ \frac{|v-\hat v-k(\zeta-\hat\zeta)|^2}{a_\perp}
+ +\frac{|\zeta-\hat\zeta|^2}{c}\le\tau,\qquad |\zeta|=1 .
+\end{equation}
+With $h=|\hat\zeta|$, the closest unit heading is at distance
+$|1-h|$ from $\hat\zeta$. Thus \eqref{eq:headingSlice} is nonempty
+exactly when $\Delta=c\tau-(1-h)^2\ge0$.
+
+\begin{proposition}[Minimum enclosing velocity disk]\label{prop:unitDisk}
+Suppose $\Delta\ge0$. For $s>0$ define
+\begin{equation}\label{eq:headingFamily}
+\begin{aligned}
+ m_s&=\hat v+(s-1)k\hat\zeta,\qquad A_s=a_\perp+s|b|^2/c,\\
+ T_s&=\big(\Delta+(1-sh)^2/s\big)/c,\qquad F(s)=A_sT_s .
+\end{aligned}
+\end{equation}
+The smallest disk enclosing all velocities in
+\eqref{eq:headingSlice} satisfies
+\begin{equation}\label{eq:bodyDisk}
+ \boxed{|v-\check v|\le r_v,\qquad
+ r_v^2=\inf_{s>0} F(s)\le a\tau .}
+\end{equation}
+If $h>0$, use $\check v=m_{s_*}$ and $r_v=\sqrt{F(s_*)}$,
+where $s_*$ is the unique zero of $F'$ in $(0,1/h]$.
+If $h=0$, use
+\begin{equation}\label{eq:zeroHeading}
+ \check v=\hat v,\qquad r_v=|k|+\sqrt{a_\perp(\tau-1/c)} .
+\end{equation}
+\end{proposition}
+\begin{proof}
+Add $(s^{-1}-1)(|\zeta|^2-1)/c$ to the left side of
+\eqref{eq:headingSlice}. This vanishes for every feasible pair.
+Writing $u=v-m_s$ and $d=\zeta-s\hat\zeta$ gives
+\[
+ \frac{|u-kd|^2}{a_\perp}+\frac{|d|^2}{cs}\le T_s .
+\]
+For fixed $u$ the left side has unrestricted minimum
+$|u|^2/A_s$ at $d=s\bar b u/A_s$. Thus every $s>0$
+gives a covering disk, with $F(1)=a\tau$. Differentiating,
+\begin{equation}\label{eq:diameterCondition}
+\begin{aligned}
+ F''(s)&=\frac{2a_\perp}{cs^3}+\frac{2|b|^2h^2}{c^2}>0,\\
+ \frac{cs^2}{A_s}F'(s)&=s^2h^2+\frac{s^2|b|^2 F(s)}{A_s^2}-1 .
+\end{aligned}
+\end{equation}
+For $h>0$, $F'$ tends to $-\infty$ at zero and
+$F'(1/h)\ge0$. At $s=s_*$ choose $|u|=\sqrt{F(s)}$
+so that $\Real(\overline{\hat\zeta}\,\bar b u)=0$. Then
+\[
+ v_\pm=m_s\pm u,\qquad \zeta_\pm=s\hat\zeta\pm s\bar b u/A_s .
+\]
+Stationarity in \eqref{eq:diameterCondition} gives
+$|\zeta_\pm|=1$. Both pairs attain equality in
+\eqref{eq:headingSlice}. Their velocities are a diameter
+of the covering disk, proving minimality even when
+the disk reduces to a point.
+
+For $h=0$, each unit $\zeta$ gives a disk centered at
+$\hat v+k \zeta$ with radius $\sqrt{a_\perp(\tau-1/c)}$.
+Their union contains the entire boundary of the
+covering disk \eqref{eq:zeroHeading}. Its optimal radius
+also follows from
+\[
+ F(s)-r_v^2=
+ \left(\sqrt{\frac{a_\perp}{cs}}-|k|\sqrt{s\Delta}\right)^2 .
+\]
+If $b=0$ or $\tau=1/c$, the infimum occurs only as
+$s\to\infty$.
+\end{proof}
+
+The improvement over the full ellipsoid is strict exactly
+when $cF'(1)=|b|^2\tau+a(h^2-1)\ne0$.
+For $h>0$ one can bisect on $F'$. Every positive trial
+$s$ gives a covering disk. Keeping the center and radius
+of the smaller of this disk and the one at $s=1$ preserves
+the original radius bound. The center can move, so the
+disks need not be nested. Only the readout changes.
 
 Coverage needs no fixed acceleration direction. For
 $\kappa=0$ and zero noise bounds, bounded $(\Sigma_E)_{22}$
@@ -553,7 +654,7 @@ Since $|d_o|\le b_{\max}$ componentwise, we obtain
  \dot V_o+\alpha_o V_o+|\nu|^2
  \le |v_o|^2+d_o^*M_o d_o\le s_o .
 \]
-Lemma~\ref{lem:innovation} now gives \eqref{eq:observerInterface}. Since
+Equation~\eqref{eq:levelComparison} gives \eqref{eq:observerInterface}. Since
 $X$ is bounded, $|v_o|^2+d_o^*M_o d_o$ is at most
 a constant times the squared norm of $(v_o,n_r,n_a,j_C)$.
 Integration gives ISS.
@@ -568,13 +669,14 @@ For $L\ne0$ equality holds along $P_o^{-1}L^*$, with arbitrary
 phase. The image is therefore the entire disk.
 
 \paragraph{Target velocity}
-Use the ego disk \eqref{eq:bodyDisk} at $t_k$ with $\hat v_k=\hat v(t_k)$ and $r_{v,k}=r_v(t_k)$.
+At $t_k$ use the center and radius of \eqref{eq:bodyDisk}
+together, with $\check v_k=\check v(t_k)$ and $r_{v,k}=r_v(t_k)$.
 In the ego axes frozen at $t_k$ the target velocity
 $V_F=\bar q_k\dot p_C$ satisfies, for $0\le u\le\bar T$,
 \begin{equation}\label{eq:velocityDisk}
 \begin{aligned}
  |V_F(t_k+u)-\widehat V_k(u)|&\le R_k^V(u),\\
- \widehat V_k(u)&=\hat v_k+\dot L_u\hat X_k,\\
+ \widehat V_k(u)&=\check v_k+\dot L_u\hat X_k,\\
  R_k^V(u)&=r_{v,k}+\sqrt{\dot L_u\Sigma_k\dot L_u^*}
                          +J_m u^2/2 .
 \end{aligned}
@@ -621,7 +723,7 @@ so its magnitude is bounded by $B_\beta$ at sample times too. Since $w=v+s$,
 \eqref{eq:rowRadius} and \eqref{eq:bodyDisk} give
 \[
  \lvert a_{C,k}-\lambda_k w_k\rvert
- =|L_\lambda e_{o,k}-\lambda_k(v_k-\hat v_k)|\le r_\lambda .
+ =|L_\lambda e_{o,k}-\lambda_k(v_k-\check v_k)|\le r_\lambda .
 \]
 Thus $|\Omega(t_k)-\Omega_k|\le r_\lambda t$ with
 $t=1/V_C(t_k)$. Solving \eqref{eq:targetHeading} for
@@ -1616,13 +1718,16 @@ A shift of $p_*$ by $\Delta$ maps $z_E,\hat z_E$ by
 $T=I-\Delta b_1b_3^\top$ and $\Sigma_E$ to
 $T\Sigma_E T^*$. Since $TA_E=A_ET$, $Tb=b$
 and $C_m$ becomes $C_mT^{-1}$, the flow is covariant
-and the velocity disk unchanged. With exact data, two
+and the last two coordinates and their shape block
+are unchanged. Thus \eqref{eq:bodyDisk} is invariant. With exact data, two
 trajectories differ by $(I+sA_E)d$ up to common rotation
 at elapsed time $s$, for initial difference $d$.
 Equal positions require $d_1+s d_2=(p_E(a+s)-p_*)d_3$.
 Non-affine motion forces $d=0$.
 
 \paragraph{Uniform velocity bounds}
+Both tests bound $\tau_E(\Sigma_E)_{22}$ and hence
+$r_v^2$ by \eqref{eq:bodyDisk}.
 On any interval of length $h>0$ use local time $s$.
 Choose an absolutely continuous row $L$ with $L(0)=0$,
 $L(h)=b^\top$ and $\dot L+LA_E=u C_m+j b_3^\top$.
@@ -1683,7 +1788,7 @@ requires a common $\delta$ over all compatible histories.
 \paragraph{Course readout}
 For any uniform cap $\bar r_v$, let
 $R_*=\bar r_v+\sqrt{\bar\tau_o(P_o^{-1})_{22}}$.
-Since $|\hat v+\hat s|\ge V_--R_*$,
+Since $|\check v+\hat s|\ge V_--R_*$,
 $R_*\le(V_--R_*)\sin\epsilon_\alpha$ suffices for
 $0<\epsilon_\alpha<\pi/2$ given the cap throughout feedback.
 
